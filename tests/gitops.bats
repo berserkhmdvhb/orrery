@@ -629,12 +629,12 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
   [ "$(yq '.securityContext.capabilities.drop | join(",")' "$a")" = ALL ]
   [ "$(yq '.securityContext.capabilities.add' "$a")" = null ]
   [ "$(yq '.securityContext.privileged' "$a")" = null ]
-  # /var/log/pods is the one host path, mounted read-only; no preset adds mounts of its own
-  [ "$(yq '.extraVolumes | length' "$a")" = 1 ]
-  [ "$(yq '.extraVolumes[0].hostPath.path' "$a")" = /var/log/pods ]
-  [ "$(yq '.extraVolumeMounts | length' "$a")" = 1 ]
-  [ "$(yq '.extraVolumeMounts[0].mountPath' "$a")" = /var/log/pods ]
-  [ "$(yq '.extraVolumeMounts[0].readOnly' "$a")" = true ]
+  # two host paths: /var/log/pods read-only, and the checkpoint directory (the only writable mount)
+  [ "$(yq '.extraVolumes | length' "$a")" = 2 ]
+  [ "$(yq '.extraVolumes[] | select(.name == "varlogpods") | .hostPath.path' "$a")" = /var/log/pods ]
+  [ "$(yq '.extraVolumeMounts[] | select(.mountPath == "/var/log/pods") | .readOnly' "$a")" = true ]
+  [ "$(yq '.extraVolumeMounts | map(select(.readOnly != true)) | length' "$a")" = 1 ]
+  [ "$(yq '.extraVolumeMounts[] | select(.readOnly != true) | .mountPath' "$a")" = /var/lib/otel-agent ]
   [ "$(yq '.presets' "$a")" = null ]
 }
 
@@ -710,4 +710,13 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
   [ "$(yq '.config.service.pipelines.metrics' "$a")" = null ]
   r="$ROOT/gitops/monitors/observability-rules.yaml"
   [ "$(yq '[select(.kind == "PrometheusRule") | .spec.groups[].rules[].alert] | sort | join(",")' "$r")" = "LogExportFailing,LogPipelineSilent" ]
+}
+
+@test "the agent keeps its log offsets across restarts: file_storage on a hostPath, used by file_log from the beginning" {
+  a="$ROOT/gitops/values/otel-agent.yaml"
+  [ "$(yq '.config.extensions.file_storage.directory' "$a")" = /var/lib/otel-agent ]
+  [ "$(yq '.config.service.extensions | contains(["file_storage", "health_check"])' "$a")" = true ]
+  [ "$(yq '.config.receivers.file_log.storage' "$a")" = file_storage ]
+  [ "$(yq '.config.receivers.file_log.start_at' "$a")" = beginning ]
+  [ "$(yq '.extraVolumes[] | select(.hostPath.path == "/var/lib/otel-agent") | .hostPath.type' "$a")" = DirectoryOrCreate ]
 }
