@@ -720,3 +720,19 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
   [ "$(yq '.config.receivers.file_log.start_at' "$a")" = beginning ]
   [ "$(yq '.extraVolumes[] | select(.hostPath.path == "/var/lib/otel-agent") | .hostPath.type' "$a")" = DirectoryOrCreate ]
 }
+
+@test "prometheus loads our PrometheusRules too (no Helm release label on them)" {
+  [ "$(yq '.prometheus.prometheusSpec.ruleSelectorNilUsesHelmValues' "$ROOT/gitops/values/monitoring.yaml")" = false ]
+}
+
+@test "argo cd's application controller survives the first sync of every add-on: limit of at least 1Gi" {
+  l="$(yq '.controller.resources.limits.memory' "$ROOT/gitops/values/argocd.yaml")"
+  [[ "$l" == *Gi && "${l%Gi}" -ge 1 ]]
+}
+
+@test "the agent's memory fits its measured working set (up to 223Mi with file cache)" {
+  a="$ROOT/gitops/values/otel-agent.yaml"
+  r="$(yq '.resources.requests.memory' "$a")"; l="$(yq '.resources.limits.memory' "$a")"
+  [ "${r%Mi}" -ge 280 ]
+  [ "${l%Mi}" -ge 448 ]
+}

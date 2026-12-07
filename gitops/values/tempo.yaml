@@ -1,7 +1,7 @@
 # Tempo's values, read by the tempo Application (a second source of it): single binary, local storage on a Longhorn volume.
 # Everything not set here is the chart's default. Spans arrive over OTLP gRPC from the agents (otel-agent, port 4317 of the
-# tempo Service). Memory requests and limits are first estimates for a lab; part 2 of the real run measures the working
-# sets and this file is adjusted from them. Tempo is the first thing to drop if the nodes do not fit (decision 9).
+# tempo Service). Memory requests and limits come from the working sets measured in the real
+# run (see the comment on the resources). Tempo is the first thing to drop if the nodes do not fit (decision 9).
 
 tempo:
   # 48 hours, as in Loki.
@@ -10,12 +10,13 @@ tempo:
   reportingEnabled: false
   # The chart's receivers stay as they are: OTLP gRPC (4317) is the one used. The chart's Service template reads every
   # Jaeger and OTLP protocol key, so none can be removed here; nothing outside the cluster reaches them.
+  # Real run: max working set over 10 minutes 115 Mi, including a restart; request = that + 25 %, limit about 2x.
   resources:
     requests:
       cpu: 50m
-      memory: 192Mi
+      memory: 145Mi
     limits:
-      memory: 512Mi
+      memory: 320Mi
   securityContext:
     allowPrivilegeEscalation: false
     capabilities:

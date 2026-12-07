@@ -3,7 +3,7 @@
 # and outlive the namespace they came from (the evidence Task 5's namespace delete lost).
 #
 # Image: the Kubernetes distribution (otel/opentelemetry-collector-k8s), which has the k8s_objects receiver. The agent is the
-# one that needs contrib (see otel-agent.yaml). Memory requests and limits are first estimates; part 2 of the real run
+# one that needs contrib (see otel-agent.yaml). Memory, from the real run: max working set over 10 minutes 94 Mi, request = that + 25 %, limit about 2x; part 2 of the real run
 # measures the working sets and this file is adjusted from them.
 
 mode: deployment
@@ -60,9 +60,9 @@ ports:
 resources:
   requests:
     cpu: 10m
-    memory: 64Mi
+    memory: 120Mi
   limits:
-    memory: 192Mi
+    memory: 256Mi
 
 config:
   receivers:

@@ -5,8 +5,8 @@
 # Image: the contrib distribution, not otel/opentelemetry-collector-k8s. Talos sends its logs as JSON lines over TCP, and only
 # contrib has a receiver for that (tcp_log); the k8s distribution has file_log, k8s_objects and OTLP but no socket log receiver.
 # (otel-cluster, which needs none, uses the k8s distribution.) Same version as the chart's appVersion.
-# Memory requests and limits are first estimates; part 2 of the real run measures the working sets and this file is
-# adjusted from them. GOMEMLIMIT is set to 80 % of the limit by the chart (useGOMEMLIMIT).
+# Memory, from the real run: max working set over 10 minutes 88 Mi on two nodes and 223 Mi on the third (file cache of the logs it
+# reads); request = 223 + 25 %, limit about 2x. GOMEMLIMIT is set to 80 % of the limit by the chart (useGOMEMLIMIT).
 
 mode: daemonset
 fullnameOverride: otel-agent
@@ -99,9 +99,9 @@ clusterRole:
 resources:
   requests:
     cpu: 25m
-    memory: 96Mi
+    memory: 280Mi
   limits:
-    memory: 256Mi
+    memory: 512Mi
 
 config:
   extensions:

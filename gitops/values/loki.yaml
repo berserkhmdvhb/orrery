@@ -1,7 +1,6 @@
 # Loki's values, read by the loki Application (a second source of it): single binary, filesystem storage, one tenant.
 # Everything not set here is the chart's default. Logs arrive over Loki's native OTLP endpoint (/otlp) from the collectors.
-# Memory requests and limits are first estimates for a lab (a few GiB of logs a day at most); part 2 of the real run
-# measures the working sets (Grafana-family processes spike at start-up) and this file is adjusted from them.
+# Memory requests and limits come from the working sets measured in the real run (see the comment on the resources).
 
 # The chart's name for a single binary (the chart's own monolithic example); every other target must have 0 replicas.
 deploymentMode: Monolithic
@@ -63,13 +62,14 @@ singleBinary:
     enableStatefulSetAutoDeletePVC: true
     whenDeleted: Delete
     whenScaled: Retain
-  # First estimate; the chart sets GOMEMLIMIT to 85 % of the limit.
+  # Real run: max working set over 10 minutes 157 Mi, including a restart (the start-up spike); request = that + 25 %, limit about 2x.
+  # The chart sets GOMEMLIMIT to 85 % of the limit.
   resources:
     requests:
       cpu: 50m
-      memory: 256Mi
+      memory: 200Mi
     limits:
-      memory: 640Mi
+      memory: 448Mi
 
 # No gateway (nginx), canary, test pod or memcached caches: the chart's caches request GiBs by default, and the one
 # client of Loki here is the collectors, by Service name.
