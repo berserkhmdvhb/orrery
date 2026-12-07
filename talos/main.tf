@@ -1,0 +1,88 @@
+locals {
+  cluster_name       = "orrery"
+  talos_version      = trimspace(file("${path.module}/../image/talos-version"))
+  kubernetes_version = trimspace(file("${path.module}/../image/kubernetes-version"))
+  schematic_id       = trimspace(file("${path.module}/../image/schematic.id"))
+  installer_image    = "factory.talos.dev/installer/${local.schematic_id}:${local.talos_version}"
+
+  nodes     = jsondecode(file(var.nodes_file))
+  cp_names  = sort([for k, n in local.nodes : k if n.role == "controlplane"])
+  bootstrap = local.nodes[local.cp_names[0]].ip
+  endpoint  = "https://${local.bootstrap}:6443"
+
+  common_patch = templatefile("${path.module}/patches/common.yaml", {
+    install_disk    = "/dev/vda"
+    installer_image = local.installer_image
+  })
+}
+
+# By-hand step 2: talosctl gen secrets.
+resource "talos_machine_secrets" "this" {
+  talos_version = local.talos_version
+}
+
+# By-hand step 3: talosctl gen config (one controlplane and one worker config).
+data "talos_machine_configuration" "controlplane" {
+  cluster_name       = local.cluster_name
+  cluster_endpoint   = local.endpoint
+  machine_type       = "controlplane"
+  machine_secrets    = talos_machine_secrets.this.machine_secrets
+  talos_version      = local.talos_version
+  kubernetes_version = local.kubernetes_version
+  config_patches = [
+    local.common_patch,
+    file("${path.module}/patches/controlplane.yaml"),
+  ]
+}
+
+data "talos_machine_configuration" "worker" {
+  cluster_name       = local.cluster_name
+  cluster_endpoint   = local.endpoint
+  machine_type       = "worker"
+  machine_secrets    = talos_machine_secrets.this.machine_secrets
+  talos_version      = local.talos_version
+  kubernetes_version = local.kubernetes_version
+  config_patches = [
+    local.common_patch,
+    file("${path.module}/patches/worker.yaml"),
+  ]
+}
+
+# By-hand steps 4 and 5: the hostname patch, then talosctl apply-config --insecure on each node.
+resource "talos_machine_configuration_apply" "node" {
+  for_each = local.nodes
+
+  client_configuration        = talos_machine_secrets.this.client_configuration
+  machine_configuration_input = each.value.role == "controlplane" ? data.talos_machine_configuration.controlplane.machine_configuration : data.talos_machine_configuration.worker.machine_configuration
+  node                        = each.value.ip
+  endpoint                    = each.value.ip
+  config_patches = [
+    "apiVersion: v1alpha1\nkind: HostnameConfig\nhostname: ${each.key}\nauto: off\n",
+  ]
+}
+
+# By-hand step 7: talosctl bootstrap, once, on the first control plane node.
+resource "talos_machine_bootstrap" "this" {
+  depends_on = [talos_machine_configuration_apply.node]
+
+  client_configuration = talos_machine_secrets.this.client_configuration
+  node                 = local.bootstrap
+  endpoint             = local.bootstrap
+}
+
+# By-hand step 6: the talosconfig (endpoint and default node set).
+data "talos_client_configuration" "this" {
+  cluster_name         = local.cluster_name
+  client_configuration = talos_machine_secrets.this.client_configuration
+  endpoints            = [local.bootstrap]
+  nodes                = [local.bootstrap]
+}
+
+# By-hand step 9: talosctl kubeconfig.
+resource "talos_cluster_kubeconfig" "this" {
+  depends_on = [talos_machine_bootstrap.this]
+
+  client_configuration = talos_machine_secrets.this.client_configuration
+  node                 = local.bootstrap
+  endpoint             = local.bootstrap
+}

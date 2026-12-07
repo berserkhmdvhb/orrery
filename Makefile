@@ -9,7 +9,7 @@ export TF_PLUGIN_CACHE_DIR := $(CURDIR)/.tools/tf-plugin-cache
 # OpenTofu roots: every directory holding *.tf under machines/ and talos/.
 ROOTS := $(sort $(patsubst %/,%,$(dir $(shell find machines talos -name '*.tf' -not -path '*/.terraform/*' 2>/dev/null))))
 
-.PHONY: help tools secrets actions scripts tofu check image machines-up machines-down stop start status
+.PHONY: help tools secrets actions scripts tofu check image machines-up machines-down cluster-up cluster-down up down stop start status
 
 help:
 	@printf 'Available Makefile commands:\n'
@@ -24,6 +24,10 @@ help:
 	  image "Fetch the Talos image into the cache, pinned by sha256" \
 	  machines-up "Preflight, then tofu apply the libvirt machines (asks to confirm)" \
 	  machines-down "tofu destroy the libvirt machines (asks to confirm)" \
+	  cluster-up "tofu apply the Talos cluster, then write talosconfig and kubeconfig (asks to confirm)" \
+	  cluster-down "tofu destroy the Talos cluster state and remove those two files (asks to confirm)" \
+	  up "machines-up, then cluster-up" \
+	  down "cluster-down, then machines-down" \
 	  stop "Shut the node VMs down (forced power-off after a timeout)" \
 	  start "Start the node VMs that are not running (preflight first)" \
 	  status "List the orrery- domains"
@@ -67,6 +71,27 @@ machines-up:
 # image_path is only read when creating the base volume, so destroy gets a placeholder and needs no download.
 machines-down:
 	@TF_VAR_image_path=/nonexistent/destroy-placeholder.qcow2 scripts/tofu.sh machines destroy
+
+# The two client files are written through a file, mode 600, never to the terminal.
+cluster-up:
+	@scripts/tofu.sh talos apply
+	@set -e; umask 077; d="$$HOME/.local/state/orrery"; \
+	  scripts/tofu.sh talos output -raw talosconfig > "$$d/talosconfig"; \
+	  scripts/tofu.sh talos output -raw kubeconfig > "$$d/kubeconfig"; \
+	  chmod 600 "$$d/talosconfig" "$$d/kubeconfig"; \
+	  echo "wrote $$d/talosconfig and $$d/kubeconfig (mode 600)"
+
+cluster-down:
+	@scripts/tofu.sh talos destroy
+	@rm -f "$$HOME/.local/state/orrery/talosconfig" "$$HOME/.local/state/orrery/kubeconfig"
+
+up:
+	@$(MAKE) --no-print-directory machines-up
+	@$(MAKE) --no-print-directory cluster-up
+
+down:
+	@$(MAKE) --no-print-directory cluster-down
+	@$(MAKE) --no-print-directory machines-down
 
 stop:
 	@scripts/stop.sh

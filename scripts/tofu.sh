@@ -1,6 +1,7 @@
 #!/bin/bash
 # tofu.sh ROOT TOFU-ARGS...: init with the state outside the repo, then run the command.
 # The state passphrase goes in the environment only (never argv, never echoed).
+# The init output goes to stderr, so `output -raw` can be redirected into a file.
 # Runs through the libvirt group, because the libvirt provider needs the socket.
 set -euo pipefail
 umask 077
@@ -31,5 +32,5 @@ chmod 700 "$state_dir"
 
 tofu=$(command -v tofu)
 with_libvirt_group "$tofu" -chdir="$here/../$root" init -input=false \
-  -backend-config="path=$state_dir/$root.tfstate"
+  -backend-config="path=$state_dir/$root.tfstate" >&2
 with_libvirt_group "$tofu" -chdir="$here/../$root" "$@"
