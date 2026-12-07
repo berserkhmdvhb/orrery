@@ -546,9 +546,10 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get crd -o name | grep '\.
 ```
 
 6. The replica data stays on each node's data path, `/var/mnt/longhorn`, and must be wiped before the disk is reused
-by a new Longhorn. `talosctl wipe disk` does not apply (it refuses a disk used as a volume). Recreate the node's data
-disk instead: [operate, recreate one node's disk](operate.md#recreate-one-nodes-disk) and
-[the data disk record](../../records/data-disk.md).
+by a new Longhorn. `talosctl wipe disk` does not apply (it refuses a disk used as a volume), and no other wipe command
+for a mounted user volume is confirmed here, so none is given. The data disk's layout is in
+[build, the data disk](build.md#7-the-data-disk-one-per-node-for-longhorn) and
+[the data disk record](../../records/data-disk.md); in the lab the disks go away with `make down`.
 
 ## Root is `OutOfSync` right after an app gains a pre-delete finalizer
 
