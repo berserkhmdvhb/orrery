@@ -36,6 +36,10 @@ Keep a copy somewhere safe: without it the encrypted state cannot be read.
 | `make tools` | Installs the pinned tools into `.tools/bin`, verifying every sha256 |
 | `make check` | Runs every gate: gitleaks, actionlint, zizmor, shellcheck, bats, version pins, OpenTofu fmt, validate and test |
 | `make image` | Makes the Talos Image Factory schematic and downloads the qcow2 into `~/.cache/orrery`, verified against `image/image.sha256` |
+| `make machines-up` | Preflight, then `tofu apply` of the `machines/` root (network, pool, volumes, three VMs); asks you to confirm |
+| `make machines-down` | `tofu destroy` of the `machines/` root; asks you to confirm |
+| `make stop` / `make start` | Shut the node VMs down / start them again (`start` runs the preflight first) |
+| `make status` | Lists the `orrery-` domains |
 | `make secrets`, `actions`, `scripts`, `tofu` | The individual gates |
 
 CI runs the same through `make tools check`. Pins are in `tools/pins.tsv`; `image/talos-version` and

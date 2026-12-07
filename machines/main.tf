@@ -1,0 +1,137 @@
+locals {
+  libvirt_uri = "qemu:///system"
+
+  network = {
+    name   = "orrery-net"
+    bridge = "orrery-br0"
+    cidr   = "10.231.0.0/24"
+    mode   = "nat"
+  }
+  gateway    = "10.231.0.1"
+  dhcp_start = "10.231.0.100"
+  dhcp_end   = "10.231.0.199"
+  pool_name  = "orrery-pool"
+  pool_path  = "/var/lib/libvirt/images/orrery"
+  vcpu       = 4
+  memory_mib = 6144
+  disk_gib   = 60
+  base_name  = "orrery-talos-${trimspace(file("${path.module}/../image/schematic.id"))}-${trimspace(file("${path.module}/../image/talos-version"))}"
+  raw_nodes  = jsondecode(file(var.nodes_file))
+  node_macs  = [for n in local.raw_nodes : n.mac]
+  node_ips   = [for n in local.raw_nodes : n.ip]
+  node_names = keys(local.raw_nodes)
+  nodes = {
+    for name, n in local.raw_nodes : name => {
+      role       = n.role
+      ip         = n.ip
+      mac        = n.mac
+      vcpu       = local.vcpu
+      memory_mib = local.memory_mib
+      disk_gib   = local.disk_gib
+    }
+  }
+}
+
+resource "terraform_data" "node_checks" {
+  lifecycle {
+    precondition {
+      condition     = alltrue([for n in local.node_names : startswith(n, "orrery-")])
+      error_message = "Every node name must start with orrery-."
+    }
+    precondition {
+      condition     = alltrue([for ip in local.node_ips : cidrcontains(local.network.cidr, ip)])
+      error_message = "Every node IP must be inside ${local.network.cidr}."
+    }
+    precondition {
+      condition     = length(distinct(local.node_macs)) == length(local.node_macs)
+      error_message = "Node MAC addresses must be unique."
+    }
+    precondition {
+      condition     = length(distinct(local.node_ips)) == length(local.node_ips)
+      error_message = "Node IPs must be unique."
+    }
+  }
+}
+
+resource "libvirt_network" "net" {
+  name      = local.network.name
+  autostart = true
+  forward   = { mode = local.network.mode }
+  bridge    = { name = local.network.bridge }
+  ips = [{
+    address = local.gateway
+    prefix  = 24
+    dhcp = {
+      ranges = [{ start = local.dhcp_start, end = local.dhcp_end }]
+      hosts  = [for name, n in local.nodes : { name = name, mac = n.mac, ip = n.ip }]
+    }
+  }]
+
+  depends_on = [terraform_data.node_checks]
+}
+
+resource "libvirt_pool" "pool" {
+  name   = local.pool_name
+  type   = "dir"
+  target = { path = local.pool_path }
+  create = { build = true, start = true, autostart = true }
+
+  depends_on = [terraform_data.node_checks]
+}
+
+resource "libvirt_volume" "base" {
+  name   = local.base_name
+  pool   = libvirt_pool.pool.name
+  target = { format = { type = "qcow2" } }
+  create = { content = { url = var.image_path } }
+}
+
+resource "libvirt_volume" "node" {
+  for_each = local.nodes
+
+  name          = "${each.key}-disk"
+  pool          = libvirt_pool.pool.name
+  capacity      = each.value.disk_gib
+  capacity_unit = "GiB"
+  target        = { format = { type = "qcow2" } }
+  backing_store = { path = libvirt_volume.base.path, format = { type = "qcow2" } }
+}
+
+resource "libvirt_domain" "node" {
+  for_each = local.nodes
+
+  name        = each.key
+  type        = "kvm"
+  running     = true
+  vcpu        = each.value.vcpu
+  memory      = each.value.memory_mib
+  memory_unit = "MiB"
+
+  os = {
+    type         = "hvm"
+    type_arch    = "x86_64"
+    type_machine = "q35"
+    boot_devices = [{ dev = "hd" }]
+  }
+  cpu = { mode = "host-passthrough" }
+
+  devices = {
+    disks = [{
+      driver = { name = "qemu", type = "qcow2" }
+      source = { volume = { pool = libvirt_pool.pool.name, volume = libvirt_volume.node[each.key].name } }
+      target = { dev = "vda", bus = "virtio" }
+    }]
+    interfaces = [{
+      model  = { type = "virtio" }
+      mac    = { address = each.value.mac }
+      source = { network = { network = libvirt_network.net.name } }
+    }]
+    channels = [{
+      source = { unix = { mode = "bind" } }
+      target = { virt_io = { name = "org.qemu.guest_agent.0" } }
+    }]
+    serials = [{
+      target = { port = 0 }
+    }]
+  }
+}
