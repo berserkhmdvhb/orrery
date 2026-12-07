@@ -60,6 +60,9 @@ argocd_render() {
 # apply_ssa: server-side apply, so no last-applied-configuration annotation is written (the repository Secret holds
 # the deploy key). Our own field manager: Argo CD's apply of the same objects later is not a conflict.
 apply_ssa() { k apply --server-side --field-manager=orrery-gitops -f -; }
+# apply_ssa_force: only for the AppProjects. argocd-server creates the `default` project at startup and owns its spec
+# fields, so taking it over (restricted) needs --force-conflicts.
+apply_ssa_force() { k apply --server-side --force-conflicts --field-manager=orrery-gitops -f -; }
 
 # ssh_url: git@github.com:<owner>/<repo>.git from whatever form origin has.
 ssh_url() {
@@ -138,7 +141,7 @@ cmd_up() {
   repo_secret "$url" | apply_ssa
   # The AppProjects first: the root Application is in the platform project, which must exist before it.
   helm template root "$ROOT/gitops/apps" --show-only templates/projects.yaml \
-    --set-string "repoURL=$url" --set-string "targetRevision=$REVISION" | apply_ssa
+    --set-string "repoURL=$url" --set-string "targetRevision=$REVISION" | apply_ssa_force
   root="$(U="$url" R="$REVISION" yq '
     .spec.source.repoURL = strenv(U) | .spec.source.targetRevision = strenv(R) |
     .spec.source.helm.parameters = [{"name": "repoURL", "value": strenv(U)}, {"name": "targetRevision", "value": strenv(R)}]' "$ROOT/gitops/root.yaml")"

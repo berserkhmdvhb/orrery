@@ -79,7 +79,15 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
   [ "$status" -eq 0 ]
   [ -n "$(calls | grep ' apply ')" ]
   [ -z "$(calls | grep ' apply ' | grep -v -- '--server-side')" ]
-  [ -z "$(calls | grep ' apply ' | grep -- '--force-conflicts')" ]
+  # Force is only for the AppProjects (the next test); the namespace, Argo CD, the Secret and the root never force.
+  [ "$(calls | grep ' apply ' | grep -c -- '--force-conflicts')" = 1 ]
+}
+
+@test "up forces conflicts on the AppProjects apply only, to take default over from argocd-server" {
+  run "$GITOPS" up
+  [ "$status" -eq 0 ]
+  [ "$(grep -c -e '^--- kubectl .* apply .*--force-conflicts' "$BATS_TEST_TMPDIR/stdin")" = 1 ]
+  grep -A2 -e '^--- kubectl .* apply .*--force-conflicts' "$BATS_TEST_TMPDIR/stdin" | grep -q 'AppProject-stub'
 }
 
 @test "up stops before any kubectl apply when the chart differs from the lock" {

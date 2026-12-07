@@ -470,3 +470,30 @@ committed. The root Application sets it; a plain render does not.
 
 **Fix.** Render with a placeholder: `helm template apps gitops/apps --set repoURL=https://example.invalid/repo.git`
 (this is what `make gitops-lint` does).
+
+## `make gitops-up` fails: `Apply failed with 3 conflicts: conflicts with "argocd-server"`
+
+**Symptom.** After `appproject.argoproj.io/platform serverside-applied`:
+
+```
+error: Apply failed with 3 conflicts: conflicts with "argocd-server" using argoproj.io/v1alpha1:
+- .spec.clusterResourceWhitelist
+- .spec.destinations
+- .spec.sourceRepos
+```
+
+**Evidence.**
+
+```
+kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" get appproject default -n argocd --show-managed-fields -o yaml
+```
+
+*Expected when it fails:* in `managedFields`, one entry with `manager: argocd-server`, `operation: Update`, owning the spec
+fields. No `orrery-gitops` entry.
+
+**Cause.** argocd-server creates the `default` project when it starts (everything allowed: `*`) and owns its spec. The
+restricted `default` in `gitops/apps/templates/projects.yaml` is a server-side apply from another manager, which
+conflicts.
+
+**Fix.** Already in the script: the AppProjects apply (and only that one) uses `--force-conflicts`, so `orrery-gitops` takes
+`default` over. Run `make gitops-up` again; it is safe to repeat.
