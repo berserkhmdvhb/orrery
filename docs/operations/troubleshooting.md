@@ -43,7 +43,7 @@ ping -c1 -W1 10.231.0.11
 scripts/virt.sh domiflist orrery-cp1
 sg libvirt -c "virsh -c qemu:///system domifstat orrery-cp1 vnetN"
 sg libvirt -c "virsh -c qemu:///system domblkstat orrery-cp1 vda"
-sg libvirt -c "virsh -c qemu:///system screenshot orrery-cp1 cp1.png"
+sg libvirt -c "virsh -c qemu:///system screenshot orrery-cp1 ${HOME}/.local/state/orrery/cp1.png"
 ```
 
 Replace `vnetN` with the interface name `domiflist` shows. `domifstat`, `domblkstat` and `screenshot` use direct
@@ -172,7 +172,7 @@ Check it after about 75 s:
 cd ~/Documents/projects/k8s/repo/orrery
 scripts/virt.sh domstate orrery-probe-gfx
 scripts/virt.sh net-dhcp-leases orrery-net
-sg libvirt -c "virsh -c qemu:///system screenshot orrery-probe-gfx probe.png"
+sg libvirt -c "virsh -c qemu:///system screenshot orrery-probe-gfx ${HOME}/.local/state/orrery/probe.png"
 ```
 
 *Expected:* `running`, a lease for MAC `52:54:00:0e:00:99` (in the DHCP range, `.100` to `.199`), and a PNG
@@ -188,7 +188,7 @@ Clean up, always:
 cd ~/Documents/projects/k8s/repo/orrery
 scripts/virt.sh destroy orrery-probe-gfx
 scripts/virt.sh vol-delete --pool=orrery-pool orrery-probe-disk
-rm -f "${HOME}/.local/state/orrery/probe.xml" probe.png
+rm -f "${HOME}/.local/state/orrery/probe.xml" "${HOME}/.local/state/orrery/probe.png"
 scripts/virt.sh list --all | grep probe
 scripts/virt.sh vol-list --pool=orrery-pool | grep probe
 ```
@@ -198,7 +198,7 @@ scripts/virt.sh vol-list --pool=orrery-pool | grep probe
 ## Reading Talos without a network
 
 A node with no IP can still be read: use the console (`virt-viewer --connect qemu:///system orrery-cp1`) or a
-screenshot (see [operate](operate.md)). Once a node has an IP but no config, `talosctl` needs `--insecure`,
+screenshot (see [operate](operate.md); before re-login, wrap virt-viewer in `sg libvirt -c "..."`). Once a node has an IP but no config, `talosctl` needs `--insecure`,
 `-n` and `-e`, and a null talosconfig:
 
 ```

@@ -53,6 +53,8 @@ scripts/virt.sh net-dhcp-leases orrery-net
 
 ```
 virt-viewer --connect qemu:///system orrery-cp1
+
+Until you log in again after joining the libvirt group, run it as `sg libvirt -c "virt-viewer --connect qemu:///system orrery-cp1"`.
 ```
 
 *Expected:* a window with the Talos dashboard. The console listens on 127.0.0.1 only. Keys:
@@ -69,13 +71,13 @@ virt-viewer --connect qemu:///system orrery-cp1
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-sg libvirt -c "virsh -c qemu:///system screenshot orrery-cp1 cp1.png"
+sg libvirt -c "virsh -c qemu:///system screenshot orrery-cp1 ${HOME}/.local/state/orrery/cp1.png"
 sg libvirt -c "virsh -c qemu:///system send-key orrery-cp1 KEY_F2"
-sg libvirt -c "virsh -c qemu:///system screenshot orrery-cp1 cp1-f2.png"
+sg libvirt -c "virsh -c qemu:///system screenshot orrery-cp1 ${HOME}/.local/state/orrery/cp1-f2.png"
 ```
 
-*Expected:* `Screenshot saved to cp1.png, with type of image/png`. The file is a PNG whatever the name. Switch
-tabs with `KEY_F1` to `KEY_F4`. Delete the files when done; do not commit them.
+*Expected:* `Screenshot saved to ...cp1.png, with type of image/png`. The file is a PNG whatever the name. Screenshots go to `~/.local/state/orrery`, outside the repository; open one with `xdg-open "${HOME}/.local/state/orrery/cp1.png"`. Switch
+tabs with `KEY_F1` to `KEY_F4`. Delete them when done.
 
 ## Recreate one node's disk
 
