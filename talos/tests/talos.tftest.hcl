@@ -152,3 +152,18 @@ run "controlplane_metrics_bind" {
     error_message = "only the control plane binds metrics"
   }
 }
+
+run "nodes_send_logs_to_the_local_agent" {
+  command = plan
+
+  assert {
+    condition = alltrue([for p in [
+      join("\n", data.talos_machine_configuration.controlplane.config_patches),
+      join("\n", data.talos_machine_configuration.worker.config_patches),
+      ] : (
+      strcontains(p, "logging:\n    destinations:\n      - endpoint: tcp://127.0.0.1:54170/\n        format: json_lines") &&
+      strcontains(p, "kind: KmsgLogConfig\nname: local-agent\nurl: tcp://127.0.0.1:54171/")
+    )])
+    error_message = "both roles must send service logs (json_lines) and kernel logs (KmsgLogConfig) to the agent on 127.0.0.1 of the same node"
+  }
+}
