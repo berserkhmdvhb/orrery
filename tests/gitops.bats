@@ -261,3 +261,10 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
   [[ "$(calls)" != *"patch settings.longhorn.io"* ]]
   calls | grep 'delete application root'
 }
+
+@test "down stops when it cannot read the longhorn setting" {
+  STUB_LONGHORN_GET_FAILS=1 run "$GITOPS" down
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cannot read"* ]]
+  [[ "$(calls)" != *"delete application root"* ]]
+}

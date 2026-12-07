@@ -6,18 +6,6 @@ provisioning:
   diskSelector:
     match: disk.dev_path == "${install_disk}"
 ---
-# Kubelet bind-mounts the Longhorn volume with rshared, so mounts the CSI driver makes in it reach the Pods.
-machine:
-  kubelet:
-    extraMounts:
-      - destination: /var/mnt/longhorn
-        type: bind
-        source: /var/mnt/longhorn
-        options:
-          - bind
-          - rshared
-          - rw
----
 # Longhorn's disk: the second virtio disk (machines/main.tf makes it vdb). `!system_disk` keeps the install disk
 # out of reach even if the names ever change.
 apiVersion: v1alpha1

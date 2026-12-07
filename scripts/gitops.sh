@@ -158,8 +158,15 @@ cmd_up() {
 cmd_down() {
   need_kubeconfig
   fetch_chart
-  # Longhorn's uninstall Job fails unless this setting is true; skipped when Longhorn was never installed.
-  if k -n longhorn-system get settings.longhorn.io deleting-confirmation-flag >/dev/null 2>&1; then
+  # Longhorn's uninstall Job fails unless this setting is true. Empty output means Longhorn was never installed: skip.
+  # A failed read (API or network) stops here, before anything is deleted.
+  local crd="" flag=""
+  crd="$(k get crd settings.longhorn.io --ignore-not-found -o name)" || die "cannot read the Longhorn CRD; not deleting anything"
+  if [[ -n "$crd" ]]; then
+    flag="$(k -n longhorn-system get settings.longhorn.io deleting-confirmation-flag --ignore-not-found -o name)" \
+      || die "cannot read the Longhorn setting deleting-confirmation-flag; not deleting anything"
+  fi
+  if [[ -n "$flag" ]]; then
     k -n longhorn-system patch settings.longhorn.io deleting-confirmation-flag --type=merge -p '{"value":"true"}'
   else
     echo "gitops: longhorn is not installed (no deleting-confirmation-flag setting); skipping the flag"

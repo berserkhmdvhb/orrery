@@ -5,7 +5,9 @@ case " $* " in
   *" -f - "*) { echo "--- kubectl $*"; cat; } >> "$BATS_TEST_TMPDIR/stdin" ;;
 esac
 case "$*" in
-  *"get settings.longhorn.io"*) [ -z "${STUB_NO_LONGHORN:-}" ] || exit 1 ;;
+  *"get crd settings.longhorn.io"*|*"get settings.longhorn.io"*)
+    [ -z "${STUB_LONGHORN_GET_FAILS:-}" ] || { echo "stub: the server is unreachable" >&2; exit 1; }
+    [ -n "${STUB_NO_LONGHORN:-}" ] || echo customresourcedefinition/settings.longhorn.io ;;
   *"delete application root"*) : > "$BATS_TEST_TMPDIR/root-deleted" ;;
   *"get applications"*)
     if [ -f "$BATS_TEST_TMPDIR/root-deleted" ]; then

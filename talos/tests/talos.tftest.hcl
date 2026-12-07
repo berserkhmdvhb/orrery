@@ -60,7 +60,7 @@ run "install_is_a_document" {
   command = plan
 
   assert {
-    condition     = strcontains(data.talos_machine_configuration.controlplane.config_patches[0], "kind: UnattendedInstallConfig") && !strcontains(data.talos_machine_configuration.controlplane.config_patches[0], "machine:\n  install:")
+    condition     = strcontains(data.talos_machine_configuration.controlplane.config_patches[0], "kind: UnattendedInstallConfig") && !strcontains(data.talos_machine_configuration.controlplane.config_patches[0], "machine:")
     error_message = "Talos 1.14 installs through an UnattendedInstallConfig document; machine.install is rejected next to it"
   }
 }
@@ -130,18 +130,5 @@ run "longhorn_user_volume" {
       ] : strcontains(p, "kind: UserVolumeConfig\nname: longhorn") && strcontains(p, "disk.dev_path == \"/dev/vdb\" && !system_disk")
     ])
     error_message = "both roles need a UserVolumeConfig named longhorn that selects /dev/vdb and never the system disk"
-  }
-}
-
-run "longhorn_kubelet_mount" {
-  command = plan
-
-  assert {
-    condition = alltrue([for p in [
-      join("\n", data.talos_machine_configuration.controlplane.config_patches),
-      join("\n", data.talos_machine_configuration.worker.config_patches),
-      ] : strcontains(p, "extraMounts:") && strcontains(p, "destination: /var/mnt/longhorn") && strcontains(p, "source: /var/mnt/longhorn") && strcontains(p, "- rshared")
-    ])
-    error_message = "both roles need a kubelet extraMount of /var/mnt/longhorn with rshared propagation"
   }
 }

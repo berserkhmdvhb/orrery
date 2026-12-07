@@ -470,8 +470,6 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system get nod
 **Likely causes.** The user volume is not `ready` or not mounted (see
 [the `longhorn` user volume is not `ready`](#the-longhorn-user-volume-is-not-ready)); the disk is over its
 storage-minimal-available percentage; the data path in `gitops/values/longhorn.yaml` differs from the mount.
-`Ready=False` with a reason about mount propagation means the kubelet extraMount for `/var/mnt/longhorn` is missing from
-the machine config.
 
 **Fix.** Repair the volume first, then wait a minute: Longhorn re-checks the disk by itself. For a full disk, delete
 unused volumes and PVCs.

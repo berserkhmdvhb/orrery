@@ -282,9 +282,7 @@ Each node has a second disk, `vdb`: a plain thin qcow2 volume `orrery-<node>-dat
 Both role patches in `talos/patches/` carry a `UserVolumeConfig` named `longhorn` (xfs). Its selector is
 `disk.dev_path == "/dev/vdb" && !system_disk`: only the second disk, and never the one Talos is installed on.
 Talos partitions and formats it on the first boot and mounts it at `/var/mnt/longhorn`. The control plane's disk
-stays unused while it is tainted. Longhorn uses the workers' disks (section 8). The machine config also bind-mounts
-`/var/mnt/longhorn` into the kubelet with `rshared` propagation (`machine.kubelet.extraMounts` in
-`talos/patches/common.yaml`), so the CSI mounts reach the Pods.
+stays unused while it is tainted. Longhorn uses the workers' disks (section 8).
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery

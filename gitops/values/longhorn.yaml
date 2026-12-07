@@ -1,7 +1,7 @@
 defaultSettings:
   # The Talos user volume `longhorn` is mounted here (talos/patches/common.yaml).
   defaultDataPath: /var/mnt/longhorn
-  # Two replicas: only the two workers take workloads until exercise 2 adds a third schedulable node.
+  # Two replicas: the two workers are the only schedulable nodes (the control plane is tainted).
   defaultReplicaCount: 2
 persistence:
   # The one default StorageClass, so a PVC without a class lands on Longhorn.
@@ -9,5 +9,5 @@ persistence:
   # The same two replicas for volumes made by that class.
   defaultClassReplicaCount: 2
 preUpgradeChecker:
-  # Longhorn's Argo CD install guide: the pre-upgrade hook Job does not work under Argo CD.
+  # Longhorn's Argo CD install guide sets this to false.
   jobEnabled: false
