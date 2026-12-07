@@ -1,0 +1,17 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "minimumReleaseAge": "7 days",
+  "customManagers": [
+    {
+      "description": "tools/pins.tsv rows on GitHub releases (name, version, platform, url, sha256). Renovate bumps the version; the sha256 must be updated by hand in the same PR.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^tools/pins\\.tsv$/"],
+      "matchStrings": [
+        "(?<depName>\\S+)\\t(?<currentValue>\\d[^\\t]*|v\\d[^\\t]*)\\t\\S+\\thttps://github\\.com/(?<packageName>[^/]+/[^/]+)/(?:releases/download|archive/refs/tags)/"
+      ],
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v?(?<version>.+)$"
+    }
+  ]
+}

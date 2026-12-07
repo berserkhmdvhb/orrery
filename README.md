@@ -1,0 +1,41 @@
+# orrery
+
+A learning lab: a three-node Talos Linux cluster on libvirt, built with OpenTofu. It is a private
+repository, never part of any platform release, CI run or deploy.
+
+The repository holds two builds that mirror each other, so a learner can compare them step for step:
+a by-hand runbook with `talosctl`, and a from-code build with two OpenTofu roots (`machines/` for
+libvirt, `talos/` for the cluster). Both read one node map and the pins in `image/`.
+
+## Safety rules
+
+- libvirt is always `qemu:///system`. Every object orrery makes is named `orrery-...`; nothing else on
+  the host is touched, including the distribution's `default` network.
+- The cluster has its own NAT network (`orrery-net`, `10.231.0.0/24`), never bridged to a host interface.
+- State, `talosconfig` and `kubeconfig` live outside the repository, in `~/.local/state/orrery/`
+  (mode 700). State and plans are encrypted, and the passphrase never enters the repository.
+- Always pass `--kubeconfig` and `--talosconfig`. Never use `~/.kube/config` or `~/.talos/config`.
+- No sudo, ever.
+- `make up` and `make start` refuse when free memory is below 22 GiB (`ORRERY_MIN_FREE_GIB`).
+
+## One-time setup (owner)
+
+libvirt must be installed and your user in the `libvirt` group. Then create the state passphrase once:
+
+```
+mkdir -p -m 700 ~/.config/orrery
+(umask 077; openssl rand -base64 32 > ~/.config/orrery/state-passphrase)
+```
+
+Keep a copy somewhere safe: without it the encrypted state cannot be read.
+
+## Targets
+
+| Target | What it does |
+|---|---|
+| `make tools` | Installs the pinned tools into `.tools/bin`, verifying every sha256 |
+| `make check` | Runs every gate: gitleaks, actionlint, zizmor, shellcheck, bats, version pins, OpenTofu fmt, validate and test |
+| `make secrets`, `actions`, `scripts`, `tofu` | The individual gates |
+
+CI runs the same through `make tools check`. Pins are in `tools/pins.tsv`; `image/talos-version` and
+`image/kubernetes-version` are checked against the `talosctl` and `kubectl` pins.
