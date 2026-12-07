@@ -29,6 +29,7 @@ cd ~/Documents/projects/k8s/repo/orrery
 | Build, storage | [build.md, section 7](build.md#7-the-data-disk-one-per-node-for-longhorn), [The data disk](../../records/data-disk.md) | a second disk per node for Longhorn; checks in [operate.md](operate.md#the-data-volume) |
 | Build, GitOps | [build.md, section 8](build.md#8-argo-cd-installed-once-then-self-managed), [setup.md, section 5](setup.md#5-the-argo-cd-deploy-key) | Argo CD from this repository, the deploy key; UI in [operate.md](operate.md#argo-cd-the-ui-and-the-applications) |
 | Operate, storage | [operate.md](operate.md#longhorn-the-ui-and-volume-health), [troubleshooting.md](troubleshooting.md#a-longhorn-volume-is-degraded) | Longhorn UI by port-forward, volume health, degraded volumes and unschedulable disks |
+| Build, storage | [Longhorn, install and uninstall](../../records/addons-longhorn.md) | Longhorn through Argo CD, its teardown and the bug found there |
 | Teardown | [teardown.md](teardown.md) | remove everything orrery made |
 | Build, from code | [build.md, section 5](build.md#5-from-code-the-talos-cluster), [Part B](../../records/01-build-by-hand-then-from-code.md#part-b-the-from-code-build) | configure the Talos cluster with the `talos/` root (`make up`), and compare it with Part A |
 

@@ -474,6 +474,71 @@ storage-minimal-available percentage; the data path in `gitops/values/longhorn.y
 **Fix.** Repair the volume first, then wait a minute: Longhorn re-checks the disk by itself. For a full disk, delete
 unused volumes and PVCs.
 
+## `longhorn-system` stuck Terminating after `gitops-down`
+
+**Symptom.** `make gitops-down` stops at `kubectl delete namespace longhorn-system` and, after `GITOPS_TIMEOUT`, prints
+the diagnostics and `namespace longhorn-system did not finish deleting`.
+
+**Check.**
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get namespace longhorn-system -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.message}{"\n"}{end}'
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get validatingwebhookconfigurations,mutatingwebhookconfigurations -o name | grep longhorn
+```
+
+*Recognise it by:* `NamespaceDeletionContentFailure=True` with `failed calling webhook "validator.longhorn.io"`
+`... service "longhorn-admission-webhook" not found`, and the two Longhorn webhook configurations still present.
+Longhorn's manager and webhook Service are gone but the webhook (failure policy `Fail`) still blocks deletes of
+Longhorn's objects, which hold the finalizer `longhorn.io`.
+
+**Cause.** The uninstall Job did not run: the `longhorn` Application lacked `pre-delete-finalizer.argocd.argoproj.io`
+when root was deleted (see [the record](../../records/addons-longhorn.md)). `gitops-down` now refuses in that case,
+so this means the check was bypassed.
+
+**Fix.** In the lab: `make down`; the cluster is thrown away. Anywhere else: run the chart's uninstall Job by hand
+before anything else (set the setting `deleting-confirmation-flag` to `true`, render the chart's `longhorn-uninstall`
+Job with `helm template`, apply it, and wait for `Uninstallation completed` in its log), which removes the webhooks
+and objects. **Never remove finalizers first**: that skips Longhorn's own cleanup and can leave replicas' data behind.
+
+## Root is `OutOfSync` right after an app gains a pre-delete finalizer
+
+**Symptom.** In the Argo CD controller log, `root` goes `Synced` to `OutOfSync` (reason `ResourceUpdated`) a moment after
+the controller adds `pre-delete-finalizer.argocd.argoproj.io` to a child Application, and then the finalizers
+disappear again. `gitops-down` says `Longhorn's uninstall hook is not armed`.
+
+**Check.**
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd get applications -o custom-columns=NAME:.metadata.name,FIN:.metadata.finalizers
+```
+
+**Cause.** The controller adds the finalizers to the child; root re-applies the child's manifest and strips every
+finalizer the manifest does not list.
+
+**Fix.** The child's template lists all three finalizers (`resources-finalizer.argocd.argoproj.io`,
+`pre-delete-finalizer.argocd.argoproj.io`, `pre-delete-finalizer.argocd.argoproj.io/cleanup`), as
+`gitops/apps/templates/longhorn.yaml` does. Any add-on with a Helm `pre-delete` hook needs the same. After fixing the
+file, push and wait for root to sync (`make gitops-status`).
+
+## `make up` returns before the API answers
+
+**Symptom.** Straight after `make up`, `make gitops-up` or `kubectl` says `connection refused` on `10.231.0.11:6443`.
+
+**Check.**
+
+```
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get --raw /readyz
+```
+
+**Cause.** `make up` finishes when the Talos configuration is applied; the control plane needs some seconds more
+(about 90 s measured until three nodes were Ready).
+
+**Fix.** Wait and repeat the check. `make gitops-up` now polls `/readyz` for `GITOPS_TIMEOUT` seconds and fails with
+`the API server did not answer /readyz` only after that; it was verified: `gitops-up` right after a 21 s `make up`
+succeeded.
+
 ## `kubectl apply` of a Pod fails: `serviceaccount "default" not found`
 
 **Symptom.** A Pod created right after its namespace is rejected with `error looking up service account

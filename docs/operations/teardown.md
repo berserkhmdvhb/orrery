@@ -18,10 +18,10 @@ make gitops-down
 First, if Longhorn is installed, it sets Longhorn's `deleting-confirmation-flag` setting to `true`: Longhorn's uninstall
 Job refuses to run unless it is, and the volumes' data is gone after it. When the setting does not exist (Longhorn was
 never installed) it prints `longhorn is not installed` and goes on; any other failure stops it. Delete your own PVCs
-and test Pods before this step. Then it deletes the root Application with cascade, waits until the child Applications are gone (the `argocd`
+and test Pods before this step. Before it changes anything it checks that the `longhorn` Application carries Argo CD's pre-delete finalizers (otherwise Longhorn's uninstall hook would be skipped): if not, it stops and says so. Then it deletes the root Application with cascade (Argo CD runs Longhorn's uninstall Job first, about 70 s), waits until the child Applications are gone (the `argocd`
 Application has no finalizer, so Argo CD does not delete itself), deletes that Application and then the AppProjects
 (they outlive the root: it is in `platform`), removes Argo CD
-(`helm template | kubectl delete`) and the namespaces `argocd` and `longhorn-system`. *Expected:* it ends with `namespace "longhorn-system" deleted` and
+(`helm template | kubectl delete`) and the namespaces `argocd` and `longhorn-system` (each delete is bounded by `GITOPS_TIMEOUT`; on a timeout it prints the namespace conditions and the objects holding finalizers, and stops), then the `*.longhorn.io` CRDs, which the chart keeps and nothing else removes. *Expected (about 2 minutes):* it prints `namespace "longhorn-system" deleted`, then one line per deleted `*.longhorn.io` CRD, and
 `kubectl get ns` has neither `argocd` nor `longhorn-system`. If it names Applications that stay, see
 [troubleshooting](troubleshooting.md#make-gitops-up-times-out-or-gitops-down-leaves-applications).
 
