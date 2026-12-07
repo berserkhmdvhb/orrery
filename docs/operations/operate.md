@@ -122,6 +122,8 @@ for ip in 10.231.0.11 10.231.0.21 10.231.0.22; do
   .tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n "$ip" get volumestatus u-longhorn
 done
 scripts/virt.sh vol-list --pool=orrery-pool | grep -e '-data'
+.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n 10.231.0.21 get mountstatus u-longhorn
+.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n 10.231.0.21 list -l /var/mnt/longhorn
 ```
 
 *Expected:* three lines with `PHASE` `ready` and the three `orrery-<node>-data` volumes. `make stop` and
@@ -159,7 +161,7 @@ secrets: delete them when done. The tool needs PyYAML (`python3-yaml`).
 make status
 ```
 
-*Expected:* the `orrery-` lines of `list --all`, or `no orrery- domains`.
+*Expected:* the `orrery-` lines of `list --all`, or `no orrery- domains`; then `no orrery- leftovers`, or one `leftover network|pool|volume:` line per object that is still in libvirt.
 
 More detail:
 

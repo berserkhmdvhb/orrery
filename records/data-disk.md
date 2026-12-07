@@ -41,6 +41,23 @@ file back from a new Pod. Then `make down` and check `scripts/virt.sh vol-list -
 - A second plan of both roots said `No changes`.
 - `make down`: 6 destroyed (talos), 13 destroyed (machines). No `-data` volume, the pool gone, `default` untouched.
 
+### The host's view (a Pod's view is not proof)
+
+A file that survives a restart does not prove it is on `vdb`: `/var/mnt/longhorn` is also a plain directory on the
+system partition. So a second run wrote the probe from a hostPath Pod and then asked Talos itself:
+
+```
+talosctl -n 10.231.0.21 list -l /var/mnt/longhorn
+talosctl -n 10.231.0.21 get mountstatus u-longhorn
+talosctl -n 10.231.0.21 usage /var/mnt/longhorn   # the host's mount table, one line per filesystem
+```
+
+- `list`: `orrery-probe.txt`, 15 bytes, is on the host at `/var/mnt/longhorn`.
+- `get mountstatus`: `SOURCE /dev/vdb1`, `TARGET /var/mnt/longhorn`, `xfs`.
+- `usage`: `/dev/vdb1  42.88 GB  mounted on /var/mnt/longhorn`.
+- Inside the Pod, `/proc/self/mountinfo` shows `/host ... xfs /dev/vdb1`, so the kubelet's bind carries the
+  user-volume mount. No kubelet extra mount is needed for a hostPath Pod. (Longhorn's own Pods are Task 5's check.)
+
 ## Time taken
 
 `make up` to three `Ready` nodes about 90 s; `make stop` 63 s; `make start` to three `Ready` nodes 60 s;

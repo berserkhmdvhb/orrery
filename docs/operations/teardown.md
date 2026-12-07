@@ -79,14 +79,14 @@ cd ~/Documents/projects/k8s/repo/orrery
 scripts/virt.sh list --all | grep orrery-
 scripts/virt.sh net-list --all | grep orrery-
 scripts/virt.sh pool-list --all | grep orrery-
-scripts/virt.sh vol-list --pool=orrery-pool 2>&1 | grep -e '-data' -e 'orrery-pool'
+scripts/status.sh --check
 ip -o link show orrery-br0
 scripts/virt.sh net-list --all
 scripts/tofu.sh talos state list | wc -l
 ls -l ~/.local/state/orrery
 ```
 
-*Expected:* the three greps print nothing; the `vol-list` line prints only the two `error: ... orrery-pool` lines (`failed to get pool`, `Storage pool not found`: the pool is gone, so no `orrery-*-data` volume is left; if the pool still exists it lists the volumes, and any `-data` line is a leftover to delete with `scripts/virt.sh vol-delete --pool=orrery-pool <name>`); `ip` fails with `Device "orrery-br0" does not exist.`; `default` is as before (normally `active`, autostart `yes`); `state list` prints `0`; and the
+*Expected:* the three greps print nothing; `scripts/status.sh --check` (the same script as `make status`) prints `no orrery- domains` and `no orrery- leftovers` and exits 0. It lists any leftover `orrery-` domain, network, pool or volume (the `-data` volumes included: it asks `orrery-pool` directly, and a missing pool is the clean case) and exits 1; delete a leftover volume with `scripts/virt.sh vol-delete --pool=orrery-pool <name>`; `ip` fails with `Device "orrery-br0" does not exist.`; `default` is as before (normally `active`, autostart `yes`); `state list` prints `0`; and the
 directory has no `talosconfig`, `kubeconfig` or `*.tfplan`.
 
 ## Clean up

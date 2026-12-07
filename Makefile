@@ -34,7 +34,7 @@ help:
 	  down "cluster-down, then machines-down" \
 	  stop "Shut the node VMs down (forced power-off after a timeout)" \
 	  start "Start the node VMs that are not running (preflight first)" \
-	  status "List the orrery- domains"
+	  status "List the orrery- domains and any leftover networks, pools and volumes"
 
 tools:
 	@scripts/tools.sh install
@@ -116,4 +116,4 @@ start:
 	@scripts/start.sh
 
 status:
-	@scripts/virt.sh list --all | grep orrery- || echo 'no orrery- domains'
+	@scripts/status.sh
