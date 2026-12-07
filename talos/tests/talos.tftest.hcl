@@ -64,3 +64,49 @@ run "install_is_a_document" {
     error_message = "Talos 1.14 installs through an UnattendedInstallConfig document; machine.install is rejected next to it"
   }
 }
+
+run "cni_none_and_kube_proxy_disabled" {
+  command = plan
+
+  assert {
+    condition = (
+      strcontains(data.talos_machine_configuration.controlplane.config_patches[1], "kind: KubeFlannelCNIConfig\n$patch: delete") &&
+      strcontains(data.talos_machine_configuration.controlplane.config_patches[1], "kind: KubeProxyConfig\nenabled: false")
+    )
+    error_message = "the control plane must delete the Flannel document and disable kube-proxy, as v1.14 documents"
+  }
+  assert {
+    condition     = alltrue([for p in concat(slice(data.talos_machine_configuration.controlplane.config_patches, 0, 2), data.talos_machine_configuration.worker.config_patches) : !strcontains(p, "cluster:")])
+    error_message = "the old cluster.network.cni and cluster.proxy fields are rejected next to the v1.14 documents"
+  }
+  assert {
+    condition     = !strcontains(join("\n", data.talos_machine_configuration.worker.config_patches), "KubeProxyConfig")
+    error_message = "KubeProxyConfig is control plane only: validate rejects it on a worker"
+  }
+}
+
+run "cilium_inline_only_on_controlplane" {
+  command = plan
+
+  assert {
+    condition     = length([for p in data.talos_machine_configuration.controlplane.config_patches : p if strcontains(p, "KubeInlineManifestConfig") && strcontains(p, "name\": \"cilium\"")]) == 1
+    error_message = "the control plane config must carry exactly one inline manifest named cilium"
+  }
+  assert {
+    condition     = length([for p in data.talos_machine_configuration.worker.config_patches : p if strcontains(p, "KubeInlineManifestConfig")]) == 0
+    error_message = "the worker config must have no inline manifests"
+  }
+}
+
+run "cilium_inline_off" {
+  command = plan
+
+  variables {
+    cilium_inline = false
+  }
+
+  assert {
+    condition     = length([for p in data.talos_machine_configuration.controlplane.config_patches : p if strcontains(p, "InlineManifest")]) == 0
+    error_message = "with cilium_inline = false there must be no inline manifests"
+  }
+}

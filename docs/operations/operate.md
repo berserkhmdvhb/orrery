@@ -61,6 +61,56 @@ the services of `orrery-w2` through the endpoint `orrery-cp1`; `get nodes` shows
 has endpoint `10.231.0.11` and node `10.231.0.11` set, so `-n` and `-e` are only needed for other nodes. Never `cat`
 either file: they are credentials. After `make stop` and `make start`, give the nodes about a minute before `health`.
 
+## Cilium: status, Hubble, flows
+
+Needs a built cluster (the network comes with `make up`). The `cilium` CLI is in `.tools/bin`.
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+export KUBECONFIG="${HOME}/.local/state/orrery/kubeconfig"
+.tools/bin/cilium status --namespace kube-system --wait
+.tools/bin/kubectl -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg status --verbose | grep -E 'KubeProxyReplacement:|Routing|Device Mode|Masquerading|BandwidthManager|Clock|Encryption'
+```
+
+*Expected:* `Cilium`, `Operator`, `Envoy DaemonSet` and `Hubble Relay` `OK`; `KubeProxyReplacement: True`,
+`Routing: Network: Native   Host: BPF`, `Device Mode: netkit`, `Masquerading: BPF`, `BandwidthManager: EDT with BPF [BBR]`,
+`Clock Source for BPF: jiffies`, `Encryption: Wireguard`. Full `cilium status` takes about 90 s after the nodes
+are `Ready` while Hubble starts. `export KUBECONFIG` lasts only for that shell; the file is never `~/.kube/config`.
+
+Watch the flows of one Pod (the agent image carries the `hubble` CLI, so nothing to install):
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+export KUBECONFIG="${HOME}/.local/state/orrery/kubeconfig"
+.tools/bin/kubectl -n kube-system exec ds/cilium -c cilium-agent -- hubble observe --last 20
+.tools/bin/kubectl -n kube-system exec ds/cilium -c cilium-agent -- hubble observe --from-pod default/client --to-pod default/web --last 6
+```
+
+*Expected:* lines such as `default/client:40836 (ID:15357) -> default/web:8080 (ID:21100) to-network FORWARDED (TCP Flags: ACK, PSH)`.
+`to-network` means the packet left the node (through WireGuard); `ds/cilium` is the agent of one node, so it
+shows that node's view.
+
+The Hubble UI, on 127.0.0.1 only. The command keeps running; stop it with Ctrl-C:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+.tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n kube-system port-forward svc/hubble-ui 12000:80
+```
+
+*Expected:* `Forwarding from 127.0.0.1:12000 -> 8081`; open `http://127.0.0.1:12000` and pick a namespace.
+
+The full connectivity test deploys test Pods in `cilium-test-*` namespaces and takes about 15 minutes. Talos enforces
+the `baseline` Pod Security level, so the label is needed (see [troubleshooting](troubleshooting.md#cilium-connectivity-test-hangs-at-waiting-for-deployment-cilium-test-1client-to-become-ready)):
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+export KUBECONFIG="${HOME}/.local/state/orrery/kubeconfig"
+.tools/bin/cilium connectivity test --namespace kube-system --namespace-labels pod-security.kubernetes.io/enforce=privileged
+```
+
+*Expected:* see [the record](../../records/addons-cilium.md#the-connectivity-test) for the tests that are
+skipped on this cluster, and why.
+
 ## Compare two clusters' configs
 
 Save each node's effective machine config from each cluster to files (mode 700 directory, never printed), then
