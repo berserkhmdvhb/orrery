@@ -1,0 +1,1 @@
+{"node": "10.0.0.1", "metadata": {"id": "v1alpha1", "created": "2000-01-01"}, "spec": {"v1alpha1": {"machine": {"type": "worker", "token": "fake-token-aaaa", "network": {"localAPIServerPort": 7445}}}}}

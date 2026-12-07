@@ -60,3 +60,24 @@ cmp_() { run python3 -I "$ROOT/scripts/compare-configs.py" "$@"; }
   cmp_ "$A" "$B"
   [ "$status" -eq 2 ]
 }
+
+# python3 -I ignores PYTHONPATH, so block the import through sys.modules: `import yaml` then raises ImportError.
+cmp_noyaml() {
+  run python3 -I -c 'import runpy, sys; sys.modules["yaml"] = None; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name="__main__")' \
+    "$ROOT/scripts/compare-configs.py" "$@"
+}
+
+@test "JSON input works when PyYAML cannot be imported" {
+  mkdir -p "$BATS_TEST_TMPDIR/ja" "$BATS_TEST_TMPDIR/jb"
+  cp "$BATS_TEST_DIRNAME/fixtures/compare/base.json" "$BATS_TEST_TMPDIR/ja/n1.json"
+  sed 's/fake-token-aaaa/fake-token-bbbb/' "$BATS_TEST_DIRNAME/fixtures/compare/base.json" > "$BATS_TEST_TMPDIR/jb/n1.json"
+  cmp_noyaml "$BATS_TEST_TMPDIR/ja" "$BATS_TEST_TMPDIR/jb"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"/machine/token redacted value differs"* ]]
+}
+
+@test "YAML input without PyYAML exits 2 and says so" {
+  cmp_noyaml "$A" "$B"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"PyYAML is needed"* ]]
+}

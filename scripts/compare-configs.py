@@ -7,19 +7,13 @@ Output: one line per difference, "<node> <path> <kind>", then a summary line.
 Kinds: value differs, redacted value differs, only in A, only in B.
 A value under a secret-looking key is never printed; two such values are compared by sha256 in memory.
 Exit: 0 no structural difference (redacted differences alone do not count), 1 structural difference, 2 usage or input error.
-Needs PyYAML (python3-yaml).
+Needs PyYAML (python3-yaml) for YAML input and for a `spec` held as a string (what talosctl prints).
 """
 import hashlib
 import json
 import re
 import sys
 from pathlib import Path
-
-try:
-    import yaml
-except ImportError:
-    print("compare-configs: PyYAML is needed (python3-yaml)", file=sys.stderr)
-    sys.exit(2)
 
 NAMES = {"key", "crt", "cert", "token", "secret", "ca", "id", "privatekey", "issuingca", "clusterid",
          "clustersecret", "aescbc", "secretbox", "secretboxencryptionsecret", "bootstraptoken",
@@ -56,6 +50,19 @@ def flatten(o, path, out):
         out[path] = (None, o)
 
 
+def yaml_docs(text):
+    """Parse multi-document YAML; PyYAML is imported here, so JSON input with parsed specs needs none."""
+    try:
+        import yaml
+    except ImportError:
+        print("compare-configs: PyYAML is needed (python3-yaml)", file=sys.stderr)
+        sys.exit(2)
+    try:
+        return [d for d in yaml.safe_load_all(text) if d is not None]
+    except yaml.YAMLError as e:
+        raise ValueError("invalid YAML") from e
+
+
 def load(path):
     text = path.read_text()
     if path.suffix == ".json":
@@ -68,14 +75,14 @@ def load(path):
             d, i = dec.raw_decode(text, i)
             docs.append(d)
     else:
-        docs = [d for d in yaml.safe_load_all(text) if d is not None]
+        docs = yaml_docs(text)
     out = {}
     for res in docs:
         rid = (res.get("metadata") or {}).get("id", "resource")
         res = dict(res)
         if isinstance(res.get("spec"), str):
             kinds, spec = {}, {}
-            for d in yaml.safe_load_all(res["spec"]):
+            for d in yaml_docs(res["spec"]):
                 if not isinstance(d, dict):
                     continue
                 kind = d.get("kind", "v1alpha1")
@@ -118,7 +125,7 @@ def main(argv):
                     kind = "redacted value differs" if a[p][0] else "value differs"
                 counts[kind] += 1
                 print(f"{node} {p} {kind}")
-    except (OSError, ValueError, yaml.YAMLError, AttributeError) as e:
+    except (OSError, ValueError, AttributeError) as e:
         print(f"compare-configs: cannot read the configs: {type(e).__name__}", file=sys.stderr)
         return 2
     structural = counts["value differs"] + counts["only in A"] + counts["only in B"]
