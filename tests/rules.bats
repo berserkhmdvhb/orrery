@@ -31,21 +31,21 @@ EOS
 
 @test "check-rules accepts a valid rule" {
   rule ok.yaml 'up == 0'
-  run "$ROOT/scripts/check-rules.sh" "$D"
+  run "$ROOT/scripts/check-rules.sh" "$D" "$BATS_TEST_TMPDIR/none"
   [ "$status" -eq 0 ]
   [[ "$output" == *"ok.yaml"* ]]
 }
 
 @test "check-rules fails on a rule promtool rejects, naming the file" {
   rule bad.yaml 'up =='
-  run "$ROOT/scripts/check-rules.sh" "$D"
+  run "$ROOT/scripts/check-rules.sh" "$D" "$BATS_TEST_TMPDIR/none"
   [ "$status" -ne 0 ]
   [[ "$output" == *"bad.yaml"* ]]
 }
 
 @test "check-rules ignores files that are not PrometheusRules, and fails on none at all" {
   printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n' > "$D/cm.yaml"
-  run "$ROOT/scripts/check-rules.sh" "$D"
+  run "$ROOT/scripts/check-rules.sh" "$D" "$BATS_TEST_TMPDIR/none"
   [ "$status" -ne 0 ]
   [[ "$output" == *"no PrometheusRule"* ]]
 }
@@ -53,4 +53,36 @@ EOS
 @test "check-rules passes over the repository's own monitors" {
   run "$ROOT/scripts/check-rules.sh" "$ROOT/gitops/monitors"
   [ "$status" -eq 0 ]
+}
+
+@test "check-rules runs the unit tests in tests/rules and fails when one fails" {
+  rule observability-rules.yaml 'up == 0'
+  mkdir "$BATS_TEST_TMPDIR/t"
+  cat > "$BATS_TEST_TMPDIR/t/x.test.yaml" <<'EOS'
+rule_files:
+  - observability-rules.yaml
+evaluation_interval: 1m
+tests:
+  - name: t
+    interval: 1m
+    input_series:
+      - series: 'up{job="a"}'
+        values: "1x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: A
+        exp_alerts: []
+EOS
+  run "$ROOT/scripts/check-rules.sh" "$D" "$BATS_TEST_TMPDIR/t"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"x.test.yaml"* && "$output" == *SUCCESS* ]]
+  sed -i 's/1x30/0x30/' "$BATS_TEST_TMPDIR/t/x.test.yaml"
+  run "$ROOT/scripts/check-rules.sh" "$D" "$BATS_TEST_TMPDIR/t"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"x.test.yaml"* ]]
+}
+
+@test "the repository's alerts have unit tests for LogPipelineSilent and LogExportFailing" {
+  t="$ROOT/tests/rules/observability-rules.test.yaml"
+  [ "$(yq '[.tests[].alert_rule_test[].alertname] | unique | sort | join(",")' "$t")" = "LogExportFailing,LogPipelineSilent" ]
 }
