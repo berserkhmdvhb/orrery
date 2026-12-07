@@ -21,12 +21,12 @@ cd ~/Documents/projects/k8s/repo/orrery
 | Category | Page | Use it to |
 |---|---|---|
 | Setup | [setup.md](setup.md) | prepare the workstation once |
-| Build | [build.md](build.md) | fetch the image and create the network, pool, volumes and three VMs |
+| Build | [build.md](build.md) | fetch the image, create the network, pool, volumes and three VMs, then the Talos cluster |
 | Build, by hand | [Talos by hand](../../records/01-build-by-hand-then-from-code.md) | build the Talos cluster with `talosctl` alone (Part A) |
 | Operate | [operate.md](operate.md) | stop, start, look at, and repair the nodes day to day |
 | Troubleshooting | [troubleshooting.md](troubleshooting.md) | symptom, check, cause, fix |
 | Teardown | [teardown.md](teardown.md) | remove everything orrery made |
-| Talos (next tasks) | not written yet | configure the cluster with the `talos/` root |
+| Build, from code | [build.md, section 5](build.md#5-from-code-the-talos-cluster) | configure the Talos cluster with the `talos/` root (`make up`) |
 
 ## Rules that hold on every page
 

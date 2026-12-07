@@ -79,23 +79,65 @@ ls .tools/bin/tofu
 make tools
 ```
 
-## `make stop` does not stop the nodes
+## `make stop` forces the nodes off, or `virsh shutdown` leaves a node `running`
 
-**Symptom.** Before the fallback existed, `shutdown` left the nodes running.
+**Symptom.** After `virsh shutdown`, a node of a configured cluster stays `running`. The old `make stop` forced all
+three nodes off after 60 s and took 3 min 18 s.
 
-**Check.**
+**Check**, on `orrery-w2` only, with the cluster up and healthy:
 
 ```
-scripts/virt.sh shutdown --mode=agent orrery-w2
+cd ~/Documents/projects/k8s/repo/orrery
+time scripts/virt.sh shutdown orrery-w2
 scripts/virt.sh domstate orrery-w2
+scripts/virt.sh dumpxml orrery-w2 | grep -c "<acpi"
+sg libvirt -c "virsh -c qemu:///system screenshot orrery-w2 ${HOME}/.local/state/orrery/w2.png"
 ```
 
-*Expected:* `error: ... QEMU guest agent is not connected`, and the state stays `running`.
+Then repeat with `scripts/virt.sh shutdown --mode=acpi orrery-w2` and with
+`.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n 10.231.0.22 -e 10.231.0.11 shutdown`.
+Start the node again with `scripts/virt.sh start orrery-w2` (after `scripts/virt.sh destroy orrery-w2` if it hangs),
+and wait for `talosctl health`. Open the screenshot: `xdg-open ~/.local/state/orrery/w2.png`.
 
-**Cause.** Talos in maintenance mode ignores ACPI power buttons and runs no guest agent.
+*Failure signs:* all three methods return in under a second (the agent path in about 10 s), `domstate` stays
+`running` for 5 minutes, `grep -c` prints `0`, and the console shows the whole Talos shutdown (`phase
+stopEverything ... done`, `waiting for sync...`, `sync done`) and then nothing. `--mode=acpi` starts no shutdown
+at all.
 
-**Fix.** Nothing to fix: `make stop` waits `ORRERY_STOP_TIMEOUT` (60 s) and then powers off. To skip the wait:
-`ORRERY_STOP_TIMEOUT=10 make stop`, or `scripts/virt.sh destroy orrery-w2`.
+**Cause.** The domain had no `<acpi/>` feature. Talos does shut down gracefully and fast, but the last step, the
+power-off, needs ACPI in the guest, so the domain never ends. It was not a slow drain and not an ignored request.
+(An earlier note blamed maintenance mode ignoring ACPI; that was measured without ACPI on, so it proved nothing.)
+
+**Fix.** `features = { acpi = true }` in `machines/main.tf` (a test covers it). Apply it as an in-place update; it
+takes effect at the next cold boot, so power the nodes off hard once (`scripts/virt.sh destroy orrery-...`) and
+`make start`. With ACPI on, the same three methods powered `orrery-w2` off within 10 s. Separately, `make stop` now
+stops the workers first: stopped together, the workers cannot drain against the control plane going down, and the
+stop took 62 s instead of 27 to 53 s.
+
+## `Error applying configuration`: `UnattendedInstallConfig config is incompatible with v1alpha1 config`
+
+**Symptom.** `tofu apply` on the talos root fails for every `talos_machine_configuration_apply` with
+`UnattendedInstallConfig config is incompatible with v1alpha1 config (.machine.install)`.
+
+**Check.** Talos v1.14 writes the install image and disk as a separate `UnattendedInstallConfig` document. Compare
+the document kinds that `talosctl gen config` makes (in a scratch directory, with a throwaway `gen secrets`):
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+W=$(mktemp -d)
+.tools/bin/talosctl gen secrets -o "${W}/s.yaml" && .tools/bin/talosctl gen config orrery https://10.231.0.11:6443 --with-secrets "${W}/s.yaml" --install-disk /dev/vda --output-dir "${W}"
+grep '^kind:' "${W}/controlplane.yaml" | head -5
+rm -r "${W:?}"
+```
+
+*Expected:* `UnattendedInstallConfig` is among the kinds, and the file has no `machine.install` key.
+
+**Cause.** `talos/patches/common.yaml` set the old `machine.install` field next to that document.
+
+**Fix.** Patch the document itself (`installer.image`, `provisioning.diskSelector.match`), as `common.yaml` does now. The
+same rule hit `cluster.allowSchedulingOnControlPlanes` (`is already set in v1alpha1 config`): do not patch
+a field a v1.14 document already sets. A node whose apply failed stays in maintenance mode, so fix, plan again and
+apply again; the nodes that did apply are `no-op` in the new plan.
 
 ## `make start` refuses: "MemAvailable is N GiB, need at least 22 GiB"
 

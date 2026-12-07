@@ -9,6 +9,19 @@ cd ~/Documents/projects/k8s/repo/orrery
 ## The quick way
 
 ```
+make down
+```
+
+It runs `make cluster-down` (destroys the talos state and removes `talosconfig` and `kubeconfig` from
+`~/.local/state/orrery`), then `make machines-down`. Each asks you to type `yes`. *Expected:* `Plan: 0 to
+add, 0 to change, 6 to destroy.` then `Destroy complete! Resources: 6 destroyed.` for the talos root, then the
+machines output below. The talos destroy only forgets the cluster in the state: it does not wipe the nodes (the
+VMs go next). Run `make cluster-down` alone to forget the cluster but keep the VMs, and `make machines-down`
+alone for a build that has no talos state.
+
+Machines only:
+
+```
 make machines-down
 ```
 
@@ -41,6 +54,24 @@ TF_VAR_image_path=/nonexistent/destroy-placeholder.qcow2 scripts/tofu.sh machine
 
 *Expected:* `Destroy complete! Resources: 10 destroyed.`
 
+### Both roots, with saved plans
+
+Destroy the talos root first, then the machines:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+scripts/tofu.sh talos plan -destroy -out="${HOME}/.local/state/orrery/talos.tfplan"
+scripts/tofu.sh talos show -json "${HOME}/.local/state/orrery/talos.tfplan" | tail -1 | python3 -I -c '
+import json, sys
+for rc in json.load(sys.stdin)["resource_changes"]:
+    print(",".join(rc["change"]["actions"]), rc["address"])
+'
+scripts/tofu.sh talos apply "${HOME}/.local/state/orrery/talos.tfplan"
+rm -f "${HOME}/.local/state/orrery/talos.tfplan" "${HOME}/.local/state/orrery/talosconfig" "${HOME}/.local/state/orrery/kubeconfig"
+```
+
+*Expected:* six `delete` lines (secrets, three applies, bootstrap, kubeconfig). Then the machines plan above.
+
 ## Verify
 
 ```
@@ -50,21 +81,25 @@ scripts/virt.sh net-list --all | grep orrery-
 scripts/virt.sh pool-list --all | grep orrery-
 ip -o link show orrery-br0
 scripts/virt.sh net-list --all
+scripts/tofu.sh talos state list | wc -l
+ls -l ~/.local/state/orrery
 ```
 
-*Expected:* the three greps print nothing; `ip` fails with `Device "orrery-br0" does not exist.`; and the
-`default` network is as before (normally `active`, autostart `yes`).
+*Expected:* the three greps print nothing; `ip` fails with `Device "orrery-br0" does not exist.`; `default` is as before (normally `active`, autostart `yes`); `state list` prints `0`; and the
+directory has no `talosconfig`, `kubeconfig` or `*.tfplan`.
 
 ## Clean up
 
 ```
-rm -f "${HOME}/.local/state/orrery/machines.tfplan"
+rm -f "${HOME}/.local/state/orrery/machines.tfplan" "${HOME}/.local/state/orrery/talos.tfplan"
 ```
 
 What stays, and why:
 
-- `~/.local/state/orrery/machines.tfstate`: the encrypted record of the (now empty) state. Keep it with the
-  passphrase; a later `make machines-up` reuses it.
+- `~/.local/state/orrery/machines.tfstate` and `talos.tfstate`: the encrypted records of the (now empty) state,
+  and their `.backup` files (the last non-empty state, still encrypted, so it holds the old cluster secrets for
+  as long as it stays). Keep them with the passphrase; a later `make up` reuses them. The cluster is thrown away,
+  so delete the two `.backup` files if you want the old secrets gone.
 - `~/.cache/orrery`: the downloaded image, so the next build needs no download. Delete it only to free
   space (`rm -rf ~/.cache/orrery`); `make image` fetches it again and checks it against the pin.
 - `~/.config/orrery/state-passphrase`: never delete it while a state file exists.

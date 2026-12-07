@@ -41,7 +41,10 @@ Keep a copy somewhere safe: without it the encrypted state cannot be read.
 | `make image` | Makes the Talos Image Factory schematic and downloads the qcow2 into `~/.cache/orrery`, verified against `image/image.sha256` |
 | `make machines-up` | Preflight, then `tofu apply` of the `machines/` root (network, pool, volumes, three VMs); asks you to confirm |
 | `make machines-down` | `tofu destroy` of the `machines/` root; asks you to confirm |
-| `make stop` | Shuts the node VMs down; forces a power-off after `ORRERY_STOP_TIMEOUT` seconds (default 60), since Talos in maintenance mode ignores ACPI |
+| `make cluster-up` | `tofu apply` of the `talos/` root, then writes `talosconfig` and `kubeconfig` (mode 600) to `~/.local/state/orrery`; asks you to confirm |
+| `make cluster-down` | `tofu destroy` of the `talos/` root, then removes those two files; asks you to confirm |
+| `make up` / `make down` | `machines-up` then `cluster-up` / `cluster-down` then `machines-down` |
+| `make stop` | Shuts the node VMs down, workers first; forces a power-off after `ORRERY_STOP_TIMEOUT` seconds per group (default 120) |
 | `make start` | Starts the node VMs that are not running; runs the preflight first only if one needs starting |
 | `make status` | Lists the `orrery-` domains |
 | `make secrets`, `actions`, `scripts`, `tofu` | The individual gates |
