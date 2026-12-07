@@ -541,3 +541,198 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
   l="$(yq '.grafana.resources.limits.memory' "$ROOT/gitops/values/monitoring.yaml")"
   [ "${l%Mi}" -ge 512 ]
 }
+
+# --- Task 6c: logs and traces (the OpenTelemetry Collector, Loki and Tempo) ---
+
+@test "loki has no caches, gateway or canary" {
+  v="$ROOT/gitops/values/loki.yaml"
+  [ "$(yq '.deploymentMode' "$v")" = Monolithic ]
+  for k in .gateway .chunksCache .resultsCache .lokiCanary .test; do
+    [ "$(yq "$k.enabled" "$v")" = false ]
+  done
+  # The rules sidecar (a ClusterRole that reads every Secret and ConfigMap) is off too.
+  [ "$(yq '.singleBinary.sidecar' "$v")" = false ]
+  [ "$(yq '.sidecar.rules.enabled' "$v")" = false ]
+  [ "$(yq '.rbac.namespaced' "$v")" = true ]
+  [ "$(yq '.singleBinary.podDisruptionBudget.enabled' "$v")" = false ]
+}
+
+@test "loki keeps 48 hours on a 5Gi longhorn volume, one tenant, schema v13 with tsdb" {
+  v="$ROOT/gitops/values/loki.yaml"
+  [ "$(yq '.loki.auth_enabled' "$v")" = false ]
+  [ "$(yq '.loki.limits_config.retention_period' "$v")" = 48h ]
+  [ "$(yq '.loki.compactor.retention_enabled' "$v")" = true ]
+  [ "$(yq '.loki.schemaConfig.configs[0].schema' "$v")" = v13 ]
+  [ "$(yq '.loki.schemaConfig.configs[0].store' "$v")" = tsdb ]
+  [ "$(yq '.loki.storage.type' "$v")" = filesystem ]
+  [ "$(yq '.singleBinary.replicas' "$v")" = 1 ]
+  [ "$(yq '.singleBinary.persistence.size' "$v")" = 5Gi ]
+  [ "$(yq '.singleBinary.persistence.storageClass' "$v")" = longhorn ]
+}
+
+@test "tempo keeps 48 hours on a 5Gi longhorn volume, with OTLP gRPC in" {
+  v="$ROOT/gitops/values/tempo.yaml"
+  [ "$(yq '.tempo.retention' "$v")" = 48h ]
+  [ "$(yq '.persistence.enabled' "$v")" = true ]
+  [ "$(yq '.persistence.size' "$v")" = 5Gi ]
+  [ "$(yq '.persistence.storageClassName' "$v")" = longhorn ]
+  # the chart's own OTLP gRPC receiver (0.0.0.0:4317) is not overridden, and the agents export to it (next test but one)
+  [ "$(yq '.tempo.receivers.otlp.protocols.grpc' "$v")" = null ]
+}
+
+@test "every observability container has a memory request and limit, and no CPU limit" {
+  d="$ROOT/gitops/values"
+  for p in "otel-agent.yaml .resources" "otel-cluster.yaml .resources" "loki.yaml .singleBinary.resources" "tempo.yaml .tempo.resources"; do
+    set -- $p
+    [ "$(yq "$2.requests.memory" "$d/$1")" != null ]
+    [ "$(yq "$2.limits.memory" "$d/$1")" != null ]
+    [ "$(yq "$2.limits.cpu" "$d/$1")" = null ]
+  done
+  # No other container in these charts: loki's rules sidecar and tempo-query are off.
+  [ "$(yq '.singleBinary.sidecar' "$d/loki.yaml")" = false ]
+  [ "$(yq '.tempoQuery.enabled' "$d/tempo.yaml")" = false ]
+}
+
+@test "the events receiver runs in exactly one replica, and the agent has none" {
+  c="$ROOT/gitops/values/otel-cluster.yaml"
+  a="$ROOT/gitops/values/otel-agent.yaml"
+  [ "$(yq '.mode' "$c")" = deployment ]
+  [ "$(yq '.replicaCount' "$c")" = 1 ]
+  [ "$(yq '.autoscaling.enabled' "$c")" = false ]
+  [ "$(yq '.config.receivers.k8s_objects.objects[0].name' "$c")" = events ]
+  [ "$(yq '.config.receivers.k8s_objects.objects[0].mode' "$c")" = watch ]
+  [ "$(yq '.mode' "$a")" = daemonset ]
+  [ "$(yq '.config.receivers | keys | join(" ")' "$a")" != *k8s_objects* ]
+  [ "$(yq '.config.receivers | has("k8s_objects") or has("k8sobjects")' "$a")" = false ]
+}
+
+@test "the cluster collector's RBAC is get, list and watch on events only (nothing there needs pods)" {
+  c="$ROOT/gitops/values/otel-cluster.yaml"
+  [ "$(yq '.clusterRole.create' "$c")" = true ]
+  [ "$(yq '[.clusterRole.rules[].verbs[]] | unique | join(",")' "$c")" = "get,list,watch" ]
+  [ "$(yq '[.clusterRole.rules[].resources[]] | unique | join(",")' "$c")" = "events" ]
+  # no preset adds rules of its own
+  [ "$(yq '.presets' "$c")" = null ]
+}
+
+@test "the agent's RBAC is get, list and watch on pods only" {
+  a="$ROOT/gitops/values/otel-agent.yaml"
+  [ "$(yq '.clusterRole.create' "$a")" = true ]
+  [ "$(yq '[.clusterRole.rules[].verbs[]] | unique | join(",")' "$a")" = "get,list,watch" ]
+  [ "$(yq '[.clusterRole.rules[].resources[]] | unique | join(",")' "$a")" = "pods" ]
+}
+
+@test "the agent is read-only: no capabilities, read-only root and /var/log/pods, no privilege escalation" {
+  a="$ROOT/gitops/values/otel-agent.yaml"
+  [ "$(yq '.securityContext.readOnlyRootFilesystem' "$a")" = true ]
+  [ "$(yq '.securityContext.allowPrivilegeEscalation' "$a")" = false ]
+  [ "$(yq '.securityContext.capabilities.drop | join(",")' "$a")" = ALL ]
+  [ "$(yq '.securityContext.capabilities.add' "$a")" = null ]
+  [ "$(yq '.securityContext.privileged' "$a")" = null ]
+  # two host paths: /var/log/pods read-only, and the checkpoint directory (the only writable mount)
+  [ "$(yq '.extraVolumes | length' "$a")" = 2 ]
+  [ "$(yq '.extraVolumes[] | select(.name == "varlogpods") | .hostPath.path' "$a")" = /var/log/pods ]
+  [ "$(yq '.extraVolumeMounts[] | select(.mountPath == "/var/log/pods") | .readOnly' "$a")" = true ]
+  [ "$(yq '.extraVolumeMounts | map(select(.readOnly != true)) | length' "$a")" = 1 ]
+  [ "$(yq '.extraVolumeMounts[] | select(.readOnly != true) | .mountPath' "$a")" = /var/lib/otel-agent ]
+  [ "$(yq '.presets' "$a")" = null ]
+}
+
+@test "the agent listens for Talos on 127.0.0.1 only, at the ports the Talos patches send to" {
+  a="$ROOT/gitops/values/otel-agent.yaml"
+  l="$ROOT/talos/patches/logging.yaml"
+  [ "$(yq '.hostNetwork' "$a")" = true ]
+  [ "$(yq '.dnsPolicy' "$a")" = ClusterFirstWithHostNet ]
+  svc="$(yq '.config.receivers["tcp_log/talos_service"].listen_address' "$a")"
+  krn="$(yq '.config.receivers["tcp_log/talos_kernel"].listen_address' "$a")"
+  [[ "$svc" == 127.0.0.1:* && "$krn" == 127.0.0.1:* && "$svc" != "$krn" ]]
+  [ "$(yq 'select(.machine) | .machine.logging.destinations[0].endpoint' "$l")" = "tcp://$svc/" ]
+  [ "$(yq 'select(.machine) | .machine.logging.destinations[0].format' "$l")" = json_lines ]
+  [ "$(yq 'select(.kind == "KmsgLogConfig") | .url' "$l")" = "tcp://$krn/" ]
+  # the OTLP receivers are on the node IP, from the downward API
+  [ "$(yq '.extraEnvs[] | select(.name == "HOST_IP") | .valueFrom.fieldRef.fieldPath' "$a")" = status.hostIP ]
+  [ "$(yq '.config.receivers.otlp.protocols.grpc.endpoint' "$a")" = '${env:HOST_IP}:4317' ]
+  [ "$(yq '.config.receivers.otlp.protocols.http.endpoint' "$a")" = '${env:HOST_IP}:4318' ]
+}
+
+@test "loki and tempo delete their PVCs with their StatefulSets" {
+  [ "$(yq '.singleBinary.persistence.enableStatefulSetAutoDeletePVC' "$ROOT/gitops/values/loki.yaml")" = true ]
+  [ "$(yq '.singleBinary.persistence.whenDeleted' "$ROOT/gitops/values/loki.yaml")" = Delete ]
+  [ "$(yq '.persistence.enableStatefulSetAutoDeletePVC' "$ROOT/gitops/values/tempo.yaml")" = true ]
+}
+
+@test "grafana links trace ids to tempo and traces to loki" {
+  v="$ROOT/gitops/values/monitoring.yaml"
+  l='.grafana.additionalDataSources[] | select(.name == "Loki")'
+  t='.grafana.additionalDataSources[] | select(.name == "Tempo")'
+  [ "$(yq "$l | .type" "$v")" = loki ]
+  [ "$(yq "$t | .type" "$v")" = tempo ]
+  [ "$(yq "$l | .url" "$v")" = http://loki.monitoring.svc:3100 ]
+  [ "$(yq "$t | .url" "$v")" = http://tempo.monitoring.svc:3200 ]
+  lu="$(yq "$l | .uid" "$v")"
+  tu="$(yq "$t | .uid" "$v")"
+  [ "$lu" != null ] && [ "$tu" != null ] && [ "$lu" != "$tu" ]
+  [ "$(yq "$l | .jsonData.derivedFields[0].datasourceUid" "$v")" = "$tu" ]
+  [ "$(yq "$l | .jsonData.derivedFields[0].name" "$v")" = trace_id ]
+  [ "$(yq "$t | .jsonData.tracesToLogsV2.datasourceUid" "$v")" = "$lu" ]
+  # Grafana expands $VAR in provisioning files: a literal ${__value.raw} must be written $${__value.raw}
+  [ "$(yq "$l | .jsonData.derivedFields[0].url" "$v")" = '$${__value.raw}' ]
+}
+
+@test "the platform project allows the opentelemetry and grafana-community chart repositories" {
+  out="$("$ROOT/.tools/bin/helm" template root "$ROOT/gitops/apps" --show-only templates/projects.yaml --set-string repoURL=x)"
+  [ "$(yq 'select(.metadata.name == "platform") | .spec.sourceRepos | contains(["https://open-telemetry.github.io/opentelemetry-helm-charts", "https://grafana-community.github.io/helm-charts"])' <<< "$out")" = true ]
+}
+
+@test "the four observability Applications are multi-source, in monitoring, after longhorn's wave" {
+  for n in otel-agent otel-cluster loki tempo; do
+    a="$ROOT/gitops/apps/templates/$n.yaml"
+    [ "$(yq '.metadata.name' "$a")" = "$n" ]
+    [ "$(yq '.spec.destination.namespace' "$a")" = monitoring ]
+    [ "$(yq '.spec.sources[] | select(.ref == "values") | .ref' "$a")" = values ]
+    [ "$(yq '.spec.sources[] | select(.chart) | .helm.valueFiles[0]' "$a")" = "\$values/gitops/values/$n.yaml" ]
+    [ "$(yq '.spec.sources[] | select(.chart) | .helm.releaseName' "$a")" = "$n" ]
+    [ "$(yq '.spec.syncPolicy.syncOptions | contains(["ServerSideApply=true"])' "$a")" = true ]
+    [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"] // "0"' "$a")" -gt -1 ]
+  done
+  [ "$(yq '.spec.sources[] | select(.chart) | .chart + " " + .targetRevision' "$ROOT/gitops/apps/templates/loki.yaml")" = "loki 21.6.4" ]
+  [ "$(yq '.spec.sources[] | select(.chart) | .chart + " " + .targetRevision' "$ROOT/gitops/apps/templates/tempo.yaml")" = "tempo 3.2.1" ]
+  [ "$(yq '.spec.sources[] | select(.chart) | .chart + " " + .targetRevision' "$ROOT/gitops/apps/templates/otel-agent.yaml")" = "opentelemetry-collector 0.184.1" ]
+  [ "$(yq '.spec.sources[] | select(.chart) | .chart + " " + .targetRevision' "$ROOT/gitops/apps/templates/otel-cluster.yaml")" = "opentelemetry-collector 0.184.1" ]
+}
+
+@test "the collectors send logs to loki's OTLP endpoint and spans to tempo, and the log alerts exist" {
+  a="$ROOT/gitops/values/otel-agent.yaml"
+  c="$ROOT/gitops/values/otel-cluster.yaml"
+  [ "$(yq '.config.exporters.otlp_http.endpoint' "$a")" = http://loki.monitoring.svc:3100/otlp ]
+  [ "$(yq '.config.exporters.otlp_http.endpoint' "$c")" = http://loki.monitoring.svc:3100/otlp ]
+  [ "$(yq '.config.exporters.otlp_grpc.endpoint' "$a")" = tempo.monitoring.svc:4317 ]
+  [ "$(yq '.config.service.pipelines.metrics' "$a")" = null ]
+  r="$ROOT/gitops/monitors/observability-rules.yaml"
+  [ "$(yq '[select(.kind == "PrometheusRule") | .spec.groups[].rules[].alert] | sort | join(",")' "$r")" = "LogExportFailing,LogPipelineSilent" ]
+}
+
+@test "the agent keeps its log offsets across restarts: file_storage on a hostPath, used by file_log from the beginning" {
+  a="$ROOT/gitops/values/otel-agent.yaml"
+  [ "$(yq '.config.extensions.file_storage.directory' "$a")" = /var/lib/otel-agent ]
+  [ "$(yq '.config.service.extensions | contains(["file_storage", "health_check"])' "$a")" = true ]
+  [ "$(yq '.config.receivers.file_log.storage' "$a")" = file_storage ]
+  [ "$(yq '.config.receivers.file_log.start_at' "$a")" = beginning ]
+  [ "$(yq '.extraVolumes[] | select(.hostPath.path == "/var/lib/otel-agent") | .hostPath.type' "$a")" = DirectoryOrCreate ]
+}
+
+@test "prometheus loads our PrometheusRules too (no Helm release label on them)" {
+  [ "$(yq '.prometheus.prometheusSpec.ruleSelectorNilUsesHelmValues' "$ROOT/gitops/values/monitoring.yaml")" = false ]
+}
+
+@test "argo cd's application controller survives the first sync of every add-on: limit of at least 1Gi" {
+  l="$(yq '.controller.resources.limits.memory' "$ROOT/gitops/values/argocd.yaml")"
+  [[ "$l" == *Gi && "${l%Gi}" -ge 1 ]]
+}
+
+@test "the agent's memory fits its measured working set (up to 223Mi with file cache)" {
+  a="$ROOT/gitops/values/otel-agent.yaml"
+  r="$(yq '.resources.requests.memory' "$a")"; l="$(yq '.resources.limits.memory' "$a")"
+  [ "${r%Mi}" -ge 280 ]
+  [ "${l%Mi}" -ge 448 ]
+}

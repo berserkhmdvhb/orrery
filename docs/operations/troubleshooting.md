@@ -871,3 +871,104 @@ url="git@github.com:$(git remote get-url origin | sed -E 's#^.*github.com[:/]##;
   | kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" apply --server-side --force-conflicts --field-manager=orrery-gitops -f -
 make gitops-down
 ```
+
+## A PrometheusRule is not loaded: `LogPipelineSilent` is missing from Prometheus
+
+**Symptom.** `kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring get prometheusrule log-pipeline` exists, but the rule group `log-pipeline` is not in
+http://127.0.0.1:9090/rules (or `curl -s 127.0.0.1:9090/api/v1/rules` has no group of that name).
+
+**Check.**
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring get prometheus -o jsonpath='{.items[0].spec.ruleSelector}{"\n"}'
+```
+
+*Expected when it is this:* a selector with `matchLabels: {release: monitoring}`. Our rules have no such label.
+
+**Cause.** kube-prometheus-stack makes Prometheus select only rules that carry the Helm release label unless
+`ruleSelectorNilUsesHelmValues` is false (the same switch as for the monitors). Found in the Task 6c run: the group was never loaded.
+
+**Fix.** `prometheus.prometheusSpec.ruleSelectorNilUsesHelmValues: false` in `gitops/values/monitoring.yaml` (a bats test checks it); push.
+`make check` validates the rules with promtool and has unit tests for them (`tests/rules/`), but only the live API shows that they are loaded.
+
+## Argo CD's application controller is OOM-killed during a mass sync
+
+**Symptom.** `kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd get pods` shows `argocd-application-controller-0` with several restarts in the first
+minutes after `make gitops-up`; Applications flip between `Unknown` and `Progressing`.
+
+**Check.**
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd get pod argocd-application-controller-0 -o jsonpath='{.status.containerStatuses[0].lastState.terminated.reason} {.status.containerStatuses[0].restartCount}{"\n"}'
+curl -sG 127.0.0.1:3100/loki/api/v1/query_range --data-urlencode 'query={service_name="talos-kernel"} |= "Memory cgroup out of memory"' --data-urlencode limit=5
+```
+
+*Expected when it is this:* `OOMKilled 5`, and kernel lines `Memory cgroup out of memory: Killed process ... (argocd-applicat) ... anon-rss:517380kB`
+(the second command needs the Loki port-forward from [operate.md](operate.md#logs-events-and-traces-loki-tempo-and-grafana)).
+
+**Cause.** Ten Applications syncing at once push the controller over its 512Mi limit for a moment. Prometheus samples every 30 s and saw only
+353 MiB, so the metric alone hid it; the kernel log, collected by the node agents, showed it.
+
+**Fix.** `controller.resources` in `gitops/values/argocd.yaml`: request 450Mi, limit 1Gi. After the change: 0 restarts over the rest of the run.
+It restarts by itself once Argo CD has synced the new value.
+
+## `LogPipelineSilent` fires although the logs flow, or a collector alert never fires: metric names
+
+**Symptom.** An alert expression returns nothing, or `LogPipelineSilent` fires for every node.
+
+**Check.**
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+curl -s 127.0.0.1:9090/api/v1/label/__name__/values | python3 -c 'import json,sys; print([n for n in json.load(sys.stdin)["data"] if n.startswith("otelcol_")])'
+```
+
+*Expected when it is this:* names such as `otelcol_receiver_accepted_log_records` and `otelcol_exporter_sent_log_records`, with no `_total`.
+
+**Cause.** The collector (0.166) exposes counters without the `_total` suffix; documentation and older versions have it. A rule written from the
+docs queries a series that does not exist (`unless on (node)` then reports every node as silent). The failure metrics
+(`otelcol_exporter_send_failed_log_records`, `_spans`) exist only after the first failure, so an empty result for them is normal.
+
+**Fix.** The names in `gitops/monitors/observability-rules.yaml` and in `tests/rules/observability-rules.test.yaml` are the live ones; read the
+names from your cluster after a collector upgrade before touching a rule.
+
+## Grafana has no "Trace in Tempo" button, or the Logs link finds nothing
+
+**Symptom.** In Explore (Loki) a log line with a `trace_id` has no **Trace in Tempo** button; or the Tempo span's Logs button opens an empty result.
+
+**Check.**
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring logs deploy/monitoring-grafana -c grafana | grep -E 'provisioning.datasources|level=error'
+curl -sG 127.0.0.1:3100/loki/api/v1/query_range --data-urlencode 'query={service_name="orrery-smoke"} | trace_id!=""' --data-urlencode limit=1
+```
+
+*Expected:* `inserting datasource from configuration` for Loki (`uid=loki`) and Tempo (`uid=tempo`) and no error; the Loki query returns a stream whose labels
+include `trace_id` (Loki keeps it as structured metadata, not as an index label).
+
+**Cause.** Either the data sources were not provisioned (`grafana.additionalDataSources` in `gitops/values/monitoring.yaml`; a literal `${...}` must be written
+`$${...}` there or Grafana expands it itself), or the log has no `trace_id` (the app must send it in the OTLP log record, not only in the text).
+
+**Fix.** Correct the values and push; Grafana re-reads the provisioning at start (`kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring rollout restart deployment/monitoring-grafana`).
+
+## `make gitops-lint` fails: `unknown type: "filelog_x"` (or another component name)
+
+**Symptom.** `make gitops-lint` ends with `check-render: DaemonSet otel-agent-agent (otelcol-contrib 0.166.0) config is invalid:` and an `unknown type` line.
+
+**Cause.** A receiver, processor or exporter name in `gitops/values/otel-agent.yaml` or `otel-cluster.yaml` does not exist in that collector
+distribution. Since 0.149 the names are `file_log`, `tcp_log`, `k8s_attributes`, `k8s_objects`, `otlp_http`, `otlp_grpc` (the old ones are aliases that log a
+warning). `tcp_log` exists only in the contrib distribution; the `k8s` distribution has no socket log receiver.
+
+**Fix.** Use a name from the list printed after `valid values:`. The check runs the pinned release binary of the image's version
+(`otelcol-contrib` or `otelcol-k8s`, `make tools` installs them), so the image version in the chart and the pin in `tools/pins.tsv` must agree.
+
+## `make gitops-lint` fails: `extensions::file_storage: directory must exist`
+
+**Symptom.** The validation says `directory must exist: stat /var/lib/otel-agent: no such file or directory`.
+
+**Cause.** `validate` stats the checkpoint directory on the machine that runs it. On the node the hostPath (`DirectoryOrCreate`) creates it.
+
+**Fix.** `create_directory: true` on the `file_storage` extension (already set). Do not create the directory on your own machine.

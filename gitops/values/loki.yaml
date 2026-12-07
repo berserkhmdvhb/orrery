@@ -1,0 +1,109 @@
+# Loki's values, read by the loki Application (a second source of it): single binary, filesystem storage, one tenant.
+# Everything not set here is the chart's default. Logs arrive over Loki's native OTLP endpoint (/otlp) from the collectors.
+# Memory requests and limits come from the working sets measured in the real run (see the comment on the resources).
+
+# The chart's name for a single binary (the chart's own monolithic example); every other target must have 0 replicas.
+deploymentMode: Monolithic
+
+loki:
+  # One tenant: a lab. Without a tenant header every request is the "fake" tenant.
+  auth_enabled: false
+  commonConfig:
+    replication_factor: 1
+  schemaConfig:
+    configs:
+      - from: "2024-04-01"
+        store: tsdb
+        object_store: filesystem
+        schema: v13
+        index:
+          prefix: index_
+          period: 24h
+  storage:
+    type: filesystem
+  limits_config:
+    # 48 hours is enough to see a failure and its context; the compactor below does the deleting.
+    retention_period: 48h
+    # Index labels on top of Loki's OTLP defaults (k8s.namespace.name, k8s.pod.name, service.name, ...): the node, 3 values.
+    # Nothing high-cardinality becomes a label.
+    otlp_config:
+      resource_attributes:
+        attributes_config:
+          - action: index_label
+            attributes:
+              - k8s.node.name
+  compactor:
+    retention_enabled: true
+    delete_request_store: filesystem
+  # No call home.
+  analytics:
+    reporting_enabled: false
+
+# The rules sidecar is a second container and a ClusterRole that reads every Secret and ConfigMap cluster-wide; there are no rules to load.
+sidecar:
+  rules:
+    enabled: false
+# Nothing is read from the API: no ClusterRole and ClusterRoleBinding (an empty one is still rendered unless this is true).
+rbac:
+  namespaced: true
+
+singleBinary:
+  replicas: 1
+  sidecar: false
+  # One replica: a PodDisruptionBudget would only block a node drain.
+  podDisruptionBudget:
+    enabled: false
+  persistence:
+    enabled: true
+    size: 5Gi
+    # The Longhorn default class, named so the intent survives a change of default.
+    storageClass: longhorn
+    # The PVC goes with the StatefulSet, so root's delete frees the volume before Longhorn is uninstalled.
+    enableStatefulSetAutoDeletePVC: true
+    whenDeleted: Delete
+    whenScaled: Retain
+  # Real run: max working set over 10 minutes 157 Mi, including a restart (the start-up spike); request = that + 25 %, limit about 2x.
+  # The chart sets GOMEMLIMIT to 85 % of the limit.
+  resources:
+    requests:
+      cpu: 50m
+      memory: 200Mi
+    limits:
+      memory: 448Mi
+
+# No gateway (nginx), canary, test pod or memcached caches: the chart's caches request GiBs by default, and the one
+# client of Loki here is the collectors, by Service name.
+gateway:
+  enabled: false
+lokiCanary:
+  enabled: false
+test:
+  enabled: false
+chunksCache:
+  enabled: false
+resultsCache:
+  enabled: false
+
+# Every other deployment mode must have no replicas (chart validation).
+backend:
+  replicas: 0
+read:
+  replicas: 0
+write:
+  replicas: 0
+ingester:
+  replicas: 0
+querier:
+  replicas: 0
+queryFrontend:
+  replicas: 0
+queryScheduler:
+  replicas: 0
+distributor:
+  replicas: 0
+compactor:
+  replicas: 0
+indexGateway:
+  replicas: 0
+bloomGateway:
+  replicas: 0

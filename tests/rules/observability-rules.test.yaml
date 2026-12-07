@@ -1,0 +1,101 @@
+# promtool unit tests for gitops/monitors/observability-rules.yaml (run by scripts/check-rules.sh, so by make check).
+rule_files:
+  - observability-rules.yaml
+evaluation_interval: 1m
+tests:
+  - name: LogPipelineSilent is quiet while all three agents log
+    interval: 1m
+    input_series:
+      - series: 'kube_node_info{node="n1"}'
+        values: "1x40"
+      - series: 'kube_node_info{node="n2"}'
+        values: "1x40"
+      - series: 'kube_node_info{node="n3"}'
+        values: "1x40"
+      - series: 'otelcol_receiver_accepted_log_records{job="monitoring/otel-agent",node="n1"}'
+        values: "0+10x40"
+      - series: 'otelcol_receiver_accepted_log_records{job="monitoring/otel-agent",node="n2"}'
+        values: "0+10x40"
+      - series: 'otelcol_receiver_accepted_log_records{job="monitoring/otel-agent",node="n3"}'
+        values: "0+10x40"
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: LogPipelineSilent
+        exp_alerts: []
+    promql_expr_test:
+      # exactly three per-node series sit behind the expression, none of them zero
+      - expr: count(sum by (node) (rate(otelcol_receiver_accepted_log_records{job="monitoring/otel-agent"}[10m])))
+        eval_time: 35m
+        exp_samples:
+          - value: 3
+
+  - name: LogPipelineSilent fires for the one node whose counter goes flat for 10 minutes
+    interval: 1m
+    input_series:
+      - series: 'kube_node_info{node="n1"}'
+        values: "1x40"
+      - series: 'kube_node_info{node="n2"}'
+        values: "1x40"
+      - series: 'kube_node_info{node="n3"}'
+        values: "1x40"
+      - series: 'otelcol_receiver_accepted_log_records{job="monitoring/otel-agent",node="n1"}'
+        values: "0+10x40"
+      - series: 'otelcol_receiver_accepted_log_records{job="monitoring/otel-agent",node="n2"}'
+        values: "0+10x40"
+      - series: 'otelcol_receiver_accepted_log_records{job="monitoring/otel-agent",node="n3"}'
+        values: "0+10x10 100x30"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: LogPipelineSilent
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: LogPipelineSilent
+        exp_alerts:
+          - exp_labels:
+              node: n3
+              severity: warning
+            exp_annotations:
+              summary: "Node n3 sends no log records"
+              description: "The otel-agent on the node accepted no log records for 10 minutes, or reports no metrics at all. See docs/operations/debug.md, 'a node's logs are missing'."
+
+  - name: LogPipelineSilent fires for a node whose agent has no series at all (stopped)
+    interval: 1m
+    input_series:
+      - series: 'kube_node_info{node="n1"}'
+        values: "1x40"
+      - series: 'kube_node_info{node="n2"}'
+        values: "1x40"
+      - series: 'otelcol_receiver_accepted_log_records{job="monitoring/otel-agent",node="n1"}'
+        values: "0+10x40"
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: LogPipelineSilent
+        exp_alerts:
+          - exp_labels:
+              node: n2
+              severity: warning
+            exp_annotations:
+              summary: "Node n2 sends no log records"
+              description: "The otel-agent on the node accepted no log records for 10 minutes, or reports no metrics at all. See docs/operations/debug.md, 'a node's logs are missing'."
+
+  - name: LogExportFailing fires after 5 minutes of failed exports, and not while exports succeed
+    interval: 1m
+    input_series:
+      - series: 'otelcol_exporter_send_failed_log_records{pod="otel-agent-agent-x",exporter="otlp_http"}'
+        values: "0x5 0+5x30"
+      - series: 'otelcol_exporter_send_failed_log_records{pod="otel-cluster-y",exporter="otlp_http"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: LogExportFailing
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: LogExportFailing
+        exp_alerts:
+          - exp_labels:
+              pod: otel-agent-agent-x
+              exporter: otlp_http
+              severity: warning
+            exp_annotations:
+              summary: "otel-agent-agent-x fails to export to otlp_http"
+              description: "Failed log or span exports stayed above 0 for 5 minutes. Check that Loki and Tempo are Ready and the collector's logs."

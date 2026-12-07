@@ -1,0 +1,33 @@
+# Loki, single binary, filesystem storage on a Longhorn volume (values in gitops/values/loki.yaml). The chart lives in the Grafana
+# community repository (grafana/helm-charts only publishes Grafana Enterprise Logs under this name now; see records/addons-logs-traces.md).
+# The StatefulSet deletes its PVC with it, so root's cascade frees the volume before Longhorn's wave (-1) is deleted.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: loki
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  sources:
+    - repoURL: https://grafana-community.github.io/helm-charts
+      chart: loki
+      targetRevision: 21.6.4
+      helm:
+        releaseName: loki
+        valueFiles:
+          - $values/gitops/values/loki.yaml
+    - repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
+      targetRevision: "{{ .Values.targetRevision }}"
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

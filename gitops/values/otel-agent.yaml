@@ -1,0 +1,238 @@
+# The OpenTelemetry Collector as a node agent (release otel-agent, DaemonSet), read by the otel-agent Application.
+# It collects Pod logs from /var/log/pods, Talos's service and kernel logs (on 127.0.0.1) and apps' OTLP; logs go to Loki's
+# native OTLP endpoint, spans to Tempo. There is no metrics pipeline: Prometheus has the metrics.
+#
+# Image: the contrib distribution, not otel/opentelemetry-collector-k8s. Talos sends its logs as JSON lines over TCP, and only
+# contrib has a receiver for that (tcp_log); the k8s distribution has file_log, k8s_objects and OTLP but no socket log receiver.
+# (otel-cluster, which needs none, uses the k8s distribution.) Same version as the chart's appVersion.
+# Memory, from the real run: max working set over 10 minutes 88 Mi on two nodes and 223 Mi on the third (file cache of the logs it
+# reads); request = 223 + 25 %, limit about 2x. GOMEMLIMIT is set to 80 % of the limit by the chart (useGOMEMLIMIT).
+
+mode: daemonset
+fullnameOverride: otel-agent
+
+image:
+  repository: otel/opentelemetry-collector-contrib
+
+# Why hostNetwork: Talos's machined sends logs from the host network namespace, and one machine config is shared by every
+# node, so its destination is 127.0.0.1:<port>; only a Pod on the host network listens there. It also makes the OTLP receivers
+# reachable at the node IP (status.hostIP), which apps read from the downward API. Pods in the host network cannot use
+# cluster DNS by default, hence ClusterFirstWithHostNet (the exporters use Service names).
+hostNetwork: true
+dnsPolicy: ClusterFirstWithHostNet
+
+# Root, with every capability dropped and a read-only root filesystem. Root because kubelet writes the Pod logs as
+# root-owned files with mode 0640 under /var/log/pods; without capabilities root still reads files it owns. Part 2 of the
+# real run records whether a non-root user could read them (runAsUser with group 0) and, if so, this changes.
+securityContext:
+  runAsUser: 0
+  runAsGroup: 0
+  runAsNonRoot: false
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+  seccompProfile:
+    type: RuntimeDefault
+
+# Two host paths. /var/log/pods, read-only. (The chart's logsCollection preset would also mount /var/lib/docker/containers, which
+# Talos does not have, and the agent has no use for.) /var/lib/otel-agent, writable: the file_storage extension keeps the log
+# offsets there, so a restart (or a rollout) continues where it stopped; the root filesystem stays read-only. Talos's /var is on
+# the persistent EPHEMERAL partition, so the offsets survive a node reboot too.
+extraVolumes:
+  - name: varlogpods
+    hostPath:
+      path: /var/log/pods
+  - name: checkpoints
+    hostPath:
+      path: /var/lib/otel-agent
+      type: DirectoryOrCreate
+extraVolumeMounts:
+  - name: varlogpods
+    mountPath: /var/log/pods
+    readOnly: true
+  - name: checkpoints
+    mountPath: /var/lib/otel-agent
+
+# The metrics port (Prometheus scrapes it: gitops/monitors/observability.yaml). The chart's hostPorts are off (hostNetwork binds
+# the host ports itself), and the Jaeger and Zipkin ports are off with their receivers.
+ports:
+  otlp:
+    enabled: true
+    hostPort: 0
+  otlp-http:
+    enabled: true
+    hostPort: 0
+  jaeger-compact:
+    enabled: false
+  jaeger-thrift:
+    enabled: false
+  jaeger-grpc:
+    enabled: false
+  zipkin:
+    enabled: false
+  metrics:
+    enabled: true
+
+extraEnvs:
+  # The OTLP receivers listen on the node IP.
+  - name: HOST_IP
+    valueFrom:
+      fieldRef:
+        fieldPath: status.hostIP
+
+# One agent on every node, the control plane included (its taint is tolerated): Talos's etcd and kubelet logs are there.
+tolerations:
+  - key: node-role.kubernetes.io/control-plane
+    operator: Exists
+    effect: NoSchedule
+
+# k8s_attributes reads Pods (get, list, watch) and nothing else: only Pod metadata is extracted.
+clusterRole:
+  create: true
+  rules:
+    - apiGroups: [""]
+      resources: [pods]
+      verbs: [get, list, watch]
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 280Mi
+  limits:
+    memory: 512Mi
+
+config:
+  extensions:
+    health_check:
+      endpoint: ${env:HOST_IP}:13133
+    file_storage:
+      directory: /var/lib/otel-agent
+      # The hostPath above already makes it; the option also lets `validate` pass on a machine without the directory.
+      create_directory: true
+  receivers:
+    # Removed from the chart's defaults.
+    jaeger: null
+    zipkin: null
+    prometheus: null
+    otlp:
+      protocols:
+        grpc:
+          endpoint: ${env:HOST_IP}:4317
+        http:
+          endpoint: ${env:HOST_IP}:4318
+    # Pod logs: /var/log/pods/<namespace>_<pod>_<uid>/<container>/<n>.log, parsed as container runtime logs (the parser sets
+    # k8s.namespace.name, k8s.pod.name, k8s.pod.uid and k8s.container.name from the path). The agent's own logs are excluded.
+    # Offsets in file_storage, so a restart loses nothing; `beginning` makes the first install take the logs from before the agent
+    # started too (a file with a stored offset continues from it, whatever start_at says).
+    file_log:
+      include:
+        - /var/log/pods/*/*/*.log
+      exclude:
+        - /var/log/pods/monitoring_otel-agent*_*/opentelemetry-collector/*.log
+      start_at: beginning
+      storage: file_storage
+      include_file_path: true
+      include_file_name: false
+      retry_on_failure:
+        enabled: true
+      operators:
+        - type: container
+          id: container-parser
+          max_log_size: 102400
+    # Talos service logs (machine.logging, talos/patches/logging.yaml): one JSON object per line, with msg, talos-level,
+    # talos-service and talos-time.
+    tcp_log/talos_service:
+      listen_address: 127.0.0.1:54170
+      operators:
+        - type: json_parser
+          timestamp:
+            parse_from: attributes["talos-time"]
+            layout_type: gotime
+            layout: "2006-01-02T15:04:05.999999999Z07:00"
+          severity:
+            parse_from: attributes["talos-level"]
+        - type: move
+          from: attributes.msg
+          to: body
+        - type: move
+          from: attributes["talos-service"]
+          to: resource["service.name"]
+    # Kernel logs (KmsgLogConfig): the same fields, plus facility, priority and seq.
+    tcp_log/talos_kernel:
+      listen_address: 127.0.0.1:54171
+      resource:
+        service.name: talos-kernel
+      operators:
+        - type: json_parser
+          timestamp:
+            parse_from: attributes["talos-time"]
+            layout_type: gotime
+            layout: "2006-01-02T15:04:05.999999999Z07:00"
+          severity:
+            parse_from: attributes["talos-level"]
+        - type: move
+          from: attributes.msg
+          to: body
+  processors:
+    # Pod metadata for logs that carry only an IP (OTLP from apps). Only this node's Pods are watched.
+    k8s_attributes:
+      filter:
+        node_from_env_var: OTEL_K8S_NODE_NAME
+      passthrough: false
+      pod_association:
+        - sources:
+            - from: resource_attribute
+              name: k8s.pod.uid
+        - sources:
+            - from: connection
+      extract:
+        metadata:
+          - k8s.namespace.name
+          - k8s.pod.name
+          - k8s.pod.uid
+          - k8s.node.name
+    # The node of every record, including Talos's (an index label in Loki).
+    resource/node:
+      attributes:
+        - key: k8s.node.name
+          value: ${env:OTEL_K8S_NODE_NAME}
+          action: upsert
+  exporters:
+    debug: null
+    otlp_http:
+      endpoint: http://loki.monitoring.svc:3100/otlp
+    otlp_grpc:
+      endpoint: tempo.monitoring.svc:4317
+      tls:
+        insecure: true
+  service:
+    extensions:
+      - health_check
+      - file_storage
+    pipelines:
+      metrics: null
+      logs:
+        receivers:
+          - otlp
+          - file_log
+          - tcp_log/talos_service
+          - tcp_log/talos_kernel
+        processors:
+          - memory_limiter
+          - k8s_attributes
+          - resource/node
+          - batch
+        exporters:
+          - otlp_http
+      traces:
+        receivers:
+          - otlp
+        processors:
+          - memory_limiter
+          - k8s_attributes
+          - resource/node
+          - batch
+        exporters:
+          - otlp_grpc

@@ -1,0 +1,15 @@
+# Logs to the agent on the same node (the otel-agent DaemonSet listens on 127.0.0.1, hostNetwork: gitops/values/otel-agent.yaml;
+# tests/gitops.bats checks the two ports agree). Both roles. Talos's machined sends from the host network namespace, and one
+# config is shared by every node, so a loopback address reaches each node's own agent.
+# Service logs: machine.logging has no v1.14 document, so it stays in v1alpha1. Kernel logs: the KmsgLogConfig document.
+# TCP, not UDP: machined redials a closed connection (a restarting agent loses nothing but its restart time); a UDP datagram is gone.
+machine:
+  logging:
+    destinations:
+      - endpoint: tcp://127.0.0.1:54170/
+        format: json_lines
+---
+apiVersion: v1alpha1
+kind: KmsgLogConfig
+name: local-agent
+url: tcp://127.0.0.1:54171/

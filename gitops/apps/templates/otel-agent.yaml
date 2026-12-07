@@ -1,0 +1,34 @@
+# The OpenTelemetry Collector as a node agent (DaemonSet; values in gitops/values/otel-agent.yaml): Pod logs from /var/log/pods,
+# Talos service and kernel logs on 127.0.0.1, an OTLP receiver for apps. Logs go to Loki, traces to Tempo.
+# The namespace (monitoring) is made and labelled privileged by the monitoring Application: the agent needs hostNetwork and hostPath.
+# No volumes: it sits at the default sync wave, so root deletes it before Longhorn (wave -1).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: otel-agent
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  sources:
+    - repoURL: https://open-telemetry.github.io/opentelemetry-helm-charts
+      chart: opentelemetry-collector
+      targetRevision: 0.184.1
+      helm:
+        releaseName: otel-agent
+        valueFiles:
+          - $values/gitops/values/otel-agent.yaml
+    - repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
+      targetRevision: "{{ .Values.targetRevision }}"
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

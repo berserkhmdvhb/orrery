@@ -1,0 +1,37 @@
+# Alerts for the log pipeline. Validated by `make rules` (promtool), since the operator's admission webhook is off.
+# The metric names are the OpenTelemetry Collector's own (0.166, Prometheus names without _total, read from the live cluster): otelcol_receiver_accepted_log_records (the file_log,
+# tcp_log and OTLP receivers) and otelcol_exporter_send_failed_log_records / _send_failed_spans (the exporters).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: log-pipeline
+  namespace: monitoring
+spec:
+  groups:
+    - name: log-pipeline
+      rules:
+        # Every node always logs (the kubelet, at least), so a node whose agent accepts no records for 10 minutes has a
+        # broken pipeline. Two cases: the agent runs but receives nothing (the first line), or it has no series at all, because it
+        # is stopped or not scraped (the second line: a node without one). The node label comes from the PodMonitor.
+        - alert: LogPipelineSilent
+          expr: |
+            sum by (node) (rate(otelcol_receiver_accepted_log_records{job="monitoring/otel-agent"}[10m])) == 0
+            or
+            (kube_node_info unless on (node) otelcol_receiver_accepted_log_records{job="monitoring/otel-agent"})
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Node {{ $labels.node }} sends no log records"
+            description: "The otel-agent on the node accepted no log records for 10 minutes, or reports no metrics at all. See docs/operations/debug.md, 'a node's logs are missing'."
+        - alert: LogExportFailing
+          expr: |
+            sum by (pod, exporter) (rate(otelcol_exporter_send_failed_log_records[5m])) > 0
+            or
+            sum by (pod, exporter) (rate(otelcol_exporter_send_failed_spans[5m])) > 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.pod }} fails to export to {{ $labels.exporter }}"
+            description: "Failed log or span exports stayed above 0 for 5 minutes. Check that Loki and Tempo are Ready and the collector's logs."

@@ -9,7 +9,7 @@ export TF_PLUGIN_CACHE_DIR := $(CURDIR)/.tools/tf-plugin-cache
 # OpenTofu roots: every directory holding *.tf under machines/ and talos/.
 ROOTS := $(sort $(patsubst %/,%,$(dir $(shell find machines talos -name '*.tf' -not -path '*/.terraform/*' 2>/dev/null))))
 
-.PHONY: help tools secrets actions scripts tofu check addons-verify addons-lock render-cilium render-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status image machines-up machines-down cluster-up cluster-down up down stop start status
+.PHONY: help tools secrets actions scripts rules tofu check addons-verify addons-lock render-cilium render-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status image machines-up machines-down cluster-up cluster-down up down stop start status
 
 help:
 	@printf 'Available Makefile commands:\n'
@@ -19,13 +19,14 @@ help:
 	  secrets "gitleaks over the git history" \
 	  actions "actionlint and zizmor (offline) over .github/" \
 	  scripts "shellcheck, bats tests/ and check-versions.sh" \
+	  rules "promtool check rules over every PrometheusRule in gitops/monitors" \
 	  tofu "tofu fmt, validate and test per root" \
 	  check "Run all the gates above" \
 	  addons-verify "Pull each chart and check it against addons/charts.lock (needs network)" \
 	  addons-lock "Pull charts with no lock line and append their sha256 to addons/charts.lock" \
 	  render-cilium "Re-render talos/manifests/cilium.yaml from addons/cilium (needs network)" \
 	  render-check "Fail when talos/manifests/cilium.yaml is stale (needs network)" \
-	  gitops-lint "kubeconform -strict over the rendered gitops/apps chart, gitops/cilium-config, gitops/monitors and gitops/root.yaml, and every chart-backed Application rendered from its locked archive and valueFiles (needs network)" \
+	  gitops-lint "kubeconform -strict over the rendered gitops/apps chart, gitops/cilium-config, gitops/monitors and gitops/root.yaml, and every chart-backed Application rendered from its locked archive and valueFiles, then the collector configs validated with the pinned otelcol binaries and the StatefulSet PVC retention checked (needs network)" \
 	  gitops-keygen "Write the read-only Argo CD deploy key pair to ~/.config/orrery (never overwrites)" \
 	  gitops-up "Install Argo CD, create the repository Secret, apply the root Application, wait for Synced and Healthy" \
 	  gitops-down "Delete the root Application, then Argo CD and its namespace" \
@@ -56,6 +57,9 @@ scripts:
 	@.tools/bin/bats tests/
 	@scripts/check-versions.sh
 
+rules:
+	@scripts/check-rules.sh
+
 tofu:
 ifeq ($(ROOTS),)
 	@echo "no OpenTofu roots yet: nothing to check"
@@ -68,7 +72,7 @@ else
 	  if [ -d "$$d/tests" ]; then .tools/bin/tofu -chdir="$$d" test; fi; done
 endif
 
-check: secrets actions scripts tofu
+check: secrets actions scripts rules tofu
 
 addons-verify:
 	@scripts/addons.sh verify
@@ -89,7 +93,7 @@ KUBECONFORM := kubeconform -strict -summary -schema-location default -schema-loc
 gitops-lint:
 	@helm template apps gitops/apps --set repoURL=https://example.invalid/repo.git | $(KUBECONFORM) -
 	@$(KUBECONFORM) gitops/cilium-config gitops/monitors gitops/root.yaml
-	@bash -c 'set -o pipefail; scripts/addons.sh render-apps | $(KUBECONFORM) -skip CustomResourceDefinition -'
+	@bash -c 'set -o pipefail; t=$$(mktemp); trap "rm -f $$t" EXIT; scripts/addons.sh render-apps > $$t; $(KUBECONFORM) -skip CustomResourceDefinition - < $$t; scripts/check-render.sh $$t'
 
 gitops-keygen:
 	@scripts/gitops.sh keygen
