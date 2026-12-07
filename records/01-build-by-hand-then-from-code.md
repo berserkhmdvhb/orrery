@@ -194,7 +194,8 @@ Clean up: `make status` prints `no orrery- domains`.
 
 Reference run (the implementer's, 2026-12-07; yours goes here): step 1 about 20 s after `yes`; steps 2 to 10
 about 3 min 50 s (the nodes install and reboot in about 2 minutes, `health` takes about 1.5 minutes). Part A
-is about 4 minutes in total.
+is about 4 minutes in total. The 2-minute wait at step 6 is an upper bound, because part of it was the
+implementer's own delay, so your install-and-reboot wait may be shorter.
 
 *Your times:*
 

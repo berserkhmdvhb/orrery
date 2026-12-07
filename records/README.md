@@ -2,7 +2,7 @@
 
 A record is one exercise, written as course material for a learner who has never done it.
 
-- Each record has the sections of [TEMPLATE.md](TEMPLATE.md): *Goal*, *Expected*, *Commands*, *What happened*,
+- Each record has the sections of [TEMPLATE.md](TEMPLATE.md): *Goal*, *Commands*, *Expected*, *What happened*,
   *Time taken*, *What to remember*.
 - Every command can be copied and pasted into zsh, run from the repository root, in the order written.
 - Say what each step does inside the cluster, not only what to type.

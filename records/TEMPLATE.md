@@ -4,13 +4,13 @@
 
 What you will build or learn, in two or three plain sentences.
 
-## Expected
-
-The real output of each step from a verified run. No key, certificate, token or secret ever appears here.
-
 ## Commands
 
 Every command, in order, copy-pasteable. Each step says what it does inside the cluster.
+
+## Expected
+
+The real output of each step from a verified run. No key, certificate, token or secret ever appears here.
 
 ## What happened
 
