@@ -370,3 +370,23 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring get pvc
 *Expected:* Prometheus, Alertmanager, Grafana, the operator and kube-state-metrics Pods `Running`, one node-exporter per node, and
 one 5 Gi PVC of the `longhorn` class, `Bound`. Prometheus keeps 2 days of data (and at most 4 GiB). Where to look at it:
 [operate.md](operate.md#monitoring-grafana-prometheus-and-alertmanager).
+
+### Logs and traces arrive through `make gitops-up`
+
+Also no separate step. Four Applications (`gitops/apps/templates/otel-agent.yaml`, `otel-cluster.yaml`, `loki.yaml`, `tempo.yaml`, values
+in `gitops/values/`) install into `monitoring`: the OpenTelemetry Collector twice (chart `opentelemetry-collector` from
+`https://open-telemetry.github.io/opentelemetry-helm-charts`: a DaemonSet `otel-agent` and a one-replica Deployment `otel-cluster`),
+Loki and Tempo (charts from `https://grafana-community.github.io/helm-charts`). Talos sends its service logs and kernel log to the agent on
+the same node through `talos/patches/logging.yaml` (both roles), so `make up` configures that too. Check:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring get pods,pvc
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd get applications
+```
+
+*Expected:* one `otel-agent-agent` Pod per node (three, the control plane included), `otel-cluster`, `loki-0` and `tempo-0` `Running`,
+two more 5 Gi `longhorn` PVCs `Bound` (`storage-loki-0`, `storage-tempo-0`), and every Application `Synced` `Healthy`.
+`make gitops-lint` also validates each collector config with the pinned `otelcol-contrib` and `otelcol-k8s` binaries (`make tools`
+installs them), so a wrong component name fails the PR check instead of crash-looping the Pod. Where to look:
+[operate.md](operate.md#logs-events-and-traces-loki-tempo-and-grafana).

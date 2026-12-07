@@ -197,6 +197,112 @@ cat ~/.config/orrery/grafana-admin-password; echo
 
 Nothing in Grafana is saved across a Pod restart (no persistence); Prometheus data is on a Longhorn volume and keeps 2 days.
 
+## Logs, Events and traces: Loki, Tempo and Grafana
+
+Everything is in the namespace `monitoring`. The node agents (`otel-agent`, one per node) send Pod logs, Talos service and kernel
+logs, and OTLP from apps to Loki; the `otel-cluster` Deployment (one replica) sends Kubernetes Events to Loki; traces go to Tempo.
+Loki and Tempo keep 48 hours on a 5 Gi Longhorn volume each. The UI is Grafana's Explore; for the API checks below, port-forward
+(one command per terminal, each blocks until Ctrl-C):
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/loki 3100:3100
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/tempo 3200:3200
+```
+
+### LogQL examples (Grafana Explore, data source Loki, or `curl` against 127.0.0.1:3100)
+
+The stream labels are `service_name`, `k8s_namespace_name`, `k8s_pod_name`, `k8s_container_name` and `k8s_node_name`. Dots become underscores.
+
+| What | Query |
+|---|---|
+| Logs of a namespace | `{k8s_namespace_name="kube-system"}` |
+| One Pod's logs, errors only | `{k8s_pod_name=~"coredns-.*"} \|= "error"` |
+| Lines per node of a namespace | `sum by (k8s_node_name) (count_over_time({k8s_namespace_name="kube-system"}[10m]))` |
+| Talos kubelet or etcd logs | `{service_name="kubelet"}` or `{service_name="etcd", k8s_node_name="orrery-cp1"}` |
+| Kernel log (OOM kills) | `{service_name="talos-kernel"} \|= "out of memory"` |
+| Kubernetes Events | `{service_name="k8s-events"}` |
+| Events of one namespace, readable | `{service_name="k8s-events", k8s_namespace_name="ev-test"} \| json \| line_format "{{.object_reason}} {{.object_note}}"` |
+| Lines carrying a trace | `{service_name="orrery-smoke"} \| trace_id="<32 hex characters>"` |
+
+From a terminal (`--data-urlencode` so the braces and quotes survive):
+
+```
+curl -sG 127.0.0.1:3100/loki/api/v1/query --data-urlencode 'query=sum by (k8s_node_name) (count_over_time({k8s_namespace_name="kube-system"}[10m]))'
+curl -s 127.0.0.1:3100/loki/api/v1/labels
+curl -s 127.0.0.1:3100/loki/api/v1/label/k8s_node_name/values
+```
+
+*Expected:* the three nodes `orrery-cp1`, `orrery-w1`, `orrery-w2` with counts above 0; the labels list shows the five above.
+
+### Find the logs and Events of a deleted namespace
+
+Events and logs live in Loki, not in the cluster objects, so they outlive the namespace (the evidence Task 5's namespace delete lost).
+Try it:
+
+```
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig create namespace ev-test
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n ev-test run bad --image=registry.invalid/nope:1 --restart=Never
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n ev-test get events
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig delete namespace ev-test
+curl -sG 127.0.0.1:3100/loki/api/v1/query_range --data-urlencode 'query={service_name="k8s-events", k8s_namespace_name="ev-test"} | json | line_format "{{.object_reason}} {{.object_note}}"'
+```
+
+*Expected:* after the delete the Events are gone from `kubectl get events`, but the query returns `Scheduled`, `Pulling`, `Failed ... ErrImagePull`,
+`BackOff` and `Failed ... ImagePullBackOff`. (The `Warning: would violate PodSecurity` line of `run` is harmless.) In Grafana: Explore, Loki,
+the first query of this section with the namespace you want; set the time range wide enough (default 1 hour).
+
+### Follow a trace
+
+Apps send OTLP to the node IP (the downward API `status.hostIP`), port 4317 (gRPC) or 4318 (HTTP). To try it, a smoke Job with the
+`telemetrygen` image (pinned by digest, the same collector version as the agents):
+
+```
+cat <<'EOF' | kubectl --kubeconfig ~/.local/state/orrery/kubeconfig apply -f -
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: telemetrygen-traces
+  namespace: default
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: telemetrygen
+          image: ghcr.io/open-telemetry/opentelemetry-collector-contrib/telemetrygen@sha256:991d61b8cd49382d912cbd9c58ba9759c6df8e7991ff8b5859ee5cc3cec433dc
+          args: [traces, --otlp-endpoint=$(HOST_IP):4317, --otlp-insecure, --traces=10, --service=orrery-smoke]
+          env:
+            - name: HOST_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+EOF
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n default wait --for=condition=complete job/telemetrygen-traces --timeout=120s
+curl -sG 127.0.0.1:3200/api/search --data-urlencode 'q={ resource.service.name = "orrery-smoke" }'
+curl -s 127.0.0.1:3200/api/traces/<traceID from the search>
+```
+
+*Expected:* the Job completes; the search lists 10 traces (give Tempo up to a minute); the trace fetch returns JSON with its spans.
+(`<traceID ...>` is the only thing you fill in.) The OTLP ports are open on the node IP, so anything on the lab network can send to
+them: acceptable in this lab, not on a shared network.
+
+### The Grafana click-through (owner only: it needs the Grafana login)
+
+Port-forward Grafana as in the section above and sign in as `admin` with the password from the file. Then:
+
+1. Log line to trace. Explore (compass icon), data source **Loki**, query `{service_name="orrery-smoke"} | trace_id!=""`, time range
+   "Last 1 hour". Expand a log line: the field `trace_id` (structured metadata) has a **Trace in Tempo** button. Click it: Tempo opens the
+   trace with its spans. This needs a log with a `trace_id`; send one with the same Job form, args
+   `[logs, --otlp-endpoint=$(HOST_IP):4317, --otlp-insecure, --otlp-http=false, --logs=3, --service=orrery-smoke, --trace-id=<a traceID from the search>, --span-id=0123456789abcdef]`.
+2. Trace to logs. Explore, data source **Tempo**, query type *Search*, service name `orrery-smoke`, run it, open a trace and click the
+   **Logs** button next to a span: Explore opens in Loki with `{service_name="orrery-smoke"} | trace_id="<the trace id>"`.
+
+*Expected:* both clicks land on the other signal. If the button is missing, see
+[troubleshooting.md](troubleshooting.md#grafana-has-no-trace-in-tempo-button-or-the-logs-link-finds-nothing).
+
 ## Test a LoadBalancer address and a Gateway
 
 Temporary objects in the namespace `lb-test`. The image is pinned by digest (the echo server from the Kubernetes
