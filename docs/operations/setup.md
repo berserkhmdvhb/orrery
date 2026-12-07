@@ -94,7 +94,7 @@ echo $?
 ```
 
 *Expected:* no output and exit 0. On failure it prints one `preflight:` line per problem (low memory,
-`10.231.0.0/24` already routed by something other than `orrery-br0`, or no libvirt access) and exits 1.
+`10.231.0.0/16` already routed by something other than `orrery-br0`, or no libvirt access) and exits 1.
 
 `ORRERY_MIN_FREE_GIB`, when set, replaces the computed floor. On a smaller machine, lower it knowingly:
 

@@ -10,9 +10,19 @@ locals {
   bootstrap = local.nodes[local.cp_names[0]].ip
   endpoint  = "https://${local.bootstrap}:6443"
 
+  pod_cidr = trimspace(file("${path.module}/../pod-cidr"))
+
   common_patch = templatefile("${path.module}/patches/common.yaml", {
     install_disk    = "/dev/vda"
     installer_image = local.installer_image
+  })
+
+  # The Cilium render (Gateway API CRDs, then Cilium) goes in a v1.14 KubeInlineManifestConfig document.
+  cilium_patch = yamlencode({
+    apiVersion = "v1alpha1"
+    kind       = "KubeInlineManifestConfig"
+    name       = "cilium"
+    manifest   = file("${path.module}/manifests/cilium.yaml")
   })
 }
 
@@ -29,10 +39,10 @@ data "talos_machine_configuration" "controlplane" {
   machine_secrets    = talos_machine_secrets.this.machine_secrets
   talos_version      = local.talos_version
   kubernetes_version = local.kubernetes_version
-  config_patches = [
-    local.common_patch,
-    file("${path.module}/patches/controlplane.yaml"),
-  ]
+  config_patches = concat(
+    [local.common_patch, templatefile("${path.module}/patches/controlplane.yaml", { pod_cidr = local.pod_cidr })],
+    var.cilium_inline ? [local.cilium_patch] : [],
+  )
 }
 
 data "talos_machine_configuration" "worker" {

@@ -1,3 +1,19 @@
 # Role-specific settings for control plane nodes go here. The machine type is restated only so this patch is a valid document.
 machine:
   type: controlplane
+---
+# Cilium replaces Flannel and kube-proxy (Talos v1.14 Cilium guide). Both documents are control plane only:
+# `talosctl validate` rejects KubeProxyConfig on a worker, and a worker config has no Flannel document to delete.
+apiVersion: v1alpha1
+kind: KubeFlannelCNIConfig
+$patch: delete
+---
+apiVersion: v1alpha1
+kind: KubeProxyConfig
+enabled: false
+---
+# The Pod CIDR (file pod-cidr) lies inside the lab network, so libvirt's NAT never rewrites a node's traffic to a Pod.
+apiVersion: v1alpha1
+kind: KubeNetworkConfig
+podSubnets:
+  - ${pod_cidr}

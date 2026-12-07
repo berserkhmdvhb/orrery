@@ -4,19 +4,21 @@ locals {
   network = {
     name   = "orrery-net"
     bridge = "orrery-br0"
-    cidr   = "10.231.0.0/24"
+    cidr   = "10.231.0.0/16" # wide enough to hold the Pod CIDR: libvirt masquerades only traffic that leaves this prefix
     mode   = "nat"
   }
-  gateway    = "10.231.0.1"
-  dhcp_start = "10.231.0.100"
-  dhcp_end   = "10.231.0.199"
-  pool_name  = "orrery-pool"
-  pool_path  = "/var/lib/libvirt/images/orrery"
-  base_name  = "orrery-talos-${trimspace(file("${path.module}/../image/schematic.id"))}-${trimspace(file("${path.module}/../image/talos-version"))}"
-  raw_nodes  = jsondecode(file(var.nodes_file))
-  node_macs  = [for n in local.raw_nodes : n.mac]
-  node_ips   = [for n in local.raw_nodes : n.ip]
-  node_names = keys(local.raw_nodes)
+  node_subnet = "10.231.0.0/24" # nodes, DHCP range and LoadBalancer pool live here
+  pod_cidr    = trimspace(file("${path.module}/../pod-cidr"))
+  gateway     = "10.231.0.1"
+  dhcp_start  = "10.231.0.100"
+  dhcp_end    = "10.231.0.199"
+  pool_name   = "orrery-pool"
+  pool_path   = "/var/lib/libvirt/images/orrery"
+  base_name   = "orrery-talos-${trimspace(file("${path.module}/../image/schematic.id"))}-${trimspace(file("${path.module}/../image/talos-version"))}"
+  raw_nodes   = jsondecode(file(var.nodes_file))
+  node_macs   = [for n in local.raw_nodes : n.mac]
+  node_ips    = [for n in local.raw_nodes : n.ip]
+  node_names  = keys(local.raw_nodes)
   nodes = {
     for name, n in local.raw_nodes : name => {
       role       = n.role
@@ -36,8 +38,12 @@ resource "terraform_data" "node_checks" {
       error_message = "Every node name must start with orrery-."
     }
     precondition {
-      condition     = alltrue([for ip in local.node_ips : cidrcontains(local.network.cidr, ip)])
-      error_message = "Every node IP must be inside ${local.network.cidr}."
+      condition     = alltrue([for ip in local.node_ips : cidrcontains(local.node_subnet, ip)])
+      error_message = "Every node IP must be inside ${local.node_subnet}."
+    }
+    precondition {
+      condition     = cidrcontains(local.network.cidr, local.pod_cidr) && !cidrcontains(local.node_subnet, local.pod_cidr)
+      error_message = "The Pod CIDR (file pod-cidr) must be inside ${local.network.cidr} and outside ${local.node_subnet}."
     }
     precondition {
       condition     = length(distinct(local.node_macs)) == length(local.node_macs)
@@ -57,7 +63,7 @@ resource "libvirt_network" "net" {
   bridge    = { name = local.network.bridge }
   ips = [{
     address = local.gateway
-    prefix  = 24
+    prefix  = 16
     dhcp = {
       ranges = [{ start = local.dhcp_start, end = local.dhcp_end }]
       hosts  = [for name, n in local.nodes : { name = name, mac = n.mac, ip = n.ip }]

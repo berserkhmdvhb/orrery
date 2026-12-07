@@ -105,8 +105,8 @@ cd ~/Documents/projects/k8s/repo/orrery
 scripts/virt.sh net-dumpxml orrery-net
 ```
 
-*Expected:* `<forward mode='nat'/>`, `<bridge name='orrery-br0' .../>`, address `10.231.0.1` netmask
-`255.255.255.0`, a DHCP range `10.231.0.100` to `10.231.0.199`, and three `<host>` entries (MACs
+*Expected:* `<forward mode='nat'/>`, `<bridge name='orrery-br0' .../>`, address `10.231.0.1` prefix
+`16` (netmask `255.255.0.0`), a DHCP range `10.231.0.100` to `10.231.0.199`, and three `<host>` entries (MACs
 `52:54:00:0e:00:11`, `:21`, `:22`; IPs `10.231.0.11`, `.21`, `.22`).
 
 ```
@@ -223,3 +223,55 @@ scripts/tofu.sh talos plan -detailed-exitcode
 
 *Expected:* `No changes.` twice. The talos state is encrypted like the machines state and holds the cluster
 secrets: keep it with the passphrase.
+
+## 6. The network: Cilium comes with `make up`
+
+The control plane config carries the network. `talos/patches/controlplane.yaml` deletes Talos's default Flannel
+document (`KubeFlannelCNIConfig`, `$patch: delete`) and turns kube-proxy off (`KubeProxyConfig`,
+`enabled: false`); `talos/main.tf` adds `talos/manifests/cilium.yaml` as one `KubeInlineManifestConfig`
+document named `cilium`. Talos applies it once the API is up, so `make up` ends with three `Ready` nodes and
+no manual step. The render is the Gateway API CRDs first, then Cilium 1.20.5 from `addons/cilium`.
+
+The Pod CIDR is `10.231.128.0/17`, set once in the file `pod-cidr`. The libvirt network is `10.231.0.0/16`, so the Pod
+CIDR lies inside it; nodes, DHCP and the LoadBalancer pool stay in `10.231.0.0/24`. `talos/main.tf` puts the
+file's value in the control plane's `KubeNetworkConfig` document, `machines/` checks that it is inside the
+network, and a test checks that Cilium's `ipv4NativeRoutingCIDR` is the same value. Change it only with a full rebuild.
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+make up
+.tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" get nodes
+```
+
+*Expected:* the nodes are `NotReady` for the first seconds after they register, then `Ready` about 2 minutes
+after `make up` started (measured: 117 s). No `kube-proxy` Pod exists, ever. The `cluster-up` plan is long
+because it prints the whole manifest in the control plane's `config_patches`; the machine config itself stays
+`(sensitive value)`.
+
+Change Cilium by editing `addons/cilium/values.yaml` (or the pinned version in `addons/cilium/Chart.yaml`),
+then render, review the diff and commit it. Talos only creates missing inline resources: it never updates
+or deletes them, so a live cluster takes the change with `helm upgrade` or `talosctl upgrade-k8s` (the
+GitOps step later takes this over).
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+make addons-lock        # only after a version change: appends the new sha256 lines
+make render-cilium
+git diff --stat talos/manifests/cilium.yaml
+make render-check addons-verify
+```
+
+*Expected:* `addons: wrote talos/manifests/cilium.yaml`, then `addons: talos/manifests/cilium.yaml is up to date`
+and `addons: all chart references match the lock`. These need the network, so CI runs them (job `Add-ons`), not
+`make check`.
+
+To build a cluster **without** a network, for the by-hand lesson in
+[the Cilium record](../../records/addons-cilium.md), leave the manifest out:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+TF_VAR_cilium_inline=false make up
+```
+
+*Expected:* three nodes that stay `NotReady`, see [troubleshooting](troubleshooting.md#nodes-stay-notready-no-cni).
+

@@ -9,7 +9,7 @@ export TF_PLUGIN_CACHE_DIR := $(CURDIR)/.tools/tf-plugin-cache
 # OpenTofu roots: every directory holding *.tf under machines/ and talos/.
 ROOTS := $(sort $(patsubst %/,%,$(dir $(shell find machines talos -name '*.tf' -not -path '*/.terraform/*' 2>/dev/null))))
 
-.PHONY: help tools secrets actions scripts tofu check addons-verify addons-lock image machines-up machines-down cluster-up cluster-down up down stop start status
+.PHONY: help tools secrets actions scripts tofu check addons-verify addons-lock render-cilium render-check image machines-up machines-down cluster-up cluster-down up down stop start status
 
 help:
 	@printf 'Available Makefile commands:\n'
@@ -23,6 +23,8 @@ help:
 	  check "Run all the gates above" \
 	  addons-verify "Pull each chart and check it against addons/charts.lock (needs network)" \
 	  addons-lock "Pull charts with no lock line and append their sha256 to addons/charts.lock" \
+	  render-cilium "Re-render talos/manifests/cilium.yaml from addons/cilium (needs network)" \
+	  render-check "Fail when talos/manifests/cilium.yaml is stale (needs network)" \
 	  image "Fetch the Talos image into the cache, pinned by sha256" \
 	  machines-up "Preflight, then tofu apply the libvirt machines (asks to confirm)" \
 	  machines-down "tofu destroy the libvirt machines (asks to confirm)" \
@@ -68,6 +70,12 @@ addons-verify:
 
 addons-lock:
 	@scripts/addons.sh lock
+
+render-cilium:
+	@scripts/addons.sh render-cilium
+
+render-check:
+	@scripts/addons.sh render-check
 
 image:
 	@scripts/image.sh

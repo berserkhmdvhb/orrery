@@ -1,0 +1,67 @@
+# Values for the Cilium chart, nested under `cilium:` because addons/cilium is a wrapper chart.
+# Render: scripts/addons.sh render-cilium. Record: records/addons-cilium.md.
+cilium:
+  # --- Talos (Talos v1.14 Cilium guide) ---
+  ipam:
+    mode: kubernetes
+  # KubePrism, on every node at localhost:7445 (the v1.14 KubePrismConfig default).
+  k8sServiceHost: localhost
+  k8sServicePort: 7445
+  # Talos already mounts cgroup2 and bpffs; Cilium must not.
+  cgroup:
+    autoMount:
+      enabled: false
+    hostRoot: /sys/fs/cgroup
+  # The guide's lists: the chart defaults without SYS_MODULE (workloads cannot load kernel modules on Talos).
+  securityContext:
+    capabilities:
+      ciliumAgent: [CHOWN, KILL, NET_ADMIN, NET_RAW, IPC_LOCK, SYS_ADMIN, SYS_RESOURCE, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+      cleanCiliumState: [NET_ADMIN, SYS_ADMIN, SYS_RESOURCE]
+
+  # --- Datapath ---
+  kubeProxyReplacement: true
+  routingMode: native
+  autoDirectNodeRoutes: true
+  ipv4NativeRoutingCIDR: 10.231.128.0/17 # the Pod CIDR: file pod-cidr, inside the lab network
+  bpf:
+    masquerade: true
+    hostLegacyRouting: false
+    # Tuning (decision 11): each item stays only if `cilium status` shows it active and the connectivity test passes.
+    datapathMode: netkit
+    distributedLRU:
+      enabled: true
+    mapDynamicSizeRatio: 0.08
+  bandwidthManager:
+    enabled: true
+    bbr: true
+  bpfClockProbe: true
+  encryption:
+    enabled: true
+    type: wireguard
+
+  # --- Services and routes ---
+  gatewayAPI:
+    enabled: true
+    # "auto" renders the GatewayClass only when the CRDs are already in the cluster, which `helm template` cannot know.
+    gatewayClass:
+      create: "true"
+  l2announcements:
+    enabled: true
+  # External IPs need no setting: with kubeProxyReplacement they are always on (this chart has no externalIPs value).
+  # Cilium's L2 sizing: QPS = services / leaseRenewDeadline (5 s); the pool holds 40 addresses, so 8; this leaves room.
+  k8sClientRateLimit:
+    qps: 20
+    burst: 40
+
+  # --- Hubble ---
+  hubble:
+    relay:
+      enabled: true
+    ui:
+      enabled: true
+    tls:
+      auto:
+        method: cronJob # never `helm`: that would write private keys into the committed render
+
+  # No ServiceMonitor (the CRDs do not exist when Cilium starts); BIG TCP stays off (virtio NICs are not supported).
+  rollOutCiliumPods: true

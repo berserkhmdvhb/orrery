@@ -82,11 +82,27 @@ jobs:
       # No OpenTofu roots exist yet: the target says so and passes. It checks them once they land.
       - run: make tools tofu
 
+  addons:
+    name: Add-ons (chart lock, Cilium render)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: false
+      # These need the network (they pull charts and the Gateway API file), so they are not part of `make check`.
+      - run: make tools addons-verify render-check
+
   # The single required check: it fails unless every job above succeeded (a skipped or cancelled job fails it).
   ci-ok:
     name: CI OK
     if: always()
-    needs: [repo, workflows, scripts, tofu]
+    needs: [repo, workflows, scripts, tofu, addons]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}

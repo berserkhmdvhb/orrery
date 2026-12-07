@@ -122,3 +122,116 @@ YAML
   [ "$status" -eq 0 ]
   grep -qxF "oci://registry.example.test/charts ocichart 7.8.9 $SUM" "$LOCK"
 }
+
+# --- the Gateway API CRDs and the Cilium render ---
+
+GW_URL=https://github.com/kubernetes-sigs/gateway-api/releases/download/v9.9.9/standard-install.yaml
+
+gateway_fixture() { # a wrapper chart, values, kube version, a Gateway API version, and a lock holding both
+  mkdir -p "$ADDONS_ROOT/addons/gateway-api" "$ADDONS_ROOT/image"
+  printf 'v9.9.9\n' > "$ADDONS_ROOT/addons/gateway-api/version"
+  printf 'v1.36.7\n' > "$ADDONS_ROOT/image/kubernetes-version"
+  printf 'cilium:\n  a: 1\n' > "$ADDONS_ROOT/addons/cilium/values.yaml"
+  export STUB_IMAGE_BYTES=crd-bytes
+  GSUM="$(printf '%s' crd-bytes | sha256sum | cut -d' ' -f1)"
+  printf 'https://helm.example.test cilium 1.2.3 %s\n%s gateway-api v9.9.9 %s\n' "$SUM" "$GW_URL" "$GSUM" > "$LOCK"
+}
+
+@test "verify downloads the Gateway API CRD file with retries and --fail, and checks its sha256" {
+  gateway_fixture
+  run "$ROOT/scripts/addons.sh" verify
+  [ "$status" -eq 0 ]
+  grep -q -- "^curl .*--fail .*--retry .*$GW_URL" "$BATS_TEST_TMPDIR/calls"
+  printf '%s gateway-api v9.9.9 %s\n' "$GW_URL" "$(printf 'c%.0s' {1..64})" > "$LOCK.new"
+  grep -v gateway-api "$LOCK" > "$LOCK.old"; cat "$LOCK.old" "$LOCK.new" > "$LOCK"
+  run "$ROOT/scripts/addons.sh" verify
+  [ "$status" -eq 1 ]
+  [[ "$output" == *gateway-api* ]]
+}
+
+@test "verify fails when the Gateway API download fails" {
+  gateway_fixture
+  STUB_CURL_FAIL_GET=1 run "$ROOT/scripts/addons.sh" verify
+  [ "$status" -ne 0 ]
+}
+
+@test "lock adds the Gateway API CRD line from addons/gateway-api/version" {
+  gateway_fixture
+  : > "$LOCK"
+  run "$ROOT/scripts/addons.sh" lock
+  [ "$status" -eq 0 ]
+  grep -qxF "$GW_URL gateway-api v9.9.9 $GSUM" "$LOCK"
+}
+
+@test "render-check fails after a values change without a re-render" {
+  gateway_fixture
+  run "$ROOT/scripts/addons.sh" render-cilium
+  [ "$status" -eq 0 ]
+  run "$ROOT/scripts/addons.sh" render-check
+  [ "$status" -eq 0 ]
+  printf 'cilium:\n  a: 2\n' > "$ADDONS_ROOT/addons/cilium/values.yaml"
+  run "$ROOT/scripts/addons.sh" render-check
+  [ "$status" -eq 1 ]
+  [[ "$output" == *stale* ]]
+  [[ "$output" == *"a: 2"* ]]
+}
+
+@test "render-check fails when the committed render is missing" {
+  gateway_fixture
+  run "$ROOT/scripts/addons.sh" render-check
+  [ "$status" -eq 1 ]
+  [[ "$output" == *missing* ]]
+}
+
+@test "render-cilium refuses a chart whose sha256 differs from the lock" {
+  gateway_fixture
+  STUB_CHART_BYTES=tampered run "$ROOT/scripts/addons.sh" render-cilium
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"differs from the lock"* ]]
+  [ ! -e "$ADDONS_ROOT/talos/manifests/cilium.yaml" ]
+}
+
+@test "render-cilium runs helm template for the wrapper chart in kube-system" {
+  gateway_fixture
+  run "$ROOT/scripts/addons.sh" render-cilium
+  [ "$status" -eq 0 ]
+  grep -q '^helm template cilium .* --namespace kube-system --kube-version v1.36.7' "$BATS_TEST_TMPDIR/calls"
+}
+
+# The next four read the real, committed files.
+
+RENDER="$BATS_TEST_DIRNAME/../talos/manifests/cilium.yaml"
+VALUES="$BATS_TEST_DIRNAME/../addons/cilium/values.yaml"
+
+@test "the render holds no secret" {
+  [ -s "$RENDER" ]
+  ! grep -q -- '-----BEGIN' "$RENDER"
+  ! grep -q '^kind: Secret' "$RENDER"
+  # any Secret kind that is ever added must carry no data
+  [ "$(yq -N 'select(.kind == "Secret" and (.data or .stringData)) | .metadata.name' "$RENDER" | wc -l)" -eq 0 ]
+}
+
+@test "the render puts the Gateway API CRDs before Cilium" {
+  gw="$(grep -n '^  name: gateways.gateway.networking.k8s.io' "$RENDER" | head -1 | cut -d: -f1)"
+  cil="$(grep -n '^kind: DaemonSet' "$RENDER" | head -1 | cut -d: -f1)"
+  [ -n "$gw" ] && [ -n "$cil" ] && [ "$gw" -lt "$cil" ]
+  grep -q '^kind: GatewayClass' "$RENDER"
+  first="$(yq -N '.metadata.name' "$RENDER" | grep -v '^null$' | head -1)"
+  [[ "$first" == *gateway.networking.k8s.io ]]
+}
+
+@test "native routing, wireguard and hubble cronJob TLS are set" {
+  [ "$(yq '.cilium.routingMode' "$VALUES")" = native ]
+  [ "$(yq '.cilium.autoDirectNodeRoutes' "$VALUES")" = true ]
+  [ "$(yq '.cilium.ipv4NativeRoutingCIDR' "$VALUES")" = "$(tr -d '[:space:]' < "$BATS_TEST_DIRNAME/../pod-cidr")" ]
+  [ "$(yq '.cilium.encryption.enabled' "$VALUES")" = true ]
+  [ "$(yq '.cilium.encryption.type' "$VALUES")" = wireguard ]
+  [ "$(yq '.cilium.encryption | has("nodeEncryption")' "$VALUES")" = false ]
+  [ "$(yq '.cilium.hubble.tls.auto.method' "$VALUES")" = cronJob ]
+  [ "$(yq '.cilium.kubeProxyReplacement' "$VALUES")" = true ]
+}
+
+@test "the render matches the values it came from (cronJob TLS, no helm-made keys)" {
+  grep -q 'method: cronJob\|hubble-generate-certs\|certgen' "$RENDER"
+  ! grep -q 'tls.crt:\|tls.key:\|ca.crt:' "$RENDER"
+}

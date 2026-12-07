@@ -1,0 +1,8 @@
+apiVersion: v2
+name: cilium-render
+description: Wrapper that pins the Cilium chart; scripts/addons.sh render-cilium renders it into talos/manifests/cilium.yaml.
+version: 0.0.0
+dependencies:
+  - name: cilium
+    version: 1.20.5
+    repository: https://helm.cilium.io/

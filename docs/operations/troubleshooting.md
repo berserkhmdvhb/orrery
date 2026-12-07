@@ -268,3 +268,141 @@ screenshot (see [operate](operate.md); before re-login, wrap virt-viewer in `sg 
 
 *Expected:* `Tag: v1.14.7` in the Server section. Without `--insecure`, a node in maintenance mode rejects
 the request.
+
+## Nodes stay NotReady: no CNI
+
+**Symptom.** `kubectl get nodes` lists the nodes, but all stay `NotReady`; the CoreDNS Pods stay `Pending`;
+`talosctl health` waits at `waiting for all k8s nodes to report ready`.
+
+**Check.**
+
+```
+.tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" get nodes
+.tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" get node orrery-w1 -o jsonpath='{range .status.conditions[?(@.type=="Ready")]}{.reason}: {.message}{"\n"}{end}'
+.tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" get pods -A
+```
+
+*Expected when this is the cause:* `KubeletNotReady: [container runtime network not ready: NetworkReady=false
+reason:NetworkPluginNotReady message:Network plugin returns error: cni plugin not initialized ...]`, and
+`coredns` `Pending` with no `cilium` Pods at all. The API server, etcd and the kubelets are fine: only the Pod
+network is missing.
+
+**Cause.** The cluster has no CNI: Flannel is deleted and kube-proxy is off, and Cilium is not installed. Either
+you built with `TF_VAR_cilium_inline=false` (the by-hand lesson), or the control plane config lost its
+`KubeInlineManifestConfig` `cilium` document.
+
+**Fix.** On a by-hand cluster: install Cilium as the [record](../../records/addons-cilium.md) says. Otherwise
+check that the document is there and that the render is current:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+make render-check
+scripts/tofu.sh talos plan -detailed-exitcode
+```
+
+If Cilium Pods exist but are `CrashLoopBackOff`, read `kubectl -n kube-system logs ds/cilium -c cilium-agent`
+before anything else.
+
+## `talosctl validate`: "document kinds are only allowed on control plane machines: [KubeProxyConfig]"
+
+**Symptom.** `talosctl validate --mode metal --config <worker config>` fails with
+`the following document kinds are only allowed on control plane machines: [KubeProxyConfig]`.
+
+**Check.** Which patch carries the document: `grep -n KubeProxyConfig talos/patches/*.yaml`.
+
+**Cause.** In Talos v1.14 the cluster-wide Kubernetes settings (`KubeProxyConfig`, the inline manifest) belong
+to the control plane only. A worker config has no Flannel document to delete either.
+
+**Fix.** Keep both documents in `talos/patches/controlplane.yaml`, never in `common.yaml`. The tftest
+`cni_none_and_kube_proxy_disabled` guards this. Do not add the old `cluster.network.cni` or `cluster.proxy`
+fields next to the documents: v1.14 rejects the mix.
+
+## `render-check` says the Cilium render is stale, or the GatewayClass is missing
+
+**Symptom.** CI job `Add-ons` fails with `addons: talos/manifests/cilium.yaml is stale: N lines added, M removed`; or a
+cluster built from the render has no `GatewayClass` named `cilium`.
+
+**Check.**
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+make render-check
+.tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" get gatewayclass
+```
+
+*Expected when healthy:* `render-check` prints `is up to date`, and `cilium` is `ACCEPTED True`.
+
+**Cause.** The values, the chart version or the Gateway API version changed without a re-render. A missing
+GatewayClass has a different cause: the chart renders it only if it sees the Gateway API CRDs in the cluster,
+which `helm template` never does (`gatewayAPI.gatewayClass.create: auto`).
+
+**Fix.** `make render-cilium`, review the diff, commit. The values set `gatewayAPI.gatewayClass.create: "true"`
+so that the render always holds the GatewayClass.
+
+
+## `cilium connectivity test` hangs at "Waiting for deployment cilium-test-1/client to become ready"
+
+**Symptom.** The test prints `Deploying ... service` and then waits for ever at `Waiting for deployment
+cilium-test-1/client to become ready`.
+
+**Check.**
+
+```
+.tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n cilium-test-1 get deploy
+.tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n cilium-test-1 get events | grep FailedCreate | tail -1
+```
+
+*Expected when this is the cause:* every Deployment `0/1` with `0` Pods, and an event
+`violates PodSecurity "baseline:latest": non-default capabilities (container "l7-lb" must not include "NET_RAW" ...)`.
+
+**Cause.** Talos enforces the `baseline` Pod Security level on every namespace by default. The test Pods ask
+for `NET_RAW` and similar, so the namespaces `cilium-test-1`, `cilium-test-ccnp1` and `cilium-test-ccnp2` must
+be `privileged`.
+
+**Fix.** Run the test with the namespace label (the tool puts it on all three namespaces it creates):
+
+```
+.tools/bin/cilium connectivity test --namespace kube-system --namespace-labels pod-security.kubernetes.io/enforce=privileged
+```
+
+If a test is already hanging, press Ctrl-C and clean up first:
+
+`.tools/bin/cilium connectivity test --cleanup --namespace kube-system` (with `KUBECONFIG` set to the kubeconfig file under `~/.local/state/orrery`).
+
+## A node's own traffic to a Pod on another node arrives as `world`
+
+**Symptom.** `cilium connectivity test` fails only `host-entity-ingress/host-to-pod`, for a Pod on the *other* node
+(2 of 721 actions). The same request works without a network policy. The real danger is wider: traffic that
+the control plane starts toward a Pod (the API server calling an admission webhook or an aggregated API) would
+arrive as `world`, and policies that select `kube-apiserver` or `remote-node` would never match.
+
+**Check.** Put a `CiliumNetworkPolicy` with `ingress: - fromEntities: [host]` on a test Pod, `curl` it from the other
+node's `host-netns` Pod, and watch the destination agent:
+
+```
+.tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg monitor -t drop -t policy-verdict
+sysctl net.bridge.bridge-nf-call-iptables
+.tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" get node orrery-w1 -o jsonpath='{.spec.podCIDR}{"\n"}'
+```
+
+*Expected when this is the cause:* the sender's `cilium-dbg monitor` shows the SYN leaving with
+`orig-ip 10.231.0.22` (the node), the receiver shows `remote ID world ... 10.231.0.1:<port> -> <pod>:8080 ... action deny`:
+the source address became `10.231.0.1`, the libvirt bridge. `sysctl` prints `= 1`, and the node's `podCIDR` is
+outside `10.231.0.0/16` (the old default `10.244.x.0/24`).
+
+**Cause.** libvirt's NAT rule for `orrery-net` masquerades packets whose source is inside the network and whose
+destination is outside it, and `br_netfilter` (`bridge-nf-call-iptables = 1`) runs that rule on frames that only
+cross the bridge. A node's own packet to a Pod address (then `10.244.x.x`) matched it. Pod-to-Pod traffic did not:
+its source is a Pod address. This is the lab's network, not Cilium.
+
+**Fix.** Put the Pod CIDR inside the network. The network is `10.231.0.0/16` and the Pod CIDR `10.231.128.0/17`
+(file `pod-cidr`), so libvirt sees node-to-Pod traffic as local and leaves it alone. Rebuild the cluster:
+the Pod CIDR cannot change on a live cluster. Check with the `podCIDR` command above, then with a Pod that
+uses the host network on `orrery-cp1` (the exact commands are in
+[the record](../../records/addons-cilium.md#the-control-plane-check)); Hubble must show source identity
+`kube-apiserver` and address `10.231.0.11`.
+
+*Tried first, and why it was not enough:* `encryption.nodeEncryption: true` sent the workers' own traffic through
+WireGuard, and the test passed. But Cilium excludes control plane nodes from node encryption by default
+(`NodeEncryption: OptedOut`), so the API server's traffic to Pods stayed unencrypted, native-routed, and
+masqueraded. It was removed.
