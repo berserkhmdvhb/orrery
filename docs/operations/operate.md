@@ -152,6 +152,26 @@ the `argocd` Application shows `OutOfSync` for about 30 seconds and a new `argoc
 returns to `Synced` / `Healthy` by itself. Check: `kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n argocd get cm argocd-cm -o jsonpath='{.data.timeout\.reconciliation}'`. If
 `make gitops-up` is run again it applies the same render and is safe to repeat.
 
+## Longhorn: the UI and volume health
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system port-forward --address 127.0.0.1 svc/longhorn-frontend 8081:80
+```
+
+Open http://127.0.0.1:8081. The UI is reached only this way: no Ingress, no LoadBalancer. In another terminal, the
+same facts without a browser:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system get volumes.longhorn.io,replicas.longhorn.io,nodes.longhorn.io
+```
+
+*Expected:* every volume `healthy` (`attached` while a Pod uses it, `detached` otherwise), two replicas per volume on
+different nodes, and the worker nodes `Ready` with scheduling `true`. After `make stop` and `make start`, volumes pass
+through `unknown` or `degraded` for a short while and return to `healthy`. If one stays, see
+[troubleshooting](troubleshooting.md#a-longhorn-volume-is-degraded).
+
 ## Test a LoadBalancer address and a Gateway
 
 Temporary objects in the namespace `lb-test`. The image is pinned by digest (the echo server from the Kubernetes

@@ -1,0 +1,40 @@
+# Longhorn block storage on the nodes' data disks (values in gitops/values/longhorn.yaml).
+# ServerSideApply: Longhorn's CRDs are too large for client-side apply.
+# The namespace is privileged because Longhorn's manager and instance pods need host access.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: longhorn
+  namespace: argocd
+  # Root re-applies this manifest, so finalizers the controller adds by itself get stripped again; without the
+  # pre-delete ones Argo CD skips Longhorn's PreDelete uninstall Job and leaves webhooks and CRs behind.
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+    - pre-delete-finalizer.argocd.argoproj.io
+    - pre-delete-finalizer.argocd.argoproj.io/cleanup
+spec:
+  project: platform
+  sources:
+    - repoURL: https://charts.longhorn.io
+      chart: longhorn
+      targetRevision: 1.13.0
+      helm:
+        releaseName: longhorn
+        valueFiles:
+          - $values/gitops/values/longhorn.yaml
+    - repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
+      targetRevision: "{{ .Values.targetRevision }}"
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: longhorn-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/enforce: privileged

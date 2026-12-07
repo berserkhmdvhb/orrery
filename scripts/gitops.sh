@@ -28,7 +28,7 @@ FIELD_MANAGER=argocd-controller
 ARGO_APP="$ROOT/gitops/apps/templates/argocd.yaml"
 VALUES="$ROOT/gitops/values/argocd.yaml"
 # Namespaces that `down` removes at the end; later add-ons append theirs.
-NAMESPACES=(argocd)
+NAMESPACES=(argocd longhorn-system)
 
 WORK=""
 trap '[[ -z "$WORK" ]] || rm -r "$WORK"' EXIT
@@ -131,6 +131,12 @@ cmd_up() {
   need_kubeconfig
   local url root
   url="$(ssh_url)"
+  # make up can return before the API server answers.
+  local api_deadline=$((SECONDS + TIMEOUT))
+  until k get --raw /readyz >/dev/null 2>&1; do
+    [[ "$SECONDS" -lt "$api_deadline" ]] || die "the API server did not answer /readyz within ${TIMEOUT}s (is the cluster up? see docs/operations/troubleshooting.md)"
+    sleep "$POLL"
+  done
   fetch_chart
   echo "gitops: installing Argo CD $(chart_ref | cut -d' ' -f3), following revision $REVISION"
   printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: %s\n' "$NS" | apply_ssa
@@ -161,6 +167,27 @@ cmd_up() {
 cmd_down() {
   need_kubeconfig
   fetch_chart
+  # Every read and check comes first; nothing is changed until all of them pass.
+  # Empty output means Longhorn was never installed. A failed read (API or network) stops here.
+  local crd="" flag="" fin=""
+  crd="$(k get crd settings.longhorn.io --ignore-not-found -o name)" || die "cannot read the Longhorn CRD; not deleting anything"
+  if [[ -n "$crd" ]]; then
+    flag="$(k -n longhorn-system get settings.longhorn.io deleting-confirmation-flag --ignore-not-found -o name)" \
+      || die "cannot read the Longhorn setting deleting-confirmation-flag; not deleting anything"
+  fi
+  if [[ -n "$flag" ]]; then
+    # Argo CD runs Longhorn's PreDelete uninstall Job only if the Application carries its pre-delete finalizer.
+    fin="$(k -n "$NS" get application longhorn --ignore-not-found -o jsonpath='{.metadata.finalizers}')" \
+      || die "cannot read the longhorn Application; not deleting anything"
+    [[ -z "$fin" || "$fin" == *'"pre-delete-finalizer.argocd.argoproj.io"'* ]] \
+      || die "Longhorn's uninstall hook is not armed: the longhorn Application lacks pre-delete-finalizer.argocd.argoproj.io; not changing or deleting anything (docs/operations/troubleshooting.md, 'root OutOfSync right after an app gains a pre-delete finalizer')"
+  fi
+  # Longhorn's uninstall Job fails unless this setting is true.
+  if [[ -n "$flag" ]]; then
+    k -n longhorn-system patch settings.longhorn.io deleting-confirmation-flag --type=merge -p '{"value":"true"}'
+  else
+    echo "gitops: longhorn is not installed (no deleting-confirmation-flag setting); skipping the flag"
+  fi
   k -n "$NS" delete application root --ignore-not-found --cascade=foreground --timeout="${TIMEOUT}s"
   # The children go with the root; argocd has no finalizer, so its resources stay.
   local deadline=$((SECONDS + TIMEOUT)) left
@@ -178,7 +205,26 @@ cmd_down() {
   k -n "$NS" delete appproject platform default --ignore-not-found
   argocd_render | k delete --ignore-not-found -f -
   local n
-  for n in "${NAMESPACES[@]}"; do k delete namespace "$n" --ignore-not-found; done
+  for n in "${NAMESPACES[@]}"; do
+    k delete namespace "$n" --ignore-not-found --timeout="${TIMEOUT}s" || ns_stuck "$n"
+  done
+  # The chart keeps its CRDs (helm.sh/resource-policy: keep) and the uninstall Job leaves them; they go last, and only these.
+  local crds all
+  all="$(k get crd -o name)" || die "cannot list the CRDs; the *.longhorn.io CRDs may remain"
+  mapfile -t crds < <(grep -E '\.longhorn\.io$' <<< "$all" || true)
+  if [[ "${#crds[@]}" -gt 0 ]]; then k delete "${crds[@]}" --ignore-not-found --timeout="${TIMEOUT}s"; fi
+}
+
+# ns_stuck NAMESPACE: print why a namespace does not finish deleting (names only, never Secret data), then die.
+ns_stuck() {
+  local n="$1" r
+  echo "gitops: namespace $n did not finish deleting within ${TIMEOUT}s. Conditions:" >&2
+  k get namespace "$n" -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.message}{"\n"}{end}' >&2 || true
+  echo "gitops: resources still holding finalizers in $n:" >&2
+  for r in $(k api-resources --verbs=list --namespaced -o name 2>/dev/null | grep -v '^secrets$'); do
+    k -n "$n" get "$r" --ignore-not-found -o jsonpath='{range .items[?(@.metadata.finalizers)]}{.kind}/{.metadata.name} {.metadata.finalizers}{"\n"}{end}' 2>/dev/null || true
+  done >&2
+  die "stopping; see docs/operations/troubleshooting.md, 'longhorn-system stuck Terminating after gitops-down'. Do not remove finalizers first."
 }
 
 cmd_status() {
