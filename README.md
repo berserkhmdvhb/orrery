@@ -15,6 +15,7 @@ libvirt, `talos/` for the cluster). Both read one node map and the pins in `imag
 - State, `talosconfig` and `kubeconfig` live outside the repository, in `~/.local/state/orrery/`
   (mode 700). State and plans are encrypted, and the passphrase never enters the repository.
 - Always pass `--kubeconfig` and `--talosconfig`. Never use `~/.kube/config` or `~/.talos/config`.
+- The VMs' VNC consoles listen on 127.0.0.1 only; open one with `virt-viewer --connect qemu:///system orrery-cp1`.
 - No sudo, ever.
 - `make up` and `make start` refuse when free memory is below 22 GiB (`ORRERY_MIN_FREE_GIB`).
 

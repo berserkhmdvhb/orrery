@@ -108,9 +108,10 @@ resource "libvirt_domain" "node" {
   memory_unit = "MiB"
 
   os = {
-    type         = "hvm"
-    type_arch    = "x86_64"
-    type_machine = "q35"
+    type      = "hvm"
+    type_arch = "x86_64"
+    # pc (i440fx), not q35: the Talos 1.14 kernel cannot access devices behind q35 root ports under SeaBIOS, and the image is BIOS-only.
+    type_machine = "pc"
     boot_devices = [{ dev = "hd" }]
   }
   cpu = { mode = "host-passthrough" }
@@ -130,6 +131,12 @@ resource "libvirt_domain" "node" {
     channels = [{
       source = { unix = { mode = "bind" } }
       target = { virt_io = { name = "org.qemu.guest_agent.0" } }
+    }]
+    graphics = [{
+      vnc = { auto_port = true, listen = "127.0.0.1" }
+    }]
+    videos = [{
+      model = { type = "virtio" }
     }]
     serials = [{
       target = { port = 0 }

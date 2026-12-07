@@ -2,3 +2,4 @@
 # tofu stub: records its arguments and whether the passphrase variable reached it.
 printf 'tofu %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
 [ "${TF_VAR_state_passphrase:-}" != "fixture-pass" ] || printf 'passphrase-in-env\n' >> "$BATS_TEST_TMPDIR/calls"
+printf "umask %s\n" "$(umask)" >> "$BATS_TEST_TMPDIR/calls"

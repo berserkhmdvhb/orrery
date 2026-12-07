@@ -89,3 +89,21 @@ run "file_disks" {
     error_message = "each disk source must be its node volume's path"
   }
 }
+
+run "i440fx_machines" {
+  command = plan
+
+  assert {
+    condition     = alltrue([for k, d in libvirt_domain.node : d.os.type_machine == "pc"])
+    error_message = "every domain must use the pc (i440fx) machine type"
+  }
+}
+
+run "vnc_local_only" {
+  command = plan
+
+  assert {
+    condition     = alltrue([for k, d in libvirt_domain.node : d.devices.graphics[0].vnc.listen == "127.0.0.1"])
+    error_message = "every VNC console must listen on 127.0.0.1 only"
+  }
+}

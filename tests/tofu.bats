@@ -48,3 +48,10 @@ fixture() { printf 'fixture-pass\n' > "$HOME/.config/orrery/state-passphrase"; c
   [[ "$output" == *"machines or talos"* ]]
   [ ! -s "$BATS_TEST_TMPDIR/calls" ]
 }
+
+@test "tofu runs with umask 077, so state and plans are created 600" {
+  fixture
+  run "$TOFU" machines plan
+  [ "$status" -eq 0 ]
+  grep -q '^umask 0077$' "$BATS_TEST_TMPDIR/calls"
+}

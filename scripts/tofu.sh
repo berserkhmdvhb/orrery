@@ -3,6 +3,7 @@
 # The state passphrase goes in the environment only (never argv, never echoed).
 # Runs through the libvirt group, because the libvirt provider needs the socket.
 set -euo pipefail
+umask 077
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=/dev/null
 source "$here/lib.sh"
