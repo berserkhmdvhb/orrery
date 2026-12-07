@@ -300,8 +300,13 @@ Each resource in `talos/main.tf` is one step of Part A:
 `Plan: 10 to add` and `Apply complete! Resources: 10 added` for the machines, then `Plan: 6 to add` (plus
 three `read` data sources) and `Apply complete! Resources: 6 added` for the cluster. Health ends as in Part A
 step 8, and `get nodes` shows three `Ready` nodes (`orrery-cp1` as `control-plane`). The comparison prints one line per difference and ends with
-`summary: 0 structural differences, N redacted value differs (3 nodes)` (exit 0): `N` is the number of secret
-values that differ, about 20 (each build made its own secrets).
+`summary: 0 structural differences, 44 redacted value differs (3 nodes)` (exit 0). That line is the real one from
+two from-code builds of 2026-12-07, compared with each other: it has the same structure as Part A against
+Part B (different secrets, the same config). The 44 paths are 20 on `orrery-cp1` and 12 on each worker (every
+path appears twice, once under each of the node's two config resources, `persistent` and `v1alpha1`), and each
+is a token, a CA, the cluster ID or secret, the issuing CA, the etcd encryption secret or the service-account
+private key. Nothing else differed. A capture with `-o json` into `.json` files works too: it parsed to the same
+result as `-o yaml` (zero differences when compared), but a `spec` held as a string still needs PyYAML.
 
 ### What happened
 
@@ -356,7 +361,7 @@ The only differences:
 | Where | Kind | Cause |
 |---|---|---|
 | `/metadata/created` and `/metadata/updated`, in both resources of every node (2 paths in each of the 2 resources of a node, so 4 per node) | timestamps (ignored by default) | the two clusters were created at different times |
-| Redacted fields, 10 paths on `orrery-cp1`, 6 on each worker: `spec[0]/machine/token`, `spec[0]/machine/ca`, `spec[0]/cluster/token`, `spec[0]/cluster/etcd/ca` (control plane only), the `DiscoveryIdentityConfig` identity and secret, the API server and aggregator CA documents, the etcd encryption `providers` entry and the service-account issuer key (control plane only) | the values differ | each build ran its own `gen secrets`, so each cluster has its own certificates, tokens and keys. The redacted fields that stayed equal (`/metadata/id` and `spec[0]/machine/certSANs`) are names, not secrets. The record lists paths only. |
+| Redacted fields, 10 distinct paths on `orrery-cp1`, 6 on each worker (the tool lists each twice, once per config resource): `spec[0]/machine/token`, `spec[0]/machine/ca`, `spec[0]/cluster/token`, `spec[0]/cluster/etcd/ca` (control plane only), the `DiscoveryIdentityConfig` identity and secret, the API server and aggregator CA documents, the etcd encryption `providers` entry and the service-account issuer key (control plane only) | the values differ | each build ran its own `gen secrets`, so each cluster has its own certificates, tokens and keys. The redacted fields that stayed equal (`/metadata/id` and `spec[0]/machine/certSANs`) are names, not secrets. The record lists paths only. |
 
 Everything else, from the Kubernetes version to the discovery, install and hostname documents and the
 `orrery-w1` / `orrery-w2` differences (only the hostname and the node IP), was identical. So the code build
