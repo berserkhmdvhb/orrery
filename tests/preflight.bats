@@ -1,0 +1,46 @@
+setup() {
+  export PATH="$BATS_TEST_DIRNAME/stubs:$PATH"
+  export ORRERY_VIRSH="$BATS_TEST_DIRNAME/stubs/virsh"
+  export ORRERY_MEMINFO="$BATS_TEST_TMPDIR/meminfo"
+  PRE="$BATS_TEST_DIRNAME/../scripts/preflight.sh"
+  : > "$BATS_TEST_TMPDIR/calls"
+  meminfo 30
+}
+
+meminfo() { printf 'MemTotal: 65000000 kB\nMemAvailable: %d kB\n' $(($1 * 1048576)) > "$ORRERY_MEMINFO"; }
+
+@test "passes with 30 GiB available and no route in 10.231.0.0/24" {
+  STUB_ROUTES='default via 192.168.1.1 dev wlan0\n192.168.1.0/24 dev wlan0' run "$PRE"
+  [ "$status" -eq 0 ]
+}
+
+@test "fails with 20 GiB available, naming MemAvailable and 22 GiB" {
+  meminfo 20
+  run "$PRE"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *MemAvailable* ]]
+  [[ "$output" == *"22 GiB"* ]]
+}
+
+@test "ORRERY_MIN_FREE_GIB=16 lets 20 GiB pass" {
+  meminfo 20
+  ORRERY_MIN_FREE_GIB=16 run "$PRE"
+  [ "$status" -eq 0 ]
+}
+
+@test "fails when 10.231.0.0/24 is routed via tun0, naming tun0" {
+  STUB_ROUTES='10.231.0.0/24 dev tun0 scope link' run "$PRE"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *tun0* ]]
+}
+
+@test "passes when 10.231.0.0/24 is routed via orrery-br0" {
+  STUB_ROUTES='10.231.0.0/24 dev orrery-br0 proto kernel scope link src 10.231.0.1' run "$PRE"
+  [ "$status" -eq 0 ]
+}
+
+@test "fails when virt.sh list fails, naming libvirt access" {
+  STUB_VIRSH_FAIL=1 run "$PRE"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"libvirt access"* ]]
+}

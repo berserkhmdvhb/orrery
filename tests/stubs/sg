@@ -1,0 +1,4 @@
+#!/bin/bash
+# sg GROUP -c CMDSTRING
+printf 'sg %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+exec bash -c "$3"

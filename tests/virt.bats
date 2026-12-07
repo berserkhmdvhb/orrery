@@ -1,0 +1,58 @@
+setup() {
+  export PATH="$BATS_TEST_DIRNAME/stubs:$PATH"
+  export ORRERY_VIRSH="$BATS_TEST_DIRNAME/stubs/virsh"
+  VIRT="$BATS_TEST_DIRNAME/../scripts/virt.sh"
+  : > "$BATS_TEST_TMPDIR/calls"
+}
+
+@test "shutdown orrery-cp1 runs virsh -c qemu:///system shutdown orrery-cp1" {
+  run "$VIRT" shutdown orrery-cp1
+  [ "$status" -eq 0 ]
+  [ "$(cat "$BATS_TEST_TMPDIR/calls")" = "virsh -c qemu:///system shutdown orrery-cp1" ]
+}
+
+@test "destroy lab is refused with exit 2, and virsh is never called" {
+  run "$VIRT" destroy lab
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"not an orrery- object"* ]]
+  [ ! -s "$BATS_TEST_TMPDIR/calls" ]
+}
+
+@test "net-destroy default is refused with exit 2" {
+  run "$VIRT" net-destroy default
+  [ "$status" -eq 2 ]
+  [ ! -s "$BATS_TEST_TMPDIR/calls" ]
+}
+
+@test "list --all is allowed" {
+  run "$VIRT" list --all
+  [ "$status" -eq 0 ]
+  [ "$(cat "$BATS_TEST_TMPDIR/calls")" = "virsh -c qemu:///system list --all" ]
+}
+
+@test "-c qemu:///session is refused with exit 2" {
+  run "$VIRT" -c qemu:///session list --all
+  [ "$status" -eq 2 ]
+  [ ! -s "$BATS_TEST_TMPDIR/calls" ]
+}
+
+@test "LIBVIRT_DEFAULT_URI=qemu+ssh://x/system does not change the URI used" {
+  LIBVIRT_DEFAULT_URI=qemu+ssh://x/system run "$VIRT" list --all
+  [ "$status" -eq 0 ]
+  [ "$(cat "$BATS_TEST_TMPDIR/calls")" = "virsh -c qemu:///system list --all" ]
+}
+
+@test "without the libvirt group, the call goes through sg libvirt -c" {
+  STUB_GROUPS="user adm" run "$VIRT" list --all
+  [ "$status" -eq 0 ]
+  grep -q '^sg libvirt -c ' "$BATS_TEST_TMPDIR/calls"
+  grep -q '^virsh -c qemu:///system list --all$' "$BATS_TEST_TMPDIR/calls"
+}
+
+@test "with_libvirt_group quotes arguments with spaces and metacharacters through sg" {
+  export STUB_GROUPS="user adm"
+  # shellcheck source=/dev/null
+  source "$BATS_TEST_DIRNAME/../scripts/lib.sh"
+  with_libvirt_group "$ORRERY_VIRSH" 'a b' '$HOME;x'
+  [ "$(tail -n1 "$BATS_TEST_TMPDIR/calls")" = 'virsh a b $HOME;x' ]
+}
