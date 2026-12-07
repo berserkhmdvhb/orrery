@@ -174,6 +174,8 @@ cmd_down() {
     return 1
   fi
   k -n "$NS" delete application argocd --ignore-not-found
+  # The projects outlive the Applications (Delete=false): root is in platform, and needs it to finish deleting.
+  k -n "$NS" delete appproject platform default --ignore-not-found
   argocd_render | k delete --ignore-not-found -f -
   local n
   for n in "${NAMESPACES[@]}"; do k delete namespace "$n" --ignore-not-found; done

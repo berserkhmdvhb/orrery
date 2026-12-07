@@ -151,10 +151,27 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
   [ "$status" -eq 0 ]
   root=$(calls | grep -n 'delete application root' | head -1 | cut -d: -f1)
   app=$(calls | grep -n 'delete application argocd' | head -1 | cut -d: -f1)
-  chart=$(calls | grep -n 'kubectl delete --ignore-not-found -f -' | head -1 | cut -d: -f1)
+  chart=$(calls | grep -n ' delete --ignore-not-found -f -' | head -1 | cut -d: -f1)
   ns=$(calls | grep -n 'delete namespace argocd' | head -1 | cut -d: -f1)
   [ -n "$root" ] && [ "$root" -lt "$app" ] && [ "$app" -lt "$chart" ] && [ "$chart" -lt "$ns" ]
   calls | grep -- 'delete application root.*--cascade=foreground'
+}
+
+@test "down deletes the AppProjects after the argocd Application and before Argo CD's render" {
+  run "$GITOPS" down
+  [ "$status" -eq 0 ]
+  app=$(calls | grep -n 'delete application argocd' | head -1 | cut -d: -f1)
+  proj=$(calls | grep -n 'delete appproject platform default --ignore-not-found' | head -1 | cut -d: -f1)
+  chart=$(calls | grep -n ' delete --ignore-not-found -f -' | head -1 | cut -d: -f1)
+  [ -n "$proj" ] && [ "$app" -lt "$proj" ] && [ "$proj" -lt "$chart" ]
+}
+
+@test "both rendered AppProjects survive the root's cascade (Delete=false)" {
+  out="$("$ROOT/.tools/bin/helm" template root "$ROOT/gitops/apps" --show-only templates/projects.yaml \
+    --set-string repoURL=git@example.invalid:o/r.git --set-string targetRevision=main)"
+  [ "$(yq 'select(.kind == "AppProject") | .metadata.annotations["argocd.argoproj.io/sync-options"]' <<< "$out" | grep -c '^Delete=false$')" = 2 ]
+  # The platform project keeps its sync wave next to it.
+  [ "$(yq 'select(.metadata.name == "platform") | .metadata.annotations["argocd.argoproj.io/sync-wave"]' <<< "$out")" = -1 ]
 }
 
 @test "down waits for the child Applications and fails naming one that stays" {

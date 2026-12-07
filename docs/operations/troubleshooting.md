@@ -497,3 +497,32 @@ conflicts.
 
 **Fix.** Already in the script: the AppProjects apply (and only that one) uses `--force-conflicts`, so `orrery-gitops` takes
 `default` over. Run `make gitops-up` again; it is safe to repeat.
+
+## `make gitops-down` hangs: the `root` Application is stuck deleting
+
+**Symptom.** `gitops: Applications still there after 600s: root`, and `make gitops-status` shows `root` with `Unknown` / `Unknown`.
+
+**Evidence.**
+
+```
+kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n argocd get application root -o json | jq '{deleted: .metadata.deletionTimestamp, finalizers: .metadata.finalizers, conditions: .status.conditions}'
+kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n argocd get appproject
+```
+
+*Expected when stuck:* a `deletionTimestamp`, the finalizer `resources-finalizer.argocd.argoproj.io`, a condition
+`DeletionError: error getting app project "platform": appproject.argoproj.io "platform" not found`, and no AppProject left.
+
+**Cause.** The AppProjects are resources of the root, and the root itself is in the `platform` project. Deleting the root with
+cascade deleted `platform` first, and Argo CD cannot finish deleting an Application whose project is gone. The AppProjects
+carry `argocd.argoproj.io/sync-options: Delete=false` now, so the cascade keeps them, and `gitops.sh down` deletes them last.
+A cluster stuck before that change needs the recovery below.
+
+**Recovery.** Put the projects back; the root's finalizer then completes. From the repository root, with the SSH form of
+the origin as the URL:
+
+```
+url="git@github.com:$(git remote get-url origin | sed -E 's#^.*github.com[:/]##; s#\.git$##').git"
+.tools/bin/helm template root gitops/apps --show-only templates/projects.yaml --set-string "repoURL=${url}" --set-string targetRevision=main \
+  | kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" apply --server-side --force-conflicts --field-manager=orrery-gitops -f -
+make gitops-down
+```

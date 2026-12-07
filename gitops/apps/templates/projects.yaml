@@ -10,6 +10,8 @@ metadata:
   namespace: argocd
   annotations:
     argocd.argoproj.io/sync-wave: "-1"
+    # root is in platform, so deleting root must not delete its own project (gitops.sh down deletes both at the end).
+    argocd.argoproj.io/sync-options: Delete=false
 spec:
   description: Argo CD and the add-ons, from this repository
   sourceRepos:
@@ -31,6 +33,8 @@ kind: AppProject
 metadata:
   name: default
   namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Delete=false
 spec:
   sourceRepos: []
   destinations: []
