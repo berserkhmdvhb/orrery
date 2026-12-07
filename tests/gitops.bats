@@ -320,11 +320,24 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
   [ "$(yq 'select(.metadata.name == "platform") | .spec.destinations[].namespace | select(. == "monitoring")' <<< "$out")" = monitoring ]
 }
 
-@test "the etcd metrics endpoint is the control plane IP in nodes.json" {
+@test "etcd is scraped by a static job at the control plane IP in nodes.json (Argo CD excludes Endpoints)" {
+  v="$ROOT/gitops/values/monitoring.yaml"
   cp_ip="$(yq -p json '.[] | select(.role == "controlplane") | .ip' "$ROOT/nodes.json")"
-  [ "$(yq '.kubeEtcd.endpoints | length' "$ROOT/gitops/values/monitoring.yaml")" = 1 ]
-  [ "$(yq '.kubeEtcd.endpoints[0]' "$ROOT/gitops/values/monitoring.yaml")" = "$cp_ip" ]
-  [ "$(yq '.kubeEtcd.service.port' "$ROOT/gitops/values/monitoring.yaml")" = 2381 ]
+  [ "$(yq '.kubeEtcd.enabled' "$v")" = false ]
+  j='.prometheus.prometheusSpec.additionalScrapeConfigs[] | select(.job_name == "kube-etcd")'
+  [ "$(yq "$j | .static_configs[0].targets | length" "$v")" = 1 ]
+  [ "$(yq "$j | .static_configs[0].targets[0]" "$v")" = "$cp_ip:2381" ]
+  [ "$(yq "$j | .scheme" "$v")" = http ]
+}
+
+@test "prometheus may reach the longhorn managers' metrics port through longhorn's own network policies" {
+  m="$ROOT/gitops/monitors/longhorn-metrics-policy.yaml"
+  [ "$(yq '.kind' "$m")" = NetworkPolicy ]
+  [ "$(yq '.metadata.namespace' "$m")" = longhorn-system ]
+  [ "$(yq '.spec.podSelector.matchLabels.app' "$m")" = longhorn-manager ]
+  [ "$(yq '.spec.ingress[0].from[0].namespaceSelector.matchLabels["kubernetes.io/metadata.name"]' "$m")" = monitoring ]
+  [ "$(yq '.spec.ingress[0].from[0].podSelector.matchLabels["app.kubernetes.io/name"]' "$m")" = prometheus ]
+  [ "$(yq '.spec.ingress[0].ports[0].port' "$m")" = 9500 ]
 }
 
 @test "the control plane Services select the Talos static Pods and scrape over https" {

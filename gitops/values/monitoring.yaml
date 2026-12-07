@@ -18,6 +18,11 @@ prometheus:
     persistentVolumeClaimRetentionPolicy:
       whenDeleted: Delete
       whenScaled: Retain
+    additionalScrapeConfigs:
+      - job_name: kube-etcd
+        scheme: http
+        static_configs:
+          - targets: ["10.231.0.11:2381"]
     storageSpec:
       volumeClaimTemplate:
         spec:
@@ -152,15 +157,9 @@ kubeScheduler:
       insecureSkipVerify: true
       ca: null
 
-# etcd is a Talos service, not a Pod: no selector, so the chart makes the Endpoints from this address. It is the control
-# plane IP in nodes.json (tests/gitops.bats checks they agree); talos/patches/controlplane.yaml serves metrics on 2381.
+# etcd is a Talos service, not a Pod. The chart's way (a Service plus Endpoints at the control plane IP) does not work
+# under Argo CD, which excludes Endpoints by default, so the Service has no address. A static scrape job does the same
+# without them. The address is the control plane IP in nodes.json (tests/gitops.bats checks they agree);
+# talos/patches/controlplane.yaml serves plain-HTTP metrics on 2381. The job name is the one the chart's etcd rules use.
 kubeEtcd:
-  endpoints:
-    - 10.231.0.11
-  service:
-    port: 2381
-    targetPort: 2381
-  serviceMonitor:
-    scheme: http
-    # Plain HTTP: no bearer token goes over it, and etcd's metrics port does not check one.
-    authorization: null
+  enabled: false
