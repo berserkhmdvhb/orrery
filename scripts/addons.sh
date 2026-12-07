@@ -134,6 +134,7 @@ cmd_render_apps() {
   apps="$TMP/apps.yaml"
   helm template apps "$ROOT/gitops/apps" --set repoURL=https://example.invalid/repo.git > "$apps"
   kv="$(tr -d '[:space:]' < "$ROOT/image/kubernetes-version")"
+  # shellcheck disable=SC2016
   while IFS=$'\t' read -r n i url chart ver rel ns; do
     fetch_locked "$url" "$chart" "$ver"
     vals=()
