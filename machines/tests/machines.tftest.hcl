@@ -107,3 +107,12 @@ run "vnc_local_only" {
     error_message = "every VNC console must listen on 127.0.0.1 only"
   }
 }
+
+run "acpi_enabled" {
+  command = plan
+
+  assert {
+    condition     = alltrue([for k, d in libvirt_domain.node : d.features.acpi == true])
+    error_message = "every domain needs ACPI, or a guest cannot power itself off after a graceful shutdown"
+  }
+}

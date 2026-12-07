@@ -115,6 +115,8 @@ resource "libvirt_domain" "node" {
     boot_devices = [{ dev = "hd" }]
   }
   cpu = { mode = "host-passthrough" }
+  # Without ACPI a guest cannot power itself off (Talos stops at "sync done" and the domain stays running), and ACPI power-button requests are ignored.
+  features = { acpi = true }
 
   devices = {
     # A file disk, not a volume disk: AppArmor does not cover a volume disk's backing chain.
