@@ -1,0 +1,19 @@
+#!/bin/bash
+# Stub curl: records argv; POST /schematics prints an id, a GET writes bytes to the -o path.
+printf 'curl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+out="" post="" url=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out=$2; shift ;;
+    -X) post=$2; shift ;;
+    https://*) url=$1 ;;
+  esac
+  shift
+done
+[ -z "${STUB_CURL_FAIL:-}" ] || { echo "curl: (22) The requested URL returned error: 404" >&2; exit 22; }
+if [ "$post" = POST ] && [[ "$url" == */schematics ]]; then
+  printf '{"id":"%s"}' "${STUB_SCHEMATIC_ID:-$(printf 'ab%.0s' {1..32})}"
+else
+  printf 'GET %s\n' "$url" >> "$BATS_TEST_TMPDIR/downloads"
+  printf '%s' "${STUB_IMAGE_BYTES:-fake-image-bytes}" > "$out"
+fi

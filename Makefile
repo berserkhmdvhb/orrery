@@ -9,7 +9,7 @@ export TF_PLUGIN_CACHE_DIR := $(CURDIR)/.tools/tf-plugin-cache
 # OpenTofu roots: every directory holding *.tf under machines/ and talos/.
 ROOTS := $(sort $(patsubst %/,%,$(dir $(shell find machines talos -name '*.tf' -not -path '*/.terraform/*' 2>/dev/null))))
 
-.PHONY: help tools secrets actions scripts tofu check
+.PHONY: help tools secrets actions scripts tofu check image
 
 help:
 	@printf 'Available Makefile commands:\n'
@@ -20,7 +20,8 @@ help:
 	  actions "actionlint and zizmor (offline) over .github/" \
 	  scripts "shellcheck, bats tests/ and check-versions.sh" \
 	  tofu "tofu fmt, validate and test per root" \
-	  check "Run all the gates above"
+	  check "Run all the gates above" \
+	  image "Fetch the Talos image into the cache, pinned by sha256"
 
 tools:
 	@scripts/tools.sh install
@@ -50,3 +51,6 @@ else
 endif
 
 check: secrets actions scripts tofu
+
+image:
+	@scripts/image.sh

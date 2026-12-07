@@ -1,0 +1,84 @@
+ID1=$(printf 'ab%.0s' {1..32})
+ID2=$(printf 'cd%.0s' {1..32})
+NAME1="talos-$ID1-v1.14.7-metal-amd64.qcow2"
+
+setup() {
+  export PATH="$BATS_TEST_DIRNAME/stubs:$PATH"
+  IMAGE="$BATS_TEST_DIRNAME/../scripts/image.sh"
+  export ORRERY_IMAGE_DIR="$BATS_TEST_TMPDIR/image"
+  export ORRERY_CACHE_DIR="$BATS_TEST_TMPDIR/cache"
+  mkdir -p "$ORRERY_IMAGE_DIR"
+  cp "$BATS_TEST_DIRNAME/../image/schematic.yaml" "$ORRERY_IMAGE_DIR/"
+  printf 'v1.14.7\n' > "$ORRERY_IMAGE_DIR/talos-version"
+  : > "$BATS_TEST_TMPDIR/calls"
+  : > "$BATS_TEST_TMPDIR/downloads"
+}
+
+sum_of() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
+
+@test "first run writes schematic.id and image.sha256, and prints the image path" {
+  run --separate-stderr "$IMAGE"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$ORRERY_CACHE_DIR/$NAME1" ]
+  [ "$(cat "$ORRERY_IMAGE_DIR/schematic.id")" = "$ID1" ]
+  [ "$(cat "$ORRERY_IMAGE_DIR/image.sha256")" = "$(sum_of fake-image-bytes)  $NAME1" ]
+  [ "$(cat "$output")" = fake-image-bytes ]
+  [ "$(stat -c %a "$ORRERY_CACHE_DIR")" = 700 ]
+  grep -q -- '--data-binary @.*schematic.yaml https://factory.talos.dev/schematics' "$BATS_TEST_TMPDIR/calls"
+  grep -q "factory.talos.dev/image/$ID1/v1.14.7/metal-amd64.qcow2" "$BATS_TEST_TMPDIR/downloads"
+  [ ! -e "$ORRERY_CACHE_DIR/$NAME1.part" ]
+}
+
+@test "a later run with a matching sha256 reuses the cached file without downloading" {
+  run "$IMAGE"
+  [ "$status" -eq 0 ]
+  : > "$BATS_TEST_TMPDIR/downloads"
+  run --separate-stderr "$IMAGE"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$ORRERY_CACHE_DIR/$NAME1" ]
+  [[ "$stderr" == *"reusing"* ]]
+  [ ! -s "$BATS_TEST_TMPDIR/downloads" ]
+}
+
+@test "a sha256 mismatch deletes the download and exits 1, naming both sums" {
+  printf '%s  %s\n' "$(sum_of fake-image-bytes)" "$NAME1" > "$ORRERY_IMAGE_DIR/image.sha256"
+  STUB_IMAGE_BYTES=other-bytes run --separate-stderr "$IMAGE"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"$(sum_of fake-image-bytes)"* ]]
+  [[ "$stderr" == *"$(sum_of other-bytes)"* ]]
+  [ -z "$(ls -A "$ORRERY_CACHE_DIR")" ]
+  [ -z "$output" ]
+}
+
+@test "a schematic ID that differs from schematic.id updates it and says so" {
+  run "$IMAGE"
+  [ "$status" -eq 0 ]
+  STUB_SCHEMATIC_ID=$ID2 run --separate-stderr "$IMAGE"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$ORRERY_IMAGE_DIR/schematic.id")" = "$ID2" ]
+  [[ "$stderr" == *"schematic ID changed"* ]]
+  [[ "$stderr" == *"pin changed"*"$NAME1"*"talos-$ID2-v1.14.7-metal-amd64.qcow2"* ]]
+  [ "$output" = "$ORRERY_CACHE_DIR/talos-$ID2-v1.14.7-metal-amd64.qcow2" ]
+}
+
+@test "a schematic reply that is not a 64-hex ID is refused" {
+  STUB_SCHEMATIC_ID=nothex run "$IMAGE"
+  [ "$status" -eq 1 ]
+  [ ! -e "$ORRERY_IMAGE_DIR/schematic.id" ]
+}
+
+@test "a cached file that does not match the pin is downloaded again" {
+  run "$IMAGE"
+  printf 'tampered' > "$ORRERY_CACHE_DIR/$NAME1"
+  : > "$BATS_TEST_TMPDIR/downloads"
+  run "$IMAGE"
+  [ "$status" -eq 0 ]
+  [ -s "$BATS_TEST_TMPDIR/downloads" ]
+  [ "$(cat "$ORRERY_CACHE_DIR/$NAME1")" = fake-image-bytes ]
+}
+
+@test "a failed download leaves no .part file" {
+  STUB_CURL_FAIL=1 run "$IMAGE"
+  [ "$status" -ne 0 ]
+  [ -z "$(ls -A "$ORRERY_CACHE_DIR" 2>/dev/null)" ]
+}
