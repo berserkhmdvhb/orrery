@@ -19,7 +19,7 @@ libvirt, `talos/` for the cluster). Both read one node map and the pins in `imag
 - Always pass `--kubeconfig` and `--talosconfig`. Never use `~/.kube/config` or `~/.talos/config`.
 - The VMs' VNC consoles listen on 127.0.0.1 only; open one with `virt-viewer --connect qemu:///system orrery-cp1`.
 - No sudo, ever.
-- `make up` and `make start` refuse when free memory is below 22 GiB (`ORRERY_MIN_FREE_GIB`).
+- `make up` and `make start` refuse when free memory is below 4 GiB plus 6 GiB per node they start (22 GiB for all three; `ORRERY_MIN_FREE_GIB` overrides).
 
 ## One-time setup (owner)
 
@@ -41,7 +41,10 @@ Keep a copy somewhere safe: without it the encrypted state cannot be read.
 | `make image` | Makes the Talos Image Factory schematic and downloads the qcow2 into `~/.cache/orrery`, verified against `image/image.sha256` |
 | `make machines-up` | Preflight, then `tofu apply` of the `machines/` root (network, pool, volumes, three VMs); asks you to confirm |
 | `make machines-down` | `tofu destroy` of the `machines/` root; asks you to confirm |
-| `make stop` | Shuts the node VMs down; forces a power-off after `ORRERY_STOP_TIMEOUT` seconds (default 60), since Talos in maintenance mode ignores ACPI |
+| `make cluster-up` | `tofu apply` of the `talos/` root, then writes `talosconfig` and `kubeconfig` (mode 600) to `~/.local/state/orrery`; asks you to confirm |
+| `make cluster-down` | `tofu destroy` of the `talos/` root, then removes those two files; asks you to confirm |
+| `make up` / `make down` | `machines-up` then `cluster-up` / `cluster-down` then `machines-down` |
+| `make stop` | Shuts the node VMs down, workers first; forces a power-off after `ORRERY_STOP_TIMEOUT` seconds per group (default 120) |
 | `make start` | Starts the node VMs that are not running; runs the preflight first only if one needs starting |
 | `make status` | Lists the `orrery-` domains |
 | `make secrets`, `actions`, `scripts`, `tofu` | The individual gates |

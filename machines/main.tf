@@ -12,9 +12,6 @@ locals {
   dhcp_end   = "10.231.0.199"
   pool_name  = "orrery-pool"
   pool_path  = "/var/lib/libvirt/images/orrery"
-  vcpu       = 4
-  memory_mib = 6144
-  disk_gib   = 60
   base_name  = "orrery-talos-${trimspace(file("${path.module}/../image/schematic.id"))}-${trimspace(file("${path.module}/../image/talos-version"))}"
   raw_nodes  = jsondecode(file(var.nodes_file))
   node_macs  = [for n in local.raw_nodes : n.mac]
@@ -25,9 +22,9 @@ locals {
       role       = n.role
       ip         = n.ip
       mac        = n.mac
-      vcpu       = local.vcpu
-      memory_mib = local.memory_mib
-      disk_gib   = local.disk_gib
+      vcpu       = n.vcpu
+      memory_mib = n.memory_mib
+      disk_gib   = n.disk_gib
     }
   }
 }
@@ -115,6 +112,8 @@ resource "libvirt_domain" "node" {
     boot_devices = [{ dev = "hd" }]
   }
   cpu = { mode = "host-passthrough" }
+  # Without ACPI a guest cannot power itself off (Talos stops at "sync done" and the domain stays running), and ACPI power-button requests are ignored.
+  features = { acpi = true }
 
   devices = {
     # A file disk, not a volume disk: AppArmor does not cover a volume disk's backing chain.

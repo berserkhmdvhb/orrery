@@ -5,7 +5,7 @@ setup() {
   STOP="$BATS_TEST_DIRNAME/../scripts/stop.sh"
   START="$BATS_TEST_DIRNAME/../scripts/start.sh"
   mkdir -p "$BATS_TEST_TMPDIR/state"
-  printf '#!/bin/bash\necho preflight >> "$BATS_TEST_TMPDIR/calls"\nexit "${STUB_PREFLIGHT_RC:-0}"\n' > "$BATS_TEST_TMPDIR/preflight"
+  printf '#!/bin/bash\necho preflight "$*" >> "$BATS_TEST_TMPDIR/calls"\nexit "${STUB_PREFLIGHT_RC:-0}"\n' > "$BATS_TEST_TMPDIR/preflight"
   chmod +x "$BATS_TEST_TMPDIR/preflight"
   export ORRERY_PREFLIGHT="$BATS_TEST_TMPDIR/preflight"
   : > "$BATS_TEST_TMPDIR/calls"
@@ -22,11 +22,33 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
   [[ "$(calls)" != *destroy* ]]
 }
 
+@test "stop: workers are shut down, and off, before the control plane is asked" {
+  nodes_are running
+  STUB_SHUTDOWN_WORKS=1 run "$STOP"
+  [ "$status" -eq 0 ]
+  cp=$(calls | grep -n 'shutdown orrery-cp1' | cut -d: -f1)
+  w1=$(calls | grep -n 'shutdown orrery-w1' | cut -d: -f1)
+  w2=$(calls | grep -n 'shutdown orrery-w2' | cut -d: -f1)
+  [ "$w1" -lt "$cp" ]
+  [ "$w2" -lt "$cp" ]
+}
+
 @test "stop: ignored shutdown is followed by a warning and destroy of each node" {
   nodes_are running
   run "$STOP"
   [ "$status" -eq 0 ]
   [[ "$output" == *"did not shut down in 1s; forcing power off"* ]]
+  [[ "$output" != *"maintenance"* ]]
+  [[ "$output" == *"did not respond to a graceful shutdown"* ]]
+  [ "$(calls | grep -c destroy)" -eq 3 ]
+}
+
+@test "stop: slow shutdown calls run in parallel and do not delay the deadline" {
+  nodes_are running
+  start=$SECONDS
+  STUB_SHUTDOWN_SLEEP=3 run "$STOP"
+  [ "$status" -eq 0 ]
+  [ $((SECONDS - start)) -lt 6 ]
   [ "$(calls | grep -c destroy)" -eq 3 ]
 }
 
@@ -58,7 +80,7 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
   echo "shut off" > "$BATS_TEST_TMPDIR/state/orrery-w1"
   run "$START"
   [ "$status" -eq 0 ]
-  [[ "$(calls)" == *preflight* ]]
+  [[ "$(calls)" == *"preflight orrery-w1"$'\n'* || "$(calls)" == *"preflight orrery-w1" ]]
   [ "$(calls | grep -c ' start ')" -eq 1 ]
   [[ "$(calls)" == *"start orrery-w1"* ]]
 }

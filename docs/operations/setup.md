@@ -52,18 +52,21 @@ ends with exit code 0 and gitleaks reports no leaks.
 
 ## 5. Memory and the pre-flight
 
-The nodes need 22 GiB of free memory (`MemAvailable`). Run the pre-flight alone at any time:
+The pre-flight needs 4 GiB of headroom plus the memory of the nodes about to start (6 GiB each, from
+`nodes.json`), rounded up: 22 GiB for all three, 10 GiB for one. It reads `MemAvailable`. Run it alone at any
+time (no names means all three; or name nodes):
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
 scripts/preflight.sh
+scripts/preflight.sh orrery-w1
 echo $?
 ```
 
 *Expected:* no output and exit 0. On failure it prints one `preflight:` line per problem (low memory,
 `10.231.0.0/24` already routed by something other than `orrery-br0`, or no libvirt access) and exits 1.
 
-On a smaller machine, lower the floor knowingly:
+`ORRERY_MIN_FREE_GIB`, when set, replaces the computed floor. On a smaller machine, lower it knowingly:
 
 ```
 ORRERY_MIN_FREE_GIB=16 scripts/preflight.sh

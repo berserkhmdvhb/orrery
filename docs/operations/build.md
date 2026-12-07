@@ -149,3 +149,77 @@ stat -c '%a %n' ~/.local/state/orrery ~/.local/state/orrery/*
 
 *Expected:* `['encrypted_data', 'encryption_version', 'lineage', 'meta', 'serial']` with no `resources` key; the
 directory is `700` and the files `600`.
+
+## 5. From code: the Talos cluster
+
+Needs the three VMs from sections 2 to 4 (or run `make up`, which does sections 2 and 5 in one go). The
+`talos/` root mirrors the by-hand build ([Part A](../../records/01-build-by-hand-then-from-code.md)): secrets,
+configs, one apply per node, bootstrap, kubeconfig.
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+make cluster-up
+```
+
+OpenTofu shows the plan and asks you to type `yes`. *Expected:* `Plan: 6 to add, 0 to change, 0 to destroy.`,
+then `Apply complete! Resources: 6 added`, then the line `wrote ...talosconfig and ...kubeconfig (mode 600)`.
+The two files are written through a file, never to the terminal, into `~/.local/state/orrery/`:
+
+- `talosconfig`: the `talosctl` client credentials, endpoint `10.231.0.11` and default node already set.
+- `kubeconfig`: the Kubernetes API credentials.
+
+Both are mode 600. They are outputs of the state, so `make cluster-up` writes them again, with the same
+content, whenever you run it. The apply takes seconds, but the nodes then install Talos to disk and reboot
+(about 2 minutes), so wait for the health check:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" health --wait-timeout 10m
+.tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" get nodes
+stat -c '%a %n' ~/.local/state/orrery/talosconfig ~/.local/state/orrery/kubeconfig
+```
+
+*Expected:* the same checks as Part A step 8 (`waiting for all k8s nodes to report schedulable: OK` last), three
+nodes `Ready` (`orrery-cp1` as `control-plane`, `orrery-w1` and `orrery-w2`), and mode `600` twice. Transient
+`connection refused` lines while the cluster forms are normal. Run only after `bootstrap`: the root never runs
+it twice (it is a resource in the state).
+
+### The careful way, with a saved plan
+
+The talos root needs no image path. Plan, read the addresses, then apply that plan:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+scripts/tofu.sh talos plan -out="${HOME}/.local/state/orrery/talos.tfplan"
+scripts/tofu.sh talos show -json "${HOME}/.local/state/orrery/talos.tfplan" | tail -1 | python3 -I -c '
+import json, sys
+for rc in json.load(sys.stdin)["resource_changes"]:
+    print(",".join(rc["change"]["actions"]), rc["address"], (rc["change"]["after"] or {}).get("node", ""))
+'
+```
+
+*Expected:* `Plan: 6 to add`, and six `create` lines: `talos_machine_secrets.this`,
+`talos_machine_configuration_apply.node[...]` for `orrery-cp1` (`10.231.0.11`), `orrery-w1` (`10.231.0.21`) and
+`orrery-w2` (`10.231.0.22`), `talos_machine_bootstrap.this` (`10.231.0.11`) and `talos_cluster_kubeconfig.this`
+(`10.231.0.11`), plus three `read` lines for the data sources (the two machine configs and the client
+config). Apply, then write the two files the way `make cluster-up` does:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+scripts/tofu.sh talos apply "${HOME}/.local/state/orrery/talos.tfplan"
+rm -f "${HOME}/.local/state/orrery/talos.tfplan"
+(umask 077; scripts/tofu.sh talos output -raw talosconfig > "${HOME}/.local/state/orrery/talosconfig"; scripts/tofu.sh talos output -raw kubeconfig > "${HOME}/.local/state/orrery/kubeconfig")
+```
+
+Never run `tofu output` without `-raw` and a file: the outputs are the credentials.
+
+A second plan finds nothing to do, in both roots:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+TF_VAR_image_path="$(scripts/image.sh)" scripts/tofu.sh machines plan -detailed-exitcode
+scripts/tofu.sh talos plan -detailed-exitcode
+```
+
+*Expected:* `No changes.` twice. The talos state is encrypted like the machines state and holds the cluster
+secrets: keep it with the passphrase.

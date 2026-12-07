@@ -10,15 +10,27 @@ cd ~/Documents/projects/k8s/repo/orrery
 make stop
 ```
 
-It asks each running node to shut down, then waits `ORRERY_STOP_TIMEOUT` seconds (default 60). Any node
-still running is powered off hard, with a warning. A Talos node in maintenance mode ignores ACPI, so expect
-the forced power-off. With a configured, healthy cluster (one run, Talos v1.14.7), all three nodes were still running 60 s after the request and were forced off, and `make stop` took about 3 min 20 s in total. Why is not known yet: it may be a slow graceful shutdown rather than an ignored request. After `make start`, `talosctl health` passed in about 60 s, and all three nodes were `Ready`.
+It stops the workers first, then the control plane. For each group it asks every running node to shut down
+through libvirt (the guest-agent path), in parallel, and waits up to `ORRERY_STOP_TIMEOUT` seconds (default
+120, per group). Any node still running is powered off hard, with a warning.
 
-*Expected:* `orrery-cp1 did not shut down in 60s; forcing power off ...` for each node, then `stop: orrery-cp1
-is off` and so on, in about a minute. Nodes already off print `stop: ... is already off`. Exit 1 if a node is
-still running.
+*Expected:* `Domain 'orrery-w1' is being shutdown`, `stop: orrery-w1 is off`, and so on, in 27 to 59 s for the
+whole cluster (measured: workers about 10 s, control plane 16 to 50 s), with no `did not shut down` warning.
+Nodes already off print `stop: ... is already off`. Exit 1 if a node is still running.
 
-For a faster stop: `ORRERY_STOP_TIMEOUT=10 make stop`.
+The facts behind it, measured on Talos v1.14.7:
+
+- Talos shuts down gracefully on a libvirt `shutdown`, on `--mode=acpi` and on `talosctl shutdown`, in about 10 s
+  for a worker, **but only if the domain has ACPI**. Without it the guest finishes its shutdown sequence
+  (`sync done`) and cannot power itself off, so the domain stays `running` for ever. `machines/main.tf` sets
+  `features = { acpi = true }` for this. See [troubleshooting](troubleshooting.md).
+- Stopped all at once, the workers cannot drain against a control plane that is going down, and the stop took
+  about 62 s; hence the order.
+- A node in Talos maintenance mode (no config yet, no guest agent) also shuts down gracefully once the domain
+  has ACPI: all three stopped in 4 s, through the ACPI power button. No forced power-off was needed.
+
+For a faster forced stop: `ORRERY_STOP_TIMEOUT=10 make stop`. After `make start`, `talosctl health` passed within
+about a minute, and all three nodes were `Ready`.
 
 ## Start the nodes
 
@@ -31,6 +43,23 @@ It starts only the nodes that are not running, and runs the pre-flight only if o
 *Expected:* `start: <node> is already running` for running nodes. Otherwise the pre-flight passes silently and
 the other nodes start. If everything runs already, it exits 0 with no pre-flight. Allow about 10 s before
 `talosctl` answers.
+
+## talosctl and kubectl
+
+Needs a cluster from [build.md section 5](build.md#5-from-code-the-talos-cluster). Always pass the two files,
+never `~/.talos/config` or `~/.kube/config`:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" health
+.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n 10.231.0.22 -e 10.231.0.11 service
+.tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" get nodes -o wide
+```
+
+*Expected:* `health` ends with `waiting for all k8s nodes to report schedulable: OK`; the `service` call lists
+the services of `orrery-w2` through the endpoint `orrery-cp1`; `get nodes` shows three `Ready` nodes. The talosconfig
+has endpoint `10.231.0.11` and node `10.231.0.11` set, so `-n` and `-e` are only needed for other nodes. Never `cat`
+either file: they are credentials. After `make stop` and `make start`, give the nodes about a minute before `health`.
 
 ## Status
 
@@ -102,6 +131,6 @@ rm -f "${HOME}/.local/state/orrery/machines.tfplan"
 ## Where state lives
 
 `~/.local/state/orrery`, directory mode 700, files mode 600. It holds `machines.tfstate` (encrypted),
-saved plans (encrypted) and, later, the `talosconfig` and `kubeconfig`. It is outside the repository so a
+`talos.tfstate` (encrypted, with the cluster secrets), saved plans (encrypted), and the `talosconfig` and `kubeconfig` (mode 600). It is outside the repository so a
 `git add` can never pick it up, and the mode keeps other users out. The cache of the downloaded image is in
 `~/.cache/orrery` (not secret).
