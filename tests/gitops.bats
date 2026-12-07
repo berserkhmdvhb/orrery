@@ -279,6 +279,7 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
   [ "$(yq '.spec.syncPolicy.managedNamespaceMetadata.labels["pod-security.kubernetes.io/enforce"]' "$a")" = privileged ]
   [ "$(yq '.spec.destination.namespace' "$a")" = monitoring ]
   [ "$(yq '.spec.sources[] | select(.chart) | .chart + " " + .repoURL' "$a")" = "kube-prometheus-stack https://prometheus-community.github.io/helm-charts" ]
+  [ "$(yq '.spec.sources[] | select(.chart) | .chart + " " + .targetRevision' "$a")" = "kube-prometheus-stack 94.3.0" ]
 }
 
 @test "monitors waits for the CRDs: skips the dry run and retries" {
