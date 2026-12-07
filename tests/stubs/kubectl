@@ -19,6 +19,7 @@ case "$*" in
     [ -z "${STUB_CRD_LIST_FAILS:-}" ] || { echo "stub: the server is unreachable" >&2; exit 1; }
     printf '%s\n' customresourcedefinition.apiextensions.k8s.io/volumes.longhorn.io customresourcedefinition.apiextensions.k8s.io/applications.argoproj.io customresourcedefinition.apiextensions.k8s.io/nodes.longhorn.io ;;
   *"get --raw /readyz"*) [ -z "${STUB_API_DOWN:-}" ] || { echo "stub: connection refused" >&2; exit 1; } ;;
+  *"get pv "*) printf '%s' "${STUB_PV_LEFT:-}" ;;
   *"delete application root"*) : > "$BATS_TEST_TMPDIR/root-deleted" ;;
   *"get applications"*)
     if [ -f "$BATS_TEST_TMPDIR/root-deleted" ]; then

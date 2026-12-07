@@ -6,6 +6,11 @@ kind: Application
 metadata:
   name: longhorn
   namespace: argocd
+  annotations:
+    # Argo CD deletes a cascading app's resources in reverse sync-wave order, one wave at a time, and waits for each
+    # deletion. Longhorn is the lowest wave of root's children (the others stay at 0), so every Application that uses
+    # volumes is gone before Longhorn's PreDelete uninstall Job starts.
+    argocd.argoproj.io/sync-wave: "-1"
   # Root re-applies this manifest, so finalizers the controller adds by itself get stripped again; without the
   # pre-delete ones Argo CD skips Longhorn's PreDelete uninstall Job and leaves webhooks and CRs behind.
   finalizers:

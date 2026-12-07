@@ -474,3 +474,39 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
   [ "$status" -ne 0 ]
   [[ "$output" == *"may remain"* ]]
 }
+
+@test "longhorn is the lowest sync wave of root's children" {
+  lh="$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "$ROOT/gitops/apps/templates/longhorn.yaml")"
+  [ "$lh" = -1 ]
+  for f in "$ROOT"/gitops/apps/templates/*.yaml; do
+    [ "$(yq 'select(.kind == "Application") | .metadata.name' "$f")" ] || continue
+    [ "$(basename "$f")" = longhorn.yaml ] && continue
+    w="$(yq 'select(.kind == "Application") | .metadata.annotations["argocd.argoproj.io/sync-wave"] // "0"' "$f")"
+    [ "$w" -gt "$lh" ]
+  done
+}
+
+@test "prometheus deletes its PVC with the StatefulSet" {
+  s=.prometheus.prometheusSpec.persistentVolumeClaimRetentionPolicy
+  [ "$(yq "$s.whenDeleted" "$ROOT/gitops/values/monitoring.yaml")" = Delete ]
+  [ "$(yq "$s.whenScaled" "$ROOT/gitops/values/monitoring.yaml")" = Retain ]
+}
+
+@test "down dies with the diagnostics when a longhorn PV remains after root is gone, before any namespace delete" {
+  STUB_PV_LEFT=$'pvc-1 claim=monitoring/prom-0 phase=Released finalizers=["external-attacher/driver.longhorn.io"]\n' run "$GITOPS" down
+  [ "$status" -ne 0 ]
+  [[ "$output" == *pvc-1* ]]
+  [[ "$output" == *monitoring/prom-0* ]]
+  [[ "$output" == *Released* ]]
+  [[ "$output" == *external-attacher* ]]
+  [[ "$output" == *"troubleshooting"* ]]
+  [[ "$(calls)" == *"delete application root"* ]]
+  [[ "$(calls)" != *"delete namespace"* ]]
+}
+
+@test "down goes on when no longhorn PV remains" {
+  run "$GITOPS" down
+  [ "$status" -eq 0 ]
+  calls | grep 'get pv '
+  calls | grep 'delete namespace monitoring'
+}

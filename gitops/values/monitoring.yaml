@@ -14,6 +14,10 @@ prometheus:
     # Without these two, Prometheus only selects monitors that carry the Helm release label; ours (gitops/monitors) do not.
     serviceMonitorSelectorNilUsesHelmValues: false
     podMonitorSelectorNilUsesHelmValues: false
+    # The PVC goes with the StatefulSet, so root's delete frees the volume before Longhorn is uninstalled.
+    persistentVolumeClaimRetentionPolicy:
+      whenDeleted: Delete
+      whenScaled: Retain
     storageSpec:
       volumeClaimTemplate:
         spec:

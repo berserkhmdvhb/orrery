@@ -240,6 +240,15 @@ cmd_down() {
     echo "gitops: Applications still there after ${TIMEOUT}s: $(echo "$left" | tr '\n' ' ')" >&2
     return 1
   fi
+  # Volume users are gone with root; a Longhorn PV that remains would hold its namespace in Terminating.
+  local pvs
+  pvs="$(k get pv -o jsonpath='{range .items[?(@.spec.storageClassName=="longhorn")]}{.metadata.name} claim={.spec.claimRef.namespace}/{.spec.claimRef.name} phase={.status.phase} finalizers={.metadata.finalizers}{"\n"}{end}')" \
+    || die "cannot list the PersistentVolumes; not deleting anything more"
+  if [[ -n "$pvs" ]]; then
+    echo "gitops: PersistentVolumes of class longhorn remain after root was deleted:" >&2
+    echo "  ${pvs//$'\n'/$'\n  '}" >&2
+    die "stopping before the namespaces; see docs/operations/troubleshooting.md, 'a longhorn PV remains after root is deleted'"
+  fi
   k -n "$NS" delete application argocd --ignore-not-found
   # The projects outlive the Applications (Delete=false): root is in platform, and needs it to finish deleting.
   k -n "$NS" delete appproject platform default --ignore-not-found
