@@ -15,6 +15,10 @@ root=$1
 shift
 case $root in machines | talos) ;; *) die "root must be machines or talos, got: $root" ;; esac
 
+# An installed tofu on PATH wins; otherwise the pinned one from `make tools`.
+command -v tofu > /dev/null || PATH=$here/../.tools/bin:$PATH
+command -v tofu > /dev/null || die "tofu not found; run make tools"
+
 pass_file=$HOME/.config/orrery/state-passphrase
 [ -f "$pass_file" ] || die "$pass_file is missing; create it as the README says"
 [ "$(stat -c %a "$pass_file")" = 600 ] || die "$pass_file must have mode 600"
