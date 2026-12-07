@@ -7,15 +7,7 @@ Talos v1.14.7, Kubernetes v1.36.7, kube-prometheus-stack 94.3.0 (Grafana 13.3.2)
 Metrics and dashboards for the lab cluster: Prometheus, Alertmanager and Grafana, with every control plane component and the
 add-ons as targets, installed by GitOps, and removable without leftovers.
 
-## Expected
-
-- `make gitops-up` ends with `monitoring` and `monitors` Synced and Healthy next to the others.
-- Prometheus targets all `up`: kubelet, apiserver, etcd, scheduler, controller manager, kube-state-metrics, node-exporter, Cilium agent and
-  operator, Hubble, Longhorn, CoreDNS.
-- `Watchdog` fires in Alertmanager; Grafana's `/api/health` answers; no node over 80 % of its memory.
-- `make gitops-down` deletes monitoring before Longhorn's uninstall Job starts, and leaves no PV, CRD or Terminating namespace.
-
-## Files
+What is installed, and why (the files):
 
 - `gitops/apps/templates/monitoring.yaml`: the chart, server-side apply (the CRDs are too large for client-side), namespace `monitoring` labelled
   privileged (node-exporter needs host access). `monitors.yaml`: `gitops/monitors/` (PodMonitors for Cilium, the ServiceMonitor for Longhorn,
@@ -33,7 +25,48 @@ add-ons as targets, installed by GitOps, and removable without leftovers.
   `driver.longhorn.io`, any class) and stops if there are any.
 - `scripts/addons.sh render-apps` and `make gitops-lint`: render every chart-backed Application from its locked archive, check with kubeconform.
 
-## The real run
+## Commands
+
+All from the repository root, on branch `feat/monitoring` (Argo CD reads the branch from GitHub, so push first). Nothing here shows a secret: the Grafana
+password file is made by `gitops-up` and never printed.
+
+```
+make check
+make gitops-lint
+make addons-verify
+make up
+GITOPS_REVISION=feat/monitoring make gitops-up
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd get applications
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring get pods,pvc
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/monitoring-kube-prometheus-prometheus 9090:9090
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/monitoring-kube-prometheus-alertmanager 9093:9093
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/monitoring-grafana 3000:80
+curl -s 127.0.0.1:9090/api/v1/targets
+curl -s 127.0.0.1:9093/api/v2/alerts
+curl -s 127.0.0.1:3000/api/health
+make gitops-down
+make down
+scripts/status.sh --check
+```
+
+(The port-forwards each block: run them in their own terminals, stop them with Ctrl-C.) Memory was read from Prometheus with
+`max_over_time(container_memory_working_set_bytes{container!=""}[10m])` per container, and `node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes`
+per node. During `gitops-down` the controller log (`kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd logs -f statefulset/argocd-application-controller`), the events
+(`kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get events -A -w`) and `kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get pv` every 2 s were recorded. Runbooks:
+[operate](../docs/operations/operate.md#monitoring-grafana-prometheus-and-alertmanager), [build](../docs/operations/build.md#monitoring-arrives-through-make-gitops-up),
+[teardown](../docs/operations/teardown.md), [troubleshooting](../docs/operations/troubleshooting.md#a-prometheus-target-is-down).
+
+## Expected
+
+- `make gitops-up` ends with `monitoring` and `monitors` Synced and Healthy next to the others.
+- Prometheus targets all `up`: kubelet, apiserver, etcd, scheduler, controller manager, kube-state-metrics, node-exporter, Cilium agent and
+  operator, Hubble, Longhorn, CoreDNS.
+- `Watchdog` fires in Alertmanager; Grafana's `/api/health` answers; no node over 80 % of its memory.
+- `make gitops-down` deletes monitoring before Longhorn's uninstall Job starts, and leaves no PV, CRD or Terminating namespace.
+
+## What happened
+
+### The real run
 
 Branch `feat/monitoring`, three lab VMs (1 control plane, 2 workers, 5.9 GiB each).
 
@@ -51,7 +84,7 @@ cilium-agent 3 + hubble 3, cilium-operator 2, grafana, alertmanager 2, operator,
 `kube-etcd` (Endpoints excluded by Argo CD, now a static job; `up` afterwards) and `longhorn-backend` (Cilium `drop (Policy denied) ... :9500`, Longhorn's
 own NetworkPolicy; now `up` with `longhorn-metrics-policy.yaml`).
 
-## Memory
+### Memory
 
 Ten minutes after everything was Healthy (23:20): nodes at 54 %, 50 % and 58 % of 5908 MiB (`MemTotal - MemAvailable`), so none over 80 %. Container
 working sets (max over 10 or 30 minutes) against request/limit are in the `fix: memory requests from measured working sets` commit message and in the values:
@@ -59,7 +92,7 @@ Longhorn manager 96 MiB (request 192 -> 120), global manager 23 (25 -> 29), CSI 
 (64 -> 100), Prometheus 483 (400 -> 600, limit 1024), Argo CD controller 386 (request 256, limit 512: not changed here). These values are applied only after the
 push of that commit; the run measured the earlier ones.
 
-## Teardown
+### Teardown
 
 `make gitops-down` took 2 min 13 s with watchers on (controller log, events, PVs every 2 s). Times (local):
 
@@ -75,7 +108,7 @@ push of that commit; the run measured the earlier ones.
 Why it needs the order: without it, Longhorn's uninstall ran while Prometheus still held a volume (the Task 5 teardown bug); a leftover Longhorn PV now
 stops `down` with a message instead of leaving a stuck namespace.
 
-## Checks and commands
+### Checks
 
 ```
 make check; make gitops-lint; make addons-verify          # all exit 0
@@ -83,5 +116,15 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring port-forward
 curl -s 127.0.0.1:9090/api/v1/targets                      # health per target
 ```
 
-Runbooks: [operate](../docs/operations/operate.md#monitoring-grafana-prometheus-and-alertmanager), [build](../docs/operations/build.md#monitoring-arrives-through-make-gitops-up),
-[teardown](../docs/operations/teardown.md), [troubleshooting](../docs/operations/troubleshooting.md#a-prometheus-target-is-down).
+## Time taken
+
+`make up` 21 s; `gitops-up` about 7.5 min (first attempts failed and are not counted); `gitops-down` 2 min 13 s; `make down` 9 s.
+
+## What to remember
+
+- Render upstream charts with your values before a sync: `make gitops-lint` catches the operator TLS error that cost a sync cycle.
+- Argo CD excludes `Endpoints` and `EndpointSlice` by default, so a chart that builds a Service by hand (etcd) gets no address. Scrape it statically.
+- A Helm hook Job that deletes itself on success can make Argo CD see it as missing and loop the sync. Turn the hook off, not the sync.
+- Longhorn 1.13 ships its own NetworkPolicies: anything that must reach its manager (Prometheus, port 9500) needs its own policy.
+- Grafana 13 needs more memory to start than the chart's 256Mi example; measure, then set requests from the working set plus 25 %.
+- Delete volume users before the storage system: Longhorn is sync wave -1, and a leftover Longhorn PV stops `down` with a message.
