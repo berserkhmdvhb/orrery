@@ -6,6 +6,9 @@
 #        scripts/addons.sh fetch URL CHART VERSION DIR
 #                                  pull one chart archive, check it against the lock, copy it to DIR and print its path
 #                                  (exit 1 on a missing lock line or a sha256 mismatch); used by gitops.sh
+#        scripts/addons.sh render-apps     helm template of every chart-backed Application in the rendered gitops/apps chart, on stdout:
+#                                          the locked archive, the Application's release name, namespace and valueFiles (a $values/
+#                                          prefix means this repository); exit 1 on any failure (used by make gitops-lint)
 #        scripts/addons.sh render-cilium   write talos/manifests/cilium.yaml: the Gateway API CRDs, then helm template of
 #                                          addons/cilium (chart and CRD file checked against the lock first)
 #        scripts/addons.sh render-check    exit 1 with a diff summary when the committed render is stale
@@ -123,6 +126,24 @@ cmd_fetch() {
   echo "$dir/$name-$ver.tgz"
 }
 
+# render_apps: one render per Application source with a chart, read from the rendered apps chart, never from a second list.
+cmd_render_apps() {
+  local apps kv i n url chart ver rel ns f
+  local -a vals
+  TMP="$(mktemp -d)"
+  apps="$TMP/apps.yaml"
+  helm template apps "$ROOT/gitops/apps" --set repoURL=https://example.invalid/repo.git > "$apps"
+  kv="$(tr -d '[:space:]' < "$ROOT/image/kubernetes-version")"
+  while IFS=$'\t' read -r n i url chart ver rel ns; do
+    fetch_locked "$url" "$chart" "$ver"
+    vals=()
+    while read -r f; do [[ -z "$f" ]] || vals+=(-f "$ROOT/${f#\$values/}"); done < <(N="$n" I="$i" yq 'select(.kind == "Application" and .metadata.name == strenv(N)) | (.spec.sources // [.spec.source])[env(I)].helm.valueFiles[]?' "$apps")
+    echo "---"
+    helm template "$rel" "$TMP/$chart-$ver/$chart-$ver.tgz" --namespace "$ns" --kube-version "$kv" --include-crds "${vals[@]}" \
+      || die "helm template of $n ($chart $ver) failed"
+  done < <(yq 'select(.kind == "Application") | .metadata.name as $n | .spec.destination.namespace as $ns | (.spec.sources // [.spec.source]) | to_entries | .[] | select(.value.chart) | [$n, .key, .value.repoURL, .value.chart, .value.targetRevision, (.value.helm.releaseName // $n), $ns] | @tsv' "$apps" | grep -v -e '^---$' -e '^$')
+}
+
 # render_to OUT: the Gateway API CRDs, then Cilium rendered from the wrapper chart with the pinned helm.
 render_to() {
   local out="$1" cu cn cv gv w kv
@@ -170,7 +191,8 @@ case "${1:-}" in
   verify) cmd_verify ;;
   lock) cmd_lock ;;
   fetch) shift; cmd_fetch "$@" ;;
+  render-apps) cmd_render_apps ;;
   render-cilium) cmd_render_cilium ;;
   render-check) cmd_render_check ;;
-  *) die "usage: addons.sh verify | lock | fetch | render-cilium | render-check" ;;
+  *) die "usage: addons.sh verify | lock | fetch | render-apps | render-cilium | render-check" ;;
 esac
