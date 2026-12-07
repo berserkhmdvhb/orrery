@@ -61,13 +61,14 @@ grafana:
   # No persistence: the dashboards come from the chart and nothing is edited in the UI that must survive.
   persistence:
     enabled: false
-  # Grafana's own chart example size for a small install.
+  # 256Mi (the chart's example) was OOM-killed in the real run while Grafana 13 started; the limit is re-tuned from
+  # measured working sets afterwards.
   resources:
     requests:
       cpu: 50m
       memory: 128Mi
     limits:
-      memory: 256Mi
+      memory: 512Mi
   # The dashboard and datasource sidecars are Python processes of about 50 MiB each.
   sidecar:
     resources:
@@ -78,6 +79,12 @@ grafana:
         memory: 128Mi
 
 prometheusOperator:
+  # The chart's admission webhook comes with pre-install hook Jobs (certificate patching) that delete themselves on success.
+  # Argo CD sometimes sees the Job as missing before it saw it finish, fails the sync and retries every few minutes, so
+  # the Prometheus resources are never applied (found in the real run). Without the webhook, bad rules are caught by the
+  # operator and by `make gitops-lint` instead.
+  admissionWebhooks:
+    enabled: false
   # The operator watches few objects here; upstream's examples start at 64 Mi.
   resources:
     requests:

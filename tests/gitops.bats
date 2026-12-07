@@ -517,3 +517,12 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
   [[ "$output" == *pvc-2* ]]
   [[ "$(calls)" != *"delete namespace"* ]]
 }
+
+@test "the operator's admission webhook hooks are off (Argo CD loses the hook Job it deletes on success)" {
+  [ "$(yq '.prometheusOperator.admissionWebhooks.enabled' "$ROOT/gitops/values/monitoring.yaml")" = false ]
+}
+
+@test "grafana's memory limit survives its start-up" {
+  l="$(yq '.grafana.resources.limits.memory' "$ROOT/gitops/values/monitoring.yaml")"
+  [ "${l%Mi}" -ge 512 ]
+}
