@@ -437,3 +437,32 @@ must stay out of reach. A node built before the data disk existed needs a rebuil
 
 **Fix.** Wait a few seconds (or `kubectl -n <namespace> get serviceaccount default`) and apply again.
 
+
+## `make gitops-up` times out, or `gitops-down` leaves Applications
+
+**Symptom.** `gitops: not Synced and Healthy after 600s:` followed by lines like `cilium-config (OutOfSync/Missing)`, or
+`gitops-down` prints `Applications still there`.
+
+**Check.**
+
+```
+make gitops-status
+kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n argocd describe application <name>
+kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n argocd logs deploy/argocd-repo-server --tail=30
+```
+
+**Likely causes.**
+
+- `Unable to resolve` or `authentication required` in the repo-server log: the deploy key is not on the repository
+  (see [setup](setup.md#5-the-argo-cd-deploy-key)), or the branch named by `GITOPS_REVISION` is not pushed.
+- `(missing/missing)`: the Application does not exist yet, because the root has not synced; check the `root` line.
+- `gitops-down`: a child Application waits on its finalizer while its resources delete. Look at its events; do not
+  remove the finalizer by hand unless you have checked what it would leave behind.
+
+## `helm template` of `gitops/apps` fails with `repoURL is not set`
+
+**Cause.** The apps chart takes the repository URL from a value, because the URL has the owner's login in it and is never
+committed. The root Application sets it; a plain render does not.
+
+**Fix.** Render with a placeholder: `helm template apps gitops/apps --set repoURL=https://example.invalid/repo.git`
+(this is what `make gitops-lint` does).

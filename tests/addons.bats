@@ -235,3 +235,28 @@ VALUES="$BATS_TEST_DIRNAME/../addons/cilium/values.yaml"
   grep -q 'method: cronJob\|hubble-generate-certs\|certgen' "$RENDER"
   ! grep -q 'tls.crt:\|tls.key:\|ca.crt:' "$RENDER"
 }
+
+@test "refs reads multi-source chart entries from gitops/apps/templates" {
+  mkdir -p "$ADDONS_ROOT/gitops/apps/templates"
+  cat > "$ADDONS_ROOT/gitops/apps/templates/app.yaml" <<'YAML'
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: app
+spec:
+  sources:
+    - repoURL: https://charts.example.test
+      chart: widget
+      targetRevision: 4.5.6
+    - repoURL: "{{ .Values.repoURL }}"
+      targetRevision: "{{ .Values.targetRevision }}"
+      ref: values
+YAML
+  printf 'https://helm.example.test cilium 1.2.3 %s\nhttps://charts.example.test widget 4.5.6 %s\n' "$SUM" "$SUM" > "$LOCK"
+  run "$ROOT/scripts/addons.sh" verify
+  [ "$status" -eq 0 ]
+  printf 'https://helm.example.test cilium 1.2.3 %s\n' "$SUM" > "$LOCK"
+  run "$ROOT/scripts/addons.sh" verify
+  [ "$status" -eq 1 ]
+  [[ "$output" == *widget* ]]
+}

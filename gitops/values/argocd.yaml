@@ -1,0 +1,44 @@
+# Argo CD's values, read by the argocd Application (a second source of it) and by gitops.sh up.
+# Not high-availability: the cluster has 2 workers, so a second replica of each part would only compete for memory.
+# Everything not set here is the chart's default: no Ingress (the UI is reached by kubectl port-forward on 127.0.0.1),
+# and the chart's own initial admin password handling.
+global:
+  networkPolicy:
+    create: true
+
+# No SSO is configured, so Dex would only use memory.
+dex:
+  enabled: false
+
+# Requests only, no limits: Argo CD's parts burst while syncing and a memory limit would kill them mid-sync.
+# Sized from the chart's idle use for a lab of a few Applications; decision 9 watches the node totals.
+controller:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+server:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+repoServer:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+redis:
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+applicationSet:
+  resources:
+    requests:
+      cpu: 25m
+      memory: 64Mi
+notifications:
+  resources:
+    requests:
+      cpu: 25m
+      memory: 64Mi

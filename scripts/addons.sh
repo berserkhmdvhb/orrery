@@ -9,7 +9,8 @@
 #
 # An OCI chart is a repo URL starting oci://; an Argo CD OCI source has no scheme (registry/path) and is read as oci://.
 # Lock line: <repo-url> <chart> <version> <sha256>, one per line, sorted; '#' comments are kept.
-# Chart references: addons/cilium/Chart.yaml (dependencies) and gitops/apps/*.yaml (spec.source with a chart).
+# Chart references: addons/cilium/Chart.yaml (dependencies) and gitops/apps/*.yaml and gitops/apps/templates/*.yaml
+# (spec.source, or any entry of spec.sources, with a chart).
 # A release file (the Gateway API CRDs, version in addons/gateway-api/version) is locked as <file-url> gateway-api <version> <sha256>.
 # Env override (used by the tests): ADDONS_ROOT.
 set -Eeuo pipefail
@@ -36,8 +37,9 @@ refs() {
       echo "$(gateway_url "$(tr -d '[:space:]' < "$f")") gateway-api $(tr -d '[:space:]' < "$f")"
     fi
     shopt -s nullglob
-    for f in "$ROOT"/gitops/apps/*.yaml; do
-      yq 'select(.spec.source.chart) | .spec.source.repoURL + " " + .spec.source.chart + " " + .spec.source.targetRevision' "$f"
+    for f in "$ROOT"/gitops/apps/*.yaml "$ROOT"/gitops/apps/templates/*.yaml; do
+      yq '(select(.spec.source.chart) | .spec.source | .repoURL + " " + .chart + " " + .targetRevision),
+          (.spec.sources[]? | select(.chart) | .repoURL + " " + .chart + " " + .targetRevision)' "$f"
     done
   } | sed -E 's#^([^:/ ]+/)#oci://\1#' | sort -u
 }

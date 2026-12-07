@@ -1,0 +1,4 @@
+apiVersion: v2
+name: orrery-apps
+description: App of apps. One template per Argo CD Application; later tasks add one file each.
+version: 0.0.0

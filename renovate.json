@@ -6,7 +6,7 @@
     "managerFilePatterns": ["/^addons/[^/]+/Chart\\.yaml$/"]
   },
   "argocd": {
-    "managerFilePatterns": ["/^gitops/apps/[^/]+\\.yaml$/"]
+    "managerFilePatterns": ["/^gitops/apps/templates/[^/]+\\.yaml$/"]
   },
   "customManagers": [
     {

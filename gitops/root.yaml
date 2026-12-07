@@ -1,0 +1,30 @@
+# The root Application (app of apps): it renders the chart in gitops/apps/, whose templates are the child
+# Applications. The repository URL contains the owner's login, so it is never written down here: `scripts/gitops.sh up`
+# replaces repoURL, targetRevision and the two helm parameters below from `git remote get-url origin` and
+# GITOPS_REVISION (default main) before it applies this file. The URL lives only in the cluster.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://example.invalid/repo.git
+    targetRevision: main
+    path: gitops/apps
+    helm:
+      parameters:
+        - name: repoURL
+          value: https://example.invalid/repo.git
+        - name: targetRevision
+          value: main
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

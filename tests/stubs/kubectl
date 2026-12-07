@@ -1,0 +1,18 @@
+#!/bin/bash
+# kubectl stub: records argv (calls) and any stdin read by `-f -` (stdin); answers `get applications`.
+printf 'kubectl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+case " $* " in
+  *" -f - "*) { echo "--- kubectl $*"; cat; } >> "$BATS_TEST_TMPDIR/stdin" ;;
+esac
+case "$*" in
+  *"delete application root"*) : > "$BATS_TEST_TMPDIR/root-deleted" ;;
+  *"get applications"*)
+    if [ -f "$BATS_TEST_TMPDIR/root-deleted" ]; then
+      printf '%s\n' "${STUB_APPS_AFTER_ROOT_DELETE:-argocd Synced Healthy}"
+    else
+      printf '%s\n' "${STUB_APPS:-root Synced Healthy
+argocd Synced Healthy
+cilium-config Synced Healthy}"
+    fi ;;
+esac
+exit 0

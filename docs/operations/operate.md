@@ -129,6 +129,25 @@ scripts/virt.sh vol-list --pool=orrery-pool | grep -e '-data'
 *Expected:* three lines with `PHASE` `ready` and the three `orrery-<node>-data` volumes. `make stop` and
 `make start` keep the volumes attached: the data on them survives (see [the record](../../records/data-disk.md)).
 
+## Argo CD: the UI and the Applications
+
+```
+make gitops-status
+kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n argocd port-forward --address 127.0.0.1 svc/argocd-server 8080:443
+```
+
+Open https://127.0.0.1:8080 (the certificate is self-signed). The UI is reached only this way: no Ingress, no
+LoadBalancer. The user is `admin`.
+
+(owner only, never an agent) The initial admin password, printed to your terminal:
+
+```
+kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
+```
+
+Argo CD changes itself: edit `gitops/values/argocd.yaml`, push, and the `argocd` Application applies it. If
+`make gitops-up` is run again it applies the same render and is safe to repeat.
+
 ## Compare two clusters' configs
 
 Save each node's effective machine config from each cluster to files (mode 700 directory, never printed), then

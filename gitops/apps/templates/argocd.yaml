@@ -1,0 +1,31 @@
+# Argo CD manages itself: its chart from argo-helm at a pinned version, its values from this repository.
+# No resources finalizer on purpose: deleting this Application must never make Argo CD delete itself
+# (gitops.sh down deletes it, then removes Argo CD with helm template | kubectl delete).
+# ServerSideApply: the same field manager (argocd-controller) as the bootstrap, so Argo CD adopts what gitops.sh up applied.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argocd
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    - repoURL: https://argoproj.github.io/argo-helm
+      chart: argo-cd
+      targetRevision: 10.20.2
+      helm:
+        releaseName: argocd
+        valueFiles:
+          - $values/gitops/values/argocd.yaml
+    - repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
+      targetRevision: "{{ .Values.targetRevision }}"
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true

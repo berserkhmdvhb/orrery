@@ -6,6 +6,21 @@ Removes everything orrery made in libvirt. It never touches the `default` networ
 cd ~/Documents/projects/k8s/repo/orrery
 ```
 
+## First, Argo CD
+
+If `make gitops-up` was run, remove what Argo CD made before the cluster goes (it matters once add-ons own
+volumes or LoadBalancer addresses):
+
+```
+make gitops-down
+```
+
+It deletes the root Application with cascade, waits until the child Applications are gone (the `argocd`
+Application has no finalizer, so Argo CD does not delete itself), deletes that Application, removes Argo CD
+(`helm template | kubectl delete`) and its namespace. *Expected:* it ends with `namespace "argocd" deleted` and
+`kubectl get ns` has no `argocd`. If it names Applications that stay, see
+[troubleshooting](troubleshooting.md#make-gitops-up-times-out-or-gitops-down-leaves-applications).
+
 ## The quick way
 
 ```

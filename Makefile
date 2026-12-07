@@ -9,7 +9,7 @@ export TF_PLUGIN_CACHE_DIR := $(CURDIR)/.tools/tf-plugin-cache
 # OpenTofu roots: every directory holding *.tf under machines/ and talos/.
 ROOTS := $(sort $(patsubst %/,%,$(dir $(shell find machines talos -name '*.tf' -not -path '*/.terraform/*' 2>/dev/null))))
 
-.PHONY: help tools secrets actions scripts tofu check addons-verify addons-lock render-cilium render-check image machines-up machines-down cluster-up cluster-down up down stop start status
+.PHONY: help tools secrets actions scripts tofu check addons-verify addons-lock render-cilium render-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status image machines-up machines-down cluster-up cluster-down up down stop start status
 
 help:
 	@printf 'Available Makefile commands:\n'
@@ -25,6 +25,11 @@ help:
 	  addons-lock "Pull charts with no lock line and append their sha256 to addons/charts.lock" \
 	  render-cilium "Re-render talos/manifests/cilium.yaml from addons/cilium (needs network)" \
 	  render-check "Fail when talos/manifests/cilium.yaml is stale (needs network)" \
+	  gitops-lint "kubeconform -strict over the rendered gitops/apps chart, gitops/cilium-config and gitops/root.yaml (needs network)" \
+	  gitops-keygen "Write the read-only Argo CD deploy key pair to ~/.config/orrery (never overwrites)" \
+	  gitops-up "Install Argo CD, create the repository Secret, apply the root Application, wait for Synced and Healthy" \
+	  gitops-down "Delete the root Application, then Argo CD and its namespace" \
+	  gitops-status "List the Argo CD Applications" \
 	  image "Fetch the Talos image into the cache, pinned by sha256" \
 	  machines-up "Preflight, then tofu apply the libvirt machines (asks to confirm)" \
 	  machines-down "tofu destroy the libvirt machines (asks to confirm)" \
@@ -76,6 +81,25 @@ render-cilium:
 
 render-check:
 	@scripts/addons.sh render-check
+
+# The CRDs catalog is pinned to a full commit so the schemas cannot change under the check.
+CRDS_CATALOG_SHA := b47880ea17febcd167ee477066b2dee882a5c37a
+KUBECONFORM := kubeconform -strict -summary -schema-location default -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/$(CRDS_CATALOG_SHA)/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+gitops-lint:
+	@helm template apps gitops/apps --set repoURL=https://example.invalid/repo.git | $(KUBECONFORM) -
+	@$(KUBECONFORM) gitops/cilium-config gitops/root.yaml
+
+gitops-keygen:
+	@scripts/gitops.sh keygen
+
+gitops-up:
+	@scripts/gitops.sh up
+
+gitops-down:
+	@scripts/gitops.sh down
+
+gitops-status:
+	@scripts/gitops.sh status
 
 image:
 	@scripts/image.sh
