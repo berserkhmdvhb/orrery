@@ -1,0 +1,88 @@
+#!/usr/bin/env bats
+# shellcheck shell=bats
+
+# scripts/check/tools.sh: the pinned toolchain. Downloads are checked against the sha256 in the pins file before anything lands.
+
+setup() {
+  ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
+  TOOLS="$ROOT/scripts/check/tools.sh"
+  [ "$(uname -s)-$(uname -m)" = Linux-x86_64 ] || skip "the fixtures are linux-amd64"
+  unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN
+  A="$BATS_TEST_TMPDIR/artifacts"
+  mkdir -p "$A"
+  printf '#!/bin/sh\necho fake-tool\n' > "$A/fake-bin"
+  SUM="$(sha256sum "$A/fake-bin" | cut -d' ' -f1)"
+  export PINS="$BATS_TEST_TMPDIR/pins.tsv" TOOLS_DIR="$BATS_TEST_TMPDIR/tools" TOOLS_PROTO==file
+  pin fake 1.0 "file://$A/fake-bin" "$SUM"
+}
+
+# pin NAME VERSION URL SHA: the pins file, one row.
+pin() { printf '# comment\n%s\t%s\tlinux-amd64\t%s\t%s\n' "$1" "$2" "$3" "$4" > "$PINS"; }
+
+@test "list shows each pin of this platform" {
+  run "$TOOLS" list
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"fake 1.0"* ]]
+}
+
+@test "install verifies the sha256, installs, links, and ends with a result line" {
+  run "$TOOLS" install
+  [ "$status" -eq 0 ]
+  [ -x "$TOOLS_DIR/bin/fake" ]
+  [ "$("$TOOLS_DIR/bin/fake")" = fake-tool ]
+  [[ "$output" == *"✓"*fake* ]]
+}
+
+@test "a second install says it is already there" {
+  run "$TOOLS" install
+  run "$TOOLS" install
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already installed"* ]]
+}
+
+@test "a checksum mismatch refuses, names the tool, and installs nothing" {
+  pin fake 1.0 "file://$A/fake-bin" "$(printf '0%.0s' {1..64})"
+  run "$TOOLS" install
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"checksum mismatch"* ]]
+  [[ "$output" == *fake* ]]
+  [ ! -e "$TOOLS_DIR/bin/fake" ]
+  [ ! -e "$TOOLS_DIR/opt/fake-1.0" ]
+}
+
+@test "--dry-run and DRY_RUN=1 print the steps with a triangle, install nothing and say so" {
+  run "$TOOLS" --dry-run install
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"▶"* ]]
+  [[ "$output" == *"nothing was installed"* ]]
+  [ ! -e "$TOOLS_DIR/bin/fake" ]
+  DRY_RUN=1 run "$TOOLS" install
+  [ "$status" -eq 0 ]
+  [ ! -e "$TOOLS_DIR/bin/fake" ]
+}
+
+@test "install of a name with no pin fails naming it" {
+  run "$TOOLS" install nothing
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no pin named 'nothing'"* ]]
+}
+
+@test "a malformed pin row is refused" {
+  printf 'fake\t1.0\tlinux-amd64\tfile:///x\n' > "$PINS"
+  run "$TOOLS" install
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"malformed pin"* ]]
+}
+
+@test "a pin without a sha256 is refused" {
+  pin fake 1.0 "file://$A/fake-bin" not-a-sha
+  run "$TOOLS" install
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no sha256"* ]]
+}
+
+@test "an unknown subcommand prints the usage and exits 2" {
+  run "$TOOLS" frobnicate
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"Usage:"* ]]
+}

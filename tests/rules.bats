@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 
-# scripts/check-rules.sh: promtool check rules over every PrometheusRule in a directory (the operator's admission
+# scripts/check/rules.sh: promtool check rules over every PrometheusRule in a directory (the operator's admission
 # webhook is off, so a broken rule would otherwise only show in the operator's log).
 
 setup() {
@@ -31,27 +31,27 @@ EOS
 
 @test "check-rules accepts a valid rule" {
   rule ok.yaml 'up == 0'
-  run "$ROOT/scripts/check-rules.sh" "$D" "$BATS_TEST_TMPDIR/none"
+  run "$ROOT/scripts/check/rules.sh" "$D" "$BATS_TEST_TMPDIR/none"
   [ "$status" -eq 0 ]
   [[ "$output" == *"ok.yaml"* ]]
 }
 
 @test "check-rules fails on a rule promtool rejects, naming the file" {
   rule bad.yaml 'up =='
-  run "$ROOT/scripts/check-rules.sh" "$D" "$BATS_TEST_TMPDIR/none"
+  run "$ROOT/scripts/check/rules.sh" "$D" "$BATS_TEST_TMPDIR/none"
   [ "$status" -ne 0 ]
   [[ "$output" == *"bad.yaml"* ]]
 }
 
 @test "check-rules ignores files that are not PrometheusRules, and fails on none at all" {
   printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n' > "$D/cm.yaml"
-  run "$ROOT/scripts/check-rules.sh" "$D" "$BATS_TEST_TMPDIR/none"
+  run "$ROOT/scripts/check/rules.sh" "$D" "$BATS_TEST_TMPDIR/none"
   [ "$status" -ne 0 ]
   [[ "$output" == *"no PrometheusRule"* ]]
 }
 
 @test "check-rules passes over the repository's own monitors" {
-  run "$ROOT/scripts/check-rules.sh" "$ROOT/gitops/monitors"
+  run "$ROOT/scripts/check/rules.sh" "$ROOT/gitops/monitors"
   [ "$status" -eq 0 ]
 }
 
@@ -73,11 +73,11 @@ tests:
         alertname: A
         exp_alerts: []
 EOS
-  run "$ROOT/scripts/check-rules.sh" "$D" "$BATS_TEST_TMPDIR/t"
+  run "$ROOT/scripts/check/rules.sh" "$D" "$BATS_TEST_TMPDIR/t"
   [ "$status" -eq 0 ]
   [[ "$output" == *"x.test.yaml"* && "$output" == *SUCCESS* ]]
   sed -i 's/1x30/0x30/' "$BATS_TEST_TMPDIR/t/x.test.yaml"
-  run "$ROOT/scripts/check-rules.sh" "$D" "$BATS_TEST_TMPDIR/t"
+  run "$ROOT/scripts/check/rules.sh" "$D" "$BATS_TEST_TMPDIR/t"
   [ "$status" -ne 0 ]
   [[ "$output" == *"x.test.yaml"* ]]
 }

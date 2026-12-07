@@ -58,8 +58,9 @@ fixture() { printf 'fixture-pass\n' > "$HOME/.config/orrery/state-passphrase"; c
 
 # A copy of the scripts in a scratch repo, with a PATH that has no tofu on it.
 scratch_repo() {
-  mkdir -p "$BATS_TEST_TMPDIR/repo/scripts" "$BATS_TEST_TMPDIR/bin"
-  cp "$BATS_TEST_DIRNAME/../scripts/tofu.sh" "$BATS_TEST_DIRNAME/../scripts/lib.sh" "$BATS_TEST_TMPDIR/repo/scripts/"
+  mkdir -p "$BATS_TEST_TMPDIR/repo/scripts/lib" "$BATS_TEST_TMPDIR/bin"
+  cp "$BATS_TEST_DIRNAME/../scripts/tofu.sh" "$BATS_TEST_TMPDIR/repo/scripts/"
+  cp "$BATS_TEST_DIRNAME/../scripts/lib/common.sh" "$BATS_TEST_TMPDIR/repo/scripts/lib/"
   for s in id sg; do cp "$BATS_TEST_DIRNAME/stubs/$s" "$BATS_TEST_TMPDIR/bin/"; done
   PATH="$BATS_TEST_TMPDIR/bin:/usr/bin:/bin"
 }
@@ -77,7 +78,7 @@ scratch_repo() {
 @test "says so and runs nothing when tofu is found nowhere" {
   scratch_repo
   run "$BATS_TEST_TMPDIR/repo/scripts/tofu.sh" machines plan
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 127 ]
   [[ "$output" == *"tofu.sh: tofu not found; run make tools"* ]]
   [[ "$output" != *state-passphrase* ]]
   [ ! -s "$BATS_TEST_TMPDIR/calls" ]

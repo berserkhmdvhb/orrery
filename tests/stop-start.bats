@@ -8,6 +8,7 @@ setup() {
   printf '#!/bin/bash\necho preflight "$*" >> "$BATS_TEST_TMPDIR/calls"\nexit "${STUB_PREFLIGHT_RC:-0}"\n' > "$BATS_TEST_TMPDIR/preflight"
   chmod +x "$BATS_TEST_TMPDIR/preflight"
   export ORRERY_PREFLIGHT="$BATS_TEST_TMPDIR/preflight"
+  unset CI GITHUB_ACTIONS ORRERY_YES
   : > "$BATS_TEST_TMPDIR/calls"
 }
 
@@ -59,6 +60,12 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
   [[ "$output" == *"already off"* ]]
   [[ "$(calls)" != *shutdown* ]]
   [[ "$(calls)" != *destroy* ]]
+}
+
+@test "stop does not ask for confirmation: it works with no terminal and no ORRERY_YES" {
+  nodes_are running
+  STUB_SHUTDOWN_WORKS=1 run "$STOP" < /dev/null
+  [ "$status" -eq 0 ]
 }
 
 @test "stop: a non-integer timeout exits 1 naming the variable" {

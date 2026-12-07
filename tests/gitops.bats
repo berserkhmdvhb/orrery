@@ -24,6 +24,8 @@ setup() {
   printf 'FAKE-GRAFANA-PASSWORD-%s' "$(printf 'g%.0s' {1..20})" > "$ORRERY_GRAFANA_PASSWORD_FILE"
   chmod 600 "$ORRERY_GRAFANA_PASSWORD_FILE"
   export GITOPS_TIMEOUT=1 GITOPS_POLL=0
+  unset CI GITHUB_ACTIONS
+  export ORRERY_YES=1
   : > "$BATS_TEST_TMPDIR/calls"
   GITOPS="$ROOT/scripts/gitops.sh"
 }
@@ -281,6 +283,20 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
   root=$(calls | grep -n 'delete application root' | head -1 | cut -d: -f1)
   [ -n "$flag" ] && [ "$flag" -lt "$root" ]
   calls | grep -- '-n longhorn-system patch'
+}
+
+@test "down asks first: with no terminal and no ORRERY_YES it refuses and runs nothing" {
+  ORRERY_YES= run "$GITOPS" down < /dev/null
+  [ "$status" -ne 0 ]
+  [[ "$output" == *ORRERY_YES* ]]
+  [ ! -s "$BATS_TEST_TMPDIR/calls" ]
+}
+
+@test "up and status do not ask" {
+  ORRERY_YES= run "$GITOPS" up < /dev/null
+  [ "$status" -eq 0 ]
+  ORRERY_YES= run "$GITOPS" status < /dev/null
+  [ "$status" -eq 0 ]
 }
 
 @test "down skips the longhorn flag when longhorn is not installed" {

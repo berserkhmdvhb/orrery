@@ -52,7 +52,7 @@ setup() {
 @test "with_libvirt_group quotes arguments with spaces and metacharacters through sg" {
   export STUB_GROUPS="user adm"
   # shellcheck source=/dev/null
-  source "$BATS_TEST_DIRNAME/../scripts/lib.sh"
+  source "$BATS_TEST_DIRNAME/../scripts/lib/common.sh"
   with_libvirt_group "$ORRERY_VIRSH" 'a b' '$HOME;x'
   [ "$(tail -n1 "$BATS_TEST_TMPDIR/calls")" = 'virsh a b $HOME;x' ]
 }

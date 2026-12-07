@@ -2,6 +2,7 @@ setup() {
   export PATH="$BATS_TEST_DIRNAME/stubs:$PATH"
   export ORRERY_VIRSH="$BATS_TEST_DIRNAME/stubs/virsh"
   STATUS="$BATS_TEST_DIRNAME/../scripts/status.sh"
+  unset CI GITHUB_ACTIONS
   : > "$BATS_TEST_TMPDIR/calls"
 }
 

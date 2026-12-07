@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 
-# scripts/check-render.sh: checks on the rendered Applications (what make gitops-lint feeds it): every OpenTelemetry Collector
+# scripts/check/render.sh: checks on the rendered Applications (what make gitops-lint feeds it): every OpenTelemetry Collector
 # config validates with the release binary of the image's version, and every StatefulSet with volumes deletes its PVCs.
 
 setup() {
@@ -49,14 +49,14 @@ EOS
 
 @test "check-render accepts a collector config with real component names" {
   render file_log
-  run "$ROOT/scripts/check-render.sh" "$R"
+  run "$ROOT/scripts/check/render.sh" "$R"
   [ "$status" -eq 0 ]
   [[ "$output" == *"col (otelcol-contrib 0.166.0)"* ]]
 }
 
 @test "check-render fails on a misspelled component, naming the config" {
   render filelog_x
-  run "$ROOT/scripts/check-render.sh" "$R"
+  run "$ROOT/scripts/check/render.sh" "$R"
   [ "$status" -ne 0 ]
   [[ "$output" == *"col"* ]]
   [[ "$output" == *"unknown type"* ]]
@@ -65,7 +65,7 @@ EOS
 @test "check-render fails when the image's version differs from the pinned binary" {
   render file_log
   sed -i 's/contrib:0.166.0/contrib:0.165.0/' "$R"
-  run "$ROOT/scripts/check-render.sh" "$R"
+  run "$ROOT/scripts/check/render.sh" "$R"
   [ "$status" -ne 0 ]
   [[ "$output" == *0.165.0* ]]
 }
@@ -81,7 +81,7 @@ spec:
     - metadata:
         name: data
 EOS
-  run "$ROOT/scripts/check-render.sh" "$R"
+  run "$ROOT/scripts/check/render.sh" "$R"
   [ "$status" -ne 0 ]
   [[ "$output" == *"StatefulSet db"* ]]
   [[ "$output" == *whenDeleted* ]]
@@ -100,6 +100,6 @@ spec:
     - metadata:
         name: data
 EOS
-  run "$ROOT/scripts/check-render.sh" "$R"
+  run "$ROOT/scripts/check/render.sh" "$R"
   [ "$status" -eq 0 ]
 }
