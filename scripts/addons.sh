@@ -3,13 +3,17 @@
 #
 # Usage: scripts/addons.sh verify          every reference has a lock line whose sha256 matches the pulled archive
 #        scripts/addons.sh lock            pull each reference that has no lock line and append its line (never rewrites one)
+#        scripts/addons.sh fetch URL CHART VERSION DIR
+#                                  pull one chart archive, check it against the lock, copy it to DIR and print its path
+#                                  (exit 1 on a missing lock line or a sha256 mismatch); used by gitops.sh
 #        scripts/addons.sh render-cilium   write talos/manifests/cilium.yaml: the Gateway API CRDs, then helm template of
 #                                          addons/cilium (chart and CRD file checked against the lock first)
 #        scripts/addons.sh render-check    exit 1 with a diff summary when the committed render is stale
 #
 # An OCI chart is a repo URL starting oci://; an Argo CD OCI source has no scheme (registry/path) and is read as oci://.
 # Lock line: <repo-url> <chart> <version> <sha256>, one per line, sorted; '#' comments are kept.
-# Chart references: addons/cilium/Chart.yaml (dependencies) and gitops/apps/*.yaml (spec.source with a chart).
+# Chart references: addons/cilium/Chart.yaml (dependencies) and gitops/apps/*.yaml and gitops/apps/templates/*.yaml
+# (spec.source, or any entry of spec.sources, with a chart).
 # A release file (the Gateway API CRDs, version in addons/gateway-api/version) is locked as <file-url> gateway-api <version> <sha256>.
 # Env override (used by the tests): ADDONS_ROOT.
 set -Eeuo pipefail
@@ -36,8 +40,9 @@ refs() {
       echo "$(gateway_url "$(tr -d '[:space:]' < "$f")") gateway-api $(tr -d '[:space:]' < "$f")"
     fi
     shopt -s nullglob
-    for f in "$ROOT"/gitops/apps/*.yaml; do
-      yq 'select(.spec.source.chart) | .spec.source.repoURL + " " + .spec.source.chart + " " + .spec.source.targetRevision' "$f"
+    for f in "$ROOT"/gitops/apps/*.yaml "$ROOT"/gitops/apps/templates/*.yaml; do
+      yq '(select(.spec.source.chart) | .spec.source | .repoURL + " " + .chart + " " + .targetRevision),
+          (.spec.sources[]? | select(.chart) | .repoURL + " " + .chart + " " + .targetRevision)' "$f"
     done
   } | sed -E 's#^([^:/ ]+/)#oci://\1#' | sort -u
 }
@@ -109,6 +114,15 @@ fetch_locked() {
   [[ "$got" == "$want" ]] || die "$2 $3 sha256 differs from the lock (lock $want, fetched $got)"
 }
 
+cmd_fetch() {
+  local url="${1:?url}" name="${2:?chart}" ver="${3:?version}" dir="${4:?dir}"
+  TMP="$(mktemp -d)"
+  fetch_locked "$url" "$name" "$ver"
+  mkdir -p "$dir"
+  cp "$TMP/$name-$ver/$name-$ver.tgz" "$dir/"
+  echo "$dir/$name-$ver.tgz"
+}
+
 # render_to OUT: the Gateway API CRDs, then Cilium rendered from the wrapper chart with the pinned helm.
 render_to() {
   local out="$1" cu cn cv gv w kv
@@ -155,7 +169,8 @@ cmd_render_check() {
 case "${1:-}" in
   verify) cmd_verify ;;
   lock) cmd_lock ;;
+  fetch) shift; cmd_fetch "$@" ;;
   render-cilium) cmd_render_cilium ;;
   render-check) cmd_render_check ;;
-  *) die "usage: addons.sh verify | lock | render-cilium | render-check" ;;
+  *) die "usage: addons.sh verify | lock | fetch | render-cilium | render-check" ;;
 esac

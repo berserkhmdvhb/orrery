@@ -2,7 +2,13 @@
 # helm stub: records argv; `helm pull <chart> --repo <url> --version <v> --destination <dir>` writes a known archive.
 printf 'helm %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
 # `helm template cilium <chart-dir> ...` prints the chart's values.yaml, so a values change changes the render.
-if [ "$1" = template ]; then printf '# rendered\n'; cat "$3/values.yaml"; exit 0; fi
+if [ "$1" = template ]; then
+  printf '# rendered\n'
+  case "$*" in *--show-only*) echo 'kind: AppProject-stub' ;; esac
+  [ ! -f "$3/values.yaml" ] || cat "$3/values.yaml"
+  [ -z "${STUB_HELM_RENDER_FAIL:-}" ] || exit 1
+  exit 0
+fi
 [ "$1" = pull ] || exit 0
 chart=${2##*/} ver="" dest=""
 shift 2

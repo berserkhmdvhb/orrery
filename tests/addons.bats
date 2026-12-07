@@ -235,3 +235,40 @@ VALUES="$BATS_TEST_DIRNAME/../addons/cilium/values.yaml"
   grep -q 'method: cronJob\|hubble-generate-certs\|certgen' "$RENDER"
   ! grep -q 'tls.crt:\|tls.key:\|ca.crt:' "$RENDER"
 }
+
+@test "refs reads multi-source chart entries from gitops/apps/templates" {
+  mkdir -p "$ADDONS_ROOT/gitops/apps/templates"
+  cat > "$ADDONS_ROOT/gitops/apps/templates/app.yaml" <<'YAML'
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: app
+spec:
+  sources:
+    - repoURL: https://charts.example.test
+      chart: widget
+      targetRevision: 4.5.6
+    - repoURL: "{{ .Values.repoURL }}"
+      targetRevision: "{{ .Values.targetRevision }}"
+      ref: values
+YAML
+  printf 'https://helm.example.test cilium 1.2.3 %s\nhttps://charts.example.test widget 4.5.6 %s\n' "$SUM" "$SUM" > "$LOCK"
+  run "$ROOT/scripts/addons.sh" verify
+  [ "$status" -eq 0 ]
+  printf 'https://helm.example.test cilium 1.2.3 %s\n' "$SUM" > "$LOCK"
+  run "$ROOT/scripts/addons.sh" verify
+  [ "$status" -eq 1 ]
+  [[ "$output" == *widget* ]]
+}
+
+@test "fetch copies a locked archive and prints its path; a sha256 mismatch fails and copies nothing" {
+  printf 'https://helm.example.test cilium 1.2.3 %s\n' "$SUM" > "$LOCK"
+  run "$ROOT/scripts/addons.sh" fetch https://helm.example.test cilium 1.2.3 "$BATS_TEST_TMPDIR/out"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$BATS_TEST_TMPDIR/out/cilium-1.2.3.tgz" ]
+  [ -f "$output" ]
+  printf 'https://helm.example.test cilium 1.2.3 %s\n' "$(printf 'x%.0s' {1..64})" > "$LOCK"
+  run "$ROOT/scripts/addons.sh" fetch https://helm.example.test cilium 1.2.3 "$BATS_TEST_TMPDIR/out2"
+  [ "$status" -eq 1 ]
+  [ ! -e "$BATS_TEST_TMPDIR/out2" ]
+}

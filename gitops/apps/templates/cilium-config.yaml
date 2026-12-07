@@ -1,0 +1,21 @@
+# Cilium's LoadBalancer pool and L2 announcement policy. Cilium itself is installed by the Talos machine config.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cilium-config
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  source:
+    repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
+    targetRevision: "{{ .Values.targetRevision }}"
+    path: gitops/cilium-config
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

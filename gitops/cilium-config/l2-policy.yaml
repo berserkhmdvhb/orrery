@@ -1,0 +1,14 @@
+# Answer ARP for LoadBalancer IPs from the worker nodes (not the control plane), on the node NIC (ens3).
+# Same shape as the example in Cilium's L2 announcements documentation.
+apiVersion: cilium.io/v2alpha1
+kind: CiliumL2AnnouncementPolicy
+metadata:
+  name: orrery-l2
+spec:
+  nodeSelector:
+    matchExpressions:
+      - key: node-role.kubernetes.io/control-plane
+        operator: DoesNotExist
+  interfaces:
+    - ^ens[0-9]+$
+  loadBalancerIPs: true

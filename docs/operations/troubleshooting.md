@@ -437,3 +437,92 @@ must stay out of reach. A node built before the data disk existed needs a rebuil
 
 **Fix.** Wait a few seconds (or `kubectl -n <namespace> get serviceaccount default`) and apply again.
 
+
+## `make gitops-up` times out, or `gitops-down` leaves Applications
+
+**Symptom.** `gitops: not Synced and Healthy after 600s:` followed by lines like `cilium-config (OutOfSync/Missing)`, or
+`gitops-down` prints `Applications still there`.
+
+**Check.**
+
+```
+make gitops-status
+kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n argocd describe application <name>
+kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n argocd logs deploy/argocd-repo-server --tail=30
+```
+
+**Likely causes.**
+
+- `Unable to resolve` or `authentication required` in the repo-server log: the deploy key is not on the repository
+  (see [setup](setup.md#5-the-argo-cd-deploy-key)), or the branch named by `GITOPS_REVISION` is not pushed.
+- `sha256 differs from the lock` before anything is applied: the chart archive changed upstream or the lock line is
+  wrong; find out why (do not edit the lock to pass).
+- `app is not allowed in project` or `destination ... not permitted`: a new Application needs its namespace or source
+  added to the `platform` project in `gitops/apps/templates/projects.yaml`.
+- `(missing/missing)`: the Application does not exist yet, because the root has not synced; check the `root` line.
+- `gitops-down`: a child Application waits on its finalizer while its resources delete. Look at its events; do not
+  remove the finalizer by hand unless you have checked what it would leave behind.
+
+## `helm template` of `gitops/apps` fails with `repoURL is not set`
+
+**Cause.** The apps chart takes the repository URL from a value, because the URL has the owner's login in it and is never
+committed. The root Application sets it; a plain render does not.
+
+**Fix.** Render with a placeholder: `helm template apps gitops/apps --set repoURL=https://example.invalid/repo.git`
+(this is what `make gitops-lint` does).
+
+## `make gitops-up` fails: `Apply failed with 3 conflicts: conflicts with "argocd-server"`
+
+**Symptom.** After `appproject.argoproj.io/platform serverside-applied`:
+
+```
+error: Apply failed with 3 conflicts: conflicts with "argocd-server" using argoproj.io/v1alpha1:
+- .spec.clusterResourceWhitelist
+- .spec.destinations
+- .spec.sourceRepos
+```
+
+**Evidence.**
+
+```
+kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" get appproject default -n argocd --show-managed-fields -o yaml
+```
+
+*Expected when it fails:* in `managedFields`, one entry with `manager: argocd-server`, `operation: Update`, owning the spec
+fields. No `orrery-gitops` entry.
+
+**Cause.** argocd-server creates the `default` project when it starts (everything allowed: `*`) and owns its spec. The
+restricted `default` in `gitops/apps/templates/projects.yaml` is a server-side apply from another manager, which
+conflicts.
+
+**Fix.** Already in the script: the AppProjects apply (and only that one) uses `--force-conflicts`, so `orrery-gitops` takes
+`default` over. Run `make gitops-up` again; it is safe to repeat.
+
+## `make gitops-down` hangs: the `root` Application is stuck deleting
+
+**Symptom.** `gitops: Applications still there after 600s: root`, and `make gitops-status` shows `root` with `Unknown` / `Unknown`.
+
+**Evidence.**
+
+```
+kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n argocd get application root -o json | jq '{deleted: .metadata.deletionTimestamp, finalizers: .metadata.finalizers, conditions: .status.conditions}'
+kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n argocd get appproject
+```
+
+*Expected when stuck:* a `deletionTimestamp`, the finalizer `resources-finalizer.argocd.argoproj.io`, a condition
+`DeletionError: error getting app project "platform": appproject.argoproj.io "platform" not found`, and no AppProject left.
+
+**Cause.** The AppProjects are resources of the root, and the root itself is in the `platform` project. Deleting the root with
+cascade deleted `platform` first, and Argo CD cannot finish deleting an Application whose project is gone. The AppProjects
+carry `argocd.argoproj.io/sync-options: Delete=false` now, so the cascade keeps them, and `gitops.sh down` deletes them last.
+A cluster stuck before that change needs the recovery below.
+
+**Recovery.** Put the projects back; the root's finalizer then completes. From the repository root, with the SSH form of
+the origin as the URL:
+
+```
+url="git@github.com:$(git remote get-url origin | sed -E 's#^.*github.com[:/]##; s#\.git$##').git"
+.tools/bin/helm template root gitops/apps --show-only templates/projects.yaml --set-string "repoURL=${url}" --set-string targetRevision=main \
+  | kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" apply --server-side --force-conflicts --field-manager=orrery-gitops -f -
+make gitops-down
+```

@@ -68,7 +68,7 @@ Step 4 adds four tools to the pins: `helm`, `yq`, `cilium` (the Cilium CLI) and 
 
 Chart archives are pinned by sha256 in `addons/charts.lock`, one line each:
 `<repo-url> <chart> <version> <sha256>`. After you add or bump a chart reference (`addons/cilium/Chart.yaml`,
-`gitops/apps/*.yaml`), pull it and record it, then check:
+`gitops/apps/templates/*.yaml`), pull it and record it, then check:
 
 ```
 make addons-lock
@@ -80,7 +80,32 @@ line. `addons-verify` prints `all chart references match the lock` (or `no chart
 none). A mismatch exits 1 naming the chart: the chart was re-published, or the line is wrong. Do not edit the
 lock to make it pass; find out why the archive changed. Both need network access.
 
-## 5. Memory and the pre-flight
+## 5. The Argo CD deploy key
+
+Argo CD reads this private repository with a read-only deploy key. The key pair lives in `~/.config/orrery/`
+(never in the repository, never printed):
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+make gitops-keygen
+stat -c '%a %n' ~/.config/orrery/argocd-deploy-key
+```
+
+*Expected:* `wrote ~/.config/orrery/argocd-deploy-key (mode 600) and ….pub` and `600 …/argocd-deploy-key`. It refuses
+to overwrite an existing key. Then add the public key to the repository.
+
+(owner, once) Run this from the clone, so `gh` finds the repository itself. Deploy keys are read-only unless you
+ask for `--allow-write`, which you must not:
+
+```
+gh repo deploy-key add ~/.config/orrery/argocd-deploy-key.pub --title orrery-argocd
+gh repo deploy-key list
+```
+
+*Expected:* the list has `orrery-argocd`, and no write access. Back the private key up with the passphrase; if
+it is lost, run `gh repo deploy-key delete`, remove both files and make a new one.
+
+## 6. Memory and the pre-flight
 
 The pre-flight needs 4 GiB of headroom plus the memory of the nodes about to start (6 GiB each, from
 `nodes.json`), rounded up: 22 GiB for all three, 10 GiB for one. It reads `MemAvailable`. Run it alone at any

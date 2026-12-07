@@ -1,0 +1,9 @@
+# LoadBalancer addresses come only from this pool: on orrery-net, outside DHCP (.100-.199) and the nodes.
+apiVersion: cilium.io/v2
+kind: CiliumLoadBalancerIPPool
+metadata:
+  name: orrery-pool
+spec:
+  blocks:
+    - start: 10.231.0.200
+      stop: 10.231.0.239

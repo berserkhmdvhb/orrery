@@ -290,3 +290,36 @@ cd ~/Documents/projects/k8s/repo/orrery
 ```
 
 *Expected:* `PHASE` `ready`, `MOUNTED` (see [operate](operate.md#the-data-volume)).
+
+## 8. Argo CD: installed once, then self-managed
+
+Needs the cluster from `make up` and the deploy key (see [setup](setup.md#5-the-argo-cd-deploy-key)).
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+make gitops-up
+```
+
+What it does, in order: refuses without the key file or if its mode is not 600; pulls the chart archive and checks it against `addons/charts.lock` (a mismatch stops everything before any
+apply); installs Argo CD with
+`helm template | kubectl apply --server-side` (the chart version is read from `gitops/apps/templates/argocd.yaml`,
+the values from `gitops/values/argocd.yaml`); creates the repository Secret `repo-orrery` from the key file
+through stdin (applied server-side, so the key is not copied into a last-applied annotation); applies the
+AppProjects `platform` and `default` (`gitops/apps/templates/projects.yaml`: `platform` may deploy only from this
+repository and the Argo CD chart repository, into the listed namespaces; `default` allows nothing); applies the root Application; waits up to `GITOPS_TIMEOUT` seconds (default 600) until every
+Application is Synced and Healthy, and names any that is not.
+
+*Expected:* `gitops: every Application is Synced and Healthy`; `make gitops-status` lists `root`, `argocd` and
+`cilium-config`. There is no Helm release: `helm list -A` shows nothing for Argo CD, because Argo CD owns its
+own objects after the first sync, and a `helm upgrade` would fight it.
+
+The repository URL contains the owner's login, so no tracked file has it: `gitops-up` reads `git remote get-url
+origin`, turns it into `git@github.com:<owner>/<repo>.git` and passes it to the root Application as a Helm
+parameter. To make Argo CD follow a branch instead of `main`, push the branch and set the revision:
+
+```
+GITOPS_REVISION=feat/my-branch make gitops-up
+```
+
+The address pool for LoadBalancer Services (`10.231.0.200` to `10.231.0.239`) and the layer 2 announcement
+policy come from `gitops/cilium-config/`, applied by the `cilium-config` Application.

@@ -1,0 +1,63 @@
+# Argo CD's values, read by the argocd Application (a second source of it) and by gitops.sh up.
+# Not high-availability: the cluster has 2 workers, so a second replica of each part would only compete for memory.
+# Everything not set here is the chart's default: no Ingress (the UI is reached by kubectl port-forward on 127.0.0.1),
+# and the chart's own initial admin password handling.
+global:
+  networkPolicy:
+    create: true
+
+configs:
+  cm:
+    # poll Git every 60 s: the lab has no webhook
+    timeout.reconciliation: 60s
+
+# No SSO is configured, so Dex would only use memory.
+dex:
+  enabled: false
+
+# Memory requests and limits, no CPU limits (a CPU limit only throttles). Starting points are the examples in the chart's
+# own values.yaml (controller 256Mi/512Mi, server, redis and applicationSet 64Mi/128Mi); the repo server is higher, because
+# it renders every chart (kube-prometheus-stack later is large) and a limit of 128Mi would OOM it, and the server gets
+# headroom for the UI. Part 2 measures real use and adjusts; decision 9 watches the node totals.
+controller:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+server:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+repoServer:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+redis:
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+applicationSet:
+  resources:
+    requests:
+      cpu: 25m
+      memory: 64Mi
+    limits:
+      memory: 128Mi
+notifications:
+  resources:
+    requests:
+      cpu: 25m
+      memory: 64Mi
+    limits:
+      memory: 128Mi

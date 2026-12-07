@@ -1,0 +1,195 @@
+#!/usr/bin/env bash
+# Argo CD: installed once from here, then it manages itself and the add-ons from this repository.
+#
+# Usage: scripts/gitops.sh keygen   write the read-only deploy key pair (ed25519, mode 600); never overwrites
+#        scripts/gitops.sh up       install Argo CD, create the repository Secret, apply the root Application, wait
+#        scripts/gitops.sh down     delete the root Application (cascade), wait for the children, then Argo CD and its namespace
+#        scripts/gitops.sh status   list the Applications
+#
+# Why Argo CD is installed with `helm template | kubectl apply --server-side`, not `helm install`: a Helm release that
+# Argo CD never updates would mislead `helm list` and invite a `helm upgrade` that fights Argo CD. The field manager is
+# `argocd-controller`, the one Argo CD's own server-side-apply syncs use (ArgoCDSSAManager in argo-cd common/common.go,
+# and docs/user-guide/sync-options.md, v3.6.3), so Argo CD takes over the objects without a field conflict.
+# The repository URL has the owner's login in it, so it is never committed: `up` reads `git remote get-url origin`,
+# turns it into the SSH form and hands it to the root Application as a helm parameter.
+#
+# Env: GITOPS_REVISION (git revision Argo CD follows, default main), GITOPS_TIMEOUT (seconds to wait, default 600),
+#      GITOPS_POLL (seconds between checks, default 5); the tests also set GITOPS_ROOT, ORRERY_KUBECONFIG, ORRERY_DEPLOY_KEY.
+set -Eeuo pipefail
+
+ROOT="${GITOPS_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+KEY="${ORRERY_DEPLOY_KEY:-$HOME/.config/orrery/argocd-deploy-key}"
+KUBECONFIG_FILE="${ORRERY_KUBECONFIG:-$HOME/.local/state/orrery/kubeconfig}"
+REVISION="${GITOPS_REVISION:-main}"
+TIMEOUT="${GITOPS_TIMEOUT:-600}"
+POLL="${GITOPS_POLL:-5}"
+NS=argocd
+FIELD_MANAGER=argocd-controller
+ARGO_APP="$ROOT/gitops/apps/templates/argocd.yaml"
+VALUES="$ROOT/gitops/values/argocd.yaml"
+# Namespaces that `down` removes at the end; later add-ons append theirs.
+NAMESPACES=(argocd)
+
+WORK=""
+trap '[[ -z "$WORK" ]] || rm -r "$WORK"' EXIT
+
+die() { echo "gitops: $*" >&2; exit 1; }
+k() { kubectl --kubeconfig "$KUBECONFIG_FILE" "$@"; }
+
+need_kubeconfig() { [[ -f "$KUBECONFIG_FILE" ]] || die "kubeconfig $KUBECONFIG_FILE is missing (run: make up)"; }
+
+# The chart reference of Argo CD itself, read from its Application: "<repo-url> <chart> <version>".
+chart_ref() { yq '.spec.sources[] | select(.chart) | .repoURL + " " + .chart + " " + .targetRevision' "$ARGO_APP"; }
+
+# fetch_chart: pull Argo CD's chart archive and check it against addons/charts.lock; dies (before anything is applied)
+# on a missing lock line or a sha256 mismatch. Sets ARCHIVE.
+fetch_chart() {
+  local url chart ver
+  read -r url chart ver < <(chart_ref)
+  WORK="$(mktemp -d)"
+  ARCHIVE="$(ADDONS_ROOT="$ROOT" "$(dirname "${BASH_SOURCE[0]}")/addons.sh" fetch "$url" "$chart" "$ver" "$WORK")" || exit 1
+}
+
+# argocd_render: the same render Argo CD makes (release argocd, namespace argocd, the values in this repository),
+# from the verified archive.
+argocd_render() {
+  helm template argocd "$ARCHIVE" --namespace "$NS" \
+    --kube-version "$(tr -d '[:space:]' < "$ROOT/image/kubernetes-version")" -f "$VALUES"
+}
+
+# apply_ssa: server-side apply, so no last-applied-configuration annotation is written (the repository Secret holds
+# the deploy key). Our own field manager: Argo CD's apply of the same objects later is not a conflict.
+apply_ssa() { k apply --server-side --field-manager=orrery-gitops -f -; }
+# apply_ssa_force: only for the AppProjects. argocd-server creates the `default` project at startup and owns its spec
+# fields, so taking it over (restricted) needs --force-conflicts.
+apply_ssa_force() { k apply --server-side --force-conflicts --field-manager=orrery-gitops -f -; }
+
+# ssh_url: git@github.com:<owner>/<repo>.git from whatever form origin has.
+ssh_url() {
+  local u p
+  u="$(git -C "$ROOT" remote get-url origin)" || die "no origin remote in $ROOT"
+  case "$u" in
+    git@github.com:*) p="${u#git@github.com:}" ;;
+    ssh://git@github.com/*) p="${u#ssh://git@github.com/}" ;;
+    https://github.com/*) p="${u#https://github.com/}" ;;
+    *) die "origin is not a github.com URL" ;;
+  esac
+  echo "git@github.com:${p%.git}.git"
+}
+
+check_key() {
+  [[ -f "$KEY" ]] || die "deploy key $KEY is missing (run: make gitops-keygen)"
+  [[ "$(stat -c %a "$KEY")" == 600 ]] || die "deploy key $KEY must have mode 600 (run: chmod 600 $KEY)"
+}
+
+# Application names we expect: root and one per template.
+expected_apps() { { echo root; local f; for f in "$ROOT"/gitops/apps/templates/*.yaml; do yq 'select(.kind == "Application") | .metadata.name' "$f"; done; } | grep -v -e '^---$' -e '^$' | sort -u; }
+
+apps() { k -n "$NS" get applications -o jsonpath='{range .items[*]}{.metadata.name} {.status.sync.status} {.status.health.status}{"\n"}{end}'; }
+
+# not_ready: print each expected Application that is missing or is not Synced and Healthy, as "name (sync/health)".
+not_ready() {
+  local have n s h
+  have="$(apps)"
+  while read -r n; do
+    read -r _ s h < <(grep -E "^$n " <<< "$have" || echo "$n missing missing")
+    [[ "$s" == Synced && "$h" == Healthy ]] || echo "$n (${s:-unknown}/${h:-unknown})"
+  done < <(expected_apps)
+}
+
+cmd_keygen() {
+  [[ ! -e "$KEY" && ! -e "$KEY.pub" ]] || die "$KEY already exists; not overwriting it"
+  (umask 077; mkdir -p "$(dirname "$KEY")"; ssh-keygen -q -t ed25519 -N '' -C orrery-argocd -f "$KEY")
+  chmod 600 "$KEY"
+  echo "gitops: wrote $KEY (mode 600) and $KEY.pub; add the public key to the repository as a read-only deploy key (docs/operations/setup.md)"
+}
+
+# repo_secret: the repository Secret, built on stdout. The key is base64-encoded straight from the file: it is never in
+# argv, a variable or a temp file.
+repo_secret() {
+  cat <<EOS
+apiVersion: v1
+kind: Secret
+metadata:
+  name: repo-orrery
+  namespace: $NS
+  labels:
+    argocd.argoproj.io/secret-type: repository
+type: Opaque
+stringData:
+  type: git
+  url: "$1"
+data:
+EOS
+  printf '  sshPrivateKey: '
+  base64 -w0 < "$KEY"
+  echo
+}
+
+cmd_up() {
+  check_key
+  need_kubeconfig
+  local url root
+  url="$(ssh_url)"
+  fetch_chart
+  echo "gitops: installing Argo CD $(chart_ref | cut -d' ' -f3), following revision $REVISION"
+  printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: %s\n' "$NS" | apply_ssa
+  argocd_render | k apply --server-side --field-manager="$FIELD_MANAGER" -f -
+  k wait --for=condition=Established --timeout="${TIMEOUT}s" crd/applications.argoproj.io
+  k -n "$NS" rollout status statefulset/argocd-application-controller --timeout="${TIMEOUT}s"
+  k -n "$NS" rollout status deployment --timeout="${TIMEOUT}s" argocd-server argocd-repo-server
+  repo_secret "$url" | apply_ssa
+  # The AppProjects first: the root Application is in the platform project, which must exist before it.
+  helm template root "$ROOT/gitops/apps" --show-only templates/projects.yaml \
+    --set-string "repoURL=$url" --set-string "targetRevision=$REVISION" | apply_ssa_force
+  root="$(U="$url" R="$REVISION" yq '
+    .spec.source.repoURL = strenv(U) | .spec.source.targetRevision = strenv(R) |
+    .spec.source.helm.parameters = [{"name": "repoURL", "value": strenv(U)}, {"name": "targetRevision", "value": strenv(R)}]' "$ROOT/gitops/root.yaml")"
+  apply_ssa <<< "$root"
+  local deadline=$((SECONDS + TIMEOUT)) bad
+  while :; do
+    bad="$(not_ready)"
+    [[ -n "$bad" ]] || { echo "gitops: every Application is Synced and Healthy"; return 0; }
+    [[ "$SECONDS" -lt "$deadline" ]] || break
+    sleep "$POLL"
+  done
+  echo "gitops: not Synced and Healthy after ${TIMEOUT}s:" >&2
+  echo "  ${bad//$'\n'/$'\n  '}" >&2
+  return 1
+}
+
+cmd_down() {
+  need_kubeconfig
+  fetch_chart
+  k -n "$NS" delete application root --ignore-not-found --cascade=foreground --timeout="${TIMEOUT}s"
+  # The children go with the root; argocd has no finalizer, so its resources stay.
+  local deadline=$((SECONDS + TIMEOUT)) left
+  while :; do
+    left="$(apps | awk '$1 != "argocd" {print $1}')"
+    [[ -z "$left" ]] || [[ "$SECONDS" -ge "$deadline" ]] || { sleep "$POLL"; continue; }
+    break
+  done
+  if [[ -n "$left" ]]; then
+    echo "gitops: Applications still there after ${TIMEOUT}s: $(echo "$left" | tr '\n' ' ')" >&2
+    return 1
+  fi
+  k -n "$NS" delete application argocd --ignore-not-found
+  # The projects outlive the Applications (Delete=false): root is in platform, and needs it to finish deleting.
+  k -n "$NS" delete appproject platform default --ignore-not-found
+  argocd_render | k delete --ignore-not-found -f -
+  local n
+  for n in "${NAMESPACES[@]}"; do k delete namespace "$n" --ignore-not-found; done
+}
+
+cmd_status() {
+  need_kubeconfig
+  k -n "$NS" get applications
+}
+
+case "${1:-}" in
+  keygen) cmd_keygen ;;
+  up) cmd_up ;;
+  down) cmd_down ;;
+  status) cmd_status ;;
+  *) die "usage: gitops.sh keygen | up | down | status" ;;
+esac
