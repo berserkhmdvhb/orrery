@@ -36,7 +36,7 @@ prometheus:
     resources:
       requests:
         cpu: 100m
-        memory: 400Mi
+        memory: 600Mi
       limits:
         memory: 1Gi
 
@@ -66,22 +66,22 @@ grafana:
   # No persistence: the dashboards come from the chart and nothing is edited in the UI that must survive.
   persistence:
     enabled: false
-  # 256Mi (the chart's example) was OOM-killed in the real run while Grafana 13 started; the limit is re-tuned from
+  # 256Mi (the chart's example) was OOM-killed in the real run while Grafana 13 started; request = max working set over 10 minutes (391 MiB) + 25 %; the limit is re-tuned from
   # measured working sets afterwards.
   resources:
     requests:
       cpu: 50m
-      memory: 128Mi
+      memory: 490Mi
     limits:
-      memory: 512Mi
-  # The dashboard and datasource sidecars are Python processes of about 50 MiB each.
+      memory: 768Mi
+  # The dashboard and datasource sidecars are Python processes of about 78 MiB each in the real run (max over 10 minutes).
   sidecar:
     resources:
       requests:
         cpu: 10m
-        memory: 64Mi
+        memory: 100Mi
       limits:
-        memory: 128Mi
+        memory: 200Mi
 
 prometheusOperator:
   # The chart's admission webhook comes with pre-install hook Jobs (certificate patching) that delete themselves on success.

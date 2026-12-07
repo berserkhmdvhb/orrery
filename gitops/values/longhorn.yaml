@@ -3,17 +3,17 @@ defaultSettings:
   defaultDataPath: /var/mnt/longhorn
   # Two replicas: the two workers are the only schedulable nodes (the control plane is tainted).
   defaultReplicaCount: 2
-  # Memory requests and limits for the CSI sidecars (the chart has no other knob for them): request = measured working
-  # set + 25 %, limit = 2x request. A change restarts them, which is harmless on an idle cluster.
+  # Memory requests and limits for the CSI sidecars (the chart has no other knob for them): request = max working set over
+  # 30 minutes of the real run (Prometheus) + 25 %, limit = 2x request. A change restarts them, which is harmless on an idle cluster.
   systemManagedCSIComponentsResourceLimits: |
     {
-      "csi-attacher": {"requests": {"memory": "100Mi"}, "limits": {"memory": "200Mi"}},
-      "csi-provisioner": {"requests": {"memory": "102Mi"}, "limits": {"memory": "204Mi"}},
-      "csi-resizer": {"requests": {"memory": "94Mi"}, "limits": {"memory": "188Mi"}},
-      "csi-snapshotter": {"requests": {"memory": "95Mi"}, "limits": {"memory": "190Mi"}},
-      "longhorn-csi-plugin": {"requests": {"memory": "25Mi"}, "limits": {"memory": "50Mi"}},
-      "node-driver-registrar": {"requests": {"memory": "34Mi"}, "limits": {"memory": "68Mi"}},
-      "longhorn-liveness-probe": {"requests": {"memory": "35Mi"}, "limits": {"memory": "70Mi"}}
+      "csi-attacher": {"requests": {"memory": "30Mi"}, "limits": {"memory": "60Mi"}},
+      "csi-provisioner": {"requests": {"memory": "50Mi"}, "limits": {"memory": "100Mi"}},
+      "csi-resizer": {"requests": {"memory": "45Mi"}, "limits": {"memory": "90Mi"}},
+      "csi-snapshotter": {"requests": {"memory": "40Mi"}, "limits": {"memory": "80Mi"}},
+      "longhorn-csi-plugin": {"requests": {"memory": "34Mi"}, "limits": {"memory": "68Mi"}},
+      "node-driver-registrar": {"requests": {"memory": "8Mi"}, "limits": {"memory": "16Mi"}},
+      "longhorn-liveness-probe": {"requests": {"memory": "21Mi"}, "limits": {"memory": "42Mi"}}
     }
 persistence:
   # The one default StorageClass, so a PVC without a class lands on Longhorn.
@@ -21,16 +21,16 @@ persistence:
   # The same two replicas for volumes made by that class.
   defaultClassReplicaCount: 2
 longhornManager:
-  # Request = measured working set (154 MiB) + 25 %. No limit on purpose: an OOM kill of longhorn-manager
+  # Request = measured working set (96 MiB over 30 minutes of the real run, volumes in use) + 25 %. No limit on purpose: an OOM kill of longhorn-manager
   # disrupts every volume on its node.
   resources:
     requests:
-      memory: 192Mi
+      memory: 120Mi
 longhornGlobalManager:
-  # Below the 20 MiB reporting floor of the measurement, so 25 MiB is an upper-bound estimate (+ 25 %).
+  # Measured 23 MiB (max over 30 minutes of the real run) + 25 %.
   resources:
     requests:
-      memory: 25Mi
+      memory: 29Mi
 preUpgradeChecker:
   # Longhorn's Argo CD install guide sets this to false.
   jobEnabled: false
