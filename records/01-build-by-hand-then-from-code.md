@@ -192,10 +192,23 @@ Clean up: `make status` prints `no orrery- domains`.
 
 ### Time taken
 
-Reference run (the implementer's, 2026-12-07; yours goes here): step 1 about 20 s after `yes`; steps 2 to 10
-about 3 min 50 s (the nodes install and reboot in about 2 minutes, `health` takes about 1.5 minutes). Part A
-is about 4 minutes in total. The 2-minute wait at step 6 is an upper bound, because part of it was the
-implementer's own delay, so your install-and-reboot wait may be shorter.
+Reference run (the implementer's, 2026-12-07, fresh VMs, run back to back with Part B; yours goes here):
+
+| Step | Time |
+|---|---|
+| 1. Machines (saved plan, apply) | 6 s; all three answer in maintenance mode after 12 s |
+| 2. Generate secrets | under 1 s |
+| 3. Generate configs | 1 s |
+| 4. Hostname patches and validate | under 1 s |
+| 5. Apply config to three nodes | under 1 s (the install and reboot follow in the background) |
+| 6. Point talosctl, wait for etcd `Preparing` | 3 s |
+| 7. Bootstrap | under 1 s |
+| 8. Health (includes the install and reboot) | 70 s |
+| **Steps 2 to 8 (to `health` passing)** | **74 s** |
+
+Steps 9 and 10 take under 1 s. The earlier reference of about 4 minutes (and 233 s, from Task 5) was an upper
+bound: it included the implementer's own delays. Seconds are the resolution of these timings, and it is one
+run on one day, so differences of about 10 s between runs are noise.
 
 *Your times:*
 
@@ -207,3 +220,111 @@ implementer's own delay, so your install-and-reboot wait may be shorter.
 - `talosctl health` is the check that the cluster really formed; `get nodes` only shows what joined.
 - The secrets, `talosconfig` and `kubeconfig` are plain files here. Delete the directory when the cluster is
   thrown away.
+
+---
+
+## Part B: the from-code build
+
+### Goal
+
+Build the same cluster from OpenTofu code, then compare it with Part A: step for step, and in the configs
+the nodes really run. Part A's cluster is gone; this one is the `talos/` root's. It is thrown away at the end
+of this record.
+
+### Commands
+
+The way you will use: `make up` (it asks for `yes` twice: once for the machines, once for the cluster), then
+`make cluster-up` writes the files if you used the saved-plan form. Then the checks:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+make up
+.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" health --wait-timeout 15m
+.tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" get nodes
+```
+
+`make up` is `make machines-up` (pre-flight, image, apply of `machines/`), then `make cluster-up` (apply of
+`talos/`, then `talosconfig` and `kubeconfig` written to files, mode 600). The saved-plan form of both is in
+[build.md](../docs/operations/build.md) sections 3 and 5; the timed run below used it, because a plan that is
+reviewed before it is applied is the careful way. Clean up with `make down` (or the saved-plan form in
+[teardown.md](../docs/operations/teardown.md)).
+
+Each resource in `talos/main.tf` is one step of Part A:
+
+| OpenTofu resource | Part A step |
+|---|---|
+| `libvirt_network`, `libvirt_pool`, `libvirt_volume` (base and nodes), `libvirt_domain` in `machines/` | 1. The machines |
+| `talos_machine_secrets.this` | 2. `talosctl gen secrets` |
+| `data.talos_machine_configuration.controlplane` and `.worker` (with `patches/common.yaml`, `controlplane.yaml`, `worker.yaml`) | 3. `talosctl gen config` |
+| the `HostnameConfig` patch in `talos_machine_configuration_apply.node[...]` | 4. The hostname patches |
+| `talos_machine_configuration_apply.node["orrery-cp1"]`, `["orrery-w1"]`, `["orrery-w2"]` | 5. `talosctl apply-config --insecure`, one per node |
+| `data.talos_client_configuration.this` (output `talosconfig`) | 6. Point talosctl at the cluster |
+| `talos_machine_bootstrap.this` | 7. `talosctl bootstrap` |
+| no resource: `talosctl health` is run by you | 8. Health |
+| `talos_cluster_kubeconfig.this` (output `kubeconfig`) | 9. `talosctl kubeconfig` |
+
+### Expected
+
+`Plan: 10 to add` and `Apply complete! Resources: 10 added` for the machines, then `Plan: 6 to add` (plus
+three `read` data sources) and `Apply complete! Resources: 6 added` for the cluster. Health ends as in Part A
+step 8, and `get nodes` shows three `Ready` nodes (`orrery-cp1` as `control-plane`).
+
+### What happened
+
+*Fill in after your own run.* The implementer's run of 2026-12-07 went through with no failure and no retry:
+the machines, then the cluster, then `health` passed on the first call. Nothing needed a manual wait, because
+`talos_machine_bootstrap` retries until the node is ready.
+
+### Time taken
+
+The implementer's run, 2026-12-07, right after the Part A run above on the same machine, from fresh VMs, both
+timed from the start of the secrets step (step 2 or `plan` of `talos/`) to `talosctl health` passing:
+
+| Phase | Part A, by hand | Part B, from code |
+|---|---|---|
+| Machines (apply of the saved plan) | 6 s | 5 s |
+| Secrets, configs, patches, apply to nodes, bootstrap (steps 2 to 7) | 4 s | 13 s (plan 2 s, reading it 2 s, apply 5 s, files 4 s) |
+| Health, including the install and reboot | 70 s | 50 s |
+| **End to end, to `health` passing** | **74 s** | **63 s** |
+
+Part B was 11 s faster, but that is inside the noise of a single run each (the two health waits began at slightly different points of the node reboot). The honest
+reading: both take about a minute; typing the commands by hand costs you reading and typing time that these
+timings do not include. Your times:
+
+### The configs the nodes really run
+
+I read the effective machine config of each node from the running cluster of each build
+(`talosctl get machineconfig -o yaml`, written to a mode-700 directory, never printed) and redacted it with
+a script that replaces every value under a key matching `key|crt|cert|token|secret|ca|id|aescbc|secretbox|bootstrap`
+and every base64-looking string longer than 40 characters. I diffed A against B, node by node, and read the
+diff. The expected differences (hostname form, ordering, install document) did not appear: **there is no
+structural difference at all** (0 structural differences; 4 timestamp paths and 10 or 6 secret-valued paths per node).
+
+- `HostnameConfig` is patched into both builds (Part A step 4, the `config_patches` of
+  `talos_machine_configuration_apply.node`), so the hostname form is the same.
+- Both builds produce the install settings as a `UnattendedInstallConfig` document with the same installer
+  image and `diskSelector` (`talosctl` v1.14.7 and the provider's Talos SDK v1.14.0 write the same form).
+- Documents come out in the same order, so there is no ordering difference.
+
+The only differences:
+
+| Where | Kind | Cause |
+|---|---|---|
+| `/metadata/created` and `/metadata/updated`, in both resources of every node (2 paths in each of the 2 resources of a node, so 4 per node) | timestamps | the two clusters were created at different times |
+| Redacted fields, 10 paths on `orrery-cp1`, 6 on each worker: `spec[0]/machine/token`, `spec[0]/machine/ca`, `spec[0]/cluster/token`, `spec[0]/cluster/etcd/ca` (control plane only), the `DiscoveryIdentityConfig` identity and secret, the API server and aggregator CA documents, the etcd encryption `providers` entry and the service-account issuer key (control plane only) | the values differ | each build ran its own `gen secrets`, so each cluster has its own certificates, tokens and keys. The redacted fields that stayed equal (`/metadata/id` and `spec[0]/machine/certSANs`) are names, not secrets. The record lists paths only. |
+
+Everything else, from the Kubernetes version to the discovery, install and hostname documents and the
+`orrery-w1` / `orrery-w2` differences (only the hostname and the node IP), was identical. So the code build
+is the by-hand build, written down.
+
+### What to remember
+
+- By hand: use it to learn, once, and to debug (each command's output is the cluster talking to you). Never to
+  repeat: you cannot review it, and a typo in step 5 or 7 is invisible afterwards.
+- From code: use it every time after that. The plan shows what will change before it changes, the state
+  remembers `bootstrap` ran (so it runs once), and a rebuild is the same commands again.
+- Prove an equivalence by looking at the result, not the recipe: the configs the nodes run were identical
+  except for secrets and time, which is a stronger statement than "the steps are the same".
+- Both builds take about a minute from the secrets to a healthy cluster, once the VMs exist. The cost of
+  by-hand is not time but repeatability.
+- Redact before you diff and read the diff yourself: a secret in a diff is a secret in the record.

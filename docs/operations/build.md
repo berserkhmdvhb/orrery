@@ -153,7 +153,7 @@ directory is `700` and the files `600`.
 ## 5. From code: the Talos cluster
 
 Needs the three VMs from sections 2 to 4 (or run `make up`, which does sections 2 and 5 in one go). The
-`talos/` root mirrors the by-hand build ([Part A](../../records/01-build-by-hand-then-from-code.md)): secrets,
+`talos/` root mirrors the by-hand build ([Part A](../../records/01-build-by-hand-then-from-code.md); the step-for-step table and the config comparison are in [Part B](../../records/01-build-by-hand-then-from-code.md#part-b-the-from-code-build)): secrets,
 configs, one apply per node, bootstrap, kubeconfig.
 
 ```
