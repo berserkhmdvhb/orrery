@@ -1,0 +1,9 @@
+.tools/
+.terraform/
+*.tfstate*
+*.tfplan
+talosconfig
+kubeconfig
+secrets.yaml
+*.qcow2
+.superpowers/
