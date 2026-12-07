@@ -1,8 +1,19 @@
 #!/bin/bash
-# Preflight: memory, network range and libvirt access. Exit 0, or 1 with one line per failure.
+# preflight.sh [NODE...]: memory, network range and libvirt access. Exit 0, or 1 with one line per failure.
+# The memory floor is 4 GiB plus the memory_mib of the named nodes (all of nodes.json when none are named),
+# rounded up to whole GiB. ORRERY_MIN_FREE_GIB, when set, overrides it.
 set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-min=${ORRERY_MIN_FREE_GIB:-22}
+if [ -n "${ORRERY_MIN_FREE_GIB:-}" ]; then
+  min=$ORRERY_MIN_FREE_GIB
+else
+  min=$(python3 -I -c '
+import json, sys
+n = json.load(open(sys.argv[1]))
+names = sys.argv[2:] or list(n)
+mib = 4096 + sum(n[k]["memory_mib"] for k in names)
+print(-(-mib // 1024))' "$here/../nodes.json" "$@") || min=22
+fi
 fail=0
 bad() { printf 'preflight: %s\n' "$*"; fail=1; }
 

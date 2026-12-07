@@ -5,7 +5,7 @@ setup() {
   STOP="$BATS_TEST_DIRNAME/../scripts/stop.sh"
   START="$BATS_TEST_DIRNAME/../scripts/start.sh"
   mkdir -p "$BATS_TEST_TMPDIR/state"
-  printf '#!/bin/bash\necho preflight >> "$BATS_TEST_TMPDIR/calls"\nexit "${STUB_PREFLIGHT_RC:-0}"\n' > "$BATS_TEST_TMPDIR/preflight"
+  printf '#!/bin/bash\necho preflight "$*" >> "$BATS_TEST_TMPDIR/calls"\nexit "${STUB_PREFLIGHT_RC:-0}"\n' > "$BATS_TEST_TMPDIR/preflight"
   chmod +x "$BATS_TEST_TMPDIR/preflight"
   export ORRERY_PREFLIGHT="$BATS_TEST_TMPDIR/preflight"
   : > "$BATS_TEST_TMPDIR/calls"
@@ -79,7 +79,7 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
   echo "shut off" > "$BATS_TEST_TMPDIR/state/orrery-w1"
   run "$START"
   [ "$status" -eq 0 ]
-  [[ "$(calls)" == *preflight* ]]
+  [[ "$(calls)" == *"preflight orrery-w1"$'\n'* || "$(calls)" == *"preflight orrery-w1" ]]
   [ "$(calls | grep -c ' start ')" -eq 1 ]
   [[ "$(calls)" == *"start orrery-w1"* ]]
 }

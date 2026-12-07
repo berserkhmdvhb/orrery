@@ -139,7 +139,7 @@ same rule hit `cluster.allowSchedulingOnControlPlanes` (`is already set in v1alp
 a field a v1.14 document already sets. A node whose apply failed stays in maintenance mode, so fix, plan again and
 apply again; the nodes that did apply are `no-op` in the new plan.
 
-## `make start` refuses: "MemAvailable is N GiB, need at least 22 GiB"
+## `make start` refuses: "MemAvailable is N GiB, need at least M GiB"
 
 **Check.**
 
@@ -148,8 +148,9 @@ awk '/^MemAvailable:/ {printf "%.1f GiB\n", $2/1048576}' /proc/meminfo
 scripts/preflight.sh
 ```
 
-**Cause.** The pre-flight works as designed: three 6 GiB nodes need room. Running nodes also use memory, so
-the check only runs when a node must start.
+**Cause.** The pre-flight works as designed: it asks for 4 GiB plus 6 GiB for each node that has to start (so
+M is 22 for all three, 16 for two, 10 for one). Running nodes already hold their memory, and the check only
+runs when a node must start.
 
 **Fix.** Close programs or stop other VMs, then run `make start` again. Set `ORRERY_MIN_FREE_GIB` lower only if
 the machine really is smaller.

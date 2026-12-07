@@ -22,6 +22,33 @@ meminfo() { printf 'MemTotal: 65000000 kB\nMemAvailable: %d kB\n' $(($1 * 104857
   [[ "$output" == *"22 GiB"* ]]
 }
 
+@test "one node to start needs only its memory plus 4 GiB: 12 GiB passes" {
+  meminfo 12
+  run "$PRE" orrery-w1
+  [ "$status" -eq 0 ]
+}
+
+@test "three nodes to start with 21 GiB refuses with the computed 22 GiB" {
+  meminfo 21
+  run "$PRE" orrery-cp1 orrery-w1 orrery-w2
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"need at least 22 GiB"* ]]
+}
+
+@test "one node with 9 GiB refuses with the computed 10 GiB" {
+  meminfo 9
+  run "$PRE" orrery-w1
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"need at least 10 GiB"* ]]
+}
+
+@test "ORRERY_MIN_FREE_GIB overrides the computed floor" {
+  meminfo 12
+  ORRERY_MIN_FREE_GIB=30 run "$PRE" orrery-w1
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"need at least 30 GiB"* ]]
+}
+
 @test "ORRERY_MIN_FREE_GIB=16 lets 20 GiB pass" {
   meminfo 20
   ORRERY_MIN_FREE_GIB=16 run "$PRE"
