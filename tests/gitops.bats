@@ -239,3 +239,7 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
     [ "$(yq ".$c.resources.requests.memory" "$ROOT/gitops/values/argocd.yaml")" != null ]
   done
 }
+
+@test "argocd polls git every 60 seconds" {
+  [ "$(yq '.configs.cm."timeout.reconciliation"' "$ROOT/gitops/values/argocd.yaml")" = 60s ]
+}

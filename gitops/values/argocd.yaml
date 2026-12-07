@@ -6,6 +6,11 @@ global:
   networkPolicy:
     create: true
 
+configs:
+  cm:
+    # poll Git every 60 s: the lab has no webhook
+    timeout.reconciliation: 60s
+
 # No SSO is configured, so Dex would only use memory.
 dex:
   enabled: false
