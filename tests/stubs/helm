@@ -2,7 +2,7 @@
 # helm stub: records argv; `helm pull <chart> --repo <url> --version <v> --destination <dir>` writes a known archive.
 printf 'helm %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
 [ "$1" = pull ] || exit 0
-chart=$2 ver="" dest=""
+chart=${2##*/} ver="" dest=""
 shift 2
 while [ $# -gt 0 ]; do
   case "$1" in

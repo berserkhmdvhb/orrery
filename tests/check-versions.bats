@@ -16,3 +16,19 @@ setup() {
   [ "$status" -eq 1 ]
   [[ "$output" == *talosctl* ]]
 }
+
+@test "a kubectl pin other than image/kubernetes-version fails, naming kubectl" {
+  sed 's/^\(kubectl\t\)v1\.[0-9]*\.[0-9]*/\1v1.36.0/' "$ROOT/tools/pins.tsv" > "$BATS_TEST_TMPDIR/pins.tsv"
+  printf 'v1.36.9\n' > "$BATS_TEST_TMPDIR/k8s"
+  run "$ROOT/scripts/check-versions.sh" "$BATS_TEST_TMPDIR/pins.tsv" "$BATS_TEST_TMPDIR/k8s"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *kubectl* ]]
+}
+
+@test "a Kubernetes version outside Talos's supported range fails" {
+  sed 's/^\(kubectl\t\)v1\.[0-9]*\.[0-9]*/\1v1.38.0/' "$ROOT/tools/pins.tsv" > "$BATS_TEST_TMPDIR/pins.tsv"
+  printf 'v1.38.0\n' > "$BATS_TEST_TMPDIR/k8s"
+  run "$ROOT/scripts/check-versions.sh" "$BATS_TEST_TMPDIR/pins.tsv" "$BATS_TEST_TMPDIR/k8s"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"supported range"* ]]
+}

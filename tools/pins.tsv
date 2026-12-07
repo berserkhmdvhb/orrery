@@ -17,7 +17,7 @@ bats	1.14.0	linux-amd64	https://github.com/bats-core/bats-core/archive/refs/tags
 python	3.13	any	uv:python	-
 actionlint	1.7.12	linux-amd64	https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz	8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
 zizmor	1.32.0	any	uv:zizmor	-
-kubectl	v1.37.1	linux-amd64	https://dl.k8s.io/release/v1.37.1/bin/linux/amd64/kubectl	65691ff77eb6fa44c908b77a1082c9f092c3b9733b5cefabec0d1104890e21a8
+kubectl	v1.36.7	linux-amd64	https://dl.k8s.io/release/v1.36.7/bin/linux/amd64/kubectl	b08f96b43904747897fe569b3c51056b00ddfc67847f6db1bf9fe0c9583a2d26
 helm	v4.3.2	linux-amd64	https://get.helm.sh/helm-v4.3.2-linux-amd64.tar.gz	d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983
 yq	v4.54.3	linux-amd64	https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_linux_amd64	129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973
 cilium	v0.20.3	linux-amd64	https://github.com/cilium/cilium-cli/releases/download/v0.20.3/cilium-linux-amd64.tar.gz	b987ad0d195310d3fc96553aa7bcd41d1e97b64713ecdfee3eb48dd27e1ec7d7

@@ -95,3 +95,30 @@ YAML
   run "$ROOT/scripts/addons.sh" lock
   [ "$status" -eq 0 ]
 }
+
+@test "verify pulls an OCI chart by its oci:// path" {
+  cat > "$ADDONS_ROOT/addons/cilium/Chart.yaml" <<'YAML'
+apiVersion: v2
+name: cilium-render
+version: 0.0.0
+dependencies:
+  - name: ocichart
+    version: 7.8.9
+    repository: oci://registry.example.test/charts
+YAML
+  printf 'oci://registry.example.test/charts ocichart 7.8.9 %s\n' "$SUM" > "$LOCK"
+  run "$ROOT/scripts/addons.sh" verify
+  [ "$status" -eq 0 ]
+  grep -q '^helm pull oci://registry.example.test/charts/ocichart --version 7.8.9 ' "$BATS_TEST_TMPDIR/calls"
+  ! grep -q -- '--repo' "$BATS_TEST_TMPDIR/calls"
+}
+
+@test "an Argo CD OCI source without a scheme is locked as oci://" {
+  rm "$ADDONS_ROOT/addons/cilium/Chart.yaml"
+  mkdir -p "$ADDONS_ROOT/gitops/apps"
+  printf 'spec:\n  source:\n    repoURL: registry.example.test/charts\n    chart: ocichart\n    targetRevision: 7.8.9\n' > "$ADDONS_ROOT/gitops/apps/a.yaml"
+  : > "$LOCK"
+  run "$ROOT/scripts/addons.sh" lock
+  [ "$status" -eq 0 ]
+  grep -qxF "oci://registry.example.test/charts ocichart 7.8.9 $SUM" "$LOCK"
+}

@@ -4,6 +4,7 @@
 # Usage: scripts/addons.sh verify   every chart reference has a lock line whose sha256 matches the pulled archive
 #        scripts/addons.sh lock     pull each chart that has no lock line and append its line (never rewrites one)
 #
+# An OCI chart is a repo URL starting oci://; an Argo CD OCI source has no scheme (registry/path) and is read as oci://.
 # Lock line: <repo-url> <chart> <version> <sha256>, one per line, sorted; '#' comments are kept.
 # Chart references: addons/cilium/Chart.yaml (dependencies) and gitops/apps/*.yaml (spec.source with a chart).
 # Env override (used by the tests): ADDONS_ROOT.
@@ -28,7 +29,7 @@ refs() {
     for f in "$ROOT"/gitops/apps/*.yaml; do
       yq 'select(.spec.source.chart) | .spec.source.repoURL + " " + .spec.source.chart + " " + .spec.source.targetRevision' "$f"
     done
-  } | sort -u
+  } | sed -E 's#^([^:/ ]+/)#oci://\1#' | sort -u
 }
 
 # fetch_sha URL NAME VERSION: sha256 of the artifact. A repository URL means a pulled chart archive;
@@ -38,6 +39,7 @@ fetch_sha() {
   dir="$TMP/$name-$ver"
   mkdir -p "$dir"
   case "$url" in
+    oci://*) helm pull "${url%/}/$name" --version "$ver" --destination "$dir" >/dev/null ;;
     *) helm pull "$name" --repo "$url" --version "$ver" --destination "$dir" >/dev/null ;;
   esac
   sha256sum "$dir/$name-$ver.tgz" | cut -d' ' -f1
