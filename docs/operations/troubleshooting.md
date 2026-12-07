@@ -624,6 +624,190 @@ kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n argocd logs dep
 - `gitops-down`: a child Application waits on its finalizer while its resources delete. Look at its events; do not
   remove the finalizer by hand unless you have checked what it would leave behind.
 
+## A Prometheus target is down
+
+**Symptom.** In http://127.0.0.1:9090/targets (see [operate](operate.md#monitoring-grafana-prometheus-and-alertmanager)) a
+target is `DOWN`, or the alerts `TargetDown` or `KubeControllerManagerDown`, `KubeSchedulerDown`, `etcdInsufficientMembers` fire.
+
+**Check.** The error column says what failed. Then, by job:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kube-system get endpoints | grep monitoring
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring get podmonitors,servicemonitors
+```
+
+**Likely causes.**
+
+- *Controller manager or scheduler: `connection refused` on 10257 or 10259.* Talos starts them bound to 127.0.0.1. The
+  binds are `extraArgs: bind-address: 0.0.0.0` in the `KubeControllerManagerConfig` and `KubeSchedulerConfig` documents
+  of `talos/patches/controlplane.yaml`; a node built before they were added needs the config applied again (`make cluster-up`,
+  which asks you to confirm the plan). Check what the Pod runs:
+  `kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kube-system get pod -l k8s-app=kube-controller-manager -o yaml | grep bind-address` (`--bind-address=0.0.0.0`).
+- *Controller manager or scheduler: no targets at all.* The Service `monitoring-kube-prometheus-kube-controller-manager` (or
+  `-kube-scheduler`) in `kube-system` has no Endpoints, because its selector (`k8s-app: kube-controller-manager`, `k8s-app: kube-scheduler`,
+  in `gitops/values/monitoring.yaml`) matches no Pod. Compare with the Pod labels:
+  `kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kube-system get pods --show-labels | grep kube-`.
+- *etcd: `connection refused` on 2381, or no `kube-etcd` job.* etcd is a Talos service, not a Pod. It is scraped by the static
+  job `kube-etcd` (`prometheus.prometheusSpec.additionalScrapeConfigs` in `gitops/values/monitoring.yaml`), not by the chart's
+  Service: see [etcd has no target under Argo CD](#etcd-has-no-target-under-argo-cd). The address must be the control plane IP in
+  `nodes.json` (a bats test checks that). The listener is `cluster.etcd.extraArgs: listen-metrics-urls: http://0.0.0.0:2381` in
+  `talos/patches/controlplane.yaml`. Check from the node: `talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.11 get service etcd`.
+- *Longhorn: `connection timed out` or `context deadline exceeded` on port 9500.* Longhorn's own NetworkPolicy: see
+  [the Longhorn NetworkPolicy denies Prometheus](#the-longhorn-networkpolicy-denies-prometheus).
+- *Cilium, Hubble or Longhorn missing.* The `monitors` Application did not sync; see the next entry. The Cilium ports are the
+  named container ports `prometheus` and `hubble-metrics` of the agent, `prometheus` of the operator; Longhorn is the port
+  `manager` of the Service `longhorn-backend`.
+- *Everything is down.* Prometheus itself is not running: `kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring describe pod prometheus-monitoring-kube-prometheus-prometheus-0`
+  (an unbound PVC means Longhorn is unhealthy: see [a degraded volume](#a-longhorn-volume-is-degraded)).
+
+## An Application is stuck OutOfSync
+
+**Symptom.** `make gitops-status` shows `OutOfSync` for an Application (the usual ones: `monitoring`, `monitors`), or
+`make gitops-up` ends with `monitoring (OutOfSync/Healthy)`.
+
+**Check.** The status says what differs and why the last sync failed:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd get application monitoring -o yaml
+```
+
+Read `status.conditions` (the error text), `status.operationState.message` and `.syncResult.resources` (the objects that
+failed), and `status.resources[]` where `status` is `OutOfSync`.
+
+**Likely causes.**
+
+- *`metadata.annotations: Too long` on a CRD.* The Application lost `ServerSideApply=true`
+  (`spec.syncPolicy.syncOptions` in `gitops/apps/templates/monitoring.yaml`); the chart's CRDs are too large for client-side apply.
+- *`monitors`: `no matches for kind "PodMonitor"`.* The CRDs come with `monitoring` and are not there yet. The Application
+  retries by itself (30 s, doubling, up to 10 times); if it gave up, sync it again after `monitoring` is Healthy:
+  `kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd patch application monitors --type merge -p '{"operation":{"sync":{}}}'`.
+- *A field the controller or the cluster rewrites* (a webhook's `caBundle`, a defaulted field) shows as a permanent diff.
+  The fix is `ignoreDifferences` for that field in the Application, with a comment saying why, not a manual edit.
+- *`secret "grafana-admin" not found`, Grafana in `CreateContainerConfigError`.* `make gitops-up` creates the Secret before the
+  root Application; if the namespace was recreated by hand, run `make gitops-up` again (it is safe to repeat).
+- *Not allowed by the project.* `app is not allowed in project` or `destination ... not permitted`: the source repository or the
+  namespace is missing from `platform` in `gitops/apps/templates/projects.yaml`.
+
+## The `monitoring` sync loops on the `admission-create` hook Job
+
+**Symptom.** `monitoring` stays `OutOfSync` / `Progressing`; `status.operationState.message` says `waiting for completion of hook
+batch/Job/monitoring-kube-prometheus-admission-create` or `Resource batch/Job/... is missing, it might have been deleted by a
+hook delete policy`; a new `admission-create` Pod appears every few minutes; there is no Prometheus Pod and no PVC.
+
+**Cause.** The chart's admission webhook comes with a Job (a Helm pre-install hook, deleted when it succeeds). Argo CD
+sometimes sees the Job as missing before it saw it finish, fails the sync and retries, so the Prometheus resources are never applied.
+
+**Fix.** The webhook is off in `gitops/values/monitoring.yaml` (`prometheusOperator.admissionWebhooks.enabled: false`, and
+`tls.enabled: false`, see the next entry). If an old stuck operation remains after the fix is on the branch:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd patch application monitoring --type=merge -p '{"operation":null}'
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd annotate application monitoring argocd.argoproj.io/refresh=hard --overwrite
+```
+
+If it still waits (it did once, on `waiting for healthy state of /Namespace/monitoring`), `make gitops-down`, `make down` and start
+again: the teardown works with a half-synced `monitoring`.
+
+## Argo CD cannot render `monitoring`: `prometheusOperator.tls.enabled is true`
+
+**Symptom.** `status.conditions` of `monitoring` says `Failed to load target state ... prometheusOperator.tls.enabled is true, but neither
+the certgen job ... nor cert-manager ... is enabled to create the TLS secret`.
+
+**Cause.** With the admission webhook off, nothing makes the operator's TLS Secret, and the chart refuses to render.
+
+**Fix.** `prometheusOperator.tls.enabled: false` next to `admissionWebhooks.enabled: false` in `gitops/values/monitoring.yaml`.
+`make gitops-lint` finds this before a sync (see [the render check](#the-render-check-catches-value-and-chart-mismatches)).
+
+## Grafana is `CrashLoopBackOff` with `OOMKilled`
+
+**Symptom.** `kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring get pods` shows the Grafana Pod `2/3` and restarting.
+
+**Check.**
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring get pod -l app.kubernetes.io/name=grafana -o jsonpath='{range .items[0].status.containerStatuses[*]}{.name} {.lastState.terminated.reason} {.lastState.terminated.exitCode}{"\n"}{end}'
+```
+
+*Expected when it is this:* `grafana OOMKilled 137`.
+
+**Cause.** The chart's example limit (256Mi) is too small while Grafana 13 starts (it installs its default plugins). In the real
+run the working set peaked at 391 MiB.
+
+**Fix.** `grafana.resources` in `gitops/values/monitoring.yaml` (request 490Mi, limit 768Mi); push, and Argo CD restarts it.
+
+## etcd has no target under Argo CD
+
+**Symptom.** No `kube-etcd` job in http://127.0.0.1:9090/targets, and the Service `monitoring-kube-prometheus-kube-etcd` in `kube-system`
+has no endpoints. `status.conditions` of `monitoring` has `ExcludedResourceWarning Resource /Endpoints monitoring-kube-prometheus-kube-etcd is excluded in the settings`.
+
+**Cause.** etcd is not a Pod, so the chart makes a Service plus an Endpoints object at the control plane IP. Argo CD excludes
+`Endpoints` (and `EndpointSlice`) from sync by default, so the Service never gets an address.
+
+**Fix.** The chart's etcd part is off (`kubeEtcd.enabled: false`) and a static scrape job `kube-etcd` points at `<control plane IP>:2381`
+(`additionalScrapeConfigs`). Check: `kube-etcd` is `up` in the targets page.
+
+## The Longhorn NetworkPolicy denies Prometheus
+
+**Symptom.** The `longhorn-backend` targets are `DOWN` with `connection timed out` or `context deadline exceeded` on port 9500, while
+port 9502 answers.
+
+**Check.** Cilium says why (the agent Pod on the node of the Longhorn manager; the first line names the policy drop):
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kube-system get pod -l k8s-app=cilium -o wide
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kube-system exec <cilium Pod on that node> -c cilium-agent -- timeout 12 cilium-dbg monitor --type drop
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system get networkpolicy
+```
+
+*Expected when it is this:* `drop (Policy denied) ... 10.231.128.114 -> 10.231.129.137:9500 tcp SYN`.
+
+**Cause.** Longhorn 1.13 ships NetworkPolicies that let only its own components reach `app=longhorn-manager`.
+
+**Fix.** `gitops/monitors/longhorn-metrics-policy.yaml` opens port 9500 to the Prometheus Pods of namespace `monitoring` (policies add up).
+Check the label of your Prometheus Pod matches (`app.kubernetes.io/name=prometheus`).
+
+## A Longhorn PV remains after root is deleted
+
+**Symptom.** `make gitops-down` stops after the root Application is gone with `PersistentVolumes provided by Longhorn remain after root was
+deleted`, listing each PV (name, claim, phase, finalizers).
+
+**Cause.** An Application that uses a volume (Prometheus) was not fully deleted before Longhorn's uninstall Job ran, or a PVC was
+made by hand. Without Longhorn running, nothing can release the volume, and the namespaces would hang `Terminating`.
+The order is: Longhorn is sync wave -1, so root's delete removes every other Application first; Prometheus's StatefulSet deletes its
+PVC (`persistentVolumeClaimRetentionPolicy`).
+
+**Fix.** Look first, then decide:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get pv
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get pvc -A
+```
+
+Delete your own PVCs (the PV follows), wait until `get pv` shows no Longhorn PV, then run `make gitops-down` again. If Longhorn is already
+gone and a PV is stuck `Released` or `Terminating`, the cluster is being torn down anyway: `make down` removes it. Do not edit finalizers
+before you have read what they belong to.
+
+## The render check catches value and chart mismatches
+
+`make gitops-lint` renders every chart-backed Application the way Argo CD does, before anything is synced: it pulls the chart archive
+named in `addons/charts.lock` (a changed archive stops it), runs `helm template` with the Application's release name, namespace and
+valueFiles, and checks the result with `kubeconform -strict`. A value the chart rejects (the TLS error above) fails here as
+`addons: helm template of monitoring (...) failed` with Helm's own message. What it cannot see: anything the cluster decides (policies,
+Argo CD's exclusions, webhooks, memory). Run it before every push that touches `gitops/`:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+make gitops-lint
+```
+
+To see one render yourself: `scripts/addons.sh render-apps | less`.
+
 ## `helm template` of `gitops/apps` fails with `repoURL is not set`
 
 **Cause.** The apps chart takes the repository URL from a value, because the URL has the owner's login in it and is never

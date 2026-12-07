@@ -300,7 +300,7 @@ cd ~/Documents/projects/k8s/repo/orrery
 make gitops-up
 ```
 
-What it does, in order: refuses without the key file or if its mode is not 600; pulls the chart archive and checks it against `addons/charts.lock` (a mismatch stops everything before any
+What it does, in order: refuses without the key file or if its mode is not 600, and refuses a Grafana password file whose mode is not 600 (naming it), creating that file first when it is missing (see [Monitoring](#monitoring-arrives-through-make-gitops-up)); pulls the chart archive and checks it against `addons/charts.lock` (a mismatch stops everything before any
 apply); installs Argo CD with
 `helm template | kubectl apply --server-side` (the chart version is read from `gitops/apps/templates/argocd.yaml`,
 the values from `gitops/values/argocd.yaml`); creates the repository Secret `repo-orrery` from the key file
@@ -310,7 +310,7 @@ repository and the Argo CD chart repository, into the listed namespaces; `defaul
 Application is Synced and Healthy, and names any that is not.
 
 *Expected:* `gitops: every Application is Synced and Healthy`; `make gitops-status` lists `root`, `argocd`,
-`cilium-config` and `longhorn`. There is no Helm release: `helm list -A` shows nothing for Argo CD, because Argo CD owns its
+`cilium-config`, `longhorn`, `monitoring` and `monitors`. There is no Helm release: `helm list -A` shows nothing for Argo CD, because Argo CD owns its
 own objects after the first sync, and a `helm upgrade` would fight it.
 
 The repository URL contains the owner's login, so no tracked file has it: `gitops-up` reads `git remote get-url
@@ -339,3 +339,34 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get storageclass
 ```
 
 *Expected:* the two workers listed as `Ready` and `true` under ALLOWSCHEDULING; `longhorn (default)` in the classes.
+
+### Monitoring arrives through `make gitops-up`
+
+Also no separate step. The `monitoring` Application (`gitops/apps/templates/monitoring.yaml`, chart `kube-prometheus-stack`
+from `https://prometheus-community.github.io/helm-charts`, values in `gitops/values/monitoring.yaml`) installs Prometheus,
+Alertmanager, Grafana, the operator, kube-state-metrics and node-exporter into the namespace `monitoring`, which is labelled
+`pod-security.kubernetes.io/enforce: privileged` (node-exporter needs the host network and paths). The `monitors` Application
+(`gitops/monitors/`) adds the PodMonitors for Cilium and the ServiceMonitor for Longhorn once the chart's CRDs exist; its first
+sync may fail and retry (every 30 s, up to 10 times), which is normal.
+
+**The Grafana password file.** On its first run `make gitops-up` creates `~/.config/orrery/grafana-admin-password`: 32 random
+bytes, base64, mode 600 (the directory is made mode 700 if it did not exist). It prints only the file's path, never the
+password. If the file exists with another mode, `gitops-up` stops and names it:
+
+```
+chmod 600 ~/.config/orrery/grafana-admin-password
+```
+
+`gitops-up` turns the file into the Secret `grafana-admin` in `monitoring` (through stdin, server-side) before it applies the
+root Application. Back the file up like the other secret files; if you lose it, delete it and run `make gitops-up` again, which
+makes a new one and updates the Secret (Grafana restarts to pick it up: `kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring rollout restart deployment/monitoring-grafana`).
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring get pods
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring get pvc
+```
+
+*Expected:* Prometheus, Alertmanager, Grafana, the operator and kube-state-metrics Pods `Running`, one node-exporter per node, and
+one 5 Gi PVC of the `longhorn` class, `Bound`. Prometheus keeps 2 days of data (and at most 4 GiB). Where to look at it:
+[operate.md](operate.md#monitoring-grafana-prometheus-and-alertmanager).

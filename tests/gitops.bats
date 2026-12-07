@@ -19,6 +19,10 @@ setup() {
   mkdir -p "$BATS_TEST_TMPDIR/keys"
   printf 'FAKE-PRIVATE-KEY-%s\n' "$(printf 'k%.0s' {1..40})" > "$ORRERY_DEPLOY_KEY"
   chmod 600 "$ORRERY_DEPLOY_KEY"
+  export ORRERY_GRAFANA_PASSWORD_FILE="$BATS_TEST_TMPDIR/grafana/grafana-admin-password"
+  mkdir -m 700 "$BATS_TEST_TMPDIR/grafana"
+  printf 'FAKE-GRAFANA-PASSWORD-%s' "$(printf 'g%.0s' {1..20})" > "$ORRERY_GRAFANA_PASSWORD_FILE"
+  chmod 600 "$ORRERY_GRAFANA_PASSWORD_FILE"
   export GITOPS_TIMEOUT=1 GITOPS_POLL=0
   : > "$BATS_TEST_TMPDIR/calls"
   GITOPS="$ROOT/scripts/gitops.sh"
@@ -294,6 +298,116 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
   [[ "$(calls)" != *"delete application root"* ]]
 }
 
+@test "monitoring syncs server-side" {
+  a="$ROOT/gitops/apps/templates/monitoring.yaml"
+  [ "$(yq '.spec.syncPolicy.syncOptions | contains(["ServerSideApply=true", "CreateNamespace=true"])' "$a")" = true ]
+  [ "$(yq '.spec.syncPolicy.managedNamespaceMetadata.labels["pod-security.kubernetes.io/enforce"]' "$a")" = privileged ]
+  [ "$(yq '.spec.destination.namespace' "$a")" = monitoring ]
+  [ "$(yq '.spec.sources[] | select(.chart) | .chart + " " + .repoURL' "$a")" = "kube-prometheus-stack https://prometheus-community.github.io/helm-charts" ]
+  [ "$(yq '.spec.sources[] | select(.chart) | .chart + " " + .targetRevision' "$a")" = "kube-prometheus-stack 94.3.0" ]
+}
+
+@test "monitors waits for the CRDs: skips the dry run and retries" {
+  a="$ROOT/gitops/apps/templates/monitors.yaml"
+  [ "$(yq '.spec.syncPolicy.syncOptions | contains(["SkipDryRunOnMissingResource=true"])' "$a")" = true ]
+  [ "$(yq '.spec.syncPolicy.retry.limit' "$a")" = 10 ]
+  [ "$(yq '.spec.source.path' "$a")" = gitops/monitors ]
+}
+
+@test "the platform project allows the prometheus chart repository and the monitoring namespace" {
+  out="$("$ROOT/.tools/bin/helm" template root "$ROOT/gitops/apps" --show-only templates/projects.yaml --set-string repoURL=x)"
+  [ "$(yq 'select(.metadata.name == "platform") | .spec.sourceRepos | contains(["https://prometheus-community.github.io/helm-charts"])' <<< "$out")" = true ]
+  [ "$(yq 'select(.metadata.name == "platform") | .spec.destinations[].namespace | select(. == "monitoring")' <<< "$out")" = monitoring ]
+}
+
+@test "etcd is scraped by a static job at the control plane IP in nodes.json (Argo CD excludes Endpoints)" {
+  v="$ROOT/gitops/values/monitoring.yaml"
+  cp_ip="$(yq -p json '.[] | select(.role == "controlplane") | .ip' "$ROOT/nodes.json")"
+  [ "$(yq '.kubeEtcd.enabled' "$v")" = false ]
+  j='.prometheus.prometheusSpec.additionalScrapeConfigs[] | select(.job_name == "kube-etcd")'
+  [ "$(yq "$j | .static_configs[0].targets | length" "$v")" = 1 ]
+  [ "$(yq "$j | .static_configs[0].targets[0]" "$v")" = "$cp_ip:2381" ]
+  [ "$(yq "$j | .scheme" "$v")" = http ]
+}
+
+@test "prometheus may reach the longhorn managers' metrics port through longhorn's own network policies" {
+  m="$ROOT/gitops/monitors/longhorn-metrics-policy.yaml"
+  [ "$(yq '.kind' "$m")" = NetworkPolicy ]
+  [ "$(yq '.metadata.namespace' "$m")" = longhorn-system ]
+  [ "$(yq '.spec.podSelector.matchLabels.app' "$m")" = longhorn-manager ]
+  [ "$(yq '.spec.ingress[0].from[0].namespaceSelector.matchLabels["kubernetes.io/metadata.name"]' "$m")" = monitoring ]
+  [ "$(yq '.spec.ingress[0].from[0].podSelector.matchLabels["app.kubernetes.io/name"]' "$m")" = prometheus ]
+  [ "$(yq '.spec.ingress[0].ports[0].port' "$m")" = 9500 ]
+}
+
+@test "the control plane Services select the Talos static Pods and scrape over https" {
+  v="$ROOT/gitops/values/monitoring.yaml"
+  [ "$(yq '.kubeControllerManager.service.selector["k8s-app"]' "$v")" = kube-controller-manager ]
+  [ "$(yq '.kubeScheduler.service.selector["k8s-app"]' "$v")" = kube-scheduler ]
+  [ "$(yq '.kubeControllerManager.service.port' "$v")" = 10257 ]
+  [ "$(yq '.kubeScheduler.service.port' "$v")" = 10259 ]
+  [ "$(yq '.kubeProxy.enabled' "$v")" = false ]
+}
+
+@test "every monitoring component has memory requests and limits, and no CPU limit" {
+  v="$ROOT/gitops/values/monitoring.yaml"
+  for p in .prometheus.prometheusSpec .alertmanager.alertmanagerSpec .grafana .prometheusOperator '.["kube-state-metrics"]' '.["prometheus-node-exporter"]'; do
+    [ "$(yq "$p.resources.limits.memory" "$v")" != null ]
+    [ "$(yq "$p.resources.requests.memory" "$v")" != null ]
+    [ "$(yq "$p.resources.limits.cpu" "$v")" = null ]
+  done
+}
+
+@test "prometheus keeps 2 days on a bounded 5Gi longhorn volume and picks up every monitor" {
+  v="$ROOT/gitops/values/monitoring.yaml"
+  s=.prometheus.prometheusSpec
+  [ "$(yq "$s.retention" "$v")" = 2d ]
+  [ "$(yq "$s.retentionSize" "$v")" = 4GiB ]
+  [ "$(yq "$s.storageSpec.volumeClaimTemplate.spec.storageClassName" "$v")" = longhorn ]
+  [ "$(yq "$s.storageSpec.volumeClaimTemplate.spec.resources.requests.storage" "$v")" = 5Gi ]
+  [ "$(yq "$s.serviceMonitorSelectorNilUsesHelmValues" "$v")" = false ]
+  [ "$(yq "$s.podMonitorSelectorNilUsesHelmValues" "$v")" = false ]
+  [ "$(yq '.grafana.admin.existingSecret' "$v")" = grafana-admin ]
+}
+
+@test "up refuses a grafana password file with mode 644" {
+  chmod 644 "$ORRERY_GRAFANA_PASSWORD_FILE"
+  run "$GITOPS" up
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"$ORRERY_GRAFANA_PASSWORD_FILE"* ]]
+  [[ "$output" == *600* ]]
+  [ ! -s "$BATS_TEST_TMPDIR/calls" ]
+}
+
+@test "up creates the password file with mode 600 when missing, and prints nothing from it" {
+  rm "$ORRERY_GRAFANA_PASSWORD_FILE"
+  rmdir "$BATS_TEST_TMPDIR/grafana"
+  run "$GITOPS" up
+  [ "$status" -eq 0 ]
+  [ "$(stat -c %a "$ORRERY_GRAFANA_PASSWORD_FILE")" = 600 ]
+  [ "$(stat -c %a "$(dirname "$ORRERY_GRAFANA_PASSWORD_FILE")")" = 700 ]
+  pw="$(cat "$ORRERY_GRAFANA_PASSWORD_FILE")"
+  [ "${#pw}" -ge 43 ]
+  b64="$(printf %s "$pw" | base64 -w0)"
+  [[ "$output" != *"$pw"* ]]
+  [[ "$output" != *"$b64"* ]]
+  [[ "$(calls)" != *"$pw"* ]]
+  [[ "$(calls)" != *"$b64"* ]]
+  # It reaches kubectl only on stdin, in the grafana-admin Secret.
+  grep -qF "$b64" "$BATS_TEST_TMPDIR/stdin"
+  grep -q 'name: grafana-admin' "$BATS_TEST_TMPDIR/stdin"
+}
+
+@test "up applies the monitoring namespace and the grafana Secret before the root Application" {
+  run "$GITOPS" up
+  [ "$status" -eq 0 ]
+  ns=$(grep -n 'pod-security.kubernetes.io/enforce: privileged' "$BATS_TEST_TMPDIR/stdin" | head -1 | cut -d: -f1)
+  sec=$(grep -n 'name: grafana-admin' "$BATS_TEST_TMPDIR/stdin" | head -1 | cut -d: -f1)
+  root=$(grep -n '^  name: root$' "$BATS_TEST_TMPDIR/stdin" | head -1 | cut -d: -f1)
+  [ -n "$ns" ] && [ -n "$sec" ] && [ -n "$root" ] && [ "$ns" -lt "$sec" ] && [ "$sec" -lt "$root" ]
+  grep -q 'admin-user: ' "$BATS_TEST_TMPDIR/stdin"
+}
+
 @test "argocd polls git every 60 seconds" {
   [ "$(yq '.configs.cm."timeout.reconciliation"' "$ROOT/gitops/values/argocd.yaml")" = 60s ]
 }
@@ -372,4 +486,58 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
   STUB_CRD_LIST_FAILS=1 run "$GITOPS" down
   [ "$status" -ne 0 ]
   [[ "$output" == *"may remain"* ]]
+}
+
+@test "longhorn is the lowest sync wave of root's children" {
+  lh="$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "$ROOT/gitops/apps/templates/longhorn.yaml")"
+  [ "$lh" = -1 ]
+  for f in "$ROOT"/gitops/apps/templates/*.yaml; do
+    [ "$(yq 'select(.kind == "Application") | .metadata.name' "$f")" ] || continue
+    [ "$(basename "$f")" = longhorn.yaml ] && continue
+    w="$(yq 'select(.kind == "Application") | .metadata.annotations["argocd.argoproj.io/sync-wave"] // "0"' "$f")"
+    [ "$w" -gt "$lh" ]
+  done
+}
+
+@test "prometheus deletes its PVC with the StatefulSet" {
+  s=.prometheus.prometheusSpec.persistentVolumeClaimRetentionPolicy
+  [ "$(yq "$s.whenDeleted" "$ROOT/gitops/values/monitoring.yaml")" = Delete ]
+  [ "$(yq "$s.whenScaled" "$ROOT/gitops/values/monitoring.yaml")" = Retain ]
+}
+
+@test "down dies with the diagnostics when a longhorn PV remains after root is gone, before any namespace delete" {
+  STUB_PV_LEFT=$'pvc-1 claim=monitoring/prom-0 phase=Released finalizers=["external-attacher/driver.longhorn.io"]\n' run "$GITOPS" down
+  [ "$status" -ne 0 ]
+  [[ "$output" == *pvc-1* ]]
+  [[ "$output" == *monitoring/prom-0* ]]
+  [[ "$output" == *Released* ]]
+  [[ "$output" == *external-attacher* ]]
+  [[ "$output" == *"troubleshooting"* ]]
+  [[ "$(calls)" == *"delete application root"* ]]
+  [[ "$(calls)" != *"delete namespace"* ]]
+}
+
+@test "down goes on when no longhorn PV remains" {
+  run "$GITOPS" down
+  [ "$status" -eq 0 ]
+  calls | grep 'get pv '
+  calls | grep 'delete namespace monitoring'
+}
+
+@test "down finds a leftover PV of class longhorn-static by its CSI driver" {
+  STUB_PV_LEFT=$'pvc-2 claim=default/static phase=Released finalizers=[]\n' run "$GITOPS" down
+  [ "$status" -ne 0 ]
+  [[ "$output" == *pvc-2* ]]
+  [[ "$(calls)" != *"delete namespace"* ]]
+}
+
+@test "the operator's admission webhook hooks are off (Argo CD loses the hook Job it deletes on success)" {
+  [ "$(yq '.prometheusOperator.admissionWebhooks.enabled' "$ROOT/gitops/values/monitoring.yaml")" = false ]
+  # The chart refuses to render with TLS on and nothing to make the certificate.
+  [ "$(yq '.prometheusOperator.tls.enabled' "$ROOT/gitops/values/monitoring.yaml")" = false ]
+}
+
+@test "grafana's memory limit survives its start-up" {
+  l="$(yq '.grafana.resources.limits.memory' "$ROOT/gitops/values/monitoring.yaml")"
+  [ "${l%Mi}" -ge 512 ]
 }

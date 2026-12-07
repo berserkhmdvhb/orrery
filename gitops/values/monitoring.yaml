@@ -1,0 +1,165 @@
+# kube-prometheus-stack's values, read by the monitoring Application (a second source of it).
+# Everything not set here is the chart's default: no Ingress (UIs are reached by kubectl port-forward on 127.0.0.1),
+# the chart's own dashboards and rules, and CRDs installed by the chart (hence ServerSideApply in the Application).
+# Memory requests and limits on every component, no CPU limits (a CPU limit only throttles), as in argocd.yaml.
+# Starting points are the chart's own examples and upstream guidance for a 3-node cluster; part 2 of the real run
+# measures the node totals (decision 9) and adjusts.
+
+prometheus:
+  prometheusSpec:
+    # Two days is enough to see a failure and its context in a learning cluster.
+    retention: 2d
+    # The TSDB deletes old blocks at 4 GiB, so it never fills the 5 Gi volume (the rest is WAL and headroom).
+    retentionSize: 4GiB
+    # Without these two, Prometheus only selects monitors that carry the Helm release label; ours (gitops/monitors) do not.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    # The PVC goes with the StatefulSet, so root's delete frees the volume before Longhorn is uninstalled.
+    persistentVolumeClaimRetentionPolicy:
+      whenDeleted: Delete
+      whenScaled: Retain
+    additionalScrapeConfigs:
+      - job_name: kube-etcd
+        scheme: http
+        static_configs:
+          - targets: ["10.231.0.11:2381"]
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          # The Longhorn default class, named so the intent survives a change of default.
+          storageClassName: longhorn
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: 5Gi
+    # Upstream sizing guidance: about 1 GiB per few hundred thousand series; this cluster has far fewer.
+    resources:
+      requests:
+        cpu: 100m
+        memory: 600Mi
+      limits:
+        memory: 1Gi
+
+alertmanager:
+  # No receiver yet (decision 6): alerts are read in the UIs. Every alert, Watchdog included, goes to "null".
+  config:
+    route:
+      receiver: "null"
+      group_by: [alertname, namespace]
+    receivers:
+      - name: "null"
+  alertmanagerSpec:
+    # Alertmanager idles at a few tens of MiB with no receivers.
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        memory: 128Mi
+
+grafana:
+  # The Secret is made by scripts/gitops.sh up from ~/.config/orrery/grafana-admin-password; no chart default password.
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  # No persistence: the dashboards come from the chart and nothing is edited in the UI that must survive.
+  persistence:
+    enabled: false
+  # 256Mi (the chart's example) was OOM-killed in the real run while Grafana 13 started; request = max working set over 10 minutes (391 MiB) + 25 %; the limit is re-tuned from
+  # measured working sets afterwards.
+  resources:
+    requests:
+      cpu: 50m
+      memory: 490Mi
+    limits:
+      memory: 768Mi
+  # The dashboard and datasource sidecars are Python processes of about 78 MiB each in the real run (max over 10 minutes).
+  sidecar:
+    resources:
+      requests:
+        cpu: 10m
+        memory: 100Mi
+      limits:
+        memory: 200Mi
+
+prometheusOperator:
+  # The chart's admission webhook comes with pre-install hook Jobs (certificate patching) that delete themselves on success.
+  # Argo CD sometimes sees the Job as missing before it saw it finish, fails the sync and retries every few minutes, so
+  # the Prometheus resources are never applied (found in the real run). Without the webhook, the operator
+  # skips invalid rules and logs them; step 4 Task 6c adds `promtool check rules` at PR time.
+  admissionWebhooks:
+    enabled: false
+  # The operator's own TLS secret came from that Job; the chart refuses to render with TLS on and no way to make it.
+  tls:
+    enabled: false
+  # The operator watches few objects here; upstream's examples start at 64 Mi.
+  resources:
+    requests:
+      cpu: 25m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+  # The reloader sidecar of Prometheus and Alertmanager: small, but it would otherwise have no limit.
+  prometheusConfigReloader:
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        memory: 64Mi
+
+kube-state-metrics:
+  # Upstream's example: 3 nodes hold a few thousand objects.
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      memory: 128Mi
+
+prometheus-node-exporter:
+  # Upstream's example for node-exporter is 30 Mi / 50 Mi; rounded up a little.
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 64Mi
+
+# Cilium replaces kube-proxy (there is no kube-proxy to scrape).
+kubeProxy:
+  enabled: false
+
+# Talos runs these two as static Pods labelled k8s-app (Talos v1.14.7, k8stemplates/controller-manager.go and scheduler.go),
+# bound to 0.0.0.0 by talos/patches/controlplane.yaml. They are scraped over HTTPS on their secure ports. The certificate
+# is the node's own, so it is not verified.
+kubeControllerManager:
+  service:
+    port: 10257
+    targetPort: 10257
+    selector:
+      k8s-app: kube-controller-manager
+  serviceMonitor:
+    https: true
+    tlsConfig:
+      insecureSkipVerify: true
+      ca: null
+kubeScheduler:
+  service:
+    port: 10259
+    targetPort: 10259
+    selector:
+      k8s-app: kube-scheduler
+  serviceMonitor:
+    https: true
+    tlsConfig:
+      insecureSkipVerify: true
+      ca: null
+
+# etcd is a Talos service, not a Pod. The chart's way (a Service plus Endpoints at the control plane IP) does not work
+# under Argo CD, which excludes Endpoints by default, so the Service has no address. A static scrape job does the same
+# without them. The address is the control plane IP in nodes.json (tests/gitops.bats checks they agree);
+# talos/patches/controlplane.yaml serves plain-HTTP metrics on 2381. The job name is the one the chart's etcd rules use.
+kubeEtcd:
+  enabled: false

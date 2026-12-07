@@ -1,0 +1,39 @@
+# Cilium agents: metrics on port prometheus (9962), Hubble metrics on port hubble-metrics (9965).
+# Both are named container ports of the agent DaemonSet in talos/manifests/cilium.yaml (pod label k8s-app: cilium).
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: cilium-agent
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames:
+      - kube-system
+  selector:
+    matchLabels:
+      k8s-app: cilium
+  podMetricsEndpoints:
+    - port: prometheus
+      path: /metrics
+      interval: 30s
+    - port: hubble-metrics
+      path: /metrics
+      interval: 30s
+---
+# Cilium operator: metrics on port prometheus (9963) of the operator Deployment (pod label io.cilium/app: operator).
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: cilium-operator
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames:
+      - kube-system
+  selector:
+    matchLabels:
+      io.cilium/app: operator
+  podMetricsEndpoints:
+    - port: prometheus
+      path: /metrics
+      interval: 30s
