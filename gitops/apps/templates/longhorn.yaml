@@ -6,8 +6,12 @@ kind: Application
 metadata:
   name: longhorn
   namespace: argocd
+  # Root re-applies this manifest, so finalizers the controller adds by itself get stripped again; without the
+  # pre-delete ones Argo CD skips Longhorn's PreDelete uninstall Job and leaves webhooks and CRs behind.
   finalizers:
     - resources-finalizer.argocd.argoproj.io
+    - pre-delete-finalizer.argocd.argoproj.io
+    - pre-delete-finalizer.argocd.argoproj.io/cleanup
 spec:
   project: platform
   sources:

@@ -474,6 +474,121 @@ storage-minimal-available percentage; the data path in `gitops/values/longhorn.y
 **Fix.** Repair the volume first, then wait a minute: Longhorn re-checks the disk by itself. For a full disk, delete
 unused volumes and PVCs.
 
+## `longhorn-system` stuck Terminating after `gitops-down`
+
+**Symptom.** `make gitops-down` stops at `kubectl delete namespace longhorn-system` and, after `GITOPS_TIMEOUT`, prints
+the diagnostics and `namespace longhorn-system did not finish deleting`.
+
+**Check.**
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get namespace longhorn-system -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.message}{"\n"}{end}'
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get validatingwebhookconfigurations,mutatingwebhookconfigurations -o name | grep longhorn
+```
+
+*Recognise it by:* `NamespaceDeletionContentFailure=True` with `failed calling webhook "validator.longhorn.io"`
+`... service "longhorn-admission-webhook" not found`, and the two Longhorn webhook configurations still present.
+Longhorn's manager and webhook Service are gone but the webhook (failure policy `Fail`) still blocks deletes of
+Longhorn's objects, which hold the finalizer `longhorn.io`.
+
+**Cause.** The uninstall Job did not run: the `longhorn` Application lacked `pre-delete-finalizer.argocd.argoproj.io`
+when root was deleted (see [the record](../../records/addons-longhorn.md)). `gitops-down` now refuses in that case,
+so this means the check was bypassed.
+
+**Fix.** *In the lab:* `make down`; the cluster is thrown away.
+
+*Elsewhere, while Longhorn's manager still runs:* do not touch finalizers. Fix the Application's finalizers (next entry)
+and let the uninstall Job run; that is the clean way, and the Job removes the webhooks and objects itself.
+
+*Elsewhere, when the manager is gone and the namespace is Terminating* (the state above). The uninstall Job cannot be
+started now: the namespace refuses new objects while Terminating, and the chart's ServiceAccount and RBAC went with the
+manager. This procedure is derived from the state of the first failed run; **it was not exercised live**. Run it from the
+repository root; each line is one command.
+
+1. Delete the two Longhorn webhook configurations, which block every delete of a Longhorn object:
+
+```
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig delete validatingwebhookconfiguration longhorn-webhook-validator
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig delete mutatingwebhookconfiguration longhorn-webhook-mutator
+```
+
+2. List the Longhorn objects that still hold the finalizer `longhorn.io`:
+
+```
+for r in $(kubectl --kubeconfig ~/.local/state/orrery/kubeconfig api-resources --namespaced --verbs=list -o name | grep '\.longhorn\.io$'); do kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system get "$r" -o jsonpath='{range .items[?(@.metadata.finalizers)]}{.kind}/{.metadata.name} {.metadata.finalizers}{"\n"}{end}'; done
+```
+
+The first failed run showed `BackupTarget/default`, `EngineImage/ei-...` and `Node/orrery-w1`, `Node/orrery-w2`, each with
+`["longhorn.io"]`. If the list shows another finalizer name, stop and find out what it is before going on.
+
+3. Remove `longhorn.io` from them, one command per kind (the first failed run: three kinds):
+
+```
+for o in $(kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system get backuptargets.longhorn.io -o name); do kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system patch "$o" --type=json -p '[{"op":"remove","path":"/metadata/finalizers"}]'; done
+for o in $(kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system get engineimages.longhorn.io -o name); do kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system patch "$o" --type=json -p '[{"op":"remove","path":"/metadata/finalizers"}]'; done
+for o in $(kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system get nodes.longhorn.io -o name); do kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system patch "$o" --type=json -p '[{"op":"remove","path":"/metadata/finalizers"}]'; done
+```
+
+This is acceptable only here: the finalizer exists so that Longhorn's manager can clean up before the object goes, and
+that manager is gone, so nothing will ever process it. While the manager runs, removing it skips that cleanup.
+
+4. Wait for the namespace to go (it ends with `NotFound`):
+
+```
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get namespace longhorn-system
+```
+
+5. Delete the `*.longhorn.io` CRDs (the chart keeps them):
+
+```
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get crd -o name | grep '\.longhorn\.io$' | xargs kubectl --kubeconfig ~/.local/state/orrery/kubeconfig delete
+```
+
+6. The replica data stays on each node's data path, `/var/mnt/longhorn`, and must be wiped before the disk is reused
+by a new Longhorn. `talosctl wipe disk` does not apply (it refuses a disk used as a volume), and no other wipe command
+for a mounted user volume is confirmed here, so none is given. The data disk's layout is in
+[build, the data disk](build.md#7-the-data-disk-one-per-node-for-longhorn) and
+[the data disk record](../../records/data-disk.md); in the lab the disks go away with `make down`.
+
+## Root is `OutOfSync` right after an app gains a pre-delete finalizer
+
+**Symptom.** In the Argo CD controller log, `root` goes `Synced` to `OutOfSync` (reason `ResourceUpdated`) a moment after
+the controller adds `pre-delete-finalizer.argocd.argoproj.io` to a child Application, and then the finalizers
+disappear again. `gitops-down` says `Longhorn's uninstall hook is not armed`.
+
+**Check.**
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd get applications -o custom-columns=NAME:.metadata.name,FIN:.metadata.finalizers
+```
+
+**Cause.** The controller adds the finalizers to the child; root re-applies the child's manifest and strips every
+finalizer the manifest does not list.
+
+**Fix.** The child's template lists all three finalizers (`resources-finalizer.argocd.argoproj.io`,
+`pre-delete-finalizer.argocd.argoproj.io`, `pre-delete-finalizer.argocd.argoproj.io/cleanup`), as
+`gitops/apps/templates/longhorn.yaml` does. Any add-on with a Helm `pre-delete` hook needs the same. After fixing the
+file, push and wait for root to sync (`make gitops-status`).
+
+## `make up` returns before the API answers
+
+**Symptom.** Straight after `make up`, `make gitops-up` or `kubectl` says `connection refused` on `10.231.0.11:6443`.
+
+**Check.**
+
+```
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get --raw /readyz
+```
+
+**Cause.** `make up` finishes when the Talos configuration is applied; the control plane needs some seconds more
+(about 90 s measured until three nodes were Ready).
+
+**Fix.** Wait and repeat the check. `make gitops-up` now polls `/readyz` for `GITOPS_TIMEOUT` seconds and fails with
+`the API server did not answer /readyz` only after that; it was verified: `gitops-up` right after a 21 s `make up`
+succeeded.
+
 ## `kubectl apply` of a Pod fails: `serviceaccount "default" not found`
 
 **Symptom.** A Pod created right after its namespace is rejected with `error looking up service account
@@ -579,3 +694,59 @@ committed. The root Application sets it; a plain render does not.
 
 **Fix.** Render with a placeholder: `helm template apps gitops/apps --set repoURL=https://example.invalid/repo.git`
 (this is what `make gitops-lint` does).
+
+## `make gitops-up` fails: `Apply failed with 3 conflicts: conflicts with "argocd-server"`
+
+**Symptom.** After `appproject.argoproj.io/platform serverside-applied`:
+
+```
+error: Apply failed with 3 conflicts: conflicts with "argocd-server" using argoproj.io/v1alpha1:
+- .spec.clusterResourceWhitelist
+- .spec.destinations
+- .spec.sourceRepos
+```
+
+**Evidence.**
+
+```
+kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" get appproject default -n argocd --show-managed-fields -o yaml
+```
+
+*Expected when it fails:* in `managedFields`, one entry with `manager: argocd-server`, `operation: Update`, owning the spec
+fields. No `orrery-gitops` entry.
+
+**Cause.** argocd-server creates the `default` project when it starts (everything allowed: `*`) and owns its spec. The
+restricted `default` in `gitops/apps/templates/projects.yaml` is a server-side apply from another manager, which
+conflicts.
+
+**Fix.** Already in the script: the AppProjects apply (and only that one) uses `--force-conflicts`, so `orrery-gitops` takes
+`default` over. Run `make gitops-up` again; it is safe to repeat.
+
+## `make gitops-down` hangs: the `root` Application is stuck deleting
+
+**Symptom.** `gitops: Applications still there after 600s: root`, and `make gitops-status` shows `root` with `Unknown` / `Unknown`.
+
+**Evidence.**
+
+```
+kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n argocd get application root -o json | jq '{deleted: .metadata.deletionTimestamp, finalizers: .metadata.finalizers, conditions: .status.conditions}'
+kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n argocd get appproject
+```
+
+*Expected when stuck:* a `deletionTimestamp`, the finalizer `resources-finalizer.argocd.argoproj.io`, a condition
+`DeletionError: error getting app project "platform": appproject.argoproj.io "platform" not found`, and no AppProject left.
+
+**Cause.** The AppProjects are resources of the root, and the root itself is in the `platform` project. Deleting the root with
+cascade deleted `platform` first, and Argo CD cannot finish deleting an Application whose project is gone. The AppProjects
+carry `argocd.argoproj.io/sync-options: Delete=false` now, so the cascade keeps them, and `gitops.sh down` deletes them last.
+A cluster stuck before that change needs the recovery below.
+
+**Recovery.** Put the projects back; the root's finalizer then completes. From the repository root, with the SSH form of
+the origin as the URL:
+
+```
+url="git@github.com:$(git remote get-url origin | sed -E 's#^.*github.com[:/]##; s#\.git$##').git"
+.tools/bin/helm template root gitops/apps --show-only templates/projects.yaml --set-string "repoURL=${url}" --set-string targetRevision=main \
+  | kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" apply --server-side --force-conflicts --field-manager=orrery-gitops -f -
+make gitops-down
+```

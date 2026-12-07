@@ -8,6 +8,17 @@ case "$*" in
   *"get crd settings.longhorn.io"*|*"get settings.longhorn.io"*)
     [ -z "${STUB_LONGHORN_GET_FAILS:-}" ] || { echo "stub: the server is unreachable" >&2; exit 1; }
     [ -n "${STUB_NO_LONGHORN:-}" ] || echo customresourcedefinition/settings.longhorn.io ;;
+  *"get application longhorn"*)
+    [ -z "${STUB_NO_LONGHORN:-}" ] || exit 0
+    if [ -n "${STUB_LH_NO_PREDELETE:-}" ]; then echo '["resources-finalizer.argocd.argoproj.io"]'
+    else echo '["resources-finalizer.argocd.argoproj.io","pre-delete-finalizer.argocd.argoproj.io","pre-delete-finalizer.argocd.argoproj.io/cleanup"]'; fi ;;
+  *"delete namespace longhorn-system"*)
+    [ -z "${STUB_NS_TIMEOUT:-}" ] || { echo "error: timed out waiting for the condition on namespaces/longhorn-system" >&2; exit 1; } ;;
+  *"get namespace longhorn-system"*) echo "NamespaceDeletionContentFailure=True stub: failed calling webhook validator.longhorn.io" ;;
+  *"get crd -o name"*)
+    [ -z "${STUB_CRD_LIST_FAILS:-}" ] || { echo "stub: the server is unreachable" >&2; exit 1; }
+    printf '%s\n' customresourcedefinition.apiextensions.k8s.io/volumes.longhorn.io customresourcedefinition.apiextensions.k8s.io/applications.argoproj.io customresourcedefinition.apiextensions.k8s.io/nodes.longhorn.io ;;
+  *"get --raw /readyz"*) [ -z "${STUB_API_DOWN:-}" ] || { echo "stub: connection refused" >&2; exit 1; } ;;
   *"delete application root"*) : > "$BATS_TEST_TMPDIR/root-deleted" ;;
   *"get applications"*)
     if [ -f "$BATS_TEST_TMPDIR/root-deleted" ]; then
