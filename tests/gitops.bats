@@ -520,6 +520,8 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
 
 @test "the operator's admission webhook hooks are off (Argo CD loses the hook Job it deletes on success)" {
   [ "$(yq '.prometheusOperator.admissionWebhooks.enabled' "$ROOT/gitops/values/monitoring.yaml")" = false ]
+  # The chart refuses to render with TLS on and nothing to make the certificate.
+  [ "$(yq '.prometheusOperator.tls.enabled' "$ROOT/gitops/values/monitoring.yaml")" = false ]
 }
 
 @test "grafana's memory limit survives its start-up" {

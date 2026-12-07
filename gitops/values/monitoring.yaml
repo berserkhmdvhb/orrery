@@ -81,9 +81,12 @@ grafana:
 prometheusOperator:
   # The chart's admission webhook comes with pre-install hook Jobs (certificate patching) that delete themselves on success.
   # Argo CD sometimes sees the Job as missing before it saw it finish, fails the sync and retries every few minutes, so
-  # the Prometheus resources are never applied (found in the real run). Without the webhook, bad rules are caught by the
-  # operator and by `make gitops-lint` instead.
+  # the Prometheus resources are never applied (found in the real run). Without the webhook, the operator
+  # skips invalid rules and logs them; step 4 Task 6c adds `promtool check rules` at PR time.
   admissionWebhooks:
+    enabled: false
+  # The operator's own TLS secret came from that Job; the chart refuses to render with TLS on and no way to make it.
+  tls:
     enabled: false
   # The operator watches few objects here; upstream's examples start at 64 Mi.
   resources:
