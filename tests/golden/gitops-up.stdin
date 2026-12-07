@@ -1,0 +1,76 @@
+--- kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --field-manager=orrery-gitops -f -
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: argocd
+--- kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --field-manager=argocd-controller -f -
+# rendered
+--- kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --field-manager=orrery-gitops -f -
+apiVersion: v1
+kind: Secret
+metadata:
+  name: repo-orrery
+  namespace: argocd
+  labels:
+    argocd.argoproj.io/secret-type: repository
+type: Opaque
+stringData:
+  type: git
+  url: "git@github.com:someone/thing.git"
+data:
+  sshPrivateKey: RkFLRS1QUklWQVRFLUtFWS1ra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2trCg==
+--- kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --field-manager=orrery-gitops -f -
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+--- kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --field-manager=orrery-gitops -f -
+apiVersion: v1
+kind: Secret
+metadata:
+  name: grafana-admin
+  namespace: monitoring
+type: Opaque
+data:
+  admin-user: YWRtaW4=
+  admin-password: RkFLRS1HUkFGQU5BLVBBU1NXT1JELWdnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dn
+--- kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --force-conflicts --field-manager=orrery-gitops -f -
+# rendered
+kind: AppProject-stub
+# Both are set by the root Application (helm parameters), from `git remote get-url origin` and GITOPS_REVISION.
+# The repository URL has the owner's login in it, so it is never committed: the empty default makes the render fail.
+repoURL: ""
+targetRevision: main
+--- kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --field-manager=orrery-gitops -f -
+# The root Application (app of apps): it renders the chart in gitops/apps/, whose templates are the child
+# Applications. The repository URL contains the owner's login, so it is never written down here: `scripts/gitops.sh up`
+# replaces repoURL, targetRevision and the two helm parameters below from `git remote get-url origin` and
+# GITOPS_REVISION (default main) before it applies this file. The URL lives only in the cluster.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  source:
+    repoURL: git@github.com:someone/thing.git
+    targetRevision: main
+    path: gitops/apps
+    helm:
+      parameters:
+        - name: repoURL
+          value: git@github.com:someone/thing.git
+        - name: targetRevision
+          value: main
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

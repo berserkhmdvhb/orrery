@@ -1,0 +1,5 @@
+virsh -c qemu:///system domstate orrery-cp1
+virsh -c qemu:///system domstate orrery-w1
+virsh -c qemu:///system domstate orrery-w2
+preflight orrery-w1
+virsh -c qemu:///system start orrery-w1

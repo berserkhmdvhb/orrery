@@ -1,0 +1,3 @@
+virsh -c qemu:///system shutdown orrery-w1
+virsh -c qemu:///system shutdown orrery-w2
+virsh -c qemu:///system shutdown orrery-cp1
