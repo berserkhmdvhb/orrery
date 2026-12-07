@@ -360,3 +360,16 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
     [ "$(yq -p json ".\"$c\".limits.memory" <<< "$j")" != null ]
   done
 }
+
+@test "down refuses before patching anything when the uninstall hook is not armed" {
+  STUB_LH_NO_PREDELETE=1 run "$GITOPS" down
+  [ "$status" -ne 0 ]
+  [[ "$(calls)" != *"patch"* ]]
+  [[ "$(calls)" != *"delete "* ]]
+}
+
+@test "down dies when it cannot list the CRDs for the cleanup" {
+  STUB_CRD_LIST_FAILS=1 run "$GITOPS" down
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"may remain"* ]]
+}

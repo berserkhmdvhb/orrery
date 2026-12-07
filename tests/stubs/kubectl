@@ -16,6 +16,7 @@ case "$*" in
     [ -z "${STUB_NS_TIMEOUT:-}" ] || { echo "error: timed out waiting for the condition on namespaces/longhorn-system" >&2; exit 1; } ;;
   *"get namespace longhorn-system"*) echo "NamespaceDeletionContentFailure=True stub: failed calling webhook validator.longhorn.io" ;;
   *"get crd -o name"*)
+    [ -z "${STUB_CRD_LIST_FAILS:-}" ] || { echo "stub: the server is unreachable" >&2; exit 1; }
     printf '%s\n' customresourcedefinition.apiextensions.k8s.io/volumes.longhorn.io customresourcedefinition.apiextensions.k8s.io/applications.argoproj.io customresourcedefinition.apiextensions.k8s.io/nodes.longhorn.io ;;
   *"get --raw /readyz"*) [ -z "${STUB_API_DOWN:-}" ] || { echo "stub: connection refused" >&2; exit 1; } ;;
   *"delete application root"*) : > "$BATS_TEST_TMPDIR/root-deleted" ;;

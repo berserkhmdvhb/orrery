@@ -167,26 +167,26 @@ cmd_up() {
 cmd_down() {
   need_kubeconfig
   fetch_chart
-  # Longhorn's uninstall Job fails unless this setting is true. Empty output means Longhorn was never installed: skip.
-  # A failed read (API or network) stops here, before anything is deleted.
-  local crd="" flag=""
+  # Every read and check comes first; nothing is changed until all of them pass.
+  # Empty output means Longhorn was never installed. A failed read (API or network) stops here.
+  local crd="" flag="" fin=""
   crd="$(k get crd settings.longhorn.io --ignore-not-found -o name)" || die "cannot read the Longhorn CRD; not deleting anything"
   if [[ -n "$crd" ]]; then
     flag="$(k -n longhorn-system get settings.longhorn.io deleting-confirmation-flag --ignore-not-found -o name)" \
       || die "cannot read the Longhorn setting deleting-confirmation-flag; not deleting anything"
   fi
   if [[ -n "$flag" ]]; then
-    k -n longhorn-system patch settings.longhorn.io deleting-confirmation-flag --type=merge -p '{"value":"true"}'
-  else
-    echo "gitops: longhorn is not installed (no deleting-confirmation-flag setting); skipping the flag"
-  fi
-  # Argo CD runs Longhorn's PreDelete uninstall Job only if the Application carries its pre-delete finalizer.
-  if [[ -n "$flag" ]]; then
-    local fin
+    # Argo CD runs Longhorn's PreDelete uninstall Job only if the Application carries its pre-delete finalizer.
     fin="$(k -n "$NS" get application longhorn --ignore-not-found -o jsonpath='{.metadata.finalizers}')" \
       || die "cannot read the longhorn Application; not deleting anything"
     [[ -z "$fin" || "$fin" == *'"pre-delete-finalizer.argocd.argoproj.io"'* ]] \
-      || die "Longhorn's uninstall hook is not armed: the longhorn Application lacks pre-delete-finalizer.argocd.argoproj.io; not deleting anything (docs/operations/troubleshooting.md, 'root OutOfSync right after an app gains a pre-delete finalizer')"
+      || die "Longhorn's uninstall hook is not armed: the longhorn Application lacks pre-delete-finalizer.argocd.argoproj.io; not changing or deleting anything (docs/operations/troubleshooting.md, 'root OutOfSync right after an app gains a pre-delete finalizer')"
+  fi
+  # Longhorn's uninstall Job fails unless this setting is true.
+  if [[ -n "$flag" ]]; then
+    k -n longhorn-system patch settings.longhorn.io deleting-confirmation-flag --type=merge -p '{"value":"true"}'
+  else
+    echo "gitops: longhorn is not installed (no deleting-confirmation-flag setting); skipping the flag"
   fi
   k -n "$NS" delete application root --ignore-not-found --cascade=foreground --timeout="${TIMEOUT}s"
   # The children go with the root; argocd has no finalizer, so its resources stay.
@@ -209,8 +209,9 @@ cmd_down() {
     k delete namespace "$n" --ignore-not-found --timeout="${TIMEOUT}s" || ns_stuck "$n"
   done
   # The chart keeps its CRDs (helm.sh/resource-policy: keep) and the uninstall Job leaves them; they go last, and only these.
-  local crds
-  mapfile -t crds < <(k get crd -o name | grep -E '\.longhorn\.io$' || true)
+  local crds all
+  all="$(k get crd -o name)" || die "cannot list the CRDs; the *.longhorn.io CRDs may remain"
+  mapfile -t crds < <(grep -E '\.longhorn\.io$' <<< "$all" || true)
   if [[ "${#crds[@]}" -gt 0 ]]; then k delete "${crds[@]}" --ignore-not-found --timeout="${TIMEOUT}s"; fi
 }
 
