@@ -26,7 +26,7 @@ cd ~/Documents/projects/k8s/repo/orrery
 | Operate | [operate.md](operate.md) | stop, start, look at, and repair the nodes day to day |
 | Troubleshooting | [troubleshooting.md](troubleshooting.md) | symptom, check, cause, fix |
 | Teardown | [teardown.md](teardown.md) | remove everything orrery made |
-| Build, from code | [build.md, section 5](build.md#5-from-code-the-talos-cluster) | configure the Talos cluster with the `talos/` root (`make up`) |
+| Build, from code | [build.md, section 5](build.md#5-from-code-the-talos-cluster), [Part B](../../records/01-build-by-hand-then-from-code.md#part-b-the-from-code-build) | configure the Talos cluster with the `talos/` root (`make up`), and compare it with Part A |
 
 ## Rules that hold on every page
 

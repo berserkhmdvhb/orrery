@@ -61,6 +61,32 @@ the services of `orrery-w2` through the endpoint `orrery-cp1`; `get nodes` shows
 has endpoint `10.231.0.11` and node `10.231.0.11` set, so `-n` and `-e` are only needed for other nodes. Never `cat`
 either file: they are credentials. After `make stop` and `make start`, give the nodes about a minute before `health`.
 
+## Compare two clusters' configs
+
+Save each node's effective machine config from each cluster to files (mode 700 directory, never printed), then
+compare. This is how [exercise 1](../../records/01-build-by-hand-then-from-code.md#the-configs-the-nodes-really-run)
+compares the by-hand and the from-code build. For the cluster from code (use that cluster's own talosconfig;
+use `b` for the second cluster, and delete the first before building the second, since the names and IPs
+are shared):
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+(
+  umask 077
+  mkdir -p -m 700 "${HOME}/.local/state/orrery/compare/a"
+  for n in cp1:11 w1:21 w2:22; do
+    .tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n "10.231.0.${n#*:}" -e 10.231.0.11 \
+      get machineconfig -o yaml > "${HOME}/.local/state/orrery/compare/a/orrery-${n%:*}.yaml"
+  done
+)
+python3 -I scripts/compare-configs.py "${HOME}/.local/state/orrery/compare/a" "${HOME}/.local/state/orrery/compare/b"
+rm -rf "${HOME}/.local/state/orrery/compare"
+```
+
+*Expected:* one line per difference and a `summary:` line. Redacted fields (certificates, tokens, keys) are
+reported as `redacted value differs` and never printed. Exit 0: no structural difference. The saved files hold
+secrets: delete them when done. The tool needs PyYAML (`python3-yaml`).
+
 ## Status
 
 ```
