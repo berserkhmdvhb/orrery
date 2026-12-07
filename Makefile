@@ -9,7 +9,7 @@ export TF_PLUGIN_CACHE_DIR := $(CURDIR)/.tools/tf-plugin-cache
 # OpenTofu roots: every directory holding *.tf under machines/ and talos/.
 ROOTS := $(sort $(patsubst %/,%,$(dir $(shell find machines talos -name '*.tf' -not -path '*/.terraform/*' 2>/dev/null))))
 
-.PHONY: help tools secrets actions scripts tofu check addons-verify addons-lock render-cilium render-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status image machines-up machines-down cluster-up cluster-down up down stop start status
+.PHONY: help tools secrets actions scripts rules tofu check addons-verify addons-lock render-cilium render-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status image machines-up machines-down cluster-up cluster-down up down stop start status
 
 help:
 	@printf 'Available Makefile commands:\n'
@@ -19,6 +19,7 @@ help:
 	  secrets "gitleaks over the git history" \
 	  actions "actionlint and zizmor (offline) over .github/" \
 	  scripts "shellcheck, bats tests/ and check-versions.sh" \
+	  rules "promtool check rules over every PrometheusRule in gitops/monitors" \
 	  tofu "tofu fmt, validate and test per root" \
 	  check "Run all the gates above" \
 	  addons-verify "Pull each chart and check it against addons/charts.lock (needs network)" \
@@ -56,6 +57,9 @@ scripts:
 	@.tools/bin/bats tests/
 	@scripts/check-versions.sh
 
+rules:
+	@scripts/check-rules.sh
+
 tofu:
 ifeq ($(ROOTS),)
 	@echo "no OpenTofu roots yet: nothing to check"
@@ -68,7 +72,7 @@ else
 	  if [ -d "$$d/tests" ]; then .tools/bin/tofu -chdir="$$d" test; fi; done
 endif
 
-check: secrets actions scripts tofu
+check: secrets actions scripts rules tofu
 
 addons-verify:
 	@scripts/addons.sh verify

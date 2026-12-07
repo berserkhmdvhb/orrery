@@ -1,0 +1,35 @@
+# Tempo's values, read by the tempo Application (a second source of it): single binary, local storage on a Longhorn volume.
+# Everything not set here is the chart's default. Spans arrive over OTLP gRPC from the agents (otel-agent, port 4317 of the
+# tempo Service). Memory requests and limits are first estimates for a lab; part 2 of the real run measures the working
+# sets and this file is adjusted from them. Tempo is the first thing to drop if the nodes do not fit (decision 9).
+
+tempo:
+  # 48 hours, as in Loki.
+  retention: 48h
+  # No call home.
+  reportingEnabled: false
+  # The chart's receivers stay as they are: OTLP gRPC (4317) is the one used. The chart's Service template reads every
+  # Jaeger and OTLP protocol key, so none can be removed here; nothing outside the cluster reaches them.
+  resources:
+    requests:
+      cpu: 50m
+      memory: 192Mi
+    limits:
+      memory: 512Mi
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+
+persistence:
+  enabled: true
+  size: 5Gi
+  # The Longhorn default class, named so the intent survives a change of default.
+  storageClassName: longhorn
+  # The PVC goes with the StatefulSet (whenDeleted: Delete), so root's delete frees the volume before Longhorn is uninstalled.
+  enableStatefulSetAutoDeletePVC: true
+
+# The Jaeger query UI container: Grafana is the UI.
+tempoQuery:
+  enabled: false

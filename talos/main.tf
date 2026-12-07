@@ -42,6 +42,7 @@ data "talos_machine_configuration" "controlplane" {
   config_patches = concat(
     [local.common_patch, templatefile("${path.module}/patches/controlplane.yaml", { pod_cidr = local.pod_cidr })],
     var.cilium_inline ? [local.cilium_patch] : [],
+    [file("${path.module}/patches/logging.yaml")],
   )
 }
 
@@ -55,6 +56,7 @@ data "talos_machine_configuration" "worker" {
   config_patches = [
     local.common_patch,
     file("${path.module}/patches/worker.yaml"),
+    file("${path.module}/patches/logging.yaml"),
   ]
 }
 

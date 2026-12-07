@@ -8,6 +8,8 @@
 # Step 4 pins (published at least 7 days before 2026-12-07): helm (get.helm.sh .sha256sum), yq
 # (checksums + checksums_hashes_order, SHA-256 column, of the bare binary), cilium CLI (the .sha256sum
 # next to the tarball) and kubeconform (CHECKSUMS).
+# Task 6c pin (published at least 7 days before 2026-12-07): promtool, from the Prometheus release archive (sha256sums.txt of the
+# release; v3.16.0 of 2026-11-05 is the newest stable one that old: v3.13.6 of 2026-12-03 is too new).
 # Rows with url uv:<pkg> are Python tools installed from hash-pinned tools/requirements/<name>.txt.
 tofu	1.13.10	linux-amd64	https://github.com/opentofu/opentofu/releases/download/v1.13.10/tofu_1.13.10_linux_amd64.tar.gz	f606b6117ee03177374806d56d580bde7b512aff69f86d2b9f3148dced4ca375
 talosctl	v1.14.7	linux-amd64	https://github.com/siderolabs/talos/releases/download/v1.14.7/talosctl-linux-amd64	823deb86e20d79f08d000b266e63e4bffc772ee80364ce405bad5659bcacfb18
@@ -22,3 +24,4 @@ helm	v4.3.2	linux-amd64	https://get.helm.sh/helm-v4.3.2-linux-amd64.tar.gz	d1c02
 yq	v4.54.3	linux-amd64	https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_linux_amd64	129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973
 cilium	v0.20.3	linux-amd64	https://github.com/cilium/cilium-cli/releases/download/v0.20.3/cilium-linux-amd64.tar.gz	b987ad0d195310d3fc96553aa7bcd41d1e97b64713ecdfee3eb48dd27e1ec7d7
 kubeconform	v0.8.0	linux-amd64	https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz	9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+promtool	3.16.0	linux-amd64	https://github.com/prometheus/prometheus/releases/download/v3.16.0/prometheus-3.16.0.linux-amd64.tar.gz	68727009472a2c02e1ff7f062fd5b3e637285bffc8fc2d340c76fb449d6e0f34

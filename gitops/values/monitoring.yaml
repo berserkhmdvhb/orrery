@@ -74,6 +74,44 @@ grafana:
       memory: 490Mi
     limits:
       memory: 768Mi
+  # Loki and Tempo (step 4 Task 6c), linked both ways. Grafana expands a dollar sign variable in provisioning files, so a literal
+  # value reference is written with two dollar signs.
+  # - a trace_id on a log record (Loki keeps it as structured metadata, OTLP) opens the trace in Tempo;
+  # - a trace opens its logs in Loki: the query filters on the same trace_id field, within 5 minutes of the span, and takes the
+  #   service name and Pod from the span's resource attributes (a tag the span lacks is left out of the selector).
+  additionalDataSources:
+    - name: Loki
+      type: loki
+      uid: loki
+      access: proxy
+      url: http://loki.monitoring.svc:3100
+      jsonData:
+        derivedFields:
+          - name: trace_id
+            matcherType: label
+            matcherRegex: trace_id
+            url: $${__value.raw}
+            datasourceUid: tempo
+            urlDisplayLabel: Trace in Tempo
+    - name: Tempo
+      type: tempo
+      uid: tempo
+      access: proxy
+      url: http://tempo.monitoring.svc:3200
+      jsonData:
+        tracesToLogsV2:
+          datasourceUid: loki
+          spanStartTimeShift: -5m
+          spanEndTimeShift: 5m
+          filterByTraceID: false
+          filterBySpanID: false
+          customQuery: true
+          query: '{$${__tags}} | trace_id="$${__span.traceId}"'
+          tags:
+            - key: service.name
+              value: service_name
+            - key: k8s.pod.name
+              value: k8s_pod_name
   # The dashboard and datasource sidecars are Python processes of about 78 MiB each in the real run (max over 10 minutes).
   sidecar:
     resources:

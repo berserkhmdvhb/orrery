@@ -552,6 +552,8 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
   done
   # The rules sidecar (a ClusterRole that reads every Secret and ConfigMap) is off too.
   [ "$(yq '.singleBinary.sidecar' "$v")" = false ]
+  [ "$(yq '.sidecar.rules.enabled' "$v")" = false ]
+  [ "$(yq '.rbac.namespaced' "$v")" = true ]
   [ "$(yq '.singleBinary.podDisruptionBudget.enabled' "$v")" = false ]
 }
 
@@ -568,16 +570,14 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
   [ "$(yq '.singleBinary.persistence.storageClass' "$v")" = longhorn ]
 }
 
-@test "tempo keeps 48 hours on a 5Gi longhorn volume and takes OTLP gRPC only" {
+@test "tempo keeps 48 hours on a 5Gi longhorn volume, with OTLP gRPC in" {
   v="$ROOT/gitops/values/tempo.yaml"
   [ "$(yq '.tempo.retention' "$v")" = 48h ]
   [ "$(yq '.persistence.enabled' "$v")" = true ]
   [ "$(yq '.persistence.size' "$v")" = 5Gi ]
   [ "$(yq '.persistence.storageClassName' "$v")" = longhorn ]
-  [ "$(yq '.tempo.receivers | keys | join(",")' "$v")" = "jaeger,otlp" ]
-  [ "$(yq '.tempo.receivers.jaeger' "$v")" = null ]
-  [ "$(yq '.tempo.receivers.otlp.protocols | keys | join(",")' "$v")" = "grpc,http" ]
-  [ "$(yq '.tempo.receivers.otlp.protocols.http' "$v")" = null ]
+  # the chart's own OTLP gRPC receiver (0.0.0.0:4317) is not overridden, and the agents export to it (next test but one)
+  [ "$(yq '.tempo.receivers.otlp.protocols.grpc' "$v")" = null ]
 }
 
 @test "every observability container has a memory request and limit, and no CPU limit" {
@@ -629,10 +629,13 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
   [ "$(yq '.securityContext.capabilities.drop | join(",")' "$a")" = ALL ]
   [ "$(yq '.securityContext.capabilities.add' "$a")" = null ]
   [ "$(yq '.securityContext.privileged' "$a")" = null ]
-  # the logs preset mounts /var/log/pods with readOnly: true (chart template); nothing else is mounted writable
-  [ "$(yq '.presets.logsCollection.enabled' "$a")" = true ]
-  [ "$(yq '.presets.logsCollection.storeCheckpoints' "$a")" = false ]
-  [ "$(yq '.extraVolumeMounts // [] | map(select(.readOnly != true)) | length' "$a")" = 0 ]
+  # /var/log/pods is the one host path, mounted read-only; no preset adds mounts of its own
+  [ "$(yq '.extraVolumes | length' "$a")" = 1 ]
+  [ "$(yq '.extraVolumes[0].hostPath.path' "$a")" = /var/log/pods ]
+  [ "$(yq '.extraVolumeMounts | length' "$a")" = 1 ]
+  [ "$(yq '.extraVolumeMounts[0].mountPath' "$a")" = /var/log/pods ]
+  [ "$(yq '.extraVolumeMounts[0].readOnly' "$a")" = true ]
+  [ "$(yq '.presets' "$a")" = null ]
 }
 
 @test "the agent listens for Talos on 127.0.0.1 only, at the ports the Talos patches send to" {

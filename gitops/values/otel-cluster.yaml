@@ -1,0 +1,105 @@
+# The OpenTelemetry Collector for Kubernetes Events (release otel-cluster, one Deployment replica), read by the otel-cluster
+# Application. Events come from one replica only, so they are not duplicated per node. They go to Loki's native OTLP endpoint
+# and outlive the namespace they came from (the evidence Task 5's namespace delete lost).
+#
+# Image: the Kubernetes distribution (otel/opentelemetry-collector-k8s), which has the k8s_objects receiver. The agent is the
+# one that needs contrib (see otel-agent.yaml). Memory requests and limits are first estimates; part 2 of the real run
+# measures the working sets and this file is adjusted from them.
+
+mode: deployment
+fullnameOverride: otel-cluster
+replicaCount: 1
+autoscaling:
+  enabled: false
+
+image:
+  repository: otel/opentelemetry-collector-k8s
+
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+  seccompProfile:
+    type: RuntimeDefault
+
+# The one API read: Events, in both API groups (the receiver watches events.k8s.io; core/v1 Events are the same objects).
+# No preset is used, so nothing else is added; nothing here needs Pods.
+clusterRole:
+  create: true
+  rules:
+    - apiGroups: [events.k8s.io]
+      resources: [events]
+      verbs: [get, list, watch]
+    - apiGroups: [""]
+      resources: [events]
+      verbs: [get, list, watch]
+
+# Ports: the metrics port only (Prometheus scrapes it: gitops/monitors/observability.yaml). The OTLP, Jaeger and Zipkin
+# receivers are removed below, and so are their ports.
+ports:
+  otlp:
+    enabled: false
+  otlp-http:
+    enabled: false
+  jaeger-compact:
+    enabled: false
+  jaeger-thrift:
+    enabled: false
+  jaeger-grpc:
+    enabled: false
+  zipkin:
+    enabled: false
+  metrics:
+    enabled: true
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 64Mi
+  limits:
+    memory: 192Mi
+
+config:
+  receivers:
+    # Removed from the chart's defaults.
+    jaeger: null
+    zipkin: null
+    prometheus: null
+    otlp: null
+    # Events as log records, watched (no repeated listing). A deleted Event is not a new fact, so DELETED is dropped.
+    k8s_objects:
+      objects:
+        - name: events
+          group: events.k8s.io
+          mode: watch
+          exclude_watch_type:
+            - DELETED
+  processors:
+    # Queries read {service_name="k8s-events"}.
+    resource/events:
+      attributes:
+        - key: service.name
+          value: k8s-events
+          action: upsert
+  exporters:
+    debug: null
+    otlp_http:
+      endpoint: http://loki.monitoring.svc:3100/otlp
+  service:
+    pipelines:
+      metrics: null
+      traces: null
+      logs:
+        receivers:
+          - k8s_objects
+        processors:
+          - memory_limiter
+          - resource/events
+          - batch
+        exporters:
+          - otlp_http
