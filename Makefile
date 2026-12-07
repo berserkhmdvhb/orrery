@@ -25,7 +25,7 @@ help:
 	  addons-lock "Pull charts with no lock line and append their sha256 to addons/charts.lock" \
 	  render-cilium "Re-render talos/manifests/cilium.yaml from addons/cilium (needs network)" \
 	  render-check "Fail when talos/manifests/cilium.yaml is stale (needs network)" \
-	  gitops-lint "kubeconform -strict over the rendered gitops/apps chart, gitops/cilium-config and gitops/root.yaml (needs network)" \
+	  gitops-lint "kubeconform -strict over the rendered gitops/apps chart, gitops/cilium-config, gitops/monitors and gitops/root.yaml (needs network)" \
 	  gitops-keygen "Write the read-only Argo CD deploy key pair to ~/.config/orrery (never overwrites)" \
 	  gitops-up "Install Argo CD, create the repository Secret, apply the root Application, wait for Synced and Healthy" \
 	  gitops-down "Delete the root Application, then Argo CD and its namespace" \
@@ -87,7 +87,7 @@ CRDS_CATALOG_SHA := b47880ea17febcd167ee477066b2dee882a5c37a
 KUBECONFORM := kubeconform -strict -summary -schema-location default -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/$(CRDS_CATALOG_SHA)/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
 gitops-lint:
 	@helm template apps gitops/apps --set repoURL=https://example.invalid/repo.git | $(KUBECONFORM) -
-	@$(KUBECONFORM) gitops/cilium-config gitops/root.yaml
+	@$(KUBECONFORM) gitops/cilium-config gitops/monitors gitops/root.yaml
 
 gitops-keygen:
 	@scripts/gitops.sh keygen

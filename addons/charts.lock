@@ -4,3 +4,4 @@ https://argoproj.github.io/argo-helm argo-cd 10.20.2 67c1729c61908040c1b17807e21
 https://charts.longhorn.io longhorn 1.13.0 e57f010d2a8bcf0da5b8b03ffecf49c5bc35ddc2663588ce8f22b7567b6133ed
 https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.6.3/standard-install.yaml gateway-api v1.6.3 356c2b8e286a964dc20995435659ad1095386329974793af10bbfe3eff977fe5
 https://helm.cilium.io/ cilium 1.20.5 0c7592eb75179ecf46dd3ec22145916f0164c4401214ea15afb5b230b1d11a21
+https://prometheus-community.github.io/helm-charts kube-prometheus-stack 94.5.0 e55d5d2b3293cc6724c0a7296e523570c6146ef9b0c93166665b9b52b273f16b

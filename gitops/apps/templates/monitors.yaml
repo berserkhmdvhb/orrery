@@ -1,0 +1,31 @@
+# PodMonitors and a ServiceMonitor for Cilium and Longhorn (gitops/monitors). Their CRDs come with the monitoring
+# Application, so the first sync can run before they exist: SkipDryRunOnMissingResource lets it try anyway, and the retry
+# applies the monitors once the CRDs are there.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: monitors
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  source:
+    repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
+    targetRevision: "{{ .Values.targetRevision }}"
+    path: gitops/monitors
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - SkipDryRunOnMissingResource=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

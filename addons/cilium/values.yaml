@@ -55,6 +55,16 @@ cilium:
 
   # --- Hubble ---
   hubble:
+    metrics:
+      enableOpenMetrics: true # needed for the httpV2 exemplars
+      enabled: # Cilium's documented example set, on port 9965
+        - dns
+        - drop
+        - tcp
+        - flow
+        - port-distribution
+        - icmp
+        - httpV2:exemplars=true;labelsContext=source_ip,source_namespace,source_workload,destination_ip,destination_namespace,destination_workload,traffic_direction
     relay:
       enabled: true
     ui:
@@ -63,5 +73,13 @@ cilium:
       auto:
         method: cronJob # never `helm`: that would write private keys into the committed render
 
-  # No ServiceMonitor (the CRDs do not exist when Cilium starts); BIG TCP stays off (virtio NICs are not supported).
+  # --- Metrics (scraped by the PodMonitors in gitops/monitors) ---
+  # No ServiceMonitor or PodMonitor from this chart: their CRDs do not exist when Talos applies this manifest.
+  prometheus:
+    enabled: true # agent metrics on port 9962
+  operator:
+    prometheus:
+      enabled: true # operator metrics on port 9963
+
+  # BIG TCP stays off (virtio NICs are not supported).
   rollOutCiliumPods: true

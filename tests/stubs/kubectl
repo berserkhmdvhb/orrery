@@ -16,7 +16,9 @@ case "$*" in
       printf '%s\n' "${STUB_APPS:-root Synced Healthy
 argocd Synced Healthy
 cilium-config Synced Healthy
-longhorn Synced Healthy}"
+longhorn Synced Healthy
+monitoring Synced Healthy
+monitors Synced Healthy}"
     fi ;;
 esac
 exit 0

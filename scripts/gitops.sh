@@ -13,12 +13,17 @@
 # The repository URL has the owner's login in it, so it is never committed: `up` reads `git remote get-url origin`,
 # turns it into the SSH form and hands it to the root Application as a helm parameter.
 #
+# Grafana's admin password lives in ~/.config/orrery/grafana-admin-password: `up` creates it when missing (random, mode 600,
+# never printed) and turns it into the Secret grafana-admin in namespace monitoring, through stdin like the repository Secret.
+#
 # Env: GITOPS_REVISION (git revision Argo CD follows, default main), GITOPS_TIMEOUT (seconds to wait, default 600),
-#      GITOPS_POLL (seconds between checks, default 5); the tests also set GITOPS_ROOT, ORRERY_KUBECONFIG, ORRERY_DEPLOY_KEY.
+#      GITOPS_POLL (seconds between checks, default 5); the tests also set GITOPS_ROOT, ORRERY_KUBECONFIG, ORRERY_DEPLOY_KEY,
+#      ORRERY_GRAFANA_PASSWORD_FILE.
 set -Eeuo pipefail
 
 ROOT="${GITOPS_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 KEY="${ORRERY_DEPLOY_KEY:-$HOME/.config/orrery/argocd-deploy-key}"
+GRAFANA_PW="${ORRERY_GRAFANA_PASSWORD_FILE:-$HOME/.config/orrery/grafana-admin-password}"
 KUBECONFIG_FILE="${ORRERY_KUBECONFIG:-$HOME/.local/state/orrery/kubeconfig}"
 REVISION="${GITOPS_REVISION:-main}"
 TIMEOUT="${GITOPS_TIMEOUT:-600}"
@@ -28,7 +33,7 @@ FIELD_MANAGER=argocd-controller
 ARGO_APP="$ROOT/gitops/apps/templates/argocd.yaml"
 VALUES="$ROOT/gitops/values/argocd.yaml"
 # Namespaces that `down` removes at the end; later add-ons append theirs.
-NAMESPACES=(argocd longhorn-system)
+NAMESPACES=(argocd longhorn-system monitoring)
 
 WORK=""
 trap '[[ -z "$WORK" ]] || rm -r "$WORK"' EXIT
@@ -79,6 +84,38 @@ check_key() {
   [[ "$(stat -c %a "$KEY")" == 600 ]] || die "deploy key $KEY must have mode 600 (run: chmod 600 $KEY)"
 }
 
+# check_grafana_pw: the password file must be mode 600; a missing one is created (random 32 bytes, base64, no newline,
+# never printed). Its directory is made mode 700 when it has to be created.
+check_grafana_pw() {
+  if [[ ! -e "$GRAFANA_PW" ]]; then
+    (umask 077; mkdir -p "$(dirname "$GRAFANA_PW")"; head -c 32 /dev/urandom | base64 -w0 > "$GRAFANA_PW")
+    echo "gitops: created $GRAFANA_PW (mode 600)"
+  fi
+  [[ "$(stat -c %a "$GRAFANA_PW")" == 600 ]] || die "grafana password file $GRAFANA_PW must have mode 600 (run: chmod 600 $GRAFANA_PW)"
+}
+
+# monitoring_namespace and grafana_secret, built on stdout. The password is base64-encoded straight from the file:
+# never in argv, a variable or a temp file. The namespace carries the label the monitoring Application sets as well
+# (node-exporter needs host access), so the Secret has a place to live before the Application syncs.
+monitoring_namespace() {
+  printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: monitoring\n  labels:\n    pod-security.kubernetes.io/enforce: privileged\n'
+}
+grafana_secret() {
+  cat <<'EOS'
+apiVersion: v1
+kind: Secret
+metadata:
+  name: grafana-admin
+  namespace: monitoring
+type: Opaque
+data:
+  admin-user: YWRtaW4=
+EOS
+  printf '  admin-password: '
+  tr -d '\n' < "$GRAFANA_PW" | base64 -w0
+  echo
+}
+
 # Application names we expect: root and one per template.
 expected_apps() { { echo root; local f; for f in "$ROOT"/gitops/apps/templates/*.yaml; do yq 'select(.kind == "Application") | .metadata.name' "$f"; done; } | grep -v -e '^---$' -e '^$' | sort -u; }
 
@@ -125,6 +162,7 @@ EOS
 
 cmd_up() {
   check_key
+  check_grafana_pw
   need_kubeconfig
   local url root
   url="$(ssh_url)"
@@ -136,6 +174,8 @@ cmd_up() {
   k -n "$NS" rollout status statefulset/argocd-application-controller --timeout="${TIMEOUT}s"
   k -n "$NS" rollout status deployment --timeout="${TIMEOUT}s" argocd-server argocd-repo-server
   repo_secret "$url" | apply_ssa
+  monitoring_namespace | apply_ssa
+  grafana_secret | apply_ssa
   # The AppProjects first: the root Application is in the platform project, which must exist before it.
   helm template root "$ROOT/gitops/apps" --show-only templates/projects.yaml \
     --set-string "repoURL=$url" --set-string "targetRevision=$REVISION" | apply_ssa

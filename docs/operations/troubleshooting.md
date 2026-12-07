@@ -509,6 +509,69 @@ kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n argocd logs dep
 - `gitops-down`: a child Application waits on its finalizer while its resources delete. Look at its events; do not
   remove the finalizer by hand unless you have checked what it would leave behind.
 
+## A Prometheus target is down
+
+**Symptom.** In http://127.0.0.1:9090/targets (see [operate](operate.md#monitoring-grafana-prometheus-and-alertmanager)) a
+target is `DOWN`, or the alerts `TargetDown` or `KubeControllerManagerDown`, `KubeSchedulerDown`, `etcdInsufficientMembers` fire.
+
+**Check.** The error column says what failed. Then, by job:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kube-system get endpoints | grep monitoring
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring get podmonitors,servicemonitors
+```
+
+**Likely causes.**
+
+- *Controller manager or scheduler: `connection refused` on 10257 or 10259.* Talos starts them bound to 127.0.0.1. The
+  binds are `extraArgs: bind-address: 0.0.0.0` in the `KubeControllerManagerConfig` and `KubeSchedulerConfig` documents
+  of `talos/patches/controlplane.yaml`; a node built before they were added needs the config applied again (`make cluster-up`,
+  which asks you to confirm the plan). Check what the Pod runs:
+  `kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kube-system get pod -l k8s-app=kube-controller-manager -o yaml | grep bind-address` (`--bind-address=0.0.0.0`).
+- *Controller manager or scheduler: no targets at all.* The Service `monitoring-kube-prometheus-kube-controller-manager` (or
+  `-kube-scheduler`) in `kube-system` has no Endpoints, because its selector (`k8s-app: kube-controller-manager`, `k8s-app: kube-scheduler`,
+  in `gitops/values/monitoring.yaml`) matches no Pod. Compare with the Pod labels:
+  `kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kube-system get pods --show-labels | grep kube-`.
+- *etcd: `connection refused` on 2381, or no target.* etcd is a Talos service, not a Pod, so the chart gets its address
+  from `kubeEtcd.endpoints` in `gitops/values/monitoring.yaml`; it must be the control plane IP in `nodes.json` (a bats test checks
+  that). The listener is `cluster.etcd.extraArgs: listen-metrics-urls: http://0.0.0.0:2381` in `talos/patches/controlplane.yaml`.
+  Check from the node: `talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.11 get service etcd`.
+- *Cilium, Hubble or Longhorn missing.* The `monitors` Application did not sync; see the next entry. The Cilium ports are the
+  named container ports `prometheus` and `hubble-metrics` of the agent, `prometheus` of the operator; Longhorn is the port
+  `manager` of the Service `longhorn-backend`.
+- *Everything is down.* Prometheus itself is not running: `kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring describe pod prometheus-monitoring-kube-prometheus-prometheus-0`
+  (an unbound PVC means Longhorn is unhealthy: see [a degraded volume](#a-longhorn-volume-is-degraded)).
+
+## An Application is stuck OutOfSync
+
+**Symptom.** `make gitops-status` shows `OutOfSync` for an Application (the usual ones: `monitoring`, `monitors`), or
+`make gitops-up` ends with `monitoring (OutOfSync/Healthy)`.
+
+**Check.** The status says what differs and why the last sync failed:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd get application monitoring -o yaml
+```
+
+Read `status.conditions` (the error text), `status.operationState.message` and `.syncResult.resources` (the objects that
+failed), and `status.resources[]` where `status` is `OutOfSync`.
+
+**Likely causes.**
+
+- *`metadata.annotations: Too long` on a CRD.* The Application lost `ServerSideApply=true`
+  (`spec.syncPolicy.syncOptions` in `gitops/apps/templates/monitoring.yaml`); the chart's CRDs are too large for client-side apply.
+- *`monitors`: `no matches for kind "PodMonitor"`.* The CRDs come with `monitoring` and are not there yet. The Application
+  retries by itself (30 s, doubling, up to 10 times); if it gave up, sync it again after `monitoring` is Healthy:
+  `kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd patch application monitors --type merge -p '{"operation":{"sync":{}}}'`.
+- *A field the controller or the cluster rewrites* (a webhook's `caBundle`, a defaulted field) shows as a permanent diff.
+  The fix is `ignoreDifferences` for that field in the Application, with a comment saying why, not a manual edit.
+- *`secret "grafana-admin" not found`, Grafana in `CreateContainerConfigError`.* `make gitops-up` creates the Secret before the
+  root Application; if the namespace was recreated by hand, run `make gitops-up` again (it is safe to repeat).
+- *Not allowed by the project.* `app is not allowed in project` or `destination ... not permitted`: the source repository or the
+  namespace is missing from `platform` in `gitops/apps/templates/projects.yaml`.
+
 ## `helm template` of `gitops/apps` fails with `repoURL is not set`
 
 **Cause.** The apps chart takes the repository URL from a value, because the URL has the owner's login in it and is never

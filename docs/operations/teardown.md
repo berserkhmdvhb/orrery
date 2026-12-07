@@ -20,9 +20,17 @@ Job refuses to run unless it is, and the volumes' data is gone after it. When th
 never installed) it prints `longhorn is not installed` and goes on; any other failure stops it. Delete your own PVCs
 and test Pods before this step. Then it deletes the root Application with cascade, waits until the child Applications are gone (the `argocd`
 Application has no finalizer, so Argo CD does not delete itself), deletes that Application, removes Argo CD
-(`helm template | kubectl delete`) and the namespaces `argocd` and `longhorn-system`. *Expected:* it ends with `namespace "longhorn-system" deleted` and
-`kubectl get ns` has neither `argocd` nor `longhorn-system`. If it names Applications that stay, see
+(`helm template | kubectl delete`) and the namespaces `argocd`, `longhorn-system` and `monitoring`. Monitoring goes with the root Application (its
+Prometheus volume is deleted with the namespace; its data is not kept). *Expected:* it ends with `namespace "monitoring" deleted` and
+`kubectl get ns` has none of the three. If it names Applications that stay, see
 [troubleshooting](troubleshooting.md#make-gitops-up-times-out-or-gitops-down-leaves-applications).
+
+The Grafana password file stays: `~/.config/orrery/grafana-admin-password` is outside the cluster, and the next `make gitops-up` uses
+the same password. To delete it when you no longer need it (the next `gitops-up` then makes a new one):
+
+```
+rm ~/.config/orrery/grafana-admin-password
+```
 
 ## The quick way
 

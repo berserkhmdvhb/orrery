@@ -19,6 +19,10 @@ setup() {
   mkdir -p "$BATS_TEST_TMPDIR/keys"
   printf 'FAKE-PRIVATE-KEY-%s\n' "$(printf 'k%.0s' {1..40})" > "$ORRERY_DEPLOY_KEY"
   chmod 600 "$ORRERY_DEPLOY_KEY"
+  export ORRERY_GRAFANA_PASSWORD_FILE="$BATS_TEST_TMPDIR/grafana/grafana-admin-password"
+  mkdir -m 700 "$BATS_TEST_TMPDIR/grafana"
+  printf 'FAKE-GRAFANA-PASSWORD-%s' "$(printf 'g%.0s' {1..20})" > "$ORRERY_GRAFANA_PASSWORD_FILE"
+  chmod 600 "$ORRERY_GRAFANA_PASSWORD_FILE"
   export GITOPS_TIMEOUT=1 GITOPS_POLL=0
   : > "$BATS_TEST_TMPDIR/calls"
   GITOPS="$ROOT/scripts/gitops.sh"
@@ -267,4 +271,100 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
   [ "$status" -ne 0 ]
   [[ "$output" == *"cannot read"* ]]
   [[ "$(calls)" != *"delete application root"* ]]
+}
+
+@test "monitoring syncs server-side" {
+  a="$ROOT/gitops/apps/templates/monitoring.yaml"
+  [ "$(yq '.spec.syncPolicy.syncOptions | contains(["ServerSideApply=true", "CreateNamespace=true"])' "$a")" = true ]
+  [ "$(yq '.spec.syncPolicy.managedNamespaceMetadata.labels["pod-security.kubernetes.io/enforce"]' "$a")" = privileged ]
+  [ "$(yq '.spec.destination.namespace' "$a")" = monitoring ]
+  [ "$(yq '.spec.sources[] | select(.chart) | .chart + " " + .repoURL' "$a")" = "kube-prometheus-stack https://prometheus-community.github.io/helm-charts" ]
+}
+
+@test "monitors waits for the CRDs: skips the dry run and retries" {
+  a="$ROOT/gitops/apps/templates/monitors.yaml"
+  [ "$(yq '.spec.syncPolicy.syncOptions | contains(["SkipDryRunOnMissingResource=true"])' "$a")" = true ]
+  [ "$(yq '.spec.syncPolicy.retry.limit' "$a")" = 10 ]
+  [ "$(yq '.spec.source.path' "$a")" = gitops/monitors ]
+}
+
+@test "the platform project allows the prometheus chart repository and the monitoring namespace" {
+  out="$("$ROOT/.tools/bin/helm" template root "$ROOT/gitops/apps" --show-only templates/projects.yaml --set-string repoURL=x)"
+  [ "$(yq 'select(.metadata.name == "platform") | .spec.sourceRepos | contains(["https://prometheus-community.github.io/helm-charts"])' <<< "$out")" = true ]
+  [ "$(yq 'select(.metadata.name == "platform") | .spec.destinations[].namespace | select(. == "monitoring")' <<< "$out")" = monitoring ]
+}
+
+@test "the etcd metrics endpoint is the control plane IP in nodes.json" {
+  cp_ip="$(yq -p json '.[] | select(.role == "controlplane") | .ip' "$ROOT/nodes.json")"
+  [ "$(yq '.kubeEtcd.endpoints | length' "$ROOT/gitops/values/monitoring.yaml")" = 1 ]
+  [ "$(yq '.kubeEtcd.endpoints[0]' "$ROOT/gitops/values/monitoring.yaml")" = "$cp_ip" ]
+  [ "$(yq '.kubeEtcd.service.port' "$ROOT/gitops/values/monitoring.yaml")" = 2381 ]
+}
+
+@test "the control plane Services select the Talos static Pods and scrape over https" {
+  v="$ROOT/gitops/values/monitoring.yaml"
+  [ "$(yq '.kubeControllerManager.service.selector["k8s-app"]' "$v")" = kube-controller-manager ]
+  [ "$(yq '.kubeScheduler.service.selector["k8s-app"]' "$v")" = kube-scheduler ]
+  [ "$(yq '.kubeControllerManager.service.port' "$v")" = 10257 ]
+  [ "$(yq '.kubeScheduler.service.port' "$v")" = 10259 ]
+  [ "$(yq '.kubeProxy.enabled' "$v")" = false ]
+}
+
+@test "every monitoring component has memory requests and limits, and no CPU limit" {
+  v="$ROOT/gitops/values/monitoring.yaml"
+  for p in .prometheus.prometheusSpec .alertmanager.alertmanagerSpec .grafana .prometheusOperator '.["kube-state-metrics"]' '.["prometheus-node-exporter"]'; do
+    [ "$(yq "$p.resources.limits.memory" "$v")" != null ]
+    [ "$(yq "$p.resources.requests.memory" "$v")" != null ]
+    [ "$(yq "$p.resources.limits.cpu" "$v")" = null ]
+  done
+}
+
+@test "prometheus keeps 2 days on a bounded 5Gi longhorn volume and picks up every monitor" {
+  v="$ROOT/gitops/values/monitoring.yaml"
+  s=.prometheus.prometheusSpec
+  [ "$(yq "$s.retention" "$v")" = 2d ]
+  [ "$(yq "$s.retentionSize" "$v")" = 4GiB ]
+  [ "$(yq "$s.storageSpec.volumeClaimTemplate.spec.storageClassName" "$v")" = longhorn ]
+  [ "$(yq "$s.storageSpec.volumeClaimTemplate.spec.resources.requests.storage" "$v")" = 5Gi ]
+  [ "$(yq "$s.serviceMonitorSelectorNilUsesHelmValues" "$v")" = false ]
+  [ "$(yq "$s.podMonitorSelectorNilUsesHelmValues" "$v")" = false ]
+  [ "$(yq '.grafana.admin.existingSecret' "$v")" = grafana-admin ]
+}
+
+@test "up refuses a grafana password file with mode 644" {
+  chmod 644 "$ORRERY_GRAFANA_PASSWORD_FILE"
+  run "$GITOPS" up
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"$ORRERY_GRAFANA_PASSWORD_FILE"* ]]
+  [[ "$output" == *600* ]]
+  [ ! -s "$BATS_TEST_TMPDIR/calls" ]
+}
+
+@test "up creates the password file with mode 600 when missing, and prints nothing from it" {
+  rm "$ORRERY_GRAFANA_PASSWORD_FILE"
+  rmdir "$BATS_TEST_TMPDIR/grafana"
+  run "$GITOPS" up
+  [ "$status" -eq 0 ]
+  [ "$(stat -c %a "$ORRERY_GRAFANA_PASSWORD_FILE")" = 600 ]
+  [ "$(stat -c %a "$(dirname "$ORRERY_GRAFANA_PASSWORD_FILE")")" = 700 ]
+  pw="$(cat "$ORRERY_GRAFANA_PASSWORD_FILE")"
+  [ "${#pw}" -ge 43 ]
+  b64="$(printf %s "$pw" | base64 -w0)"
+  [[ "$output" != *"$pw"* ]]
+  [[ "$output" != *"$b64"* ]]
+  [[ "$(calls)" != *"$pw"* ]]
+  [[ "$(calls)" != *"$b64"* ]]
+  # It reaches kubectl only on stdin, in the grafana-admin Secret.
+  grep -qF "$b64" "$BATS_TEST_TMPDIR/stdin"
+  grep -q 'name: grafana-admin' "$BATS_TEST_TMPDIR/stdin"
+}
+
+@test "up applies the monitoring namespace and the grafana Secret before the root Application" {
+  run "$GITOPS" up
+  [ "$status" -eq 0 ]
+  ns=$(grep -n 'pod-security.kubernetes.io/enforce: privileged' "$BATS_TEST_TMPDIR/stdin" | head -1 | cut -d: -f1)
+  sec=$(grep -n 'name: grafana-admin' "$BATS_TEST_TMPDIR/stdin" | head -1 | cut -d: -f1)
+  root=$(grep -n '^  name: root$' "$BATS_TEST_TMPDIR/stdin" | head -1 | cut -d: -f1)
+  [ -n "$ns" ] && [ -n "$sec" ] && [ -n "$root" ] && [ "$ns" -lt "$sec" ] && [ "$sec" -lt "$root" ]
+  grep -q 'admin-user: ' "$BATS_TEST_TMPDIR/stdin"
 }

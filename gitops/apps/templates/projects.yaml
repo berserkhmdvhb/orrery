@@ -16,6 +16,7 @@ spec:
     - '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
     - https://argoproj.github.io/argo-helm
     - https://charts.longhorn.io
+    - https://prometheus-community.github.io/helm-charts
   destinations:
     - server: https://kubernetes.default.svc
       namespace: argocd
@@ -23,6 +24,8 @@ spec:
       namespace: kube-system
     - server: https://kubernetes.default.svc
       namespace: longhorn-system
+    - server: https://kubernetes.default.svc
+      namespace: monitoring
   clusterResourceWhitelist:
     - group: '*'
       kind: '*'

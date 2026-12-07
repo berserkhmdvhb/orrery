@@ -76,7 +76,7 @@ run "cni_none_and_kube_proxy_disabled" {
     error_message = "the control plane must delete the Flannel document and disable kube-proxy, as v1.14 documents"
   }
   assert {
-    condition     = alltrue([for p in concat(slice(data.talos_machine_configuration.controlplane.config_patches, 0, 2), data.talos_machine_configuration.worker.config_patches) : !strcontains(p, "cluster:")])
+    condition     = alltrue([for p in concat(slice(data.talos_machine_configuration.controlplane.config_patches, 0, 2), data.talos_machine_configuration.worker.config_patches) : !strcontains(p, "\n  network:") && !strcontains(p, "\n  proxy:")])
     error_message = "the old cluster.network.cni and cluster.proxy fields are rejected next to the v1.14 documents"
   }
   assert {
@@ -130,5 +130,25 @@ run "longhorn_user_volume" {
       ] : strcontains(p, "kind: UserVolumeConfig\nname: longhorn") && strcontains(p, "disk.dev_path == \"/dev/vdb\" && !system_disk")
     ])
     error_message = "both roles need a UserVolumeConfig named longhorn that selects /dev/vdb and never the system disk"
+  }
+}
+
+run "controlplane_metrics_bind" {
+  command = plan
+
+  assert {
+    condition = (
+      strcontains(data.talos_machine_configuration.controlplane.config_patches[1], "kind: KubeControllerManagerConfig\nextraArgs:\n  bind-address: 0.0.0.0") &&
+      strcontains(data.talos_machine_configuration.controlplane.config_patches[1], "kind: KubeSchedulerConfig\nextraArgs:\n  bind-address: 0.0.0.0")
+    )
+    error_message = "the controller manager and the scheduler must bind 0.0.0.0, in their v1.14 documents, so Prometheus can scrape them"
+  }
+  assert {
+    condition     = strcontains(data.talos_machine_configuration.controlplane.config_patches[1], "listen-metrics-urls: http://0.0.0.0:2381")
+    error_message = "etcd must serve metrics on 0.0.0.0:2381 (cluster.etcd.extraArgs; etcd has no v1.14 document)"
+  }
+  assert {
+    condition     = !strcontains(join("\n", data.talos_machine_configuration.worker.config_patches), "bind-address")
+    error_message = "only the control plane binds metrics"
   }
 }

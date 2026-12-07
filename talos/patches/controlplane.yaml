@@ -1,6 +1,12 @@
 # Role-specific settings for control plane nodes go here. The machine type is restated only so this patch is a valid document.
 machine:
   type: controlplane
+# etcd has no v1.14 document yet: its arguments stay in cluster.etcd. Metrics (plain HTTP, port 2381) on every address,
+# for Prometheus on another node; the lab network is private to this computer (decision 8).
+cluster:
+  etcd:
+    extraArgs:
+      listen-metrics-urls: http://0.0.0.0:2381
 ---
 # Cilium replaces Flannel and kube-proxy (Talos v1.14 Cilium guide). Both documents are control plane only:
 # `talosctl validate` rejects KubeProxyConfig on a worker, and a worker config has no Flannel document to delete.
@@ -17,3 +23,15 @@ apiVersion: v1alpha1
 kind: KubeNetworkConfig
 podSubnets:
   - ${pod_cidr}
+---
+# Metrics for Prometheus (decision 8): the controller manager and the scheduler bind on every address, so a scrape
+# from another node reaches them. Talos v1.14 keeps their arguments in these documents (not in cluster.* of v1alpha1).
+apiVersion: v1alpha1
+kind: KubeControllerManagerConfig
+extraArgs:
+  bind-address: 0.0.0.0
+---
+apiVersion: v1alpha1
+kind: KubeSchedulerConfig
+extraArgs:
+  bind-address: 0.0.0.0

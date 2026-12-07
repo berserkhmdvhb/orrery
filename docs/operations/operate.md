@@ -168,6 +168,31 @@ different nodes, and the worker nodes `Ready` with scheduling `true`. After `mak
 through `unknown` or `degraded` for a short while and return to `healthy`. If one stays, see
 [troubleshooting](troubleshooting.md#a-longhorn-volume-is-degraded).
 
+## Monitoring: Grafana, Prometheus and Alertmanager
+
+Each UI is reached only by port-forward on 127.0.0.1: no Ingress, no LoadBalancer. Run one command per terminal (each blocks
+until you press Ctrl-C). The Services are named after the Helm release, `monitoring`:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/monitoring-grafana 3000:80
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/monitoring-kube-prometheus-prometheus 9090:9090
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/monitoring-kube-prometheus-alertmanager 9093:9093
+```
+
+Open http://127.0.0.1:3000 (Grafana, user `admin`), http://127.0.0.1:9090/targets (every target should be `UP`: the kubelets,
+the API server, etcd, the scheduler, the controller manager, kube-state-metrics, node-exporter, CoreDNS, Cilium, Hubble,
+Longhorn) and http://127.0.0.1:9093 (the `Watchdog` alert is always firing: it proves the alert path works; all alerts go to the
+`null` receiver, so nothing is sent anywhere).
+
+(owner only, never an agent) The Grafana admin password, printed to your terminal from the file `make gitops-up` made:
+
+```
+cat ~/.config/orrery/grafana-admin-password; echo
+```
+
+Nothing in Grafana is saved across a Pod restart (no persistence); Prometheus data is on a Longhorn volume and keeps 2 days.
+
 ## Compare two clusters' configs
 
 Save each node's effective machine config from each cluster to files (mode 700 directory, never printed), then
