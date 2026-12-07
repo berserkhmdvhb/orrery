@@ -72,3 +72,12 @@ meminfo() { printf 'MemTotal: 65000000 kB\nMemAvailable: %d kB\n' $(($1 * 104857
   [ "$status" -eq 1 ]
   [[ "$output" == *ORRERY_MIN_FREE_GIB* ]]
 }
+
+@test "fails naming the route check when python3 fails" {
+  mkdir "$BATS_TEST_TMPDIR/pyfail"
+  printf '#!/bin/bash\nexit 1\n' > "$BATS_TEST_TMPDIR/pyfail/python3"
+  chmod +x "$BATS_TEST_TMPDIR/pyfail/python3"
+  PATH="$BATS_TEST_TMPDIR/pyfail:$PATH" STUB_ROUTES='192.168.1.0/24 dev wlan0' run "$PRE"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"route check"* ]]
+}

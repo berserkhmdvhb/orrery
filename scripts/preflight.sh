@@ -14,7 +14,7 @@ if [ -z "$kb" ] || [ $((kb / 1048576)) -lt "$min" ]; then
 fi
 
 if routes=$(ip -o route show 2>/dev/null); then
-  conflicts=$(printf '%s\n' "$routes" | python3 -I -c '
+  if conflicts=$(printf '%s\n' "$routes" | python3 -I -c '
 import ipaddress, re, sys
 net = ipaddress.ip_network("10.231.0.0/24")
 for line in sys.stdin:
@@ -31,8 +31,11 @@ for line in sys.stdin:
     dev = m.group(1) if m else "none"
     if dest.prefixlen >= 24 and dest.overlaps(net) and dev != "orrery-br0":
         print(f"{dest} via {dev}")
-')
-  [ -z "$conflicts" ] || bad "10.231.0.0/24 is already routed: $conflicts (expected only orrery-br0)"
+'); then
+    [ -z "$conflicts" ] || bad "10.231.0.0/24 is already routed: $conflicts (expected only orrery-br0)"
+  else
+    bad "route check failed: python3 could not parse the routes"
+  fi
 else
   bad "route check failed: 'ip -o route show' returned an error"
 fi
