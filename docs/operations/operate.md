@@ -12,7 +12,8 @@ make stop
 
 It asks each running node to shut down, then waits `ORRERY_STOP_TIMEOUT` seconds (default 60). Any node
 still running is powered off hard, with a warning. A Talos node in maintenance mode ignores ACPI, so expect
-the forced power-off.
+the forced power-off. A node *with* a config behaves the same: in a real run (Talos v1.14.7, configured and
+healthy) all three nodes were still running after 60 s and were forced off.
 
 *Expected:* `orrery-cp1 did not shut down in 60s; forcing power off ...` for each node, then `stop: orrery-cp1
 is off` and so on, in about a minute. Nodes already off print `stop: ... is already off`. Exit 1 if a node is

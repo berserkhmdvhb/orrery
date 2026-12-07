@@ -61,6 +61,22 @@ so neither the NIC nor the disk works.
 **Fix.** Machine type `pc` (i440fx), already set in `machines/main.tf`. Do not switch to q35 + UEFI: a probe
 did not boot, because the Talos factory image here is BIOS-only.
 
+## `scripts/tofu.sh` exits 1 with no output
+
+**Symptom.** Any `scripts/tofu.sh ...` command prints nothing and exits 1.
+
+**Check.**
+
+```
+command -v tofu
+ls .tools/bin/tofu
+```
+
+**Cause.** `tofu` is not on `PATH` (the Makefile adds `.tools/bin`, a bare shell does not), so the script runs an
+empty command name.
+
+**Fix.** `export PATH="${PWD}/.tools/bin:${PATH}"` first, or run through `make`.
+
 ## `make stop` does not stop the nodes
 
 **Symptom.** Before the fallback existed, `shutdown` left the nodes running.
