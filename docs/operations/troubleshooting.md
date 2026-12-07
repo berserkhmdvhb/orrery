@@ -1,0 +1,209 @@
+# Troubleshooting
+
+Each entry: Symptom, Check, Cause, Fix. All commands run from the repository root:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+```
+
+## The domain fails to start: "Could not open '<base volume>': Permission denied"
+
+**Symptom.** `tofu apply` creates the volumes, then every domain fails with `Failed to Start Domain` and QEMU
+says `Could not open '.../orrery-talos-...': Permission denied`.
+
+**Check.**
+
+```
+scripts/virt.sh vol-dumpxml --pool=orrery-pool "orrery-talos-$(tr -d '[:space:]' < image/schematic.id)-$(tr -d '[:space:]' < image/talos-version)"
+sg libvirt -c "virsh -c qemu:///system capabilities" | grep baselabel
+journalctl -k --since "15 min ago" | grep -iE 'apparmor="DENIED"|callbacks suppressed'
+```
+
+*Expected:* the volume is owned by `64055:993` with mode `0600`; the QEMU label is `+64055:+993`, so file
+permissions are fine. The journal may show no `DENIED` line, only `kauditd_printk_skb: N callbacks
+suppressed`.
+
+**Cause.** AppArmor does not cover the backing chain of a *volume* disk (`<disk type='volume'>`). QEMU may open
+the node overlay but not its base. The denial can be hidden because the kernel throttles audit messages.
+
+**Fix.** Use file disks. `machines/main.tf` already does (`source = { file = { file = <volume path> } }`).
+Proof, from the real run: two transient probe domains on the same overlay, one with `<disk type='volume'>`
+(failed to start) and one with `<disk type='file'>` (ran). Use the [probe recipe](#the-probe-vm-recipe) below
+to repeat it.
+
+## A node has no IP and talosctl gets no answer
+
+**Symptom.** `talosctl version --insecure` times out, there is no DHCP lease, and ping fails.
+
+**Check**, in order:
+
+```
+scripts/virt.sh net-dhcp-leases orrery-net
+ping -c1 -W1 10.231.0.11
+scripts/virt.sh domiflist orrery-cp1
+sg libvirt -c "virsh -c qemu:///system domifstat orrery-cp1 vnetN"
+sg libvirt -c "virsh -c qemu:///system domblkstat orrery-cp1 vda"
+sg libvirt -c "virsh -c qemu:///system screenshot orrery-cp1 ${HOME}/.local/state/orrery/cp1.png"
+```
+
+Replace `vnetN` with the interface name `domiflist` shows. `domifstat`, `domblkstat` and `screenshot` use direct
+virsh because `virt.sh` refuses their non-`orrery-` arguments (`vnetN`, `vda`, a file name); they only read.
+
+*Expected when healthy:* a lease, a ping reply, `tx_packets` above 0. *Failure signs:* `tx_packets 0` (the guest
+sends nothing); `domblkstat` shows reads but no writes (it loaded the kernel and is running). In the
+screenshot or `virt-viewer`: F1 shows Maintenance with IP n/a, and F3 shows `Interface (none)`. In the
+dashboard log filter (`/` then `virtio`): `Unable to change power state from D3cold to D0, device
+inaccessible`.
+
+**Cause.** A q35 machine with SeaBIOS: the Talos 1.14 kernel cannot reach any device behind a PCIe root port,
+so neither the NIC nor the disk works.
+
+**Fix.** Machine type `pc` (i440fx), already set in `machines/main.tf`. Do not switch to q35 + UEFI: a probe
+did not boot, because the Talos factory image here is BIOS-only.
+
+## `make stop` does not stop the nodes
+
+**Symptom.** Before the fallback existed, `shutdown` left the nodes running.
+
+**Check.**
+
+```
+scripts/virt.sh shutdown --mode=agent orrery-w2
+scripts/virt.sh domstate orrery-w2
+```
+
+*Expected:* `error: ... QEMU guest agent is not connected`, and the state stays `running`.
+
+**Cause.** Talos in maintenance mode ignores ACPI power buttons and runs no guest agent.
+
+**Fix.** Nothing to fix: `make stop` waits `ORRERY_STOP_TIMEOUT` (60 s) and then powers off. To skip the wait:
+`ORRERY_STOP_TIMEOUT=10 make stop`, or `scripts/virt.sh destroy orrery-w2`.
+
+## `make start` refuses: "MemAvailable is N GiB, need at least 22 GiB"
+
+**Check.**
+
+```
+awk '/^MemAvailable:/ {printf "%.1f GiB\n", $2/1048576}' /proc/meminfo
+scripts/preflight.sh
+```
+
+**Cause.** The pre-flight works as designed: three 6 GiB nodes need room. Running nodes also use memory, so
+the check only runs when a node must start.
+
+**Fix.** Close programs or stop other VMs, then run `make start` again. Set `ORRERY_MIN_FREE_GIB` lower only if
+the machine really is smaller.
+
+## "Mismatch between input and plan variable value"
+
+**Symptom.** `tofu apply <saved plan>` fails with this message.
+
+**Cause.** The plan stores the `image_path` it was made with. A different value now (another cache dir, a
+placeholder) is rejected.
+
+**Fix.** Apply with the same value:
+
+```
+TF_VAR_image_path="$(scripts/image.sh)" scripts/tofu.sh machines apply "${HOME}/.local/state/orrery/machines.tfplan"
+```
+
+If the image or its pin changed since the plan, make a new plan.
+
+## `virt.sh` refuses a command
+
+*Exit code 2, a message starting `virt.sh:`.*
+
+- `'agent' is not an orrery- object` (for `--mode agent`): write `--mode=agent`. A value after a space counts
+  as an object.
+- `'60G' is not an orrery- object`, or a refused XML file path: `virt.sh` refuses sizes and file arguments by
+  design. Use direct virsh, and only for `orrery-probe-*` objects (see the recipe below).
+- `option '...' is not allowed before the subcommand`: only `-c qemu:///system` may come first.
+- `a subcommand is required`, or `';'` in an argument: the wrapper never opens a shell.
+
+## The probe-VM recipe
+
+Use a throwaway VM to test a hypothesis without touching the cluster. Names must start with `orrery-probe-`.
+The cluster must be up (the base volume and `orrery-net` exist). Direct virsh is used because `virt.sh` refuses
+sizes and XML files.
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+BASE="orrery-talos-$(tr -d '[:space:]' < image/schematic.id)-$(tr -d '[:space:]' < image/talos-version)"
+sg libvirt -c "virsh -c qemu:///system vol-create-as orrery-pool orrery-probe-disk 60G --format qcow2 --backing-vol ${BASE} --backing-vol-format qcow2"
+scripts/virt.sh vol-info --pool=orrery-pool orrery-probe-disk
+```
+
+*Expected:* `Vol orrery-probe-disk created`, then its info. Write the domain XML (2 GiB, VNC on 127.0.0.1,
+a virtio NIC on `orrery-net` with a spare MAC outside the three node MACs):
+
+```
+cat > "${HOME}/.local/state/orrery/probe.xml" <<'XML'
+<domain type='kvm'>
+  <name>orrery-probe-gfx</name>
+  <memory unit='MiB'>2048</memory>
+  <vcpu>2</vcpu>
+  <os><type arch='x86_64' machine='pc'>hvm</type><boot dev='hd'/></os>
+  <cpu mode='host-passthrough'/>
+  <devices>
+    <disk type='file' device='disk'>
+      <driver name='qemu' type='qcow2'/>
+      <source file='/var/lib/libvirt/images/orrery/orrery-probe-disk'/>
+      <target dev='vda' bus='virtio'/>
+    </disk>
+    <interface type='network'>
+      <mac address='52:54:00:0e:00:99'/>
+      <source network='orrery-net'/>
+      <model type='virtio'/>
+    </interface>
+    <graphics type='vnc' autoport='yes' listen='127.0.0.1'/>
+    <video><model type='virtio'/></video>
+  </devices>
+</domain>
+XML
+sg libvirt -c "virsh -c qemu:///system create ${HOME}/.local/state/orrery/probe.xml"
+```
+
+*Expected:* `Domain 'orrery-probe-gfx' created from ...`. To test another disk type, change the `<disk>`
+element; to test q35, change `machine='pc'`.
+
+Check it after about 75 s:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+scripts/virt.sh domstate orrery-probe-gfx
+scripts/virt.sh net-dhcp-leases orrery-net
+sg libvirt -c "virsh -c qemu:///system screenshot orrery-probe-gfx ${HOME}/.local/state/orrery/probe.png"
+```
+
+*Expected:* `running`, a lease for MAC `52:54:00:0e:00:99` (in the DHCP range, `.100` to `.199`), and a PNG
+of the Talos dashboard. Then talosctl with the lease IP in place of `<ip>`:
+
+```
+.tools/bin/talosctl --talosconfig /dev/null version --insecure -n <ip> -e <ip>
+```
+
+Clean up, always:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+scripts/virt.sh destroy orrery-probe-gfx
+scripts/virt.sh vol-delete --pool=orrery-pool orrery-probe-disk
+rm -f "${HOME}/.local/state/orrery/probe.xml" "${HOME}/.local/state/orrery/probe.png"
+scripts/virt.sh list --all | grep probe
+scripts/virt.sh vol-list --pool=orrery-pool | grep probe
+```
+
+*Expected:* the two greps print nothing (exit 1). A transient domain disappears on `destroy`.
+
+## Reading Talos without a network
+
+A node with no IP can still be read: use the console (`virt-viewer --connect qemu:///system orrery-cp1`) or a
+screenshot (see [operate](operate.md); before re-login, wrap virt-viewer in `sg libvirt -c "..."`). Once a node has an IP but no config, `talosctl` needs `--insecure`,
+`-n` and `-e`, and a null talosconfig:
+
+```
+.tools/bin/talosctl --talosconfig /dev/null version --insecure -n 10.231.0.11 -e 10.231.0.11
+```
+
+*Expected:* `Tag: v1.14.7` in the Server section. Without `--insecure`, a node in maintenance mode rejects
+the request.

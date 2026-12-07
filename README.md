@@ -1,5 +1,7 @@
 # orrery
 
+Runbooks for every operation: [docs/operations/README.md](docs/operations/README.md).
+
 A learning lab: a three-node Talos Linux cluster on libvirt, built with OpenTofu. It is a private
 repository, never part of any platform release, CI run or deploy.
 

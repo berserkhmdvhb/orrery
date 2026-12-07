@@ -1,0 +1,35 @@
+# Operations runbooks
+
+Every command you run by hand on orrery, grouped by what you are doing. Each step says what it does and
+what you should see (*Expected:*). All commands are written for zsh and run from the repository root:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+```
+
+## Before you start
+
+- **libvirt group.** Your user must be in the `libvirt` group (`id -nG`). Until you log in again, the
+  scripts reach libvirt through `sg libvirt -c` on their own.
+- **Passphrase.** The file `~/.config/orrery/state-passphrase` must exist (mode 600) and be backed up. Without
+  it the encrypted state cannot be read. Never print it or put it in the repository.
+- **Memory.** Starting the nodes needs 22 GiB of free memory (`ORRERY_MIN_FREE_GIB`).
+- Steps marked "(owner, once)" need sudo or create a secret. Nothing else uses sudo.
+
+## Index
+
+| Category | Page | Use it to |
+|---|---|---|
+| Setup | [setup.md](setup.md) | prepare the workstation once |
+| Build | [build.md](build.md) | fetch the image and create the network, pool, volumes and three VMs |
+| Operate | [operate.md](operate.md) | stop, start, look at, and repair the nodes day to day |
+| Troubleshooting | [troubleshooting.md](troubleshooting.md) | symptom, check, cause, fix |
+| Teardown | [teardown.md](teardown.md) | remove everything orrery made |
+| Talos (next tasks) | not written yet | configure the cluster with `talosctl` and the `talos/` root |
+
+## Rules that hold on every page
+
+- libvirt is always `qemu:///system`, through `scripts/virt.sh`. It refuses anything that is not an
+  `orrery-` object. Write options as `--opt=value`.
+- Always pass `--talosconfig` and `--kubeconfig`. Never use `~/.talos/config` or `~/.kube/config`.
+- State lives in `~/.local/state/orrery`, outside the repository.
