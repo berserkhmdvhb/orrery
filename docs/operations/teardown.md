@@ -16,7 +16,8 @@ make gitops-down
 ```
 
 It deletes the root Application with cascade, waits until the child Applications are gone (the `argocd`
-Application has no finalizer, so Argo CD does not delete itself), deletes that Application, removes Argo CD
+Application has no finalizer, so Argo CD does not delete itself), deletes that Application and then the AppProjects
+(they outlive the root: it is in `platform`), removes Argo CD
 (`helm template | kubectl delete`) and its namespace. *Expected:* it ends with `namespace "argocd" deleted` and
 `kubectl get ns` has no `argocd`. If it names Applications that stay, see
 [troubleshooting](troubleshooting.md#make-gitops-up-times-out-or-gitops-down-leaves-applications).
