@@ -496,10 +496,59 @@ Longhorn's objects, which hold the finalizer `longhorn.io`.
 when root was deleted (see [the record](../../records/addons-longhorn.md)). `gitops-down` now refuses in that case,
 so this means the check was bypassed.
 
-**Fix.** In the lab: `make down`; the cluster is thrown away. Anywhere else: run the chart's uninstall Job by hand
-before anything else (set the setting `deleting-confirmation-flag` to `true`, render the chart's `longhorn-uninstall`
-Job with `helm template`, apply it, and wait for `Uninstallation completed` in its log), which removes the webhooks
-and objects. **Never remove finalizers first**: that skips Longhorn's own cleanup and can leave replicas' data behind.
+**Fix.** *In the lab:* `make down`; the cluster is thrown away.
+
+*Elsewhere, while Longhorn's manager still runs:* do not touch finalizers. Fix the Application's finalizers (next entry)
+and let the uninstall Job run; that is the clean way, and the Job removes the webhooks and objects itself.
+
+*Elsewhere, when the manager is gone and the namespace is Terminating* (the state above). The uninstall Job cannot be
+started now: the namespace refuses new objects while Terminating, and the chart's ServiceAccount and RBAC went with the
+manager. This procedure is derived from the state of the first failed run; **it was not exercised live**. Run it from the
+repository root; each line is one command.
+
+1. Delete the two Longhorn webhook configurations, which block every delete of a Longhorn object:
+
+```
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig delete validatingwebhookconfiguration longhorn-webhook-validator
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig delete mutatingwebhookconfiguration longhorn-webhook-mutator
+```
+
+2. List the Longhorn objects that still hold the finalizer `longhorn.io`:
+
+```
+for r in $(kubectl --kubeconfig ~/.local/state/orrery/kubeconfig api-resources --namespaced --verbs=list -o name | grep '\.longhorn\.io$'); do kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system get "$r" -o jsonpath='{range .items[?(@.metadata.finalizers)]}{.kind}/{.metadata.name} {.metadata.finalizers}{"\n"}{end}'; done
+```
+
+The first failed run showed `BackupTarget/default`, `EngineImage/ei-...` and `Node/orrery-w1`, `Node/orrery-w2`, each with
+`["longhorn.io"]`. If the list shows another finalizer name, stop and find out what it is before going on.
+
+3. Remove `longhorn.io` from them, one command per kind (the first failed run: three kinds):
+
+```
+for o in $(kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system get backuptargets.longhorn.io -o name); do kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system patch "$o" --type=json -p '[{"op":"remove","path":"/metadata/finalizers"}]'; done
+for o in $(kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system get engineimages.longhorn.io -o name); do kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system patch "$o" --type=json -p '[{"op":"remove","path":"/metadata/finalizers"}]'; done
+for o in $(kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system get nodes.longhorn.io -o name); do kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system patch "$o" --type=json -p '[{"op":"remove","path":"/metadata/finalizers"}]'; done
+```
+
+This is acceptable only here: the finalizer exists so that Longhorn's manager can clean up before the object goes, and
+that manager is gone, so nothing will ever process it. While the manager runs, removing it skips that cleanup.
+
+4. Wait for the namespace to go (it ends with `NotFound`):
+
+```
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get namespace longhorn-system
+```
+
+5. Delete the `*.longhorn.io` CRDs (the chart keeps them):
+
+```
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get crd -o name | grep '\.longhorn\.io$' | xargs kubectl --kubeconfig ~/.local/state/orrery/kubeconfig delete
+```
+
+6. The replica data stays on each node's data path, `/var/mnt/longhorn`, and must be wiped before the disk is reused
+by a new Longhorn. `talosctl wipe disk` does not apply (it refuses a disk used as a volume). Recreate the node's data
+disk instead: [operate, recreate one node's disk](operate.md#recreate-one-nodes-disk) and
+[the data disk record](../../records/data-disk.md).
 
 ## Root is `OutOfSync` right after an app gains a pre-delete finalizer
 
