@@ -19,7 +19,8 @@ First, if Longhorn is installed, it sets Longhorn's `deleting-confirmation-flag`
 Job refuses to run unless it is, and the volumes' data is gone after it. When the setting does not exist (Longhorn was
 never installed) it prints `longhorn is not installed` and goes on; any other failure stops it. Delete your own PVCs
 and test Pods before this step. Then it deletes the root Application with cascade, waits until the child Applications are gone (the `argocd`
-Application has no finalizer, so Argo CD does not delete itself), deletes that Application, removes Argo CD
+Application has no finalizer, so Argo CD does not delete itself), deletes that Application and then the AppProjects
+(they outlive the root: it is in `platform`), removes Argo CD
 (`helm template | kubectl delete`) and the namespaces `argocd` and `longhorn-system`. *Expected:* it ends with `namespace "longhorn-system" deleted` and
 `kubectl get ns` has neither `argocd` nor `longhorn-system`. If it names Applications that stay, see
 [troubleshooting](troubleshooting.md#make-gitops-up-times-out-or-gitops-down-leaves-applications).

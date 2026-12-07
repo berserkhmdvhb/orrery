@@ -145,7 +145,11 @@ LoadBalancer. The user is `admin`.
 kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
 ```
 
-Argo CD changes itself: edit `gitops/values/argocd.yaml`, push, and the `argocd` Application applies it. If
+Argo CD changes itself: edit `gitops/values/argocd.yaml`, push, and the `argocd` Application applies it. It polls Git every 60 s
+(`configs.cm."timeout.reconciliation"`; the chart's default is 120 s plus 60 s jitter, so the very first pickup of that
+setting can take about 4 minutes). A change to these values restarts Argo CD's own controller, server and repo-server, so
+the `argocd` Application shows `OutOfSync` for about 30 seconds and a new `argocd-redis-secret-init` Job runs; it
+returns to `Synced` / `Healthy` by itself. Check: `kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n argocd get cm argocd-cm -o jsonpath='{.data.timeout\.reconciliation}'`. If
 `make gitops-up` is run again it applies the same render and is safe to repeat.
 
 ## Longhorn: the UI and volume health
@@ -167,6 +171,77 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system get vol
 different nodes, and the worker nodes `Ready` with scheduling `true`. After `make stop` and `make start`, volumes pass
 through `unknown` or `degraded` for a short while and return to `healthy`. If one stays, see
 [troubleshooting](troubleshooting.md#a-longhorn-volume-is-degraded).
+
+## Test a LoadBalancer address and a Gateway
+
+Temporary objects in the namespace `lb-test`. The image is pinned by digest (the echo server from the Kubernetes
+test images, `registry.k8s.io/e2e-test-images/echoserver`; resolve a newer digest from the registry API when you
+update it). The Service sets `allocateLoadBalancerNodePorts: false`, so no node port is opened.
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+export KUBECONFIG="${HOME}/.local/state/orrery/kubeconfig"
+kubectl apply -f - <<'EOF'
+apiVersion: v1
+kind: Namespace
+metadata: {name: lb-test}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: echo, namespace: lb-test, labels: {app: echo}}
+spec:
+  containers:
+    - name: echo
+      image: registry.k8s.io/e2e-test-images/echoserver@sha256:dfea63b61ff846270f5c678365423c0c47735825bb6bc96427e58d60dae3b9b4
+      ports: [{containerPort: 8080}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: echo-lb, namespace: lb-test}
+spec:
+  type: LoadBalancer
+  allocateLoadBalancerNodePorts: false
+  selector: {app: echo}
+  ports: [{port: 80, targetPort: 8080}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: echo, namespace: lb-test}
+spec:
+  selector: {app: echo}
+  ports: [{port: 80, targetPort: 8080}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: {name: gw, namespace: lb-test}
+spec:
+  gatewayClassName: cilium
+  listeners:
+    - {name: http, port: 80, protocol: HTTP}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: echo, namespace: lb-test}
+spec:
+  parentRefs: [{name: gw}]
+  rules:
+    - backendRefs: [{name: echo, port: 80}]
+EOF
+kubectl -n lb-test wait --for=condition=Ready pod/echo --timeout=120s
+kubectl -n lb-test get svc,gateway
+```
+
+*Expected:* `kubectl apply` prints a PodSecurity warning for the echo Pod (a warning only: the namespace enforces nothing). `echo-lb` has an `EXTERNAL-IP` from `10.231.0.200`-`10.231.0.239` and `PORT(S)` reads `80/TCP` with no
+node port (not `80:3xxxx/TCP`); the Gateway `gw` shows `PROGRAMMED True` and the next address from the pool. The
+Gateway's own Service made by Cilium may still show a node port; that is Cilium's, and is tracked separately.
+
+```
+curl -s -m 10 http://<EXTERNAL-IP of echo-lb>/ | grep ^Hostname
+curl -s -m 10 http://<ADDRESS of gw>/ | grep ^Hostname
+kubectl delete namespace lb-test
+```
+
+*Expected:* `Hostname: echo` from both.
 
 ## Compare two clusters' configs
 
