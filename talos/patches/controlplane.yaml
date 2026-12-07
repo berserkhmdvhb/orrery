@@ -11,3 +11,9 @@ $patch: delete
 apiVersion: v1alpha1
 kind: KubeProxyConfig
 enabled: false
+---
+# The Pod CIDR (file pod-cidr) lies inside the lab network, so libvirt's NAT never rewrites a node's traffic to a Pod.
+apiVersion: v1alpha1
+kind: KubeNetworkConfig
+podSubnets:
+  - ${pod_cidr}

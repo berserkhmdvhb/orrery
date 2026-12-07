@@ -27,7 +27,7 @@ fi
 if routes=$(ip -o route show 2>/dev/null); then
   if conflicts=$(printf '%s\n' "$routes" | python3 -I -c '
 import ipaddress, re, sys
-net = ipaddress.ip_network("10.231.0.0/24")
+net = ipaddress.ip_network("10.231.0.0/16")
 for line in sys.stdin:
     f = line.split()
     if f and f[0] in ("blackhole", "unreachable", "prohibit", "throw", "local"):
@@ -40,10 +40,10 @@ for line in sys.stdin:
         continue
     m = re.search(r"\bdev (\S+)", line)
     dev = m.group(1) if m else "none"
-    if dest.prefixlen >= 24 and dest.overlaps(net) and dev != "orrery-br0":
+    if dest.prefixlen >= 16 and dest.overlaps(net) and dev != "orrery-br0":
         print(f"{dest} via {dev}")
 '); then
-    [ -z "$conflicts" ] || bad "10.231.0.0/24 is already routed: $conflicts (expected only orrery-br0)"
+    [ -z "$conflicts" ] || bad "10.231.0.0/16 is already routed: $conflicts (expected only orrery-br0)"
   else
     bad "route check failed: python3 could not parse the routes"
   fi

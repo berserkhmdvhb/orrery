@@ -110,3 +110,12 @@ run "cilium_inline_off" {
     error_message = "with cilium_inline = false there must be no inline manifests"
   }
 }
+
+run "pod_cidr_set_inside_network" {
+  command = plan
+
+  assert {
+    condition     = strcontains(data.talos_machine_configuration.controlplane.config_patches[1], "kind: KubeNetworkConfig") && strcontains(data.talos_machine_configuration.controlplane.config_patches[1], "- ${trimspace(file("../pod-cidr"))}") && cidrcontains("10.231.0.0/16", trimspace(file("../pod-cidr")))
+    error_message = "the control plane must set the Pod CIDR from file pod-cidr, in the KubeNetworkConfig document, inside 10.231.0.0/16"
+  }
+}

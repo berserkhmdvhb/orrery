@@ -369,10 +369,12 @@ If a test is already hanging, press Ctrl-C and clean up first:
 
 `.tools/bin/cilium connectivity test --cleanup --namespace kube-system` (with `KUBECONFIG` set to the kubeconfig file under `~/.local/state/orrery`).
 
-## A node's own traffic to a Pod on another node arrives as `world` (connectivity test `host-entity-ingress` fails)
+## A node's own traffic to a Pod on another node arrives as `world`
 
 **Symptom.** `cilium connectivity test` fails only `host-entity-ingress/host-to-pod`, for a Pod on the *other* node
-(2 of 721 actions). The same request works without a network policy.
+(2 of 721 actions). The same request works without a network policy. The real danger is wider: traffic that
+the control plane starts toward a Pod (the API server calling an admission webhook or an aggregated API) would
+arrive as `world`, and policies that select `kube-apiserver` or `remote-node` would never match.
 
 **Check.** Put a `CiliumNetworkPolicy` with `ingress: - fromEntities: [host]` on a test Pod, `curl` it from the other
 node's `host-netns` Pod, and watch the destination agent:
@@ -380,17 +382,27 @@ node's `host-netns` Pod, and watch the destination agent:
 ```
 .tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg monitor -t drop -t policy-verdict
 sysctl net.bridge.bridge-nf-call-iptables
+.tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" get node orrery-w1 -o jsonpath='{.spec.podCIDR}{"\n"}'
 ```
 
 *Expected when this is the cause:* the sender's `cilium-dbg monitor` shows the SYN leaving with
 `orig-ip 10.231.0.22` (the node), the receiver shows `remote ID world ... 10.231.0.1:<port> -> <pod>:8080 ... action deny`:
-the source address became `10.231.0.1`, the libvirt bridge. `sysctl` prints `= 1`.
+the source address became `10.231.0.1`, the libvirt bridge. `sysctl` prints `= 1`, and the node's `podCIDR` is
+outside `10.231.0.0/16` (the old default `10.244.x.0/24`).
 
-**Cause.** libvirt's NAT rule for `orrery-net` masquerades packets from `10.231.0.0/24` to anywhere outside it, and
-`br_netfilter` (`bridge-nf-call-iptables = 1`) runs that rule on frames that only cross the bridge. A node's own
-packet to a Pod address (`10.244.x.x`) matches it. Pod-to-Pod traffic is not affected: its source is a Pod address.
-This is a property of the workstation, not of Cilium.
+**Cause.** libvirt's NAT rule for `orrery-net` masquerades packets whose source is inside the network and whose
+destination is outside it, and `br_netfilter` (`bridge-nf-call-iptables = 1`) runs that rule on frames that only
+cross the bridge. A node's own packet to a Pod address (then `10.244.x.x`) matched it. Pod-to-Pod traffic did not:
+its source is a Pod address. This is the lab's network, not Cilium.
 
-**Fix.** `encryption.nodeEncryption: true` in `addons/cilium/values.yaml`: node traffic to a remote Pod then goes
-through WireGuard to the node address, which stays inside `10.231.0.0/24`. Control plane nodes opt out by default
-(`NodeEncryption: OptedOut` in `cilium-dbg status`), so the API server path is untouched. Then `make render-cilium`.
+**Fix.** Put the Pod CIDR inside the network. The network is `10.231.0.0/16` and the Pod CIDR `10.231.128.0/17`
+(file `pod-cidr`), so libvirt sees node-to-Pod traffic as local and leaves it alone. Rebuild the cluster:
+the Pod CIDR cannot change on a live cluster. Check with the `podCIDR` command above, then with a Pod that
+uses the host network on `orrery-cp1` (the exact commands are in
+[the record](../../records/addons-cilium.md#the-control-plane-check)); Hubble must show source identity
+`kube-apiserver` and address `10.231.0.11`.
+
+*Tried first, and why it was not enough:* `encryption.nodeEncryption: true` sent the workers' own traffic through
+WireGuard, and the test passed. But Cilium excludes control plane nodes from node encryption by default
+(`NodeEncryption: OptedOut`), so the API server's traffic to Pods stayed unencrypted, native-routed, and
+masqueraded. It was removed.

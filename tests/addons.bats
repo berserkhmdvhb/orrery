@@ -223,10 +223,10 @@ VALUES="$BATS_TEST_DIRNAME/../addons/cilium/values.yaml"
 @test "native routing, wireguard and hubble cronJob TLS are set" {
   [ "$(yq '.cilium.routingMode' "$VALUES")" = native ]
   [ "$(yq '.cilium.autoDirectNodeRoutes' "$VALUES")" = true ]
-  [ "$(yq '.cilium.ipv4NativeRoutingCIDR' "$VALUES")" = 10.244.0.0/16 ]
+  [ "$(yq '.cilium.ipv4NativeRoutingCIDR' "$VALUES")" = "$(tr -d '[:space:]' < "$BATS_TEST_DIRNAME/../pod-cidr")" ]
   [ "$(yq '.cilium.encryption.enabled' "$VALUES")" = true ]
   [ "$(yq '.cilium.encryption.type' "$VALUES")" = wireguard ]
-  [ "$(yq '.cilium.encryption.nodeEncryption' "$VALUES")" = true ]
+  [ "$(yq '.cilium.encryption | has("nodeEncryption")' "$VALUES")" = false ]
   [ "$(yq '.cilium.hubble.tls.auto.method' "$VALUES")" = cronJob ]
   [ "$(yq '.cilium.kubeProxyReplacement' "$VALUES")" = true ]
 }

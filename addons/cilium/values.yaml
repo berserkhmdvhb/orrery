@@ -22,7 +22,7 @@ cilium:
   kubeProxyReplacement: true
   routingMode: native
   autoDirectNodeRoutes: true
-  ipv4NativeRoutingCIDR: 10.244.0.0/16 # Talos's default Pod CIDR
+  ipv4NativeRoutingCIDR: 10.231.128.0/17 # the Pod CIDR: file pod-cidr, inside the lab network
   bpf:
     masquerade: true
     hostLegacyRouting: false
@@ -38,10 +38,6 @@ cilium:
   encryption:
     enabled: true
     type: wireguard
-    # Also encrypt node-to-node traffic (control plane nodes opt out by default). Without it, a node's own traffic to
-    # a Pod on another node leaves unencrypted, and on this lab's libvirt NAT network it is rewritten to the
-    # bridge address and arrives as `world` (see records/addons-cilium.md).
-    nodeEncryption: true
 
   # --- Services and routes ---
   gatewayAPI:

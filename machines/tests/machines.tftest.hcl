@@ -39,7 +39,7 @@ run "network_isolated" {
   command = plan
 
   assert {
-    condition     = output.network == { name = "orrery-net", bridge = "orrery-br0", cidr = "10.231.0.0/24", mode = "nat" }
+    condition     = output.network == { name = "orrery-net", bridge = "orrery-br0", cidr = "10.231.0.0/16", mode = "nat" }
     error_message = "network must be the isolated NAT network"
   }
 }
@@ -114,5 +114,22 @@ run "acpi_enabled" {
   assert {
     condition     = alltrue([for k, d in libvirt_domain.node : d.features.acpi == true])
     error_message = "every domain needs ACPI, or a guest cannot power itself off after a graceful shutdown"
+  }
+}
+
+run "pod_cidr_inside_network" {
+  command = plan
+
+  assert {
+    condition     = endswith(output.network.cidr, "/16")
+    error_message = "the network must be a /16 so that the Pod CIDR is inside it"
+  }
+  assert {
+    condition     = cidrcontains(output.network.cidr, trimspace(file("../pod-cidr")))
+    error_message = "the whole Pod CIDR (file pod-cidr) must be inside the network"
+  }
+  assert {
+    condition     = alltrue([for n in output.nodes : !cidrcontains(trimspace(file("../pod-cidr")), n.ip)])
+    error_message = "the Pod CIDR must not contain a node IP"
   }
 }

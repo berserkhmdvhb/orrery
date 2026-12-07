@@ -20337,7 +20337,6 @@ data:
   enable-masquerade-to-route-source: "false"
   enable-wireguard: "true"
   wireguard-persistent-keepalive: "0s"
-  encrypt-node: "true"
 
   enable-xt-socket-fallback: "true"
   install-no-conntrack-iptables-rules: "false"
@@ -20350,7 +20349,7 @@ data:
   enable-bbr-hostns-only: "false"
 
 
-  ipv4-native-routing-cidr: 10.244.0.0/16
+  ipv4-native-routing-cidr: 10.231.128.0/17
 
   enable-host-firewall: "false"
   # List of devices used to attach bpf_host.o (implements BPF NodePort,
@@ -21519,7 +21518,7 @@ spec:
     metadata:
       annotations:
         # ensure pods roll when configmap updates
-        cilium.io/cilium-configmap-checksum: "728568fc5d62a2a832682240aeb798f785b856b016036cd051537c9bdaff5c41"
+        cilium.io/cilium-configmap-checksum: "c8ac3bb71a8f57259166535aff0297c4e8dbe6fc8ee0c875ea10490d545eacd0"
         kubectl.kubernetes.io/default-container: cilium-agent
       labels:
         k8s-app: cilium

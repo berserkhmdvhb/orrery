@@ -13,7 +13,7 @@ libvirt, `talos/` for the cluster). Both read one node map and the pins in `imag
 
 - libvirt is always `qemu:///system`. Every object orrery makes is named `orrery-...`; nothing else on
   the host is touched, including the distribution's `default` network.
-- The cluster has its own NAT network (`orrery-net`, `10.231.0.0/24`), never bridged to a host interface.
+- The cluster has its own NAT network (`orrery-net`, `10.231.0.0/16`), never bridged to a host interface.
 - State, `talosconfig` and `kubeconfig` live outside the repository, in `~/.local/state/orrery/`
   (mode 700). State and plans are encrypted, and the passphrase never enters the repository.
 - Always pass `--kubeconfig` and `--talosconfig`. Never use `~/.kube/config` or `~/.talos/config`.

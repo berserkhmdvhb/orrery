@@ -105,8 +105,8 @@ cd ~/Documents/projects/k8s/repo/orrery
 scripts/virt.sh net-dumpxml orrery-net
 ```
 
-*Expected:* `<forward mode='nat'/>`, `<bridge name='orrery-br0' .../>`, address `10.231.0.1` netmask
-`255.255.255.0`, a DHCP range `10.231.0.100` to `10.231.0.199`, and three `<host>` entries (MACs
+*Expected:* `<forward mode='nat'/>`, `<bridge name='orrery-br0' .../>`, address `10.231.0.1` prefix
+`16` (netmask `255.255.0.0`), a DHCP range `10.231.0.100` to `10.231.0.199`, and three `<host>` entries (MACs
 `52:54:00:0e:00:11`, `:21`, `:22`; IPs `10.231.0.11`, `.21`, `.22`).
 
 ```
@@ -231,6 +231,11 @@ document (`KubeFlannelCNIConfig`, `$patch: delete`) and turns kube-proxy off (`K
 `enabled: false`); `talos/main.tf` adds `talos/manifests/cilium.yaml` as one `KubeInlineManifestConfig`
 document named `cilium`. Talos applies it once the API is up, so `make up` ends with three `Ready` nodes and
 no manual step. The render is the Gateway API CRDs first, then Cilium 1.20.5 from `addons/cilium`.
+
+The Pod CIDR is `10.231.128.0/17`, set once in the file `pod-cidr`. The libvirt network is `10.231.0.0/16`, so the Pod
+CIDR lies inside it; nodes, DHCP and the LoadBalancer pool stay in `10.231.0.0/24`. `talos/main.tf` puts the
+file's value in the control plane's `KubeNetworkConfig` document, `machines/` checks that it is inside the
+network, and a test checks that Cilium's `ipv4NativeRoutingCIDR` is the same value. Change it only with a full rebuild.
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery

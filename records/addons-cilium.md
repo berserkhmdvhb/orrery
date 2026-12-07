@@ -83,7 +83,7 @@ spec:
   nodeName: orrery-w2
   containers:
   - name: web
-    image: docker.io/library/busybox:1.37.0
+    image: docker.io/library/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
     command: [sh, -c, "mkdir /www; echo hello-from-w2 > /www/index.html; exec httpd -f -p 8080 -h /www"]
 ---
 apiVersion: v1
@@ -93,7 +93,7 @@ spec:
   nodeName: orrery-w1
   containers:
   - name: c
-    image: docker.io/library/busybox:1.37.0
+    image: docker.io/library/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
     command: [sleep, "3600"]
 ---
 apiVersion: v1
@@ -143,7 +143,7 @@ the kubelets run: only the Pod network is missing.
 Step 4: all three nodes `Ready` about a minute after `helm install`, and `cilium status` ends with `Cilium: OK`,
 `Operator: OK`, `Envoy DaemonSet: OK`, `Hubble Relay: OK`, `Cluster Pods: 4/4 managed by Cilium`.
 
-Step 5, from the agent's status (on `orrery-cp1` the encryption line says `NodeEncryption: OptedOut`):
+Step 5, from the agent's status:
 
 ```
 KubeProxyReplacement:   True   [ens3   10.231.0.22 fe80::5054:ff:fe0e:22 (Direct Routing)]
@@ -151,10 +151,10 @@ BandwidthManager:       EDT with BPF [BBR] [ens3]
 Routing:                Network: Native   Host: BPF
 Attach Mode:            TCX
 Device Mode:            netkit
-Masquerading:           BPF       [ens3]   10.244.0.0/16  [IPv4: Enabled, IPv6: Disabled]
+Masquerading:           BPF       [ens3]   10.231.128.0/17  [IPv4: Enabled, IPv6: Disabled]
 Clock Source for BPF:   jiffies   [250 Hz]
 BPF Maps:   dynamic sizing: on (ratio: 0.080000)
-Encryption:       Wireguard       [NodeEncryption: Enabled, cilium_wg0 (Pubkey: ..., Port: 51871, Peers: 2)]
+Encryption:       Wireguard       [NodeEncryption: Disabled, cilium_wg0 (Pubkey: ..., Port: 51871, Peers: 2)]
 ```
 
 and `0` kube-proxy Pods. Step 6: `hello-from-w2` twice, `Address: 10.96.0.1` for `kubernetes.default`, and flows like
@@ -191,13 +191,13 @@ Found while comparing the by-hand manifest with the render (the first Part B):
 | Step | Time |
 |---|---|
 | `make machines-up` (network, pool, disks, 3 VMs) | 6 s |
-| `make cluster-up` (secrets, configs, bootstrap, kubeconfig) | 14 s |
-| Nodes registered, all `NotReady` | 48 s after `cluster-up` |
-| Gateway API CRDs + `helm install` | 2 s |
-| All nodes `Ready` | 58 s after `helm install` |
-| `cilium status` fully OK | 154 s after `helm install` |
-| Start to fully OK | 224 s |
-| `make down` | 7 s |
+| `make cluster-up` (secrets, configs, bootstrap, kubeconfig) | 13 s |
+| Nodes registered, all `NotReady` | 30 s after `cluster-up` |
+| Gateway API CRDs + `helm install` | 3 s |
+| All nodes `Ready` | 59 s after `helm install` |
+| `cilium status` fully OK | 171 s after `helm install` |
+| Start to fully OK | 223 s |
+| `make down` | 8 s |
 
 ### What to remember
 
@@ -226,7 +226,7 @@ kubectl get nodes --watch
 cilium status --namespace kube-system --wait
 ```
 
-Repeat Part A steps 5 and 6 (the checks and the Pod test). Then the connectivity test. It deploys its own Pods
+Repeat Part A steps 5 and 6 (the checks and the Pod test), then the [control-plane check](#the-control-plane-check) below. Then the connectivity test. It deploys its own Pods
 in three `cilium-test-*` namespaces and takes about 16 minutes. Talos enforces the `baseline` Pod Security
 level, which refuses the test Pods (they need `NET_RAW`), so the tool must label its namespaces `privileged`:
 
@@ -256,27 +256,26 @@ The [teardown check](../docs/operations/teardown.md) lists what should be gone.
 
 Nodes `NotReady` for the first seconds after they register, then all three `Ready` with no manual step. There is
 no `kube-proxy` Pod, and `cilium status` reports `Cilium`, `Operator`, `Envoy DaemonSet` and `Hubble Relay` `OK`.
-The agent's status shows the same features as Part A, and one more line, node encryption:
+The agent's status shows the same features as Part A:
 
 ```
 KubeProxyReplacement:   True   [ens3   10.231.0.11 fe80::5054:ff:fe0e:11 (Direct Routing)]
 BandwidthManager:       EDT with BPF [BBR] [ens3]
 Routing:                Network: Native   Host: BPF
 Device Mode:            netkit
-Masquerading:           BPF       [ens3]   10.244.0.0/16  [IPv4: Enabled, IPv6: Disabled]
+Masquerading:           BPF       [ens3]   10.231.128.0/17  [IPv4: Enabled, IPv6: Disabled]
 Clock Source for BPF:   jiffies   [250 Hz]
 BPF Maps:   dynamic sizing: on (ratio: 0.080000)
-Encryption:       Wireguard       [NodeEncryption: Enabled, cilium_wg0 (Pubkey: ..., Port: 51871, Peers: 2)]
+Encryption:       Wireguard       [NodeEncryption: Disabled, cilium_wg0 (Pubkey: ..., Port: 51871, Peers: 2)]
 ```
 
-On the control plane node it reads `NodeEncryption: OptedOut` (control plane nodes opt out by default, so
-the API server path stays plain). The Pod test prints `hello-from-w2` twice, `Address: 10.96.0.1`, and the
+The Pod test prints `hello-from-w2` twice, `Address: 10.96.0.1`, and the
 `to-network FORWARDED` flows. The GatewayClass exists: `kubectl get gatewayclass` shows `cilium`, `ACCEPTED True`.
 
 The final summary of the connectivity test:
 
 ```
-All 85 tests (727 actions) successful, 53 tests skipped, 0 scenarios skipped.
+All 84 tests (721 actions) successful, 54 tests skipped, 0 scenarios skipped.
 ```
 
 The comparison with the by-hand manifest prints only the two trailing blank lines `helm get manifest` adds
@@ -284,7 +283,7 @@ The comparison with the by-hand manifest prints only the two trailing blank line
 
 ### The connectivity test
 
-85 tests passed (727 actions), none failed, 53 were skipped. Each skipped test needs something this cluster
+84 tests passed (721 actions), none failed, 54 were skipped. Each skipped test needs something this cluster
 deliberately lacks or does not run, by the tool's own reason:
 
 | Skipped | Reason |
@@ -292,6 +291,7 @@ deliberately lacks or does not run, by the tool's own reason:
 | 10 `*-ingress-service` tests | Feature `ingress-controller` is disabled (routes use Gateway API; no Ingress objects) |
 | 3 `north-south-loadbalancing*` | Feature `node-without-cilium` is disabled (no node without Cilium to test from) |
 | 5 `clustermesh-*` and `cluster-entity-multi-cluster` | Skipped by condition (one cluster, no ClusterMesh) |
+| `echo-ingress-l7-via-hostport` | Skipped by condition (the tool gives no further reason; HostPort is not used here) |
 | 5 tests needing Cilium 1.21 | `requires Cilium version >=1.21.0 but running 1.20.5` |
 | 2 `pod-to-pod-encryption*` | `requires Cilium version <1.18.0` (old encryption tests that the tool only runs on old versions) |
 | 17 unsafe tests | `unsafe test which can modify state of cluster nodes` (BGP, egress gateway, host firewall, multicast, tests from outside the cluster) |
@@ -303,6 +303,54 @@ deliberately lacks or does not run, by the tool's own reason:
 | `pod-to-node-cidrpolicy` | Feature `cidr-match-nodes` is disabled |
 | `hubble-workload` | `test requires Hubble flow collection` (the tool was not asked to collect flows) |
 
+### The control-plane check
+
+The connectivity test only looks at worker nodes, so check the control plane by hand: a Pod on the host network
+of `orrery-cp1` (as the API server is) fetches a page from a Pod on `orrery-w1`, and Hubble must name the source.
+
+```
+cat <<'YAML' | kubectl apply -f -
+apiVersion: v1
+kind: Namespace
+metadata: {name: cp-test, labels: {pod-security.kubernetes.io/enforce: privileged}}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: web, namespace: cp-test}
+spec:
+  nodeName: orrery-w1
+  containers:
+  - name: web
+    image: docker.io/library/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+    command: [sh, -c, "mkdir /www; echo hello-from-w1 > /www/index.html; exec httpd -f -p 8080 -h /www"]
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: cp1-host, namespace: cp-test}
+spec:
+  nodeName: orrery-cp1
+  hostNetwork: true
+  tolerations: [{key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}]
+  containers:
+  - name: c
+    image: docker.io/library/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+    command: [sleep, "3600"]
+YAML
+kubectl -n cp-test wait --for=condition=Ready pod/web pod/cp1-host --timeout=120s
+kubectl -n cp-test exec cp1-host -- wget -qO- -T 5 "http://$(kubectl -n cp-test get pod web -o jsonpath='{.status.podIP}'):8080"
+kubectl -n kube-system exec "$(kubectl -n kube-system get pod -l k8s-app=cilium --field-selector spec.nodeName=orrery-w1 -o name)" -c cilium-agent -- hubble observe --to-pod cp-test/web --last 4
+kubectl delete namespace cp-test
+```
+
+*Expected:* `hello-from-w1`, and flows whose source is the control plane node, named by Cilium, not `world`:
+
+```
+10.231.0.11:40866 (kube-apiserver) -> cp-test/web:8080 (ID:5562) to-endpoint FORWARDED (TCP Flags: SYN)
+```
+
+A source of `10.231.0.1 (world)` means the Pod CIDR is outside the libvirt network; see
+[troubleshooting](../docs/operations/troubleshooting.md#a-nodes-own-traffic-to-a-pod-on-another-node-arrives-as-world).
+
 ### What happened
 
 - **The test hung at first.** `Waiting for deployment cilium-test-1/client to become ready` for ever: Talos's
@@ -313,14 +361,23 @@ deliberately lacks or does not run, by the tool's own reason:
   Pod on the other node (2 of 721 actions). It worked with no policy, and failed once a policy allowed only the
   `host` entity. The destination agent's `cilium-dbg monitor` showed the SYN arriving from `10.231.0.1`
   (identity `world`), while the sender had sent it from `10.231.0.22`. The source address had been rewritten
-  to the libvirt bridge: libvirt's NAT rule for `orrery-net` masquerades anything from `10.231.0.0/24` to a
+  to the libvirt bridge: libvirt's NAT rule for `orrery-net` masquerades packets from inside the network to a
   destination outside it, and the workstation has `net.bridge.bridge-nf-call-iptables = 1`, so the rule also
-  runs on frames that only cross the bridge. A node's own packet to a Pod address matches it; a Pod's packet
-  does not (its source is a Pod address, and WireGuard wraps it in a packet between node addresses anyway).
-  This is a workstation property, but it is also what a real network does to unencrypted node traffic.
-  `encryption.nodeEncryption: true` sends the node's packets through WireGuard too, so the address stays inside
-  `10.231.0.0/24`. Tried live first (a ConfigMap patch and an agent restart): the test passed. Then put in the
-  values, re-rendered, and the whole of Part A and Part B ran again from fresh VMs: 85 of 85.
+  runs on frames that only cross the bridge. A node's own packet to a Pod address (Talos's default Pod CIDR was
+  `10.244.0.0/16`, outside the network) matches it; a Pod's packet does not.
+- **First fix: node encryption.** `encryption.nodeEncryption: true` sent the workers' own traffic through
+  WireGuard, so the address stayed inside the network. Tried live (a ConfigMap patch and an agent restart): the
+  test passed. It was committed and the whole run repeated: 85 of 85.
+- **Why it fell short.** `cilium-dbg status` said `NodeEncryption: OptedOut` on `orrery-cp1`: Cilium excludes
+  control plane nodes by default. So what the control plane starts toward a Pod (the API server calling an
+  admission webhook, an aggregated API) was still bridged and masqueraded, and arrived as `world`. Later
+  steps install Longhorn, Prometheus Operator and Argo CD, which all have such webhooks. The test had passed
+  only because it checks worker nodes.
+- **Root-cause fix.** Make the Pod CIDR part of the network, so libvirt's rule never matches. The libvirt network
+  became `10.231.0.0/16` (gateway, DHCP range, node addresses and the LoadBalancer pool did not move), and the
+  Talos Pod CIDR `10.231.128.0/17` (file `pod-cidr`, the `KubeNetworkConfig` document). Cilium's
+  `ipv4NativeRoutingCIDR` is the same value, and node encryption was removed again. Part A and Part B ran again
+  from fresh VMs, and the check below was added.
 - **Tuning items.** All five stayed, see the table below.
 - **Part A against Part B.** `helm get manifest` of the by-hand install and the committed render are the same
   text except for two trailing blank lines. The render also holds the 10 Gateway API CRDs and the
@@ -343,13 +400,11 @@ The connectivity test passes with all of them on. This kernel (6.18) is newer th
 
 | Step | Time |
 |---|---|
-| `make up` (VMs and Talos, the command returns) | 20 s |
-| All nodes `Ready`, no manual step | 139 s after `make up` started |
-| `cilium status` fully OK | 257 s after `make up` started |
-| `cilium connectivity test` | 16 min 10 s |
-| `make down` | 7 s |
-
-(The first Part B run, before node encryption: 117 s to `Ready`, 209 s to fully OK.)
+| `make up` (VMs and Talos, the command returns) | 21 s |
+| All nodes `Ready`, no manual step | 148 s after `make up` started |
+| `cilium status` fully OK | 268 s after `make up` started |
+| `cilium connectivity test` | 16 min 1 s |
+| `make down` | 8 s |
 
 ### What to remember
 
@@ -358,5 +413,6 @@ The connectivity test passes with all of them on. This kernel (6.18) is newer th
 - The committed render is a guarded file: CI re-renders it and fails on any difference, and a test proves it holds
   no Secret and no PEM block (Hubble's certificates are made inside the cluster by a job).
 - Read a failing test as a question about the network, not about the tool. Here a rule on the workstation's
-  bridge changed a source address; encrypting node traffic took the packet out of its reach.
+  bridge changed a source address. Encrypting some nodes' traffic hid it; putting the Pod CIDR inside the
+  network removed the cause. A passing test is not proof for the part it does not cover (the control plane).
 - Keep a tuning item only when you can see it active. Five were checked here, and all five are on.

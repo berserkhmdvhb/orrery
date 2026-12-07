@@ -9,7 +9,7 @@ setup() {
 
 meminfo() { printf 'MemTotal: 65000000 kB\nMemAvailable: %d kB\n' $(($1 * 1048576)) > "$ORRERY_MEMINFO"; }
 
-@test "passes with 30 GiB available and no route in 10.231.0.0/24" {
+@test "passes with 30 GiB available and no route in 10.231.0.0/16" {
   STUB_ROUTES='default via 192.168.1.1 dev wlan0\n192.168.1.0/24 dev wlan0' run "$PRE"
   [ "$status" -eq 0 ]
 }
@@ -55,14 +55,14 @@ meminfo() { printf 'MemTotal: 65000000 kB\nMemAvailable: %d kB\n' $(($1 * 104857
   [ "$status" -eq 0 ]
 }
 
-@test "fails when 10.231.0.0/24 is routed via tun0, naming tun0" {
-  STUB_ROUTES='10.231.0.0/24 dev tun0 scope link' run "$PRE"
+@test "fails when 10.231.0.0/16 is routed via tun0, naming tun0" {
+  STUB_ROUTES='10.231.0.0/16 dev tun0 scope link' run "$PRE"
   [ "$status" -eq 1 ]
   [[ "$output" == *tun0* ]]
 }
 
-@test "passes when 10.231.0.0/24 is routed via orrery-br0" {
-  STUB_ROUTES='10.231.0.0/24 dev orrery-br0 proto kernel scope link src 10.231.0.1' run "$PRE"
+@test "passes when 10.231.0.0/16 is routed via orrery-br0" {
+  STUB_ROUTES='10.231.0.0/16 dev orrery-br0 proto kernel scope link src 10.231.0.1' run "$PRE"
   [ "$status" -eq 0 ]
 }
 
@@ -83,8 +83,8 @@ meminfo() { printf 'MemTotal: 65000000 kB\nMemAvailable: %d kB\n' $(($1 * 104857
   [[ "$output" == *tun0* ]]
 }
 
-@test "fails with a blackhole route for 10.231.0.0/24" {
-  STUB_ROUTES='blackhole 10.231.0.0/24' run "$PRE"
+@test "fails with a blackhole route for 10.231.0.0/16" {
+  STUB_ROUTES='blackhole 10.231.0.0/16' run "$PRE"
   [ "$status" -eq 1 ]
 }
 
