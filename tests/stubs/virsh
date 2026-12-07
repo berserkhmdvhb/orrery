@@ -6,7 +6,12 @@ printf 'virsh %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
 # STUB_SHUTDOWN_SLEEP=N makes `shutdown` block for N seconds first (a slow guest-agent call).
 st="$BATS_TEST_TMPDIR/state"
 for a in "$@"; do last=$a; done
+# STUB_LIST, STUB_NETS, STUB_POOLS, STUB_VOLS: text printed by list, net-list, pool-list, vol-list.
 case " $* " in
+  *" list "*) printf '%s' "${STUB_LIST:-}" ;;
+  *" net-list "*) printf '%s' "${STUB_NETS:-}" ;;
+  *" pool-list "*) printf '%s' "${STUB_POOLS:-}" ;;
+  *" vol-list "*) [ -n "${STUB_VOLS+x}" ] || { echo "error: failed to get pool 'orrery-pool'" >&2; exit 1; }; printf '%s' "$STUB_VOLS" ;;
   *" domstate "*) cat "$st/$last" 2>/dev/null || echo "shut off" ;;
   *" shutdown "*) [ -z "${STUB_SHUTDOWN_SLEEP:-}" ] || sleep "$STUB_SHUTDOWN_SLEEP"; [ -z "${STUB_SHUTDOWN_WORKS:-}" ] || echo "shut off" > "$st/$last" ;;
   *" destroy "*) echo "shut off" > "$st/$last" ;;

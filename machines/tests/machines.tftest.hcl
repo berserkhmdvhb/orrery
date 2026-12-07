@@ -133,3 +133,20 @@ run "pod_cidr_inside_network" {
     error_message = "the Pod CIDR must not contain a node IP"
   }
 }
+
+run "each_node_has_a_data_volume" {
+  command = plan
+
+  assert {
+    condition     = sort(keys(libvirt_volume.data)) == sort(keys(output.nodes)) && alltrue([for k, v in libvirt_volume.data : v.name == "${k}-data" && v.capacity == 40 && v.capacity_unit == "GiB" && v.backing_store == null])
+    error_message = "every node needs a plain 40 GiB volume named orrery-<node>-data"
+  }
+  assert {
+    condition     = alltrue([for k, d in libvirt_domain.node : length(d.devices.disks) == 2 && d.devices.disks[1].target.dev == "vdb" && d.devices.disks[1].target.bus == "virtio" && d.devices.disks[1].source.file.file == libvirt_volume.data[k].path])
+    error_message = "the data volume must be the second disk, vdb on virtio, as a file disk"
+  }
+  assert {
+    condition     = contains(output.object_names, "orrery-w1-data") && output.nodes["orrery-w1"].data_disk_gib == 40
+    error_message = "data volumes must be in object_names so the prefix test covers them"
+  }
+}

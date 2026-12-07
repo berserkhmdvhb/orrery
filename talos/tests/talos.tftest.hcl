@@ -119,3 +119,16 @@ run "pod_cidr_set_inside_network" {
     error_message = "the control plane must set the Pod CIDR from file pod-cidr, in the KubeNetworkConfig document, inside 10.231.0.0/16"
   }
 }
+
+run "longhorn_user_volume" {
+  command = plan
+
+  assert {
+    condition = alltrue([for p in [
+      join("\n", data.talos_machine_configuration.controlplane.config_patches),
+      join("\n", data.talos_machine_configuration.worker.config_patches),
+      ] : strcontains(p, "kind: UserVolumeConfig\nname: longhorn") && strcontains(p, "disk.dev_path == \"/dev/vdb\" && !system_disk")
+    ])
+    error_message = "both roles need a UserVolumeConfig named longhorn that selects /dev/vdb and never the system disk"
+  }
+}

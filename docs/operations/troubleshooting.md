@@ -406,3 +406,34 @@ uses the host network on `orrery-cp1` (the exact commands are in
 WireGuard, and the test passed. But Cilium excludes control plane nodes from node encryption by default
 (`NodeEncryption: OptedOut`), so the API server's traffic to Pods stayed unencrypted, native-routed, and
 masqueraded. It was removed.
+
+## The `longhorn` user volume is not `ready`
+
+**Symptom.** `talosctl get volumestatus u-longhorn` shows a phase other than `ready` (for example `waiting`,
+or no `u-longhorn` line at all) on a node.
+
+**Check.**
+
+```
+.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n 10.231.0.21 get disks
+.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n 10.231.0.21 get volumestatus u-longhorn -o yaml
+scripts/virt.sh dumpxml orrery-w1 | grep -A3 "dev='vdb'"
+```
+
+*Expected when healthy:* `get disks` lists `vda` (the install disk) and `vdb` (43 GB); the volume is `ready` at
+`/dev/vdb1`; `dumpxml` shows `<target dev='vdb' bus='virtio'/>`.
+
+**Likely causes.** The domain has no second disk (the machines root was not applied: run the machines plan, it should
+say `No changes`), or the selector `disk.dev_path == "/dev/vdb" && !system_disk` in `talos/patches/*.yaml`
+matches nothing because the disk is not `vdb`. Do not widen the selector to "any other disk": the installed disk
+must stay out of reach. A node built before the data disk existed needs a rebuild (`make down`, `make up`).
+
+## `kubectl apply` of a Pod fails: `serviceaccount "default" not found`
+
+**Symptom.** A Pod created right after its namespace is rejected with `error looking up service account
+<namespace>/default: serviceaccount "default" not found`.
+
+**Cause.** The controller manager creates the `default` ServiceAccount a moment after the namespace exists.
+
+**Fix.** Wait a few seconds (or `kubectl -n <namespace> get serviceaccount default`) and apply again.
+

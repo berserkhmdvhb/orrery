@@ -1,0 +1,32 @@
+setup() {
+  export PATH="$BATS_TEST_DIRNAME/stubs:$PATH"
+  export ORRERY_VIRSH="$BATS_TEST_DIRNAME/stubs/virsh"
+  STATUS="$BATS_TEST_DIRNAME/../scripts/status.sh"
+  : > "$BATS_TEST_TMPDIR/calls"
+}
+
+@test "a clean host reports no leftovers and exits 0 with --check" {
+  STUB_NETS=$' default   active   yes   yes\n' run "$STATUS" --check
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"no orrery- domains"* ]]
+  [[ "$output" == *"no orrery- leftovers"* ]]
+}
+
+@test "a leftover data volume is reported, and --check fails" {
+  STUB_VOLS=$' orrery-w1-data   /var/lib/libvirt/images/orrery/orrery-w1-data\n' run "$STATUS" --check
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"leftover volume:"*"orrery-w1-data"* ]]
+}
+
+@test "a leftover network and pool are reported; without --check the exit is 0" {
+  STUB_NETS=$' orrery-net   active   yes   yes\n' STUB_POOLS=$' orrery-pool   active   yes\n' run "$STATUS"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"leftover network:"*"orrery-net"* ]]
+  [[ "$output" == *"leftover pool:"*"orrery-pool"* ]]
+}
+
+@test "a running domain is listed" {
+  STUB_LIST=$' 1   orrery-cp1   running\n' run "$STATUS" --check
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"orrery-cp1"* ]]
+}

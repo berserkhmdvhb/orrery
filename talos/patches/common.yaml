@@ -5,3 +5,16 @@ installer:
 provisioning:
   diskSelector:
     match: disk.dev_path == "${install_disk}"
+---
+# Longhorn's disk: the second virtio disk (machines/main.tf makes it vdb). `!system_disk` keeps the install disk
+# out of reach even if the names ever change.
+apiVersion: v1alpha1
+kind: UserVolumeConfig
+name: longhorn
+volumeType: partition
+provisioning:
+  diskSelector:
+    match: disk.dev_path == "/dev/vdb" && !system_disk
+  minSize: 1GiB
+filesystem:
+  type: xfs

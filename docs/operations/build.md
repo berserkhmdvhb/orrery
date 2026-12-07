@@ -35,7 +35,7 @@ make machines-up
 It runs the pre-flight, then the image step, then `tofu apply`. OpenTofu shows the plan and asks you to type
 `yes`.
 
-*Expected:* `Plan: 10 to add, 0 to change, 0 to destroy.`, then after `yes`, `Apply complete! Resources: 10
+*Expected:* `Plan: 13 to add, 0 to change, 0 to destroy.`, then after `yes`, `Apply complete! Resources: 13
 added`.
 
 ## 3. The careful way, with a saved plan
@@ -49,7 +49,7 @@ mkdir -p ~/.local/state/orrery
 TF_VAR_image_path="$(scripts/image.sh)" scripts/tofu.sh machines plan -out="${HOME}/.local/state/orrery/machines.tfplan"
 ```
 
-*Expected:* `Plan: 10 to add, 0 to change, 0 to destroy.` and `Saved the plan to: ...machines.tfplan`.
+*Expected:* `Plan: 13 to add, 0 to change, 0 to destroy.` and `Saved the plan to: ...machines.tfplan`.
 
 List what the plan will create:
 
@@ -62,10 +62,10 @@ for rc in json.load(sys.stdin)["resource_changes"]:
 '
 ```
 
-*Expected:* ten lines starting with `create`: `terraform_data.node_checks`, `libvirt_network.net`
+*Expected:* thirteen lines starting with `create`: `terraform_data.node_checks`, `libvirt_network.net`
 (`orrery-net`), `libvirt_pool.pool` (`orrery-pool`), `libvirt_volume.base`
 (`orrery-talos-<id>-v1.14.7`), three `libvirt_volume.node[...]` (`orrery-cp1-disk`, `orrery-w1-disk`,
-`orrery-w2-disk`) and three `libvirt_domain.node[...]` (`orrery-cp1`, `orrery-w1`, `orrery-w2`).
+`orrery-w2-disk`), three `libvirt_volume.data[...]` (`orrery-cp1-data`, `orrery-w1-data`, `orrery-w2-data`) and three `libvirt_domain.node[...]` (`orrery-cp1`, `orrery-w1`, `orrery-w2`).
 
 Check that every name starts with `orrery-` (this prints nothing when all is well):
 
@@ -87,7 +87,7 @@ cd ~/Documents/projects/k8s/repo/orrery
 TF_VAR_image_path="$(scripts/image.sh)" scripts/tofu.sh machines apply "${HOME}/.local/state/orrery/machines.tfplan"
 ```
 
-*Expected:* `Apply complete! Resources: 10 added, 0 changed, 0 destroyed.` A different image path fails with
+*Expected:* `Apply complete! Resources: 13 added, 0 changed, 0 destroyed.` A different image path fails with
 `Mismatch between input and plan variable value` (see [troubleshooting](troubleshooting.md)). A saved plan is
 applied without asking for `yes`.
 
@@ -275,3 +275,18 @@ TF_VAR_cilium_inline=false make up
 
 *Expected:* three nodes that stay `NotReady`, see [troubleshooting](troubleshooting.md#nodes-stay-notready-no-cni).
 
+## 7. The data disk: one per node, for Longhorn
+
+Each node has a second disk, `vdb`: a plain thin qcow2 volume `orrery-<node>-data` of 40 GiB (`data_disk_gib` in
+`nodes.json`), not an overlay on the base image. `machines/main.tf` attaches it as the second virtio file disk.
+Both role patches in `talos/patches/` carry a `UserVolumeConfig` named `longhorn` (xfs). Its selector is
+`disk.dev_path == "/dev/vdb" && !system_disk`: only the second disk, and never the one Talos is installed on.
+Talos partitions and formats it on the first boot and mounts it at `/var/mnt/longhorn`. The control plane's disk
+stays unused while it is tainted. Longhorn uses the workers' disks in a later task.
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n 10.231.0.21 get volumestatus u-longhorn
+```
+
+*Expected:* `PHASE` `ready`, `MOUNTED` (see [operate](operate.md#the-data-volume)).
