@@ -82,3 +82,15 @@ sum_of() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
   [ "$status" -ne 0 ]
   [ -z "$(ls -A "$ORRERY_CACHE_DIR" 2>/dev/null)" ]
 }
+
+@test "a failed download leaves schematic.id and image.sha256 unchanged" {
+  run "$IMAGE"
+  [ "$status" -eq 0 ]
+  cp "$ORRERY_IMAGE_DIR/schematic.id" "$BATS_TEST_TMPDIR/id.before"
+  cp "$ORRERY_IMAGE_DIR/image.sha256" "$BATS_TEST_TMPDIR/sha.before"
+  STUB_SCHEMATIC_ID=$ID2 STUB_CURL_FAIL_GET=1 run "$IMAGE"
+  [ "$status" -ne 0 ]
+  cmp "$ORRERY_IMAGE_DIR/schematic.id" "$BATS_TEST_TMPDIR/id.before"
+  cmp "$ORRERY_IMAGE_DIR/image.sha256" "$BATS_TEST_TMPDIR/sha.before"
+  [ ! -e "$ORRERY_CACHE_DIR/talos-$ID2-v1.14.7-metal-amd64.qcow2.part" ]
+}

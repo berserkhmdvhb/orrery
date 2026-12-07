@@ -19,10 +19,11 @@ id=$(printf '%s' "$reply" | python3 -I -c 'import json,sys; print(json.load(sys.
 
 old_id=""
 [ ! -f "$dir/schematic.id" ] || old_id=$(tr -d '[:space:]' < "$dir/schematic.id")
-if [ "$old_id" != "$id" ]; then
+record_id() {
+  [ "$old_id" != "$id" ] || return 0
   [ -z "$old_id" ] || say "schematic ID changed from $old_id to $id"
   printf '%s\n' "$id" > "$dir/schematic.id"
-fi
+}
 
 name="talos-$id-$version-metal-amd64.qcow2"
 image="$cache/$name"
@@ -37,6 +38,7 @@ sum_of() { sha256sum "$1" | cut -d' ' -f1; }
 
 if [ -n "$pin" ] && [ -f "$image" ] && [ "$(sum_of "$image")" = "$pin" ]; then
   say "reusing cached $name"
+  record_id
   printf '%s\n' "$image"
   exit 0
 fi
@@ -61,5 +63,6 @@ else
   fi
   printf '%s  %s\n' "$got" "$name" > "$pin_file"
 fi
+record_id
 mv "$part" "$image"
 printf '%s\n' "$image"
