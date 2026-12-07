@@ -8,9 +8,9 @@ output "network" {
 
 output "object_names" {
   value = concat(
-    [local.network.name, local.pool_name, local.base_name],
-    [for name in local.node_names : "${name}-disk"],
-    local.node_names,
+    [libvirt_network.net.name, libvirt_pool.pool.name, libvirt_volume.base.name],
+    [for v in libvirt_volume.node : v.name],
+    [for d in libvirt_domain.node : d.name],
   )
 }
 

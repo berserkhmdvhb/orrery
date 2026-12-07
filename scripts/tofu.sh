@@ -12,7 +12,7 @@ die() { printf 'tofu.sh: %s\n' "$*" >&2; exit 1; }
 [ $# -ge 2 ] || die "usage: tofu.sh ROOT TOFU-ARGS..."
 root=$1
 shift
-[ -d "$here/../$root" ] || die "no such root: $root"
+case $root in machines | talos) ;; *) die "root must be machines or talos, got: $root" ;; esac
 
 pass_file=$HOME/.config/orrery/state-passphrase
 [ -f "$pass_file" ] || die "$pass_file is missing; create it as the README says"

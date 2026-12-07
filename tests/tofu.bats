@@ -40,3 +40,11 @@ fixture() { printf 'fixture-pass\n' > "$HOME/.config/orrery/state-passphrase"; c
   [[ "$output" != *fixture-pass* ]]
   ! grep -q 'tofu.*fixture-pass' "$BATS_TEST_TMPDIR/calls"
 }
+
+@test "refuses a root other than machines or talos" {
+  fixture
+  run "$TOFU" ../etc plan
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"machines or talos"* ]]
+  [ ! -s "$BATS_TEST_TMPDIR/calls" ]
+}

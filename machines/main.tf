@@ -116,9 +116,10 @@ resource "libvirt_domain" "node" {
   cpu = { mode = "host-passthrough" }
 
   devices = {
+    # A file disk, not a volume disk: AppArmor does not cover a volume disk's backing chain.
     disks = [{
       driver = { name = "qemu", type = "qcow2" }
-      source = { volume = { pool = libvirt_pool.pool.name, volume = libvirt_volume.node[each.key].name } }
+      source = { file = { file = libvirt_volume.node[each.key].path } }
       target = { dev = "vda", bus = "virtio" }
     }]
     interfaces = [{

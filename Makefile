@@ -77,4 +77,4 @@ start:
 	@scripts/preflight.sh && for n in $(NODES); do scripts/virt.sh start "$$n"; done
 
 status:
-	@scripts/virt.sh list --all | grep orrery-
+	@scripts/virt.sh list --all | grep orrery- || echo 'no orrery- domains'

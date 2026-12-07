@@ -76,3 +76,16 @@ run "rejects_unprefixed_name" {
   }
   expect_failures = [terraform_data.node_checks]
 }
+
+run "file_disks" {
+  command = plan
+
+  assert {
+    condition     = alltrue([for k, d in libvirt_domain.node : d.devices.disks[0].source.volume == null && d.devices.disks[0].source.file != null])
+    error_message = "VM disks must be file disks (AppArmor does not cover a volume disk's backing chain)"
+  }
+  assert {
+    condition     = alltrue([for k, d in libvirt_domain.node : d.devices.disks[0].source.file.file == libvirt_volume.node[k].path])
+    error_message = "each disk source must be its node volume's path"
+  }
+}
