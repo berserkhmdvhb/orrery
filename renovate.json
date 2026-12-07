@@ -2,6 +2,12 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
   "minimumReleaseAge": "7 days",
+  "helmv3": {
+    "managerFilePatterns": ["/^addons/[^/]+/Chart\\.yaml$/"]
+  },
+  "argocd": {
+    "managerFilePatterns": ["/^gitops/apps/[^/]+\\.yaml$/"]
+  },
   "customManagers": [
     {
       "description": "tools/pins.tsv rows on GitHub releases (name, version, platform, url, sha256). Renovate bumps the version; the sha256 must be updated by hand in the same PR.",

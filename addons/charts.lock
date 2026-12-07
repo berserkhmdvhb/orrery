@@ -1,0 +1,2 @@
+# Chart archives pinned by sha256. Line: <repo-url> <chart> <version> <sha256>, sorted.
+# scripts/addons.sh lock appends missing lines; scripts/addons.sh verify checks them (make addons-verify).
