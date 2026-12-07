@@ -28,7 +28,7 @@ FIELD_MANAGER=argocd-controller
 ARGO_APP="$ROOT/gitops/apps/templates/argocd.yaml"
 VALUES="$ROOT/gitops/values/argocd.yaml"
 # Namespaces that `down` removes at the end; later add-ons append theirs.
-NAMESPACES=(argocd)
+NAMESPACES=(argocd longhorn-system)
 
 WORK=""
 trap '[[ -z "$WORK" ]] || rm -r "$WORK"' EXIT
@@ -158,6 +158,12 @@ cmd_up() {
 cmd_down() {
   need_kubeconfig
   fetch_chart
+  # Longhorn's uninstall Job fails unless this setting is true; skipped when Longhorn was never installed.
+  if k -n longhorn-system get settings.longhorn.io deleting-confirmation-flag >/dev/null 2>&1; then
+    k -n longhorn-system patch settings.longhorn.io deleting-confirmation-flag --type=merge -p '{"value":"true"}'
+  else
+    echo "gitops: longhorn is not installed (no deleting-confirmation-flag setting); skipping the flag"
+  fi
   k -n "$NS" delete application root --ignore-not-found --cascade=foreground --timeout="${TIMEOUT}s"
   # The children go with the root; argocd has no finalizer, so its resources stay.
   local deadline=$((SECONDS + TIMEOUT)) left

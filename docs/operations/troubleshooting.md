@@ -428,6 +428,54 @@ say `No changes`), or the selector `disk.dev_path == "/dev/vdb" && !system_disk`
 matches nothing because the disk is not `vdb`. Do not widen the selector to "any other disk": the installed disk
 must stay out of reach. A node built before the data disk existed needs a rebuild (`make down`, `make up`).
 
+## A Longhorn volume is degraded
+
+**Symptom.** `kubectl ... get volumes.longhorn.io` shows ROBUSTNESS `degraded` (fewer healthy replicas than the 2 wanted),
+or `faulted`, for longer than a few minutes after a node start.
+
+**Check.**
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system get volumes.longhorn.io,replicas.longhorn.io,nodes.longhorn.io
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system describe volumes.longhorn.io <volume>
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system get pods -o wide
+```
+
+**Likely causes.** A node is off or NotReady (`kubectl get nodes`; `make start`), so one replica is on a node that is
+away; Longhorn rebuilds it when the node returns. With 2 replicas and only 2 schedulable workers, a lost worker leaves
+nowhere to rebuild: the volume stays `degraded` until that worker is back, by design. A disk is full or not schedulable
+(next entry). The instance-manager Pod on a node is not Running.
+
+**Fix.** Bring the missing node back (`make start`, or rebuild it with the machines plan), then wait: the replica
+rebuilds by itself. Do not delete replicas by hand while the other one is the only good copy.
+
+## A Longhorn disk is not schedulable
+
+**Symptom.** `nodes.longhorn.io` shows a node with scheduling `false`, or a new volume stays `detached` with a
+scheduling error in `describe`.
+
+**Check.**
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system get nodes.longhorn.io <node> -o jsonpath='{range .status.diskStatus.*.conditions[*]}{.type}={.status} {.reason}{"\n"}{end}'
+.tools/bin/talosctl --talosconfig ~/.local/state/orrery/talosconfig -n <node-ip> mounts | grep /var/mnt/longhorn
+.tools/bin/talosctl --talosconfig ~/.local/state/orrery/talosconfig -n <node-ip> get volumestatus u-longhorn
+```
+
+*Expected when healthy:* `Ready=True` and `Schedulable=True`; a `/var/mnt/longhorn` line in `mounts`; the user volume
+`ready`.
+
+**Likely causes.** The user volume is not `ready` or not mounted (see
+[the `longhorn` user volume is not `ready`](#the-longhorn-user-volume-is-not-ready)); the disk is over its
+storage-minimal-available percentage; the data path in `gitops/values/longhorn.yaml` differs from the mount.
+`Ready=False` with a reason about mount propagation means the kubelet extraMount for `/var/mnt/longhorn` is missing from
+the machine config.
+
+**Fix.** Repair the volume first, then wait a minute: Longhorn re-checks the disk by itself. For a full disk, delete
+unused volumes and PVCs.
+
 ## `kubectl apply` of a Pod fails: `serviceaccount "default" not found`
 
 **Symptom.** A Pod created right after its namespace is rejected with `error looking up service account

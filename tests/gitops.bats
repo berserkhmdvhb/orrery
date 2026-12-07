@@ -231,3 +231,33 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
     [ "$(yq ".$c.resources.requests.memory" "$ROOT/gitops/values/argocd.yaml")" != null ]
   done
 }
+
+@test "longhorn application pins replicas and data path" {
+  v="$ROOT/gitops/values/longhorn.yaml"
+  a="$ROOT/gitops/apps/templates/longhorn.yaml"
+  [ "$(yq '.defaultSettings.defaultDataPath' "$v")" = /var/mnt/longhorn ]
+  [ "$(yq '.defaultSettings.defaultReplicaCount' "$v")" = 2 ]
+  [ "$(yq '.persistence.defaultClass' "$v")" = true ]
+  [ "$(yq '.persistence.defaultClassReplicaCount' "$v")" = 2 ]
+  [ "$(yq '.preUpgradeChecker.jobEnabled' "$v")" = false ]
+  [ "$(yq '.spec.syncPolicy.managedNamespaceMetadata.labels["pod-security.kubernetes.io/enforce"]' "$a")" = privileged ]
+  [ "$(yq '.spec.syncPolicy.syncOptions | contains(["ServerSideApply=true"])' "$a")" = true ]
+  [ "$(yq '.spec.sources[] | select(.chart) | .chart + " " + .targetRevision' "$a")" = "longhorn 1.13.0" ]
+}
+
+@test "down sets the longhorn deleting confirmation flag before deleting root" {
+  run "$GITOPS" down
+  [ "$status" -eq 0 ]
+  flag=$(calls | grep -n 'patch settings.longhorn.io deleting-confirmation-flag --type=merge -p {"value":"true"}' | head -1 | cut -d: -f1)
+  root=$(calls | grep -n 'delete application root' | head -1 | cut -d: -f1)
+  [ -n "$flag" ] && [ "$flag" -lt "$root" ]
+  calls | grep -- '-n longhorn-system patch'
+}
+
+@test "down skips the longhorn flag when longhorn is not installed" {
+  STUB_NO_LONGHORN=1 run "$GITOPS" down
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"longhorn is not installed"* ]]
+  [[ "$(calls)" != *"patch settings.longhorn.io"* ]]
+  calls | grep 'delete application root'
+}

@@ -15,11 +15,14 @@ spec:
   sourceRepos:
     - '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
     - https://argoproj.github.io/argo-helm
+    - https://charts.longhorn.io
   destinations:
     - server: https://kubernetes.default.svc
       namespace: argocd
     - server: https://kubernetes.default.svc
       namespace: kube-system
+    - server: https://kubernetes.default.svc
+      namespace: longhorn-system
   clusterResourceWhitelist:
     - group: '*'
       kind: '*'

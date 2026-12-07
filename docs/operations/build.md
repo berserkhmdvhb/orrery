@@ -282,7 +282,9 @@ Each node has a second disk, `vdb`: a plain thin qcow2 volume `orrery-<node>-dat
 Both role patches in `talos/patches/` carry a `UserVolumeConfig` named `longhorn` (xfs). Its selector is
 `disk.dev_path == "/dev/vdb" && !system_disk`: only the second disk, and never the one Talos is installed on.
 Talos partitions and formats it on the first boot and mounts it at `/var/mnt/longhorn`. The control plane's disk
-stays unused while it is tainted. Longhorn uses the workers' disks in a later task.
+stays unused while it is tainted. Longhorn uses the workers' disks (section 8). The machine config also bind-mounts
+`/var/mnt/longhorn` into the kubelet with `rshared` propagation (`machine.kubelet.extraMounts` in
+`talos/patches/common.yaml`), so the CSI mounts reach the Pods.
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
@@ -309,8 +311,8 @@ AppProjects `platform` and `default` (`gitops/apps/templates/projects.yaml`: `pl
 repository and the Argo CD chart repository, into the listed namespaces; `default` allows nothing); applies the root Application; waits up to `GITOPS_TIMEOUT` seconds (default 600) until every
 Application is Synced and Healthy, and names any that is not.
 
-*Expected:* `gitops: every Application is Synced and Healthy`; `make gitops-status` lists `root`, `argocd` and
-`cilium-config`. There is no Helm release: `helm list -A` shows nothing for Argo CD, because Argo CD owns its
+*Expected:* `gitops: every Application is Synced and Healthy`; `make gitops-status` lists `root`, `argocd`,
+`cilium-config` and `longhorn`. There is no Helm release: `helm list -A` shows nothing for Argo CD, because Argo CD owns its
 own objects after the first sync, and a `helm upgrade` would fight it.
 
 The repository URL contains the owner's login, so no tracked file has it: `gitops-up` reads `git remote get-url
@@ -323,3 +325,19 @@ GITOPS_REVISION=feat/my-branch make gitops-up
 
 The address pool for LoadBalancer Services (`10.231.0.200` to `10.231.0.239`) and the layer 2 announcement
 policy come from `gitops/cilium-config/`, applied by the `cilium-config` Application.
+
+### Longhorn arrives through `make gitops-up`
+
+There is no separate step: the `longhorn` Application (`gitops/apps/templates/longhorn.yaml`, chart `longhorn` 1.13.0
+from `https://charts.longhorn.io`, values in `gitops/values/longhorn.yaml`) is one of the root's children, so
+`make gitops-up` installs it and waits until it is Synced and Healthy. The chart archive is checked against
+`addons/charts.lock` (`make addons-verify`). The namespace `longhorn-system` is created with the label
+`pod-security.kubernetes.io/enforce: privileged`. Volumes keep 2 replicas and the StorageClass `longhorn` is the default.
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system get nodes.longhorn.io
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get storageclass
+```
+
+*Expected:* the two workers listed as `Ready` and `true` under ALLOWSCHEDULING; `longhorn (default)` in the classes.

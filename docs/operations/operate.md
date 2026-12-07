@@ -148,6 +148,26 @@ kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n argocd get secr
 Argo CD changes itself: edit `gitops/values/argocd.yaml`, push, and the `argocd` Application applies it. If
 `make gitops-up` is run again it applies the same render and is safe to repeat.
 
+## Longhorn: the UI and volume health
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system port-forward --address 127.0.0.1 svc/longhorn-frontend 8081:80
+```
+
+Open http://127.0.0.1:8081. The UI is reached only this way: no Ingress, no LoadBalancer. In another terminal, the
+same facts without a browser:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system get volumes.longhorn.io,replicas.longhorn.io,nodes.longhorn.io
+```
+
+*Expected:* every volume `healthy` (`attached` while a Pod uses it, `detached` otherwise), two replicas per volume on
+different nodes, and the worker nodes `Ready` with scheduling `true`. After `make stop` and `make start`, volumes pass
+through `unknown` or `degraded` for a short while and return to `healthy`. If one stays, see
+[troubleshooting](troubleshooting.md#a-longhorn-volume-is-degraded).
+
 ## Compare two clusters' configs
 
 Save each node's effective machine config from each cluster to files (mode 700 directory, never printed), then

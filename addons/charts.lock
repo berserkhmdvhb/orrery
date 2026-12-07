@@ -1,5 +1,6 @@
 # Chart archives pinned by sha256. Line: <repo-url> <chart> <version> <sha256>, sorted.
 # scripts/addons.sh lock appends missing lines; scripts/addons.sh verify checks them (make addons-verify).
 https://argoproj.github.io/argo-helm argo-cd 10.20.2 67c1729c61908040c1b17807e21c239e587b5b274b610eb46c89ec0475f512ce
+https://charts.longhorn.io longhorn 1.13.0 e57f010d2a8bcf0da5b8b03ffecf49c5bc35ddc2663588ce8f22b7567b6133ed
 https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.6.3/standard-install.yaml gateway-api v1.6.3 356c2b8e286a964dc20995435659ad1095386329974793af10bbfe3eff977fe5
 https://helm.cilium.io/ cilium 1.20.5 0c7592eb75179ecf46dd3ec22145916f0164c4401214ea15afb5b230b1d11a21
