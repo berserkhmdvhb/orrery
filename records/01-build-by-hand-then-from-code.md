@@ -121,7 +121,22 @@ chmod 600 "${S}/kubeconfig"
 kubectl --kubeconfig "${S}/kubeconfig" get nodes -o wide
 ```
 
-**Clean up.** Remove the machines, then the secrets of this thrown-away cluster:
+**11. Save the configs for the comparison (optional).** Part B compares the configs the nodes really run.
+Save each node's effective machine config now, to files only (mode 700 directory, never printed):
+
+```
+(
+  umask 077
+  mkdir -p -m 700 "${HOME}/.local/state/orrery/compare/a"
+  for n in cp1:11 w1:21 w2:22; do
+    talosctl --talosconfig "${S}/talosconfig" -n "10.231.0.${n#*:}" -e 10.231.0.11 \
+      get machineconfig -o yaml > "${HOME}/.local/state/orrery/compare/a/orrery-${n%:*}.yaml"
+  done
+)
+```
+
+**Clean up.** Remove the machines, then the secrets of this thrown-away cluster (the `compare` directory stays
+until Part B is done):
 
 ```
 make machines-down
@@ -233,8 +248,9 @@ of this record.
 
 ### Commands
 
-The way you will use: `make up` (it asks for `yes` twice: once for the machines, once for the cluster), then
-`make cluster-up` writes the files if you used the saved-plan form. Then the checks:
+`make up` does everything: it asks for `yes` twice (once for the machines, once for the cluster) and writes
+the two client files. If you used the saved-plan form instead, run `make cluster-up` afterwards to write the
+two files. Then the checks:
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
@@ -246,8 +262,24 @@ make up
 `make up` is `make machines-up` (pre-flight, image, apply of `machines/`), then `make cluster-up` (apply of
 `talos/`, then `talosconfig` and `kubeconfig` written to files, mode 600). The saved-plan form of both is in
 [build.md](../docs/operations/build.md) sections 3 and 5; the timed run below used it, because a plan that is
-reviewed before it is applied is the careful way. Clean up with `make down` (or the saved-plan form in
-[teardown.md](../docs/operations/teardown.md)).
+reviewed before it is applied is the careful way.
+
+Save the same configs from this cluster, then compare them with Part A's:
+
+```
+(
+  umask 077
+  mkdir -p -m 700 "${HOME}/.local/state/orrery/compare/b"
+  for n in cp1:11 w1:21 w2:22; do
+    .tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n "10.231.0.${n#*:}" -e 10.231.0.11 \
+      get machineconfig -o yaml > "${HOME}/.local/state/orrery/compare/b/orrery-${n%:*}.yaml"
+  done
+)
+python3 -I scripts/compare-configs.py "${HOME}/.local/state/orrery/compare/a" "${HOME}/.local/state/orrery/compare/b"
+```
+
+Clean up with `make down` (or the saved-plan form in [teardown.md](../docs/operations/teardown.md)), then
+`rm -rf "${HOME}/.local/state/orrery/compare"`: the saved configs hold the clusters' secrets.
 
 Each resource in `talos/main.tf` is one step of Part A:
 
@@ -267,7 +299,9 @@ Each resource in `talos/main.tf` is one step of Part A:
 
 `Plan: 10 to add` and `Apply complete! Resources: 10 added` for the machines, then `Plan: 6 to add` (plus
 three `read` data sources) and `Apply complete! Resources: 6 added` for the cluster. Health ends as in Part A
-step 8, and `get nodes` shows three `Ready` nodes (`orrery-cp1` as `control-plane`).
+step 8, and `get nodes` shows three `Ready` nodes (`orrery-cp1` as `control-plane`). The comparison prints one line per difference and ends with
+`summary: 0 structural differences, N redacted value differs (3 nodes)` (exit 0): `N` is the number of secret
+values that differ, about 20 (each build made its own secrets).
 
 ### What happened
 
@@ -293,12 +327,23 @@ timings do not include. Your times:
 
 ### The configs the nodes really run
 
-I read the effective machine config of each node from the running cluster of each build
-(`talosctl get machineconfig -o yaml`, written to a mode-700 directory, never printed) and redacted it with
-a script that replaces every value under a key matching `key|crt|cert|token|secret|ca|id|aescbc|secretbox|bootstrap`
-and every base64-looking string longer than 40 characters. I diffed A against B, node by node, and read the
-diff. The expected differences (hostname form, ordering, install document) did not appear: **there is no
-structural difference at all** (0 structural differences; 4 timestamp paths and 10 or 6 secret-valued paths per node).
+`scripts/compare-configs.py` is the tool that made this comparison. It reads each node's effective machine
+config (`talosctl get machineconfig -o yaml`), expands the `spec` string into its documents, and prints one
+line per difference: `<node> <path> <kind>`, the kind being `value differs`, `redacted value differs`,
+`only in A` or `only in B`. It never prints a value of a redacted field: it hashes the two values in memory
+and reports only whether they differ. A value is redacted when its key, in lower case, is one of `key`, `crt`,
+`cert`, `token`, `secret`, `ca`, `id`, `privatekey`, `issuingca`, `clusterid`, `clustersecret`, `aescbc`,
+`secretbox`, `secretboxencryptionsecret`, `bootstraptoken`, `encryptionkey` or `acceptedcas`, or ends in
+`secret`, `token`, `key` or `ca`, or when it is a string over 40 characters that looks like base64. Names are
+matched whole, so `localAPIServerPort` and `provider` are never masked. `/metadata/created` and
+`/metadata/updated` are ignored unless you pass `--with-timestamps`. Exit 0 means no structural difference
+(redacted differences alone do not count, because two clusters always have different secrets), 1 means a
+structural difference, 2 a usage or input error.
+
+In the reference run (2026-12-07), the diff was read by eye, node by node, before anything went into this
+record. The expected differences (hostname form, ordering, install document) did not appear: **there is no
+structural difference at all.** The reference run used a first version of the redaction (key-name substrings
+instead of whole names, same idea); the tool above is the tested version.
 
 - `HostnameConfig` is patched into both builds (Part A step 4, the `config_patches` of
   `talos_machine_configuration_apply.node`), so the hostname form is the same.
@@ -310,7 +355,7 @@ The only differences:
 
 | Where | Kind | Cause |
 |---|---|---|
-| `/metadata/created` and `/metadata/updated`, in both resources of every node (2 paths in each of the 2 resources of a node, so 4 per node) | timestamps | the two clusters were created at different times |
+| `/metadata/created` and `/metadata/updated`, in both resources of every node (2 paths in each of the 2 resources of a node, so 4 per node) | timestamps (ignored by default) | the two clusters were created at different times |
 | Redacted fields, 10 paths on `orrery-cp1`, 6 on each worker: `spec[0]/machine/token`, `spec[0]/machine/ca`, `spec[0]/cluster/token`, `spec[0]/cluster/etcd/ca` (control plane only), the `DiscoveryIdentityConfig` identity and secret, the API server and aggregator CA documents, the etcd encryption `providers` entry and the service-account issuer key (control plane only) | the values differ | each build ran its own `gen secrets`, so each cluster has its own certificates, tokens and keys. The redacted fields that stayed equal (`/metadata/id` and `spec[0]/machine/certSANs`) are names, not secrets. The record lists paths only. |
 
 Everything else, from the Kubernetes version to the discovery, install and hostname documents and the
