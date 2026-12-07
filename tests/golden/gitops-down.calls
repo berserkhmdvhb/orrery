@@ -8,8 +8,8 @@ kubectl --kubeconfig <TMP>/kubeconfig -n argocd get applications -o jsonpath={ra
 kubectl --kubeconfig <TMP>/kubeconfig get pv -o jsonpath={range .items[?(@.spec.csi.driver=="driver.longhorn.io")]}{.metadata.name} claim={.spec.claimRef.namespace}/{.spec.claimRef.name} phase={.status.phase} finalizers={.metadata.finalizers}{"\n"}{end}
 kubectl --kubeconfig <TMP>/kubeconfig -n argocd delete application argocd --ignore-not-found
 kubectl --kubeconfig <TMP>/kubeconfig -n argocd delete appproject platform default --ignore-not-found
-kubectl --kubeconfig <TMP>/kubeconfig delete --ignore-not-found -f -
 helm template argocd <TMP>/tmp/tmp.X/argo-cd-10.20.2.tgz --namespace argocd --kube-version v1.36.7 -f <TMP>/repo/gitops/values/argocd.yaml
+kubectl --kubeconfig <TMP>/kubeconfig delete --ignore-not-found -f -
 kubectl --kubeconfig <TMP>/kubeconfig delete namespace argocd --ignore-not-found --timeout=1s
 kubectl --kubeconfig <TMP>/kubeconfig delete namespace longhorn-system --ignore-not-found --timeout=1s
 kubectl --kubeconfig <TMP>/kubeconfig delete namespace monitoring --ignore-not-found --timeout=1s
