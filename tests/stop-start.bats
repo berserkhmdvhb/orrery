@@ -38,7 +38,8 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
   run "$STOP"
   [ "$status" -eq 0 ]
   [[ "$output" == *"did not shut down in 1s; forcing power off"* ]]
-  [[ "$output" != *"ignores ACPI"* ]]
+  [[ "$output" != *"maintenance"* ]]
+  [[ "$output" == *"did not respond to a graceful shutdown"* ]]
   [ "$(calls | grep -c destroy)" -eq 3 ]
 }
 
