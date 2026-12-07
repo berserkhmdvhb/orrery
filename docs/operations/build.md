@@ -300,10 +300,13 @@ cd ~/Documents/projects/k8s/repo/orrery
 make gitops-up
 ```
 
-What it does, in order: refuses without the key file or if its mode is not 600; installs Argo CD with
+What it does, in order: refuses without the key file or if its mode is not 600; pulls the chart archive and checks it against `addons/charts.lock` (a mismatch stops everything before any
+apply); installs Argo CD with
 `helm template | kubectl apply --server-side` (the chart version is read from `gitops/apps/templates/argocd.yaml`,
 the values from `gitops/values/argocd.yaml`); creates the repository Secret `repo-orrery` from the key file
-through stdin; applies the root Application; waits up to `GITOPS_TIMEOUT` seconds (default 600) until every
+through stdin (applied server-side, so the key is not copied into a last-applied annotation); applies the
+AppProjects `platform` and `default` (`gitops/apps/templates/projects.yaml`: `platform` may deploy only from this
+repository and the Argo CD chart repository, into the listed namespaces; `default` allows nothing); applies the root Application; waits up to `GITOPS_TIMEOUT` seconds (default 600) until every
 Application is Synced and Healthy, and names any that is not.
 
 *Expected:* `gitops: every Application is Synced and Healthy`; `make gitops-status` lists `root`, `argocd` and

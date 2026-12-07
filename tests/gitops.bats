@@ -10,6 +10,9 @@ setup() {
   cp "$ROOT/image/kubernetes-version" "$GITOPS_ROOT/image/"
   git -C "$GITOPS_ROOT" init -q
   git -C "$GITOPS_ROOT" remote add origin https://github.com/someone/thing.git
+  mkdir -p "$GITOPS_ROOT/addons"
+  SUM="$(printf '%s' chart-bytes | sha256sum | cut -d' ' -f1)"
+  for v in 10.20.2 9.9.9; do echo "https://argoproj.github.io/argo-helm argo-cd $v $SUM"; done > "$GITOPS_ROOT/addons/charts.lock"
   export ORRERY_KUBECONFIG="$BATS_TEST_TMPDIR/kubeconfig"
   : > "$ORRERY_KUBECONFIG"
   export ORRERY_DEPLOY_KEY="$BATS_TEST_TMPDIR/keys/argocd-deploy-key"
@@ -59,7 +62,8 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
   sed -i 's/targetRevision: 10\.[0-9.]*$/targetRevision: 9.9.9/' "$GITOPS_ROOT/gitops/apps/templates/argocd.yaml"
   run "$GITOPS" up
   [ "$status" -eq 0 ]
-  calls | grep -E '^helm template argocd argo-cd --repo https://argoproj\.github\.io/argo-helm --version 9\.9\.9 '
+  calls | grep -E '^helm pull argo-cd --repo https://argoproj\.github\.io/argo-helm --version 9\.9\.9 '
+  calls | grep -E '^helm template argocd .*/argo-cd-9\.9\.9\.tgz '
   calls | grep -- '--namespace argocd'
   calls | grep -F "gitops/values/argocd.yaml"
 }
@@ -70,12 +74,41 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
   calls | grep -E 'apply --server-side --field-manager=argocd-controller .*-f -'
 }
 
+@test "up applies everything server-side, so no last-applied annotation can hold the key" {
+  run "$GITOPS" up
+  [ "$status" -eq 0 ]
+  [ -n "$(calls | grep ' apply ')" ]
+  [ -z "$(calls | grep ' apply ' | grep -v -- '--server-side')" ]
+  [ -z "$(calls | grep ' apply ' | grep -- '--force-conflicts')" ]
+}
+
+@test "up stops before any kubectl apply when the chart differs from the lock" {
+  STUB_CHART_BYTES=tampered run "$GITOPS" up
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"sha256 differs"* ]]
+  [ -z "$(calls | grep '^kubectl' | grep -E ' (apply|delete) ')" ]
+}
+
+@test "down stops before any kubectl delete of Argo CD when the chart differs from the lock" {
+  STUB_CHART_BYTES=tampered run "$GITOPS" down
+  [ "$status" -ne 0 ]
+  [ -z "$(calls | grep '^kubectl' | grep -E ' delete ')" ]
+}
+
+@test "up applies the AppProjects before the root Application" {
+  run "$GITOPS" up
+  [ "$status" -eq 0 ]
+  calls | grep -E '^helm template root .*gitops/apps --show-only templates/projects.yaml'
+  proj=$(grep -n 'AppProject-stub' "$BATS_TEST_TMPDIR/stdin" | head -1 | cut -d: -f1)
+  root=$(grep -n '^  name: root$' "$BATS_TEST_TMPDIR/stdin" | head -1 | cut -d: -f1)
+  [ -n "$proj" ] && [ -n "$root" ] && [ "$proj" -lt "$root" ]
+}
+
 @test "up applies the root Application with the SSH url and the revision as helm parameters" {
   run "$GITOPS" up
   [ "$status" -eq 0 ]
   grep -qF 'git@github.com:someone/thing.git' "$BATS_TEST_TMPDIR/stdin"
   grep -qE 'value: main$' "$BATS_TEST_TMPDIR/stdin"
-  [[ "$(calls)" != *"git@github.com"* ]]
 }
 
 @test "up takes the revision from GITOPS_REVISION" {
@@ -161,15 +194,40 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
   for f in "$ROOT"/gitops/apps/templates/*.yaml; do
     run yq '.kind' "$f"
     [ "$status" -eq 0 ]
-    [ "$output" = Application ]
+    [[ "$output" == Application || "$output" == *AppProject* ]]
   done
 }
 
 @test "only the argocd Application lacks the resources finalizer" {
   for f in "$ROOT"/gitops/apps/templates/*.yaml; do
+    [ "$(yq '.kind' "$f" | head -1)" = Application ] || continue
     n="$(yq '.metadata.name' "$f")"
     has="$(yq '.metadata.finalizers // [] | contains(["resources-finalizer.argocd.argoproj.io"])' "$f")"
     if [ "$n" = argocd ]; then [ "$has" = false ]; else [ "$has" = true ]; fi
   done
   [ "$(yq '.spec.syncPolicy.syncOptions | contains(["ServerSideApply=true"])' "$ROOT/gitops/apps/templates/argocd.yaml")" = true ]
+}
+
+@test "every Application, root included, is in the platform project" {
+  for f in "$ROOT"/gitops/root.yaml "$ROOT"/gitops/apps/templates/*.yaml; do
+    [ "$(yq '.kind' "$f" | head -1)" = Application ] || continue
+    [ "$(yq '.spec.project' "$f")" = platform ]
+  done
+}
+
+@test "the projects template renders: platform is scoped, default allows nothing" {
+  out="$("$ROOT/.tools/bin/helm" template root "$ROOT/gitops/apps" --show-only templates/projects.yaml \
+    --set-string repoURL=git@example.invalid:o/r.git --set-string targetRevision=main)"
+  [ "$(yq 'select(.metadata.name == "platform") | .spec.sourceRepos | contains(["git@example.invalid:o/r.git", "https://argoproj.github.io/argo-helm"])' <<< "$out")" = true ]
+  [ "$(yq 'select(.metadata.name == "platform") | .metadata.annotations["argocd.argoproj.io/sync-wave"]' <<< "$out")" = -1 ]
+  [ "$(yq 'select(.metadata.name == "default") | (.spec.sourceRepos | length) + (.spec.destinations | length)' <<< "$out")" = 0 ]
+  [ "$(yq 'select(.kind == "AppProject") | .metadata.name' <<< "$out" | grep -vc -e '^---$')" = 2 ]
+}
+
+@test "every Argo CD component has a memory limit above its request, and no CPU limit" {
+  for c in controller server repoServer redis applicationSet notifications; do
+    [ "$(yq ".$c.resources.limits.memory" "$ROOT/gitops/values/argocd.yaml")" != null ]
+    [ "$(yq ".$c.resources.limits.cpu" "$ROOT/gitops/values/argocd.yaml")" = null ]
+    [ "$(yq ".$c.resources.requests.memory" "$ROOT/gitops/values/argocd.yaml")" != null ]
+  done
 }

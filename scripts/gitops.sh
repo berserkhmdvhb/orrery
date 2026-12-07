@@ -30,6 +30,9 @@ VALUES="$ROOT/gitops/values/argocd.yaml"
 # Namespaces that `down` removes at the end; later add-ons append theirs.
 NAMESPACES=(argocd)
 
+WORK=""
+trap '[[ -z "$WORK" ]] || rm -r "$WORK"' EXIT
+
 die() { echo "gitops: $*" >&2; exit 1; }
 k() { kubectl --kubeconfig "$KUBECONFIG_FILE" "$@"; }
 
@@ -38,13 +41,25 @@ need_kubeconfig() { [[ -f "$KUBECONFIG_FILE" ]] || die "kubeconfig $KUBECONFIG_F
 # The chart reference of Argo CD itself, read from its Application: "<repo-url> <chart> <version>".
 chart_ref() { yq '.spec.sources[] | select(.chart) | .repoURL + " " + .chart + " " + .targetRevision' "$ARGO_APP"; }
 
-# argocd_render: the same render Argo CD makes (release argocd, namespace argocd, the values in this repository).
-argocd_render() {
+# fetch_chart: pull Argo CD's chart archive and check it against addons/charts.lock; dies (before anything is applied)
+# on a missing lock line or a sha256 mismatch. Sets ARCHIVE.
+fetch_chart() {
   local url chart ver
   read -r url chart ver < <(chart_ref)
-  helm template argocd "$chart" --repo "$url" --version "$ver" --namespace "$NS" \
+  WORK="$(mktemp -d)"
+  ARCHIVE="$(ADDONS_ROOT="$ROOT" "$(dirname "${BASH_SOURCE[0]}")/addons.sh" fetch "$url" "$chart" "$ver" "$WORK")" || exit 1
+}
+
+# argocd_render: the same render Argo CD makes (release argocd, namespace argocd, the values in this repository),
+# from the verified archive.
+argocd_render() {
+  helm template argocd "$ARCHIVE" --namespace "$NS" \
     --kube-version "$(tr -d '[:space:]' < "$ROOT/image/kubernetes-version")" -f "$VALUES"
 }
+
+# apply_ssa: server-side apply, so no last-applied-configuration annotation is written (the repository Secret holds
+# the deploy key). Our own field manager: Argo CD's apply of the same objects later is not a conflict.
+apply_ssa() { k apply --server-side --field-manager=orrery-gitops -f -; }
 
 # ssh_url: git@github.com:<owner>/<repo>.git from whatever form origin has.
 ssh_url() {
@@ -65,7 +80,7 @@ check_key() {
 }
 
 # Application names we expect: root and one per template.
-expected_apps() { { echo root; local f; for f in "$ROOT"/gitops/apps/templates/*.yaml; do yq '.metadata.name' "$f"; done; } | sort -u; }
+expected_apps() { { echo root; local f; for f in "$ROOT"/gitops/apps/templates/*.yaml; do yq 'select(.kind == "Application") | .metadata.name' "$f"; done; } | grep -v -e '^---$' -e '^$' | sort -u; }
 
 apps() { k -n "$NS" get applications -o jsonpath='{range .items[*]}{.metadata.name} {.status.sync.status} {.status.health.status}{"\n"}{end}'; }
 
@@ -113,17 +128,21 @@ cmd_up() {
   need_kubeconfig
   local url root
   url="$(ssh_url)"
+  fetch_chart
   echo "gitops: installing Argo CD $(chart_ref | cut -d' ' -f3), following revision $REVISION"
-  printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: %s\n' "$NS" | k apply -f -
+  printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: %s\n' "$NS" | apply_ssa
   argocd_render | k apply --server-side --field-manager="$FIELD_MANAGER" -f -
   k wait --for=condition=Established --timeout="${TIMEOUT}s" crd/applications.argoproj.io
   k -n "$NS" rollout status statefulset/argocd-application-controller --timeout="${TIMEOUT}s"
   k -n "$NS" rollout status deployment --timeout="${TIMEOUT}s" argocd-server argocd-repo-server
-  repo_secret "$url" | k apply -f -
+  repo_secret "$url" | apply_ssa
+  # The AppProjects first: the root Application is in the platform project, which must exist before it.
+  helm template root "$ROOT/gitops/apps" --show-only templates/projects.yaml \
+    --set-string "repoURL=$url" --set-string "targetRevision=$REVISION" | apply_ssa
   root="$(U="$url" R="$REVISION" yq '
     .spec.source.repoURL = strenv(U) | .spec.source.targetRevision = strenv(R) |
     .spec.source.helm.parameters = [{"name": "repoURL", "value": strenv(U)}, {"name": "targetRevision", "value": strenv(R)}]' "$ROOT/gitops/root.yaml")"
-  k apply -f - <<< "$root"
+  apply_ssa <<< "$root"
   local deadline=$((SECONDS + TIMEOUT)) bad
   while :; do
     bad="$(not_ready)"
@@ -138,6 +157,7 @@ cmd_up() {
 
 cmd_down() {
   need_kubeconfig
+  fetch_chart
   k -n "$NS" delete application root --ignore-not-found --cascade=foreground --timeout="${TIMEOUT}s"
   # The children go with the root; argocd has no finalizer, so its resources stay.
   local deadline=$((SECONDS + TIMEOUT)) left

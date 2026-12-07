@@ -455,6 +455,10 @@ kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n argocd logs dep
 
 - `Unable to resolve` or `authentication required` in the repo-server log: the deploy key is not on the repository
   (see [setup](setup.md#5-the-argo-cd-deploy-key)), or the branch named by `GITOPS_REVISION` is not pushed.
+- `sha256 differs from the lock` before anything is applied: the chart archive changed upstream or the lock line is
+  wrong; find out why (do not edit the lock to pass).
+- `app is not allowed in project` or `destination ... not permitted`: a new Application needs its namespace or source
+  added to the `platform` project in `gitops/apps/templates/projects.yaml`.
 - `(missing/missing)`: the Application does not exist yet, because the root has not synced; check the `root` line.
 - `gitops-down`: a child Application waits on its finalizer while its resources delete. Look at its events; do not
   remove the finalizer by hand unless you have checked what it would leave behind.

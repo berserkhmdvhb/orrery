@@ -260,3 +260,15 @@ YAML
   [ "$status" -eq 1 ]
   [[ "$output" == *widget* ]]
 }
+
+@test "fetch copies a locked archive and prints its path; a sha256 mismatch fails and copies nothing" {
+  printf 'https://helm.example.test cilium 1.2.3 %s\n' "$SUM" > "$LOCK"
+  run "$ROOT/scripts/addons.sh" fetch https://helm.example.test cilium 1.2.3 "$BATS_TEST_TMPDIR/out"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$BATS_TEST_TMPDIR/out/cilium-1.2.3.tgz" ]
+  [ -f "$output" ]
+  printf 'https://helm.example.test cilium 1.2.3 %s\n' "$(printf 'x%.0s' {1..64})" > "$LOCK"
+  run "$ROOT/scripts/addons.sh" fetch https://helm.example.test cilium 1.2.3 "$BATS_TEST_TMPDIR/out2"
+  [ "$status" -eq 1 ]
+  [ ! -e "$BATS_TEST_TMPDIR/out2" ]
+}

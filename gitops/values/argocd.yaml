@@ -10,35 +10,49 @@ global:
 dex:
   enabled: false
 
-# Requests only, no limits: Argo CD's parts burst while syncing and a memory limit would kill them mid-sync.
-# Sized from the chart's idle use for a lab of a few Applications; decision 9 watches the node totals.
+# Memory requests and limits, no CPU limits (a CPU limit only throttles). Starting points are the examples in the chart's
+# own values.yaml (controller 256Mi/512Mi, server, redis and applicationSet 64Mi/128Mi); the repo server is higher, because
+# it renders every chart (kube-prometheus-stack later is large) and a limit of 128Mi would OOM it, and the server gets
+# headroom for the UI. Part 2 measures real use and adjusts; decision 9 watches the node totals.
 controller:
   resources:
     requests:
       cpu: 100m
       memory: 256Mi
+    limits:
+      memory: 512Mi
 server:
   resources:
     requests:
       cpu: 50m
       memory: 128Mi
+    limits:
+      memory: 256Mi
 repoServer:
   resources:
     requests:
       cpu: 50m
       memory: 128Mi
+    limits:
+      memory: 512Mi
 redis:
   resources:
     requests:
       cpu: 25m
       memory: 32Mi
+    limits:
+      memory: 128Mi
 applicationSet:
   resources:
     requests:
       cpu: 25m
       memory: 64Mi
+    limits:
+      memory: 128Mi
 notifications:
   resources:
     requests:
       cpu: 25m
       memory: 64Mi
+    limits:
+      memory: 128Mi
