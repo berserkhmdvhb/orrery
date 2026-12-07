@@ -14,8 +14,8 @@ It stops the workers first, then the control plane. For each group it asks every
 through libvirt (the guest-agent path), in parallel, and waits up to `ORRERY_STOP_TIMEOUT` seconds (default
 120, per group). Any node still running is powered off hard, with a warning.
 
-*Expected:* `Domain 'orrery-w1' is being shutdown`, `stop: orrery-w1 is off`, and so on, in 27 to 53 s for the
-whole cluster (measured: workers about 10 s, control plane 16 to 40 s), with no `did not shut down` warning.
+*Expected:* `Domain 'orrery-w1' is being shutdown`, `stop: orrery-w1 is off`, and so on, in 27 to 59 s for the
+whole cluster (measured: workers about 10 s, control plane 16 to 50 s), with no `did not shut down` warning.
 Nodes already off print `stop: ... is already off`. Exit 1 if a node is still running.
 
 The facts behind it, measured on Talos v1.14.7:
@@ -26,8 +26,8 @@ The facts behind it, measured on Talos v1.14.7:
   `features = { acpi = true }` for this. See [troubleshooting](troubleshooting.md).
 - Stopped all at once, the workers cannot drain against a control plane that is going down, and the stop took
   about 62 s; hence the order.
-- A node in Talos maintenance mode has no guest agent. It is not measured with ACPI on; if it does not stop, the
-  forced power-off after the timeout covers it.
+- A node in Talos maintenance mode (no config yet, no guest agent) also shuts down gracefully once the domain
+  has ACPI: all three stopped in 4 s, through the ACPI power button. No forced power-off was needed.
 
 For a faster forced stop: `ORRERY_STOP_TIMEOUT=10 make stop`. After `make start`, `talosctl health` passed within
 about a minute, and all three nodes were `Ready`.

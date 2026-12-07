@@ -112,7 +112,7 @@ power-off, needs ACPI in the guest, so the domain never ends. It was not a slow 
 takes effect at the next cold boot, so power the nodes off hard once (`scripts/virt.sh destroy orrery-...`) and
 `make start`. With ACPI on, the same three methods powered `orrery-w2` off within 10 s. Separately, `make stop` now
 stops the workers first: stopped together, the workers cannot drain against the control plane going down, and the
-stop took 62 s instead of 27 to 53 s.
+stop took 62 s instead of 27 to 59 s. In maintenance mode, with ACPI on, `make stop` took 4 s and forced nothing.
 
 ## `Error applying configuration`: `UnattendedInstallConfig config is incompatible with v1alpha1 config`
 

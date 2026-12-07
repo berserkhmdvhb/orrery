@@ -96,10 +96,18 @@ rm -f "${HOME}/.local/state/orrery/machines.tfplan" "${HOME}/.local/state/orrery
 
 What stays, and why:
 
-- `~/.local/state/orrery/machines.tfstate` and `talos.tfstate`: the encrypted records of the (now empty) state,
-  and their `.backup` files (the last non-empty state, still encrypted, so it holds the old cluster secrets for
-  as long as it stays). Keep them with the passphrase; a later `make up` reuses them. The cluster is thrown away,
-  so delete the two `.backup` files if you want the old secrets gone.
+- `~/.local/state/orrery/machines.tfstate` and `talos.tfstate`: the encrypted records of the (now empty) state.
+  Keep them with the passphrase; a later `make up` reuses them.
+- `machines.tfstate.backup` and `talos.tfstate.backup`: OpenTofu's copy of the state before the last change,
+  which is the last non-empty state. They are encrypted with the same passphrase. The talos one holds the
+  destroyed cluster's secrets (CA keys, tokens); the machines one holds the VM definitions. Nothing needs them
+  after a teardown. To remove them:
+
+  ```
+  rm -f "${HOME}/.local/state/orrery/machines.tfstate.backup" "${HOME}/.local/state/orrery/talos.tfstate.backup"
+  ```
+
+  Do it only when no build exists, because a backup is the way back from a bad state.
 - `~/.cache/orrery`: the downloaded image, so the next build needs no download. Delete it only to free
   space (`rm -rf ~/.cache/orrery`); `make image` fetches it again and checks it against the pin.
 - `~/.config/orrery/state-passphrase`: never delete it while a state file exists.

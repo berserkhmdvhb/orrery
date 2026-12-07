@@ -1,2 +1,3 @@
+# Role-specific settings for control plane nodes go here. The machine type is restated only so this patch is a valid document.
 machine:
   type: controlplane
