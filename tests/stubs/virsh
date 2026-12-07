@@ -1,3 +1,14 @@
 #!/bin/bash
 printf 'virsh %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
 [ -z "${STUB_VIRSH_FAIL:-}" ] || { echo "error: failed to connect" >&2; exit 1; }
+# Per-node state files in $BATS_TEST_TMPDIR/state/<node> ("running" or "shut off").
+# STUB_SHUTDOWN_WORKS=1 makes `shutdown` power the node off; otherwise it is ignored.
+st="$BATS_TEST_TMPDIR/state"
+for a in "$@"; do last=$a; done
+case " $* " in
+  *" domstate "*) cat "$st/$last" 2>/dev/null || echo "shut off" ;;
+  *" shutdown "*) [ -z "${STUB_SHUTDOWN_WORKS:-}" ] || echo "shut off" > "$st/$last" ;;
+  *" destroy "*) echo "shut off" > "$st/$last" ;;
+  *" start "*) echo running > "$st/$last" ;;
+esac
+exit 0

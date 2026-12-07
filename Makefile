@@ -24,8 +24,8 @@ help:
 	  image "Fetch the Talos image into the cache, pinned by sha256" \
 	  machines-up "Preflight, then tofu apply the libvirt machines (asks to confirm)" \
 	  machines-down "tofu destroy the libvirt machines (asks to confirm)" \
-	  stop "Shut the node VMs down to free memory" \
-	  start "Preflight, then start the node VMs" \
+	  stop "Shut the node VMs down (forced power-off after a timeout)" \
+	  start "Start the node VMs that are not running (preflight first)" \
 	  status "List the orrery- domains"
 
 tools:
@@ -60,8 +60,6 @@ check: secrets actions scripts tofu
 image:
 	@scripts/image.sh
 
-NODES = $(shell python3 -I -c 'import json; print(*json.load(open("nodes.json")))')
-
 # apply and destroy ask for confirmation: no -auto-approve.
 machines-up:
 	@scripts/preflight.sh && img=$$(scripts/image.sh) && TF_VAR_image_path="$$img" scripts/tofu.sh machines apply
@@ -71,10 +69,10 @@ machines-down:
 	@TF_VAR_image_path=/nonexistent/destroy-placeholder.qcow2 scripts/tofu.sh machines destroy
 
 stop:
-	@for n in $(NODES); do scripts/virt.sh shutdown "$$n"; done
+	@scripts/stop.sh
 
 start:
-	@scripts/preflight.sh && for n in $(NODES); do scripts/virt.sh start "$$n"; done
+	@scripts/start.sh
 
 status:
 	@scripts/virt.sh list --all | grep orrery- || echo 'no orrery- domains'
