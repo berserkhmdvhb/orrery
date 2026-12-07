@@ -131,6 +131,12 @@ cmd_up() {
   need_kubeconfig
   local url root
   url="$(ssh_url)"
+  # make up can return before the API server answers.
+  local api_deadline=$((SECONDS + TIMEOUT))
+  until k get --raw /readyz >/dev/null 2>&1; do
+    [[ "$SECONDS" -lt "$api_deadline" ]] || die "the API server did not answer /readyz within ${TIMEOUT}s (is the cluster up? see docs/operations/troubleshooting.md)"
+    sleep "$POLL"
+  done
   fetch_chart
   echo "gitops: installing Argo CD $(chart_ref | cut -d' ' -f3), following revision $REVISION"
   printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: %s\n' "$NS" | apply_ssa
@@ -174,6 +180,14 @@ cmd_down() {
   else
     echo "gitops: longhorn is not installed (no deleting-confirmation-flag setting); skipping the flag"
   fi
+  # Argo CD runs Longhorn's PreDelete uninstall Job only if the Application carries its pre-delete finalizer.
+  if [[ -n "$flag" ]]; then
+    local fin
+    fin="$(k -n "$NS" get application longhorn --ignore-not-found -o jsonpath='{.metadata.finalizers}')" \
+      || die "cannot read the longhorn Application; not deleting anything"
+    [[ -z "$fin" || "$fin" == *'"pre-delete-finalizer.argocd.argoproj.io"'* ]] \
+      || die "Longhorn's uninstall hook is not armed: the longhorn Application lacks pre-delete-finalizer.argocd.argoproj.io; not deleting anything (docs/operations/troubleshooting.md, 'root OutOfSync right after an app gains a pre-delete finalizer')"
+  fi
   k -n "$NS" delete application root --ignore-not-found --cascade=foreground --timeout="${TIMEOUT}s"
   # The children go with the root; argocd has no finalizer, so its resources stay.
   local deadline=$((SECONDS + TIMEOUT)) left
@@ -191,7 +205,25 @@ cmd_down() {
   k -n "$NS" delete appproject platform default --ignore-not-found
   argocd_render | k delete --ignore-not-found -f -
   local n
-  for n in "${NAMESPACES[@]}"; do k delete namespace "$n" --ignore-not-found; done
+  for n in "${NAMESPACES[@]}"; do
+    k delete namespace "$n" --ignore-not-found --timeout="${TIMEOUT}s" || ns_stuck "$n"
+  done
+  # The chart keeps its CRDs (helm.sh/resource-policy: keep) and the uninstall Job leaves them; they go last, and only these.
+  local crds
+  mapfile -t crds < <(k get crd -o name | grep -E '\.longhorn\.io$' || true)
+  if [[ "${#crds[@]}" -gt 0 ]]; then k delete "${crds[@]}" --ignore-not-found --timeout="${TIMEOUT}s"; fi
+}
+
+# ns_stuck NAMESPACE: print why a namespace does not finish deleting (names only, never Secret data), then die.
+ns_stuck() {
+  local n="$1" r
+  echo "gitops: namespace $n did not finish deleting within ${TIMEOUT}s. Conditions:" >&2
+  k get namespace "$n" -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.message}{"\n"}{end}' >&2 || true
+  echo "gitops: resources still holding finalizers in $n:" >&2
+  for r in $(k api-resources --verbs=list --namespaced -o name 2>/dev/null | grep -v '^secrets$'); do
+    k -n "$n" get "$r" --ignore-not-found -o jsonpath='{range .items[?(@.metadata.finalizers)]}{.kind}/{.metadata.name} {.metadata.finalizers}{"\n"}{end}' 2>/dev/null || true
+  done >&2
+  die "stopping; see docs/operations/troubleshooting.md, 'longhorn-system stuck Terminating after gitops-down'. Do not remove finalizers first."
 }
 
 cmd_status() {

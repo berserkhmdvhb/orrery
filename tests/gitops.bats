@@ -297,3 +297,66 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
 @test "argocd polls git every 60 seconds" {
   [ "$(yq '.configs.cm."timeout.reconciliation"' "$ROOT/gitops/values/argocd.yaml")" = 60s ]
 }
+
+@test "longhorn declares argo cd's pre-delete finalizers" {
+  [ "$(yq '.metadata.finalizers | join(" ")' "$ROOT/gitops/apps/templates/longhorn.yaml")" = "resources-finalizer.argocd.argoproj.io pre-delete-finalizer.argocd.argoproj.io pre-delete-finalizer.argocd.argoproj.io/cleanup" ]
+}
+
+@test "down refuses when longhorn's pre-delete finalizer is missing, before deleting anything" {
+  STUB_LH_NO_PREDELETE=1 run "$GITOPS" down
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"not armed"* ]]
+  [[ "$output" == *"troubleshooting"* ]]
+  [[ "$(calls)" != *"delete "* ]]
+}
+
+@test "down proceeds when longhorn's pre-delete finalizer is present" {
+  run "$GITOPS" down
+  [ "$status" -eq 0 ]
+  calls | grep 'delete application root'
+}
+
+@test "down proceeds when longhorn is not installed" {
+  STUB_NO_LONGHORN=1 run "$GITOPS" down
+  [ "$status" -eq 0 ]
+  calls | grep 'delete application root'
+}
+
+@test "down bounds the namespace delete and, on a timeout, prints the diagnostics and dies" {
+  STUB_NS_TIMEOUT=1 run "$GITOPS" down
+  [ "$status" -ne 0 ]
+  calls | grep -- 'delete namespace longhorn-system --ignore-not-found --timeout=1s'
+  [[ "$output" == *"NamespaceDeletionContentFailure"* ]]
+  [[ "$output" == *"troubleshooting"* ]]
+  [[ "$(calls)" != *"delete customresourcedefinition"* ]]
+}
+
+@test "down deletes only the longhorn CRDs, after the namespace" {
+  run "$GITOPS" down
+  [ "$status" -eq 0 ]
+  ns=$(calls | grep -n 'delete namespace longhorn-system' | head -1 | cut -d: -f1)
+  crd=$(calls | grep -n 'delete customresourcedefinition' | head -1 | cut -d: -f1)
+  [ -n "$ns" ] && [ -n "$crd" ] && [ "$ns" -lt "$crd" ]
+  line="$(calls | grep 'delete customresourcedefinition')"
+  [[ "$line" == *volumes.longhorn.io* && "$line" == *nodes.longhorn.io* ]]
+  [[ "$line" != *argoproj.io* ]]
+}
+
+@test "up waits for the API server and fails with a clear message after the timeout" {
+  STUB_API_DOWN=1 run "$GITOPS" up
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"API server"* ]]
+  [[ "$(calls)" != *"apply"* ]]
+}
+
+@test "every configurable longhorn container has a memory request" {
+  v="$ROOT/gitops/values/longhorn.yaml"
+  [ "$(yq '.longhornManager.resources.requests.memory' "$v")" != null ]
+  [ "$(yq '.longhornManager.resources.limits.memory' "$v")" = null ]
+  [ "$(yq '.longhornGlobalManager.resources.requests.memory' "$v")" != null ]
+  j="$(yq '.defaultSettings.systemManagedCSIComponentsResourceLimits' "$v")"
+  for c in csi-attacher csi-provisioner csi-resizer csi-snapshotter longhorn-csi-plugin node-driver-registrar longhorn-liveness-probe; do
+    [ "$(yq -p json ".\"$c\".requests.memory" <<< "$j")" != null ]
+    [ "$(yq -p json ".\"$c\".limits.memory" <<< "$j")" != null ]
+  done
+}
