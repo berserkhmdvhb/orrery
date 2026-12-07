@@ -50,4 +50,5 @@ Keep a copy somewhere safe: without it the encrypted state cannot be read.
 | `make secrets`, `actions`, `scripts`, `tofu` | The individual gates |
 
 CI runs the same through `make tools check`. Pins are in `tools/pins.tsv`; `image/talos-version` and
-`image/kubernetes-version` are checked against the `talosctl` and `kubectl` pins.
+`image/kubernetes-version` are checked against the `talosctl` and `kubectl` pins. Kubernetes is v1.36.7:
+the newest minor that both Talos v1.14 and Cilium 1.20 list as supported (see `docs/operations/setup.md`).

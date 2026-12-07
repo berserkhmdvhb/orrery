@@ -5,6 +5,9 @@
 # release), kubectl (the .sha256 file next to the binary on dl.k8s.io), gitleaks and actionlint
 # (their checksums files). shellcheck publishes no checksum file: its sha256 is the GitHub release-asset
 # digest. bats is the GitHub tag archive (no vendor checksum exists; trust on first use).
+# Step 4 pins (published at least 7 days before 2026-12-07): helm (get.helm.sh .sha256sum), yq
+# (checksums + checksums_hashes_order, SHA-256 column, of the bare binary), cilium CLI (the .sha256sum
+# next to the tarball) and kubeconform (CHECKSUMS).
 # Rows with url uv:<pkg> are Python tools installed from hash-pinned tools/requirements/<name>.txt.
 tofu	1.13.10	linux-amd64	https://github.com/opentofu/opentofu/releases/download/v1.13.10/tofu_1.13.10_linux_amd64.tar.gz	f606b6117ee03177374806d56d580bde7b512aff69f86d2b9f3148dced4ca375
 talosctl	v1.14.7	linux-amd64	https://github.com/siderolabs/talos/releases/download/v1.14.7/talosctl-linux-amd64	823deb86e20d79f08d000b266e63e4bffc772ee80364ce405bad5659bcacfb18
@@ -14,4 +17,8 @@ bats	1.14.0	linux-amd64	https://github.com/bats-core/bats-core/archive/refs/tags
 python	3.13	any	uv:python	-
 actionlint	1.7.12	linux-amd64	https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz	8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
 zizmor	1.32.0	any	uv:zizmor	-
-kubectl	v1.37.1	linux-amd64	https://dl.k8s.io/release/v1.37.1/bin/linux/amd64/kubectl	65691ff77eb6fa44c908b77a1082c9f092c3b9733b5cefabec0d1104890e21a8
+kubectl	v1.36.7	linux-amd64	https://dl.k8s.io/release/v1.36.7/bin/linux/amd64/kubectl	b08f96b43904747897fe569b3c51056b00ddfc67847f6db1bf9fe0c9583a2d26
+helm	v4.3.2	linux-amd64	https://get.helm.sh/helm-v4.3.2-linux-amd64.tar.gz	d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983
+yq	v4.54.3	linux-amd64	https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_linux_amd64	129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973
+cilium	v0.20.3	linux-amd64	https://github.com/cilium/cilium-cli/releases/download/v0.20.3/cilium-linux-amd64.tar.gz	b987ad0d195310d3fc96553aa7bcd41d1e97b64713ecdfee3eb48dd27e1ec7d7
+kubeconform	v0.8.0	linux-amd64	https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz	9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883

@@ -50,6 +50,36 @@ echo $?
 *Expected:* `make tools` installs the pinned tools into `.tools/bin` and verifies each sha256. `make check`
 ends with exit code 0 and gitleaks reports no leaks.
 
+Kubernetes is pinned to v1.36.7 (`image/kubernetes-version` and the `kubectl` pin, which must agree;
+`scripts/check-versions.sh` also checks the range Talos v1.14 supports, 1.33 to 1.37). It is 1.36, not
+1.37, because Cilium 1.20, the newest stable Cilium, is tested on Kubernetes 1.33 to 1.36 only. Moving to 1.37
+waits for a stable Cilium that lists it, and is done in exercise 3, the Kubernetes minor upgrade.
+
+Step 4 adds four tools to the pins: `helm`, `yq`, `cilium` (the Cilium CLI) and `kubeconform`. Check them:
+
+```
+.tools/bin/helm version --short
+.tools/bin/yq --version
+.tools/bin/cilium version --client
+.tools/bin/kubeconform -v
+```
+
+*Expected:* each prints the version in `tools/pins.tsv`.
+
+Chart archives are pinned by sha256 in `addons/charts.lock`, one line each:
+`<repo-url> <chart> <version> <sha256>`. After you add or bump a chart reference (`addons/cilium/Chart.yaml`,
+`gitops/apps/*.yaml`), pull it and record it, then check:
+
+```
+make addons-lock
+make addons-verify
+```
+
+*Expected:* `addons-lock` prints `locked <chart> <version>` for each new chart and never changes an existing
+line. `addons-verify` prints `all chart references match the lock` (or `no chart references` while there are
+none). A mismatch exits 1 naming the chart: the chart was re-published, or the line is wrong. Do not edit the
+lock to make it pass; find out why the archive changed. Both need network access.
+
 ## 5. Memory and the pre-flight
 
 The pre-flight needs 4 GiB of headroom plus the memory of the nodes about to start (6 GiB each, from

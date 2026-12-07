@@ -9,7 +9,7 @@ export TF_PLUGIN_CACHE_DIR := $(CURDIR)/.tools/tf-plugin-cache
 # OpenTofu roots: every directory holding *.tf under machines/ and talos/.
 ROOTS := $(sort $(patsubst %/,%,$(dir $(shell find machines talos -name '*.tf' -not -path '*/.terraform/*' 2>/dev/null))))
 
-.PHONY: help tools secrets actions scripts tofu check image machines-up machines-down cluster-up cluster-down up down stop start status
+.PHONY: help tools secrets actions scripts tofu check addons-verify addons-lock image machines-up machines-down cluster-up cluster-down up down stop start status
 
 help:
 	@printf 'Available Makefile commands:\n'
@@ -21,6 +21,8 @@ help:
 	  scripts "shellcheck, bats tests/ and check-versions.sh" \
 	  tofu "tofu fmt, validate and test per root" \
 	  check "Run all the gates above" \
+	  addons-verify "Pull each chart and check it against addons/charts.lock (needs network)" \
+	  addons-lock "Pull charts with no lock line and append their sha256 to addons/charts.lock" \
 	  image "Fetch the Talos image into the cache, pinned by sha256" \
 	  machines-up "Preflight, then tofu apply the libvirt machines (asks to confirm)" \
 	  machines-down "tofu destroy the libvirt machines (asks to confirm)" \
@@ -60,6 +62,12 @@ else
 endif
 
 check: secrets actions scripts tofu
+
+addons-verify:
+	@scripts/addons.sh verify
+
+addons-lock:
+	@scripts/addons.sh lock
 
 image:
 	@scripts/image.sh

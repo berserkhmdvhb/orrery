@@ -35,6 +35,7 @@ run() {
 # Executable path(s) inside the unpacked artifact: "<relpath>:<link name>" (VER is the pinned version).
 exes_for() {
   case "$1" in
+    helm) echo "linux-amd64/helm:helm" ;;
     bats) echo "bats-core-$VER/bin/bats:bats" ;;
     shellcheck) echo "shellcheck-v$VER/shellcheck:shellcheck" ;;
     *) echo "$1:$1" ;;

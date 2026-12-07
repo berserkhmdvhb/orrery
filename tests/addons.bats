@@ -1,0 +1,124 @@
+#!/usr/bin/env bats
+
+setup() {
+  ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
+  export ADDONS_ROOT="$BATS_TEST_TMPDIR/repo"
+  export PATH="$BATS_TEST_DIRNAME/stubs:$PATH"
+  mkdir -p "$ADDONS_ROOT/addons/cilium"
+  cat > "$ADDONS_ROOT/addons/cilium/Chart.yaml" <<'YAML'
+apiVersion: v2
+name: cilium-render
+version: 0.0.0
+dependencies:
+  - name: cilium
+    version: 1.2.3
+    repository: https://helm.example.test
+YAML
+  SUM="$(printf '%s' chart-bytes | sha256sum | cut -d' ' -f1)"
+  LOCK="$ADDONS_ROOT/addons/charts.lock"
+}
+
+@test "verify passes when the lock matches" {
+  printf '# a comment\nhttps://helm.example.test cilium 1.2.3 %s\n' "$SUM" > "$LOCK"
+  run "$ROOT/scripts/addons.sh" verify
+  [ "$status" -eq 0 ]
+}
+
+@test "verify fails naming the chart when the sha256 differs" {
+  printf 'https://helm.example.test cilium 1.2.3 %s\n' "$(printf 'x%.0s' {1..64})" > "$LOCK"
+  run "$ROOT/scripts/addons.sh" verify
+  [ "$status" -eq 1 ]
+  [[ "$output" == *cilium* ]]
+}
+
+@test "verify fails when a chart has no lock line" {
+  : > "$LOCK"
+  run "$ROOT/scripts/addons.sh" verify
+  [ "$status" -eq 1 ]
+  [[ "$output" == *cilium* ]]
+}
+
+@test "lock appends a missing line and leaves existing lines unchanged" {
+  printf '# keep\nhttps://other.example.test zzz 9.9.9 %s\n' "$(printf 'a%.0s' {1..64})" > "$LOCK"
+  cp "$LOCK" "$BATS_TEST_TMPDIR/before"
+  run "$ROOT/scripts/addons.sh" lock
+  [ "$status" -eq 0 ]
+  grep -qxF "https://helm.example.test cilium 1.2.3 $SUM" "$LOCK"
+  grep -qxF '# keep' "$LOCK"
+  grep -qxF "$(sed -n 2p "$BATS_TEST_TMPDIR/before")" "$LOCK"
+  run "$ROOT/scripts/addons.sh" verify
+  [ "$status" -eq 0 ]
+}
+
+@test "lock does not rewrite a line that is already there" {
+  printf 'https://helm.example.test cilium 1.2.3 %s\n' "$(printf 'b%.0s' {1..64})" > "$LOCK"
+  cp "$LOCK" "$BATS_TEST_TMPDIR/before"
+  run "$ROOT/scripts/addons.sh" lock
+  [ "$status" -eq 0 ]
+  cmp "$LOCK" "$BATS_TEST_TMPDIR/before"
+}
+
+@test "verify reads Argo CD Applications in gitops/apps" {
+  rm "$ADDONS_ROOT/addons/cilium/Chart.yaml"
+  mkdir -p "$ADDONS_ROOT/gitops/apps"
+  cat > "$ADDONS_ROOT/gitops/apps/longhorn.yaml" <<'YAML'
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: longhorn
+spec:
+  source:
+    repoURL: https://charts.example.test
+    chart: longhorn
+    targetRevision: 4.5.6
+YAML
+  : > "$LOCK"
+  run "$ROOT/scripts/addons.sh" verify
+  [ "$status" -eq 1 ]
+  [[ "$output" == *longhorn* ]]
+}
+
+@test "verify with no chart references exits 0 and says so" {
+  rm "$ADDONS_ROOT/addons/cilium/Chart.yaml"
+  run "$ROOT/scripts/addons.sh" verify
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"no chart references"* ]]
+}
+
+@test "a missing gitops/apps directory and an empty one are not errors" {
+  rm "$ADDONS_ROOT/addons/cilium/Chart.yaml"
+  run "$ROOT/scripts/addons.sh" verify
+  [ "$status" -eq 0 ]
+  mkdir -p "$ADDONS_ROOT/gitops/apps"
+  run "$ROOT/scripts/addons.sh" verify
+  [ "$status" -eq 0 ]
+  run "$ROOT/scripts/addons.sh" lock
+  [ "$status" -eq 0 ]
+}
+
+@test "verify pulls an OCI chart by its oci:// path" {
+  cat > "$ADDONS_ROOT/addons/cilium/Chart.yaml" <<'YAML'
+apiVersion: v2
+name: cilium-render
+version: 0.0.0
+dependencies:
+  - name: ocichart
+    version: 7.8.9
+    repository: oci://registry.example.test/charts
+YAML
+  printf 'oci://registry.example.test/charts ocichart 7.8.9 %s\n' "$SUM" > "$LOCK"
+  run "$ROOT/scripts/addons.sh" verify
+  [ "$status" -eq 0 ]
+  grep -q '^helm pull oci://registry.example.test/charts/ocichart --version 7.8.9 ' "$BATS_TEST_TMPDIR/calls"
+  ! grep -q -- '--repo' "$BATS_TEST_TMPDIR/calls"
+}
+
+@test "an Argo CD OCI source without a scheme is locked as oci://" {
+  rm "$ADDONS_ROOT/addons/cilium/Chart.yaml"
+  mkdir -p "$ADDONS_ROOT/gitops/apps"
+  printf 'spec:\n  source:\n    repoURL: registry.example.test/charts\n    chart: ocichart\n    targetRevision: 7.8.9\n' > "$ADDONS_ROOT/gitops/apps/a.yaml"
+  : > "$LOCK"
+  run "$ROOT/scripts/addons.sh" lock
+  [ "$status" -eq 0 ]
+  grep -qxF "oci://registry.example.test/charts ocichart 7.8.9 $SUM" "$LOCK"
+}

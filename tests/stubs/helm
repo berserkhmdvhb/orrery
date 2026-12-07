@@ -1,0 +1,14 @@
+#!/bin/bash
+# helm stub: records argv; `helm pull <chart> --repo <url> --version <v> --destination <dir>` writes a known archive.
+printf 'helm %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+[ "$1" = pull ] || exit 0
+chart=${2##*/} ver="" dest=""
+shift 2
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --version) ver=$2; shift ;;
+    --destination) dest=$2; shift ;;
+  esac
+  shift
+done
+printf '%s' "${STUB_CHART_BYTES:-chart-bytes}" > "$dest/$chart-$ver.tgz"
