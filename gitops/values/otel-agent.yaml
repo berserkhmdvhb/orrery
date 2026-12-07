@@ -36,16 +36,24 @@ securityContext:
   seccompProfile:
     type: RuntimeDefault
 
-# Only /var/log/pods, read-only. (The chart's logsCollection preset would also mount /var/lib/docker/containers, which Talos
-# does not have, and the agent has no use for.)
+# Two host paths. /var/log/pods, read-only. (The chart's logsCollection preset would also mount /var/lib/docker/containers, which
+# Talos does not have, and the agent has no use for.) /var/lib/otel-agent, writable: the file_storage extension keeps the log
+# offsets there, so a restart (or a rollout) continues where it stopped; the root filesystem stays read-only. Talos's /var is on
+# the persistent EPHEMERAL partition, so the offsets survive a node reboot too.
 extraVolumes:
   - name: varlogpods
     hostPath:
       path: /var/log/pods
+  - name: checkpoints
+    hostPath:
+      path: /var/lib/otel-agent
+      type: DirectoryOrCreate
 extraVolumeMounts:
   - name: varlogpods
     mountPath: /var/log/pods
     readOnly: true
+  - name: checkpoints
+    mountPath: /var/lib/otel-agent
 
 # The metrics port (Prometheus scrapes it: gitops/monitors/observability.yaml). The chart's hostPorts are off (hostNetwork binds
 # the host ports itself), and the Jaeger and Zipkin ports are off with their receivers.
@@ -99,6 +107,10 @@ config:
   extensions:
     health_check:
       endpoint: ${env:HOST_IP}:13133
+    file_storage:
+      directory: /var/lib/otel-agent
+      # The hostPath above already makes it; the option also lets `validate` pass on a machine without the directory.
+      create_directory: true
   receivers:
     # Removed from the chart's defaults.
     jaeger: null
@@ -112,13 +124,15 @@ config:
           endpoint: ${env:HOST_IP}:4318
     # Pod logs: /var/log/pods/<namespace>_<pod>_<uid>/<container>/<n>.log, parsed as container runtime logs (the parser sets
     # k8s.namespace.name, k8s.pod.name, k8s.pod.uid and k8s.container.name from the path). The agent's own logs are excluded.
-    # No checkpoints (they need a writable host directory): a restarted agent reads on from the end, so the gap is its restart time.
+    # Offsets in file_storage, so a restart loses nothing; `beginning` makes the first install take the logs from before the agent
+    # started too (a file with a stored offset continues from it, whatever start_at says).
     file_log:
       include:
         - /var/log/pods/*/*/*.log
       exclude:
         - /var/log/pods/monitoring_otel-agent*_*/opentelemetry-collector/*.log
-      start_at: end
+      start_at: beginning
+      storage: file_storage
       include_file_path: true
       include_file_name: false
       retry_on_failure:
@@ -194,6 +208,9 @@ config:
       tls:
         insecure: true
   service:
+    extensions:
+      - health_check
+      - file_storage
     pipelines:
       metrics: null
       logs:

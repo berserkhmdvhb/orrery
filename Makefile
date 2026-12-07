@@ -26,7 +26,7 @@ help:
 	  addons-lock "Pull charts with no lock line and append their sha256 to addons/charts.lock" \
 	  render-cilium "Re-render talos/manifests/cilium.yaml from addons/cilium (needs network)" \
 	  render-check "Fail when talos/manifests/cilium.yaml is stale (needs network)" \
-	  gitops-lint "kubeconform -strict over the rendered gitops/apps chart, gitops/cilium-config, gitops/monitors and gitops/root.yaml, and every chart-backed Application rendered from its locked archive and valueFiles (needs network)" \
+	  gitops-lint "kubeconform -strict over the rendered gitops/apps chart, gitops/cilium-config, gitops/monitors and gitops/root.yaml, and every chart-backed Application rendered from its locked archive and valueFiles, then the collector configs validated with the pinned otelcol binaries and the StatefulSet PVC retention checked (needs network)" \
 	  gitops-keygen "Write the read-only Argo CD deploy key pair to ~/.config/orrery (never overwrites)" \
 	  gitops-up "Install Argo CD, create the repository Secret, apply the root Application, wait for Synced and Healthy" \
 	  gitops-down "Delete the root Application, then Argo CD and its namespace" \
@@ -93,7 +93,7 @@ KUBECONFORM := kubeconform -strict -summary -schema-location default -schema-loc
 gitops-lint:
 	@helm template apps gitops/apps --set repoURL=https://example.invalid/repo.git | $(KUBECONFORM) -
 	@$(KUBECONFORM) gitops/cilium-config gitops/monitors gitops/root.yaml
-	@bash -c 'set -o pipefail; scripts/addons.sh render-apps | $(KUBECONFORM) -skip CustomResourceDefinition -'
+	@bash -c 'set -o pipefail; t=$$(mktemp); trap "rm -f $$t" EXIT; scripts/addons.sh render-apps > $$t; $(KUBECONFORM) -skip CustomResourceDefinition - < $$t; scripts/check-render.sh $$t'
 
 gitops-keygen:
 	@scripts/gitops.sh keygen

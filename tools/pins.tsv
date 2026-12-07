@@ -10,6 +10,8 @@
 # next to the tarball) and kubeconform (CHECKSUMS).
 # Task 6c pin (published at least 7 days before 2026-12-07): promtool, from the Prometheus release archive (sha256sums.txt of the
 # release; v3.16.0 of 2026-11-05 is the newest stable one that old: v3.13.6 of 2026-12-03 is too new).
+# Collector binaries (otelcol-contrib, otelcol-k8s) for `validate` in make gitops-lint: the exact version of the images in
+# gitops/values/otel-*.yaml (the charts' appVersion), release v0.166.0 of 2026-11-24 of opentelemetry-collector-releases (its .tar.gz.sha256 files).
 # Rows with url uv:<pkg> are Python tools installed from hash-pinned tools/requirements/<name>.txt.
 tofu	1.13.10	linux-amd64	https://github.com/opentofu/opentofu/releases/download/v1.13.10/tofu_1.13.10_linux_amd64.tar.gz	f606b6117ee03177374806d56d580bde7b512aff69f86d2b9f3148dced4ca375
 talosctl	v1.14.7	linux-amd64	https://github.com/siderolabs/talos/releases/download/v1.14.7/talosctl-linux-amd64	823deb86e20d79f08d000b266e63e4bffc772ee80364ce405bad5659bcacfb18
@@ -25,3 +27,5 @@ yq	v4.54.3	linux-amd64	https://github.com/mikefarah/yq/releases/download/v4.54.3
 cilium	v0.20.3	linux-amd64	https://github.com/cilium/cilium-cli/releases/download/v0.20.3/cilium-linux-amd64.tar.gz	b987ad0d195310d3fc96553aa7bcd41d1e97b64713ecdfee3eb48dd27e1ec7d7
 kubeconform	v0.8.0	linux-amd64	https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz	9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
 promtool	3.16.0	linux-amd64	https://github.com/prometheus/prometheus/releases/download/v3.16.0/prometheus-3.16.0.linux-amd64.tar.gz	68727009472a2c02e1ff7f062fd5b3e637285bffc8fc2d340c76fb449d6e0f34
+otelcol-contrib	0.166.0	linux-amd64	https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v0.166.0/otelcol-contrib_0.166.0_linux_amd64.tar.gz	928cb39c115d428c53211818b7e33cd8b26810b8896dc74e0bd13b8d1457c391
+otelcol-k8s	0.166.0	linux-amd64	https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v0.166.0/otelcol-k8s_0.166.0_linux_amd64.tar.gz	e07a857b3e6db1d08c909741e28db7f2e3e0657736e30c67e31432d8d535f508
