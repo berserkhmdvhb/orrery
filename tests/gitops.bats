@@ -510,3 +510,10 @@ calls() { cat "$BATS_TEST_TMPDIR/calls"; }
   calls | grep 'get pv '
   calls | grep 'delete namespace monitoring'
 }
+
+@test "down finds a leftover PV of class longhorn-static by its CSI driver" {
+  STUB_PV_LEFT=$'pvc-2 claim=default/static phase=Released finalizers=[]\n' run "$GITOPS" down
+  [ "$status" -ne 0 ]
+  [[ "$output" == *pvc-2* ]]
+  [[ "$(calls)" != *"delete namespace"* ]]
+}

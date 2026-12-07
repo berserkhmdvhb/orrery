@@ -240,9 +240,9 @@ cmd_down() {
     echo "gitops: Applications still there after ${TIMEOUT}s: $(echo "$left" | tr '\n' ' ')" >&2
     return 1
   fi
-  # Volume users are gone with root; a Longhorn PV that remains would hold its namespace in Terminating.
+  # Volume users are gone with root; a PV of the Longhorn CSI driver (any class) that remains would hold its namespace in Terminating.
   local pvs
-  pvs="$(k get pv -o jsonpath='{range .items[?(@.spec.storageClassName=="longhorn")]}{.metadata.name} claim={.spec.claimRef.namespace}/{.spec.claimRef.name} phase={.status.phase} finalizers={.metadata.finalizers}{"\n"}{end}')" \
+  pvs="$(k get pv -o jsonpath='{range .items[?(@.spec.csi.driver=="driver.longhorn.io")]}{.metadata.name} claim={.spec.claimRef.namespace}/{.spec.claimRef.name} phase={.status.phase} finalizers={.metadata.finalizers}{"\n"}{end}')" \
     || die "cannot list the PersistentVolumes; not deleting anything more"
   if [[ -n "$pvs" ]]; then
     echo "gitops: PersistentVolumes of class longhorn remain after root was deleted:" >&2
