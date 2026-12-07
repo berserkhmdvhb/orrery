@@ -5,6 +5,7 @@
 #   net-dumpxml net-dhcp-leases pool-info vol-info version uri hostname nodeinfo
 # Every other subcommand needs at least one object, and every non-option
 # argument after it must start with "orrery-".
+# Options that take a value must be written --opt=value: a separate value word counts as an object and is refused.
 # Only -c/--connect qemu:///system may precede the subcommand; no subcommand
 # (bare virsh opens a shell) and any ";" or newline in an argument are refused.
 set -euo pipefail

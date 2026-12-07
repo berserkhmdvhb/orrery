@@ -15,6 +15,7 @@ libvirt, `talos/` for the cluster). Both read one node map and the pins in `imag
 - State, `talosconfig` and `kubeconfig` live outside the repository, in `~/.local/state/orrery/`
   (mode 700). State and plans are encrypted, and the passphrase never enters the repository.
 - Always pass `--kubeconfig` and `--talosconfig`. Never use `~/.kube/config` or `~/.talos/config`.
+- The VMs' VNC consoles listen on 127.0.0.1 only; open one with `virt-viewer --connect qemu:///system orrery-cp1`.
 - No sudo, ever.
 - `make up` and `make start` refuse when free memory is below 22 GiB (`ORRERY_MIN_FREE_GIB`).
 
@@ -36,6 +37,11 @@ Keep a copy somewhere safe: without it the encrypted state cannot be read.
 | `make tools` | Installs the pinned tools into `.tools/bin`, verifying every sha256 |
 | `make check` | Runs every gate: gitleaks, actionlint, zizmor, shellcheck, bats, version pins, OpenTofu fmt, validate and test |
 | `make image` | Makes the Talos Image Factory schematic and downloads the qcow2 into `~/.cache/orrery`, verified against `image/image.sha256` |
+| `make machines-up` | Preflight, then `tofu apply` of the `machines/` root (network, pool, volumes, three VMs); asks you to confirm |
+| `make machines-down` | `tofu destroy` of the `machines/` root; asks you to confirm |
+| `make stop` | Shuts the node VMs down; forces a power-off after `ORRERY_STOP_TIMEOUT` seconds (default 60), since Talos in maintenance mode ignores ACPI |
+| `make start` | Starts the node VMs that are not running; runs the preflight first only if one needs starting |
+| `make status` | Lists the `orrery-` domains |
 | `make secrets`, `actions`, `scripts`, `tofu` | The individual gates |
 
 CI runs the same through `make tools check`. Pins are in `tools/pins.tsv`; `image/talos-version` and
