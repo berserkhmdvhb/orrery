@@ -1,2 +1,2 @@
-cluster:
-  allowSchedulingOnControlPlanes: false
+machine:
+  type: controlplane

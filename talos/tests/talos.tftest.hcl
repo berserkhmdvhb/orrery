@@ -55,3 +55,12 @@ run "workers_are_workers" {
     error_message = "worker config must have machine_type worker"
   }
 }
+
+run "install_is_a_document" {
+  command = plan
+
+  assert {
+    condition     = strcontains(data.talos_machine_configuration.controlplane.config_patches[0], "kind: UnattendedInstallConfig") && !strcontains(data.talos_machine_configuration.controlplane.config_patches[0], "machine:")
+    error_message = "Talos 1.14 installs through an UnattendedInstallConfig document; machine.install is rejected next to it"
+  }
+}
