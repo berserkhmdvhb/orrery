@@ -56,3 +56,53 @@ setup() {
   with_libvirt_group "$ORRERY_VIRSH" 'a b' '$HOME;x'
   [ "$(tail -n1 "$BATS_TEST_TMPDIR/calls")" = 'virsh a b $HOME;x' ]
 }
+
+never_called() { [ ! -s "$BATS_TEST_TMPDIR/calls" ]; }
+
+@test "a leading global option cannot hide the subcommand" {
+  run "$VIRT" -l orrery-x destroy lab
+  [ "$status" -eq 2 ]
+  never_called
+}
+
+@test "suspend lab is refused with exit 2" {
+  run "$VIRT" suspend lab
+  [ "$status" -eq 2 ]
+  never_called
+}
+
+@test "dominfo lab is allowed (read-only allowlist)" {
+  run "$VIRT" dominfo lab
+  [ "$status" -eq 0 ]
+}
+
+@test "suspend orrery-w1 is allowed" {
+  run "$VIRT" suspend orrery-w1
+  [ "$status" -eq 0 ]
+}
+
+@test "no subcommand is refused (bare virsh opens a shell)" {
+  run "$VIRT"
+  [ "$status" -eq 2 ]
+  run "$VIRT" -c qemu:///system
+  [ "$status" -eq 2 ]
+  never_called
+}
+
+@test "a subcommand with a semicolon is refused" {
+  run "$VIRT" 'list; destroy lab'
+  [ "$status" -eq 2 ]
+  never_called
+}
+
+@test "an argument with a semicolon is refused" {
+  run "$VIRT" start 'orrery-x; destroy lab'
+  [ "$status" -eq 2 ]
+  never_called
+}
+
+@test "an argument with a newline is refused" {
+  run "$VIRT" list $'--all\ndestroy lab'
+  [ "$status" -eq 2 ]
+  never_called
+}

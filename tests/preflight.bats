@@ -44,3 +44,31 @@ meminfo() { printf 'MemTotal: 65000000 kB\nMemAvailable: %d kB\n' $(($1 * 104857
   [ "$status" -eq 1 ]
   [[ "$output" == *"libvirt access"* ]]
 }
+
+@test "passes with broad routes less specific than /24 (0.0.0.0/1, 10.0.0.0/8 via tun0)" {
+  STUB_ROUTES='0.0.0.0/1 via 10.8.0.1 dev tun0\n10.0.0.0/8 dev tun0' run "$PRE"
+  [ "$status" -eq 0 ]
+}
+
+@test "fails with 10.231.0.128/25 via tun0, naming tun0" {
+  STUB_ROUTES='10.231.0.128/25 dev tun0' run "$PRE"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *tun0* ]]
+}
+
+@test "fails with a blackhole route for 10.231.0.0/24" {
+  STUB_ROUTES='blackhole 10.231.0.0/24' run "$PRE"
+  [ "$status" -eq 1 ]
+}
+
+@test "fails naming the route check when ip fails" {
+  STUB_IP_FAIL=1 run "$PRE"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"route check"* ]]
+}
+
+@test "ORRERY_MIN_FREE_GIB=16.5 fails, naming the variable" {
+  ORRERY_MIN_FREE_GIB=16.5 run "$PRE"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *ORRERY_MIN_FREE_GIB* ]]
+}

@@ -1,6 +1,12 @@
 #!/bin/bash
-# virsh wrapper: fixed URI qemu:///system, and mutating subcommands only on orrery- objects.
-# Exit 2 on a refusal.
+# virsh wrapper: fixed URI qemu:///system. Exit 2 on a refusal.
+# Read-only subcommands are allowed on any object:
+#   list net-list pool-list vol-list dominfo domstate domifaddr dumpxml net-info
+#   net-dumpxml net-dhcp-leases pool-info vol-info version uri hostname nodeinfo
+# Every other subcommand needs at least one object, and every non-option
+# argument after it must start with "orrery-".
+# Only -c/--connect qemu:///system may precede the subcommand; no subcommand
+# (bare virsh opens a shell) and any ";" or newline in an argument are refused.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=/dev/null
@@ -10,7 +16,10 @@ uri=qemu:///system
 unset LIBVIRT_DEFAULT_URI
 refuse() { printf 'virt.sh: %s\n' "$*" >&2; exit 2; }
 
-args=()
+for a in "$@"; do
+  case $a in *';'* | *$'\n'*) refuse "';' or newline in an argument is not allowed" ;; esac
+done
+
 while [ $# -gt 0 ]; do
   case $1 in
     -c | --connect)
@@ -19,21 +28,21 @@ while [ $# -gt 0 ]; do
     -c* | --connect=*)
       [ "${1#-c}" = "$uri" ] || [ "${1#--connect=}" = "$uri" ] || refuse "only $uri is allowed"
       shift ;;
-    *) args+=("$1"); shift ;;
+    -*) refuse "option '$1' is not allowed before the subcommand" ;;
+    *) break ;;
   esac
 done
 
-sub=""
-idx=0
-for i in "${!args[@]}"; do
-  case ${args[$i]} in -*) ;; *) sub=${args[$i]}; idx=$i; break ;; esac
-done
+[ $# -gt 0 ] || refuse "a subcommand is required"
+sub=$1
+[[ $sub =~ ^[a-z][a-z-]*$ ]] || refuse "bad subcommand '$sub'"
 
 case $sub in
-  start | shutdown | destroy | reboot | undefine | net-start | net-destroy | net-undefine | \
-    pool-destroy | pool-delete | pool-undefine | vol-delete)
+  list | net-list | pool-list | vol-list | dominfo | domstate | domifaddr | dumpxml | net-info | \
+    net-dumpxml | net-dhcp-leases | pool-info | vol-info | version | uri | hostname | nodeinfo) ;;
+  *)
     n=0
-    for a in "${args[@]:$((idx + 1))}"; do
+    for a in "${@:2}"; do
       case $a in -*) continue ;; esac
       n=$((n + 1))
       case $a in orrery-*) ;; *) refuse "'$a' is not an orrery- object" ;; esac
@@ -42,4 +51,4 @@ case $sub in
     ;;
 esac
 
-with_libvirt_group "${ORRERY_VIRSH:-virsh}" -c "$uri" "${args[@]}"
+with_libvirt_group "${ORRERY_VIRSH:-virsh}" -c "$uri" "$@"

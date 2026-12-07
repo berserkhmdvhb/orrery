@@ -1,3 +1,4 @@
 #!/bin/bash
 printf 'ip %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+[ -z "${STUB_IP_FAIL:-}" ] || exit 1
 [ -z "${STUB_ROUTES:-}" ] || printf '%b\n' "$STUB_ROUTES"
