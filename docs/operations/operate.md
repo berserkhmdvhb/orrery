@@ -111,6 +111,22 @@ export KUBECONFIG="${HOME}/.local/state/orrery/kubeconfig"
 *Expected:* see [the record](../../records/addons-cilium.md#the-connectivity-test) for the tests that are
 skipped on this cluster, and why.
 
+## The data volume
+
+Check on every node that the Longhorn disk is formatted and mounted (the volume is `u-longhorn`; its mount is
+`/var/mnt/longhorn`):
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+for ip in 10.231.0.11 10.231.0.21 10.231.0.22; do
+  .tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n "$ip" get volumestatus u-longhorn
+done
+scripts/virt.sh vol-list --pool=orrery-pool | grep -e '-data'
+```
+
+*Expected:* three lines with `PHASE` `ready` and the three `orrery-<node>-data` volumes. `make stop` and
+`make start` keep the volumes attached: the data on them survives (see [the record](../../records/data-disk.md)).
+
 ## Compare two clusters' configs
 
 Save each node's effective machine config from each cluster to files (mode 700 directory, never printed), then

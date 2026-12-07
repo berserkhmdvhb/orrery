@@ -28,7 +28,7 @@ make machines-down
 OpenTofu shows the plan and asks you to type `yes`. It needs no image download (the image path is a
 placeholder for destroy).
 
-*Expected:* `Plan: 0 to add, 0 to change, 10 to destroy.`, then `Destroy complete! Resources: 10 destroyed.`
+*Expected:* `Plan: 0 to add, 0 to change, 13 to destroy.`, then `Destroy complete! Resources: 13 destroyed.`
 
 ## The careful way, with a saved plan
 
@@ -42,8 +42,8 @@ for rc in json.load(sys.stdin)["resource_changes"]:
 '
 ```
 
-*Expected:* exactly ten lines, all `delete`: `terraform_data.node_checks`, the network `orrery-net`, the pool
-`orrery-pool`, the base volume, the three node volumes and the three domains. Anything else: stop.
+*Expected:* exactly thirteen lines, all `delete`: `terraform_data.node_checks`, the network `orrery-net`, the pool
+`orrery-pool`, the base volume, the three node volumes, the three data volumes (`orrery-<node>-data`) and the three domains. Anything else: stop.
 
 Apply with the same placeholder:
 
@@ -52,7 +52,7 @@ cd ~/Documents/projects/k8s/repo/orrery
 TF_VAR_image_path=/nonexistent/destroy-placeholder.qcow2 scripts/tofu.sh machines apply "${HOME}/.local/state/orrery/machines.tfplan"
 ```
 
-*Expected:* `Destroy complete! Resources: 10 destroyed.`
+*Expected:* `Destroy complete! Resources: 13 destroyed.`
 
 ### Both roots, with saved plans
 
@@ -79,13 +79,14 @@ cd ~/Documents/projects/k8s/repo/orrery
 scripts/virt.sh list --all | grep orrery-
 scripts/virt.sh net-list --all | grep orrery-
 scripts/virt.sh pool-list --all | grep orrery-
+scripts/virt.sh vol-list --pool=orrery-pool 2>&1 | grep -e '-data' -e 'orrery-pool'
 ip -o link show orrery-br0
 scripts/virt.sh net-list --all
 scripts/tofu.sh talos state list | wc -l
 ls -l ~/.local/state/orrery
 ```
 
-*Expected:* the three greps print nothing; `ip` fails with `Device "orrery-br0" does not exist.`; `default` is as before (normally `active`, autostart `yes`); `state list` prints `0`; and the
+*Expected:* the three greps print nothing; the `vol-list` line prints only the two `error: ... orrery-pool` lines (`failed to get pool`, `Storage pool not found`: the pool is gone, so no `orrery-*-data` volume is left; if the pool still exists it lists the volumes, and any `-data` line is a leftover to delete with `scripts/virt.sh vol-delete --pool=orrery-pool <name>`); `ip` fails with `Device "orrery-br0" does not exist.`; `default` is as before (normally `active`, autostart `yes`); `state list` prints `0`; and the
 directory has no `talosconfig`, `kubeconfig` or `*.tfplan`.
 
 ## Clean up

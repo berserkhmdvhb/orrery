@@ -21,12 +21,13 @@ locals {
   node_names  = keys(local.raw_nodes)
   nodes = {
     for name, n in local.raw_nodes : name => {
-      role       = n.role
-      ip         = n.ip
-      mac        = n.mac
-      vcpu       = n.vcpu
-      memory_mib = n.memory_mib
-      disk_gib   = n.disk_gib
+      role          = n.role
+      ip            = n.ip
+      mac           = n.mac
+      vcpu          = n.vcpu
+      memory_mib    = n.memory_mib
+      disk_gib      = n.disk_gib
+      data_disk_gib = n.data_disk_gib
     }
   }
 }
@@ -100,6 +101,17 @@ resource "libvirt_volume" "node" {
   backing_store = { path = libvirt_volume.base.path, format = { type = "qcow2" } }
 }
 
+# The Longhorn disk: a plain thin qcow2 volume, not an overlay on the base image. Talos mounts it as the user volume "longhorn".
+resource "libvirt_volume" "data" {
+  for_each = local.nodes
+
+  name          = "${each.key}-data"
+  pool          = libvirt_pool.pool.name
+  capacity      = each.value.data_disk_gib
+  capacity_unit = "GiB"
+  target        = { format = { type = "qcow2" } }
+}
+
 resource "libvirt_domain" "node" {
   for_each = local.nodes
 
@@ -127,6 +139,11 @@ resource "libvirt_domain" "node" {
       driver = { name = "qemu", type = "qcow2" }
       source = { file = { file = libvirt_volume.node[each.key].path } }
       target = { dev = "vda", bus = "virtio" }
+      }, {
+      # vdb: the Talos user volume "longhorn" selects it by this name.
+      driver = { name = "qemu", type = "qcow2" }
+      source = { file = { file = libvirt_volume.data[each.key].path } }
+      target = { dev = "vdb", bus = "virtio" }
     }]
     interfaces = [{
       model  = { type = "virtio" }
