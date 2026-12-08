@@ -106,7 +106,7 @@ link_exes() { # dir of the unpacked artifact
     name="${pair##*:}"
     { dry || [[ -f "$1/${rel}" ]]; } || die "${NAME}: '${rel}' not found in the artifact"
     hk chmod +x "$1/${rel}"
-    hk ln -sfn "$1/${rel}" "${TOOLS_DIR}/bin/${name}"
+    hk ln -sfn "../opt/${NAME}-${VER}/${rel}" "${TOOLS_DIR}/bin/${name}"
   done
 }
 
@@ -138,7 +138,7 @@ install_uv() { # pkg
   run uv pip install --quiet --python "${venv}/bin/python" --require-hashes --no-deps -r "${req}"
   run mkdir -p "${TOOLS_DIR}/bin"
   for exe in $(uv_exes_for "${NAME}"); do
-    run ln -sfn "${venv}/bin/${exe}" "${TOOLS_DIR}/bin/${exe}"
+    run ln -sfn "../uv-tools/${NAME}/bin/${exe}" "${TOOLS_DIR}/bin/${exe}"
   done
   dry || pass "${NAME} ${VER} installed (uv)"
 }

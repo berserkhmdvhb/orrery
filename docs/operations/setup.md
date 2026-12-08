@@ -48,7 +48,8 @@ echo $?
 ```
 
 *Expected:* `make tools` installs the pinned tools into `.tools/bin` and verifies each sha256. `make check`
-ends with exit code 0 and gitleaks reports no leaks.
+ends with exit code 0 and gitleaks reports no leaks. The links in `.tools/bin` are relative (`../opt/<tool>-<version>/...`), so they hold
+if the repository or a worktree is moved or removed; running `make tools` again replaces any old absolute link.
 
 Kubernetes is pinned to v1.36.7 (`image/kubernetes-version` and the `kubectl` pin, which must agree;
 `scripts/check/versions.sh` also checks the range Talos v1.14 supports, 1.33 to 1.37). It is 1.36, not
