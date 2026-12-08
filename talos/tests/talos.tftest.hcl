@@ -246,15 +246,15 @@ run "start_pins" {
   }
 }
 
-run "kubelet_shutdown_settings_are_explicit" {
+run "kubelet_shutdown_tiers" {
   command = plan
 
   assert {
     condition = alltrue([for p in [
       join("\n", data.talos_machine_configuration.controlplane.config_patches),
       join("\n", data.talos_machine_configuration.worker.config_patches),
-      ] : strcontains(p, "kind: KubeletConfig") && strcontains(p, "shutdownGracePeriod: 30s") && strcontains(p, "shutdownGracePeriodCriticalPods: 10s")
+      ] : strcontains(p, "kind: KubeletConfig") && strcontains(p, "shutdownGracePeriod: 0s") && strcontains(p, "shutdownGracePeriodByPodPriority") && strcontains(p, "priority: 1000000000")
     ])
-    error_message = "both roles must set the kubelet's shutdownGracePeriod (30s) and shutdownGracePeriodCriticalPods (10s) in a KubeletConfig document: the database's shutdown budget depends on them"
+    error_message = "both roles must set the kubelet shutdown tiers by Pod priority (the old pair at 0s) in a KubeletConfig document: storage must stop after the database"
   }
 }

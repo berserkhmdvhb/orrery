@@ -1,10 +1,26 @@
-# The kubelet's graceful node shutdown, written out instead of left to Talos's defaults (30s and 10s: internal/app/machined/pkg/controllers/k8s/
-# kubelet_spec.go in Talos v1.14.7 fills them in only when they are absent). Ordinary Pods get shutdownGracePeriod minus
-# shutdownGracePeriodCriticalPods = 20 s; the database's smartShutdownTimeout (gitops/app-db/cluster.yaml) must fit inside that, with margin
-# (tests/shutdown-budget.bats). Talos v1.14 documents kubelet settings in this KubeletConfig document (`config` = the kubelet's own
+# The kubelet's graceful node shutdown, by Pod priority: groups stop from the lowest priority to the highest, each after the one before
+# has terminated (or its time ran out). The ORDER is the point: storage must stop after the Pods that use it.
+#   0           20 s  ordinary Pods, the database included (smartShutdownTimeout, gitops/app-db/cluster.yaml, must fit in it)
+#   1000000000  10 s  longhorn-critical: the Longhorn instance manager, manager and CSI plugin
+#   2000000000   5 s  system-cluster-critical: kube-apiserver, controller-manager, scheduler, CoreDNS, the Cilium operator
+#   2000001000  10 s  system-node-critical: the Cilium agent and Envoy
+# 45 s in all (Talos caps it at 40 x 30 s: internal/pkg/logind/logind.go). With the old pair (shutdownGracePeriod 30s, critical 10s)
+# Longhorn stopped together with the database: its volume returned I/O errors or stalled for the whole 20 s, the primary never
+# terminated and the node powered off with it Running and Ready (records/03-upgrades.md). tests/shutdown-budget.bats keeps the tiers.
+# The old pair must be 0s: Kubernetes v1.36.7 validation.go:200 rejects both together, and Talos v1.14.7 kubelet_spec.go fills in 30s and
+# 10s unless the keys are present. Talos v1.14 documents kubelet settings in this KubeletConfig document (`config` = the kubelet's own
 # configuration, kubelet-config.v1beta1); the image comes from the generated base document, so this patch carries none.
 apiVersion: v1alpha1
 kind: KubeletConfig
 config:
-  shutdownGracePeriod: 30s
-  shutdownGracePeriodCriticalPods: 10s
+  shutdownGracePeriod: 0s
+  shutdownGracePeriodCriticalPods: 0s
+  shutdownGracePeriodByPodPriority:
+    - priority: 0
+      shutdownGracePeriodSeconds: 20
+    - priority: 1000000000
+      shutdownGracePeriodSeconds: 10
+    - priority: 2000000000
+      shutdownGracePeriodSeconds: 5
+    - priority: 2000001000
+      shutdownGracePeriodSeconds: 10
