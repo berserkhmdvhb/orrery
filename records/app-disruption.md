@@ -188,9 +188,31 @@ Node working sets read after the drain (the memory the kubelet reports, against 
 ## What happened
 
 - **The drain did not finish.** CloudNativePG reacted to the cordon with a switchover as its documentation says, and the app's PodDisruptionBudgets held. But the Longhorn instance-manager's PodDisruptionBudget (`kubectl -n longhorn-system get pdb`) refused the eviction for the rest of the run: the database volumes have one replica each (`longhorn-single`), and Longhorn's `node-drain-policy` is `block-if-contains-last-replica`. The fix of this task is `defaultSettings.nodeDrainPolicy: allow-if-replica-is-stopped` in `gitops/values/longhorn.yaml`: CloudNativePG keeps the data on the other instance, the evicted instance's volume detaches so its replica stops, and it returns with the node. This run did not have it; it is the reason to rerun after the change is on `main`.
-- **The window was 88 s, not 4 s.** The switchover itself took 4 s (12:03:57 to 12:04:01), as in the earlier measurement. But `/api/v1/health` stayed 503 (`database_unreachable`) until 12:05:24, 83 s after the new primary was serving and while the Service `app-db-rw` already pointed at it. The `000` for 4 s at the start (12:03:51 to 12:03:54) is another failure, before the switchover began: the Pods of w2 were stopped at that moment. Under the rule of this task (at most 10 consecutive failed seconds, none outside the window) this is a finding. The cause is not established. What the evidence shows: the backend that stayed (on w1) reported the database unreachable the whole time, while the Service `app-db-rw` already had the new primary as its only endpoint; the 503s ended at 12:05:24, four seconds before `app-db-1` (the old primary, restarted by CloudNativePG as a standby on the cordoned worker) was evicted at 12:05:28. A connection pool still holding connections to the old primary is the leading explanation; it is not tested.
+- **The window was 88 s, not 4 s.** The switchover itself took 4 s (12:03:57 to 12:04:01), but `/api/v1/health` stayed 503 (`database_unreachable`) until 12:05:24. The investigation of the next session (below, "The root cause") found why: the database was ready, but the Service `app-db-rw` had no endpoint, because CloudNativePG could not set the `primary` label on the new primary's Pod. The `000` for 4 s at the start was CoreDNS (below).
 - The evicted Pods went to w1 or stayed Pending: the monitoring, cert-manager, Kyverno, Cilium operator and Longhorn Deployments moved to w1 (w1 working set 4724 Mi); the backend, the frontend and `app-db-1` waited Pending (topology spread and required anti-affinity) until the uncordon, as expected.
 - The first run of the memory sampler showed Kyverno's four controllers above their requests (admission 120 Mi against 96 Mi, background 68 Mi against 40 Mi); the retune raises them. The cnpg operator stays well under its limit.
+
+### The root cause (investigation, tests C and C2, 2026-12-08)
+
+Run 1's configuration, sampled every 0.3 to 0.5 s with the logs of both instances and of the operator (UTC, drain of `orrery-w2`, which held the primary, the CloudNativePG operator Pod and the Gateway's L2 lease; probe window 101 s):
+
+| Time | What |
+|---|---|
+| 12:14:35.7 | `kubectl drain orrery-w2`; evictions go out at once for the primary `app-db-2`, the operator, Kyverno's only admission controller, CoreDNS and the app Pods |
+| 12:14:35.97 | `Cannot evict pod as it would violate the pod's disruption budget` for `app/app-db-2`: the PDB `app-db-primary` selects the Pod labelled `cnpg.io/instanceRole=primary` |
+| 12:14:37.57 | operator: `Primary is running on an unschedulable node, will try switching over`; 38.83 `Setting primary label to unhealthy in the old primary during failover`: the PDB stops covering the old Pod |
+| 12:14:40.4 | the operator Pod is evicted (it has no PDB); 12:14:41.6 the single Kyverno admission controller is evicted |
+| 12:14:43.9 to 12:14:47.1 | old primary: fast shutdown (`ShutDownFastImmediate`), `Releasing primary lease`; `app-db-1`: `Acquired primary lease` 44.4, `server promoted` 46.8, `Finished setting myself as primary` 47.1. The database is ready 7.4 s after the demotion began |
+| 12:14:50.4 | the new operator Pod starts on the other worker (10 s without an operator) and tries `Setting primary label {app-db-1}` |
+| 12:14:51.4 to 12:15:35.0 | every attempt fails: `failed calling webhook "ivpol.mutate.kyverno.svc-fail": ... Post "https://kyverno-svc.kyverno.svc:443/ivpol/mutate/app-images?timeout=10s": dial tcp 10.110.91.246:443: connect: no route to host`, with exponential backoff (0.15 s doubling to 21 s) |
+| 12:15:52 | the replacement Kyverno admission Pod is Ready (two image pulls on a worker that never ran it) |
+| 12:16:16.07 | the next operator attempt (41 s after the last) succeeds; `app-db-rw` has the new primary at 12:16:16.24; the probe is green again at 12:16:16 |
+
+The webhook `ivpol.mutate.kyverno.svc-fail` belongs to the ImageValidatingPolicy `app-images`, has `failurePolicy: Fail`, and sees every Pod update in the namespace `app`, including the operator's label patch. With one admission controller, a drain that takes its node blocks the patch, and with no `primary` label the rw Service has no endpoint. In run 1 the operator and Kyverno were evicted together as well, which also explains why the old primary kept refusing eviction (it kept the `primary` label).
+
+Two more observations. (1) Test C (drain of the node that did not hold the operator or Kyverno): window 10 s, the `000`s were CoreDNS: both replicas were on the drained node, there was no PodDisruptionBudget, and the drain evicted both together, so for 8 s no name resolved (the backend's health check resolves `app-db-rw.app.svc`, so it timed out instead of answering 503). (2) In test C2 the Gateway answered nothing for 9 s from 0.2 s after the cordon, on both paths; the L2 lease did not move and the cause was not found (open item).
+
+**The fixes** (each its own commit): two Kyverno admission replicas with a PodDisruptionBudget of `minAvailable 1` and the chart's preferred anti-affinity (the background, cleanup and reports controllers stay at one: none is in a request path); two CloudNativePG operator replicas (leader election is the chart's default), spread over the hostnames, with a PodDisruptionBudget from `gitops/cnpg-extra` (the chart has none); a CoreDNS PodDisruptionBudget (`gitops/cilium-config/coredns-pdb.yaml`; the open item is to spread CoreDNS over the nodes, which Talos does not let us configure); and an egress policy for `orrery.io/db-client` Pods (DNS and 5432), because the chart's default-deny had blocked them. The final run with these fixes is recorded below once it is done.
 
 ## Time taken
 
@@ -200,4 +222,5 @@ Node working sets read after the drain (the memory the kubelet reports, against 
 
 - A worker drain on this platform needs three things to agree: the app's PodDisruptionBudgets (they hold), CloudNativePG's switchover (it works within 4 s), and Longhorn's drain policy (it must be `allow-if-replica-is-stopped` because the volumes have one replica).
 - The database switching over is not the same as the app recovering: measure with a probe through the Gateway, not with `kubectl cnpg status`.
+- Anything on the path of a switchover must survive the drain too: the label patch of the operator goes through Kyverno's webhook (failurePolicy Fail), so both need two replicas on two nodes and a PodDisruptionBudget.
 - `make probe DURATION=300` prints one line per real second; its result line gives the longest failed run, the window.

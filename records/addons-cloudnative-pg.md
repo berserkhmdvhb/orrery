@@ -9,7 +9,7 @@ namespace `app`, with the credentials made once by `gitops-up` and a network pol
 
 Decisions:
 
-- `gitops/apps/templates/cnpg.yaml` (wave 0, namespace `cnpg-system`, restricted) and `gitops/values/cnpg.yaml`: the operator, one replica (a **lab difference**: production runs two), its image by digest (`1.30.2@sha256:...` as the chart's tag, signature checked with `cosign verify`).
+- `gitops/apps/templates/cnpg.yaml` (wave 0, namespace `cnpg-system`, restricted) and `gitops/values/cnpg.yaml`: the operator, two replicas (leader election is the chart's default; spread over the hostnames; a PodDisruptionBudget of `minAvailable 1` from `gitops/cnpg-extra`, since the chart has none), its image by digest (`1.30.2@sha256:...` as the chart's tag, signature checked with `cosign verify`).
 - `gitops/apps/templates/app-db.yaml` (wave 2: it needs the operator's CRDs and webhooks) and `gitops/app-db/`: the StorageClass `longhorn-single`, the Cluster, a PodMonitor and the network policies, in the existing namespace `app`.
 - **`longhorn-single`: one Longhorn replica.** CloudNativePG replicates the data itself, so Longhorn's two replicas would keep four copies; CloudNativePG's storage guidance is to let the database replicate and the storage not (https://cloudnative-pg.io/documentation/current/storage/). `dataLocality: best-effort` puts the replica on the instance's node.
 - PostgreSQL image: `ghcr.io/cloudnative-pg/postgresql:16.16-202611300810-minimal-trixie@sha256:6b2642e8...`, the newest 16.x build at least 7 days old (8 days on 2026-12-08), `minimal` because nothing here needs the extra tools of `standard`. The tag **must** stay in front of the digest: the Cluster's webhook refuses a bare digest.
@@ -107,3 +107,4 @@ scripts/status.sh --check
 - `kubectl cnpg status` goes through the API server, so a strict NetworkPolicy must let the API server reach port 8000; Cilium names it `kube-apiserver`.
 - Check `kubectl -n app get secret -o name`, never the data; the password stays in a mode-600 file for the moment it takes `kubectl` to read it.
 - The operator injects its own image into every instance Pod: the image policy of the namespace must allow it.
+- Two operator replicas: after a switchover only a running operator sets the `primary` label on the new primary's Pod, and a drain of the primary's node used to take the only one ([app-disruption.md](app-disruption.md)).

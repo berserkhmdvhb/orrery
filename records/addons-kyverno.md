@@ -10,8 +10,8 @@ repository and pinned digest. The policy covers `app` and nothing else, so a Kyv
 
 What is installed, and why (the files):
 
-- `gitops/apps/templates/kyverno.yaml` (wave 0) and `gitops/values/kyverno.yaml`: the chart; one replica of each controller (a **lab difference**: production runs
-  three admission controllers and two of each other one); ServiceMonitors; the CRD-migration and legacy-policy-check hook Jobs off; the webhook-cleanup
+- `gitops/apps/templates/kyverno.yaml` (wave 0) and `gitops/values/kyverno.yaml`: the chart; two admission controllers with a PodDisruptionBudget of `minAvailable 1` and the chart's preferred anti-affinity, one replica of each other controller (a **lab difference**: production runs
+  three admission controllers and two of each other one; the admission controller is the only one in a request path, and a drain that took the single replica blocked the database's primary label for 85 s: [app-disruption.md](app-disruption.md)); ServiceMonitors; the CRD-migration and legacy-policy-check hook Jobs off; the webhook-cleanup
   pre-delete hook left on, so the Application declares Argo CD's three finalizers (as Longhorn's does); namespace `restricted` (the chart's pods and hook Jobs comply).
 - `gitops/apps/templates/policies.yaml` (wave 1: it needs Kyverno's CRDs and webhooks) and `gitops/policies/`: `namespace-app.yaml` (PSA `restricted` on enforce, audit and warn) and `app-images.yaml`.
 - `gitops/policies/tests/`: `kyverno test` cases that need no network (run by `make gitops-lint`, floor 4).
@@ -105,3 +105,4 @@ scripts/status.sh --check
 - `images.containers` is only the containers: add init and ephemeral ones.
 - The webhook scope is the namespace selector; keep it, so a Kyverno outage stays inside `app`.
 - Do not count on Rekor being down to stop a bundle-signed image: the proof travels with the signature.
+- The admission controller needs two replicas on two nodes: its Fail webhook sits in the path of every Pod update in `app`, including CloudNativePG's label patch after a switchover.
