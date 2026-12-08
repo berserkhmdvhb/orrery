@@ -142,8 +142,11 @@ EOS
 }
 
 @test "gitops-lint's kubeconform call is pinned to the cluster's Kubernetes version and caches the schemas" {
-  body="$(sed -n '/^conform() {/,/^}/p' "${ROOT}/scripts/check/gitops-lint.sh")"
+  f="${ROOT}/scripts/check/gitops-lint.sh"
+  body="$(sed -n '/^conform() {/,/^}/p' "${f}")"
   [[ "${body}" == *"-kubernetes-version"* ]]
-  [[ "${body}" == *"image/kubernetes-version"* ]]
   [[ "${body}" == *"-cache"* && "${body}" == *".tools/kubeconform-cache"* ]]
+  grep -q 'image/kubernetes-version' "${f}"
+  # a render is given as a file, never on stdin
+  run ! grep -qE 'conform .* -( |$)|conform -( |$)' "${f}"
 }
