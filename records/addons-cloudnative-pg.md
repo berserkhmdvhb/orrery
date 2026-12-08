@@ -86,7 +86,7 @@ scripts/status.sh --check
 - A labelled client in `app` prints `app|service_template` and `CONNECTED`; the same Pod in `default` prints `psql: error: connection to server at "app-db-rw.app.svc" ... failed: timeout expired`.
 - The switchover: the write loop failed from the second after `promote` for about 4 s (15 failed attempts, last `ok` at 40 s, next `ok` at 44 s on a one-second clock), then the new primary was `app-db-2`, 2 of 2 ready.
 - The second `gitops-up` printed `✓ database Secrets app-db-credentials and app-secrets kept (they exist)`, and the app user still connected.
-- Working sets (kubelet summary API): `app-db-1` 40 Mi, `app-db-2` 55 Mi (Pod totals 55 and 62 Mi), operator 55 Mi; requests set to 128 Mi (limit equal) and 72 Mi (limit 144 Mi). Node memory: cp1 50 %, w1 36 %, w2 64 %.
+- Working sets (kubelet summary API): `app-db-1` 40 Mi, `app-db-2` 55 Mi (Pod totals 55 and 62 Mi), operator 55 Mi; requests set to 256 Mi for each instance (limit equal; review: the instance manager and the backends share the container, and 64 MB of shared_buffers fill under load, so 128 Mi would sit at the limit) and 72 Mi for the operator (limit 144 Mi). Node memory: cp1 50 %, w1 36 %, w2 64 %.
 - `gitops-down`: both final checks printed ✓ (`... postgresql.cnpg.io or argoproj.io remains`, and no webhook matching `...|cnpg`). The database's PVCs were gone before Longhorn's `longhorn-uninstall` Job started (the watcher saw no PVC, then the Job).
 
 ## What happened

@@ -28,18 +28,20 @@ spec:
       owner: app
       secret:
         name: app-db-credentials
-  # Working sets measured (kubelet summary API, one sample 3 minutes after the first write loop): 55 Mi and 62 Mi. The request is about twice
-  # that: shared_buffers (64 MB) fills as the data is read. The memory limit equals the request (CloudNativePG's advice for PostgreSQL: its
-  # memory is mostly shared_buffers and cannot be given back); no CPU limit.
+  # Working sets measured (kubelet summary API, one sample 3 minutes after the first write loop): 55 Mi and 62 Mi, with shared_buffers
+  # still mostly empty. The container also holds the instance manager (PID 1, a Go process) and every backend, so once the 64 MB of
+  # shared_buffers fill under the app's load the working set passes 128 Mi: 256 Mi leaves room for that. The memory limit equals the
+  # request (CloudNativePG's advice for PostgreSQL: its memory is mostly shared_buffers and cannot be given back); no CPU limit.
   resources:
     requests:
       cpu: 50m
-      memory: 128Mi
+      memory: 256Mi
     limits:
-      memory: 128Mi
+      memory: 256Mi
   postgresql:
     parameters:
-      # A lab database for one small app: shared_buffers is half the memory limit (the rest is the instance manager, the backends and the kernel's page cache of the volume), and max_connections is far below the default 100.
+      # A lab database for one small app: shared_buffers is a quarter of the memory limit (PostgreSQL's usual starting point), and
+      # max_connections is far below the default 100.
       shared_buffers: 64MB
       max_connections: "50"
   # Metrics: the PodMonitor in podmonitor.yaml. spec.monitoring.enablePodMonitor is deprecated in CloudNativePG 1.30 (its CRD says so).
