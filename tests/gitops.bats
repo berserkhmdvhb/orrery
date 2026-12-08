@@ -171,15 +171,15 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   run "${GITOPS}" down
   [ "${status}" -eq 0 ]
   app=$(calls | grep -n 'delete application argocd' | head -1 | cut -d: -f1)
-  proj=$(calls | grep -n 'delete appproject platform default --ignore-not-found' | head -1 | cut -d: -f1)
+  proj=$(calls | grep -n 'delete appproject platform default apps --ignore-not-found' | head -1 | cut -d: -f1)
   chart=$(calls | grep -n ' delete --ignore-not-found -f -' | head -1 | cut -d: -f1)
   [ -n "${proj}" ] && [ "${app}" -lt "${proj}" ] && [ "${proj}" -lt "${chart}" ]
 }
 
-@test "both rendered AppProjects survive the root's cascade (Delete=false)" {
+@test "all three rendered AppProjects survive the root's cascade (Delete=false)" {
   out="$("${ROOT}/.tools/bin/helm" template root "${ROOT}/gitops/apps" --show-only templates/projects.yaml \
     --set-string repoURL=git@example.invalid:o/r.git --set-string targetRevision=main)"
-  [ "$(yq 'select(.kind == "AppProject") | .metadata.annotations["argocd.argoproj.io/sync-options"]' <<< "${out}" | grep -c '^Delete=false$')" = 2 ]
+  [ "$(yq 'select(.kind == "AppProject") | .metadata.annotations["argocd.argoproj.io/sync-options"]' <<< "${out}" | grep -c '^Delete=false$')" = 3 ]
   # The platform project keeps its sync wave next to it.
   [ "$(yq 'select(.metadata.name == "platform") | .metadata.annotations["argocd.argoproj.io/sync-wave"]' <<< "${out}")" = -1 ]
 }
@@ -243,10 +243,10 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "$(yq '.spec.syncPolicy.syncOptions | contains(["ServerSideApply=true"])' "${ROOT}/gitops/apps/templates/argocd.yaml")" = true ]
 }
 
-@test "every Application, root included, is in the platform project" {
+@test "every Application, root included, is in the platform project (the template app is in apps)" {
   for f in "${ROOT}"/gitops/root.yaml "${ROOT}"/gitops/apps/templates/*.yaml; do
     [ "$(yq '.kind' "${f}" | head -1)" = Application ] || continue
-    [ "$(yq '.spec.project' "${f}")" = platform ]
+    [ "$(yq '.spec.project' "${f}")" = "$([ "$(yq '.metadata.name' "${f}")" = app ] && echo apps || echo platform)" ]
   done
 }
 
@@ -256,7 +256,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "$(yq 'select(.metadata.name == "platform") | .spec.sourceRepos | contains(["git@example.invalid:o/r.git", "https://argoproj.github.io/argo-helm"])' <<< "${out}")" = true ]
   [ "$(yq 'select(.metadata.name == "platform") | .metadata.annotations["argocd.argoproj.io/sync-wave"]' <<< "${out}")" = -1 ]
   [ "$(yq 'select(.metadata.name == "default") | (.spec.sourceRepos | length) + (.spec.destinations | length)' <<< "${out}")" = 0 ]
-  [ "$(yq 'select(.kind == "AppProject") | .metadata.name' <<< "${out}" | grep -vc -e '^---$')" = 2 ]
+  [ "$(yq 'select(.kind == "AppProject") | .metadata.name' <<< "${out}" | grep -vc -e '^---$')" = 3 ]
 }
 
 @test "every Argo CD component has a memory limit above its request, and no CPU limit" {
@@ -527,7 +527,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 }
 
 @test "every Application has an explicit sync wave, and each is the wave its dependencies need" {
-  declare -A want=([longhorn]=-1 [argocd]=0 [cilium-config]=0 [monitoring]=0 [loki]=0 [tempo]=0 [otel-agent]=0 [otel-cluster]=0 [monitors]=1 [cert-manager]=0 [gateway]=1 [kyverno]=0 [policies]=1 [cnpg]=0 [app-db]=2)
+  declare -A want=([longhorn]=-1 [argocd]=0 [cilium-config]=0 [monitoring]=0 [loki]=0 [tempo]=0 [otel-agent]=0 [otel-cluster]=0 [monitors]=1 [cert-manager]=0 [gateway]=1 [kyverno]=0 [policies]=1 [cnpg]=0 [app-db]=2 [app]=3)
   n=0
   for f in "${ROOT}"/gitops/apps/templates/*.yaml; do
     [ "$(yq '.kind' "${f}" | head -1)" = Application ] || continue
@@ -1268,4 +1268,87 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   STUB_CRD_REMAIN=1 run "${GITOPS}" down
   [ "${status}" -eq 1 ]
   [[ "${output}" == *clusters.postgresql.cnpg.io* ]]
+}
+
+# app_render: the template chart (locked, cosign-checked by make addons-verify) rendered with both value files, as Argo CD does.
+# Cached per test file; needs network once, like make gitops-lint.
+app_render() {
+  local out="${BATS_FILE_TMPDIR}/app-render.yaml" d="${BATS_FILE_TMPDIR}/app-chart"
+  if [ ! -s "${out}" ]; then
+    PATH="${ROOT}/.tools/bin:${PATH}" "${ROOT}/scripts/addons.sh" fetch oci://ghcr.io/lodestar-platform/fullstack_template/charts your-service-name 4.5.2 "${d}" >/dev/null
+    "${ROOT}/.tools/bin/helm" template app "${d}/your-service-name-4.5.2.tgz" --namespace app --kube-version 1.36.7 \
+      -f <(tar -xzOf "${d}/your-service-name-4.5.2.tgz" your-service-name/values.production.yaml) -f "${ROOT}/gitops/values/app.yaml" > "${out}"
+  fi
+  cat "${out}"
+}
+
+@test "app is wave 3 from the template's OCI chart 4.5.2 with production's values first, then ours, in the existing namespace app, project apps" {
+  a="${ROOT}/gitops/apps/templates/app.yaml"
+  [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${a}")" = 3 ]
+  [ "$(yq '.spec.project' "${a}")" = apps ]
+  [ "$(yq '.spec.sources[] | select(.chart) | .chart + " " + .repoURL + " " + .targetRevision' "${a}")" = "your-service-name ghcr.io/lodestar-platform/fullstack_template/charts 4.5.2" ]
+  [ "$(yq '.spec.sources[] | select(.chart) | .helm.valueFiles | join(",")' "${a}")" = 'values.production.yaml,$values/gitops/values/app.yaml' ]
+  [ "$(yq '.spec.sources[] | select(.ref) | .ref' "${a}")" = values ]
+  [ "$(yq '.spec.sources[] | select(.path) | .path' "${a}")" = gitops/app-extra ]
+  [ "$(yq '.spec.destination.namespace' "${a}")" = app ]
+  [ "$(yq '.spec.syncPolicy.syncOptions | contains(["ServerSideApply=true"])' "${a}")" = true ]
+  [ "$(yq '.spec.syncPolicy.syncOptions | contains(["CreateNamespace=true"])' "${a}")" = false ]
+  [ "$(yq '.spec.syncPolicy.automated.prune + " " + .spec.syncPolicy.automated.selfHeal' "${a}")" = "true true" ]
+}
+
+@test "the project apps: the template chart and this repository only, namespace app only, no cluster-scoped kinds" {
+  out="$("${ROOT}/.tools/bin/helm" template root "${ROOT}/gitops/apps" --show-only templates/projects.yaml --set-string repoURL=x)"
+  p="$(yq 'select(.metadata.name == "apps")' <<< "${out}")"
+  [ "$(yq '.spec.sourceRepos | join(",")' <<< "${p}")" = x,ghcr.io/lodestar-platform/fullstack_template/charts ]
+  [ "$(yq '.spec.destinations | length' <<< "${p}")" = 1 ]
+  [ "$(yq '.spec.destinations[0].namespace' <<< "${p}")" = app ]
+  [ "$(yq '.spec.clusterResourceWhitelist | length' <<< "${p}")" = 0 ]
+  [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' <<< "${p}")" = -1 ]
+}
+
+@test "app values: by-digest images from the public registry, no pull secret, the generated Secret, the CloudNativePG database with verify-full" {
+  v="${ROOT}/gitops/values/app.yaml"
+  [ "$(yq '.images.backend.digest' "${v}")" = sha256:ee72e2e70bcba86ff35bbed97953459df3891ce11bbe3d06f30321ac4737ddc3 ]
+  [ "$(yq '.images.frontend.digest' "${v}")" = sha256:64cdf0ea9ee4b747553cebaec1e6335c410b4cb214e18ebb40bdf91ce247660a ]
+  [ "$(yq '.images.backend.registry + "/" + .images.backend.repository' "${v}")" = ghcr.io/lodestar-platform/fullstack_template/backend ]
+  [ "$(yq '.global.imagePullSecrets | length' "${v}")" = 0 ]
+  [ "$(yq '.secrets.existingSecret' "${v}")" = app-secrets ]
+  [ "$(yq '.secrets.externalSecret.enabled' "${v}")" = false ]
+  [ "$(yq '.externalDatabase.host' "${v}")" = app-db-rw.app.svc ]
+  [ "$(yq '.config.DB_SSLMODE' "${v}")" = verify-full ]
+  [ "$(yq '.database.tls.caSecret.name + " " + .database.tls.caSecret.key' "${v}")" = "app-db-ca ca.crt" ]
+  [ "$(yq '.hpa.backend.enabled + " " + .hpa.frontend.enabled' "${v}")" = "false false" ]
+  [ "$(yq '.resources.backend.limits.cpu' "${v}")" = null ]
+}
+
+@test "the rendered app: only @sha256: images, 2 backend and 2 frontend replicas, a PDB each, an HTTPRoute on orrery-gateway/https, a ServiceMonitor, no ExternalSecret" {
+  r="$(app_render)"
+  imgs="$(yq '.. | select(has("image")) | .image' <<< "${r}" | grep -v '^---$' | sort -u)"
+  [ -n "${imgs}" ]
+  [ "$(grep -vc '@sha256:' <<< "${imgs}")" = 0 ]
+  [ "$(yq 'select(.kind == "Deployment") | .metadata.labels["app.kubernetes.io/component"] + "=" + .spec.replicas' <<< "${r}" | grep -v '^---$' | sort | tr '\n' ' ')" = "backend=2 frontend=2 " ]
+  [ "$(yq 'select(.kind == "PodDisruptionBudget") | .spec.minAvailable' <<< "${r}" | grep -v '^---$' | tr '\n' ' ')" = "1 1 " ]
+  [ "$(yq 'select(.kind == "HorizontalPodAutoscaler") | .kind' <<< "${r}" | grep -c .)" = 0 ]
+  [ "$(yq 'select(.kind == "HTTPRoute") | .spec.parentRefs[0] | .name + "/" + .namespace + "/" + .sectionName' <<< "${r}" | grep -v '^---$' | sort -u)" = orrery-gateway/gateway-system/https ]
+  [ "$(yq 'select(.kind == "HTTPRoute") | .spec.hostnames[0]' <<< "${r}" | grep -v '^---$' | sort -u)" = app.orrery.test ]
+  [ "$(yq 'select(.kind == "ServiceMonitor") | .kind' <<< "${r}" | grep -c .)" = 1 ]
+  [ "$(yq 'select(.kind == "ExternalSecret") | .kind' <<< "${r}" | grep -c .)" = 0 ]
+}
+
+@test "the migration Job is named <release>-migrate-r1 under Argo CD (the revision never moves: an upgrade waits for the template's migration.jobName: image)" {
+  [ "$(yq 'select(.kind == "Job") | .metadata.name' <<< "$(app_render)")" = app-your-service-name-migrate-r1 ]
+}
+
+@test "app-extra: the Gateway's ingress identity reaches the frontend on 3000 and the backend on 8000; the backend reaches the node agent's OTLP on 4318 through the host entity" {
+  f="${ROOT}/gitops/app-extra/cilium-network-policy.yaml"
+  [ "$(yq 'select(.metadata.name == "app-from-gateway") | .spec.ingress[0].fromEntities | join(",")' "${f}")" = ingress ]
+  [ "$(yq 'select(.metadata.name == "app-from-gateway") | [.spec.ingress[].toPorts[].ports[].port] | sort | join(",")' "${f}")" = 3000,8000 ]
+  [ "$(yq 'select(.metadata.name == "app-backend-to-otlp") | .spec.egress[0].toEntities | join(",")' "${f}")" = host ]
+  [ "$(yq 'select(.metadata.name == "app-backend-to-otlp") | .spec.egress[0].toPorts[0].ports[0].port' "${f}")" = 4318 ]
+}
+
+@test "the node agent has a Service with internalTrafficPolicy Local, so each backend sends traces to the agent on its own node" {
+  v="${ROOT}/gitops/values/otel-agent.yaml"
+  [ "$(yq '.service.enabled' "${v}")" = true ]
+  [ "$(yq '.observability.tracing.endpoint' "${ROOT}/gitops/values/app.yaml")" = http://otel-agent.monitoring.svc:4318 ]
 }

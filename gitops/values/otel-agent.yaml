@@ -75,6 +75,12 @@ ports:
   metrics:
     enabled: true
 
+# A Service for the app's traces. The chart makes none in daemonset mode unless asked; with it, internalTrafficPolicy defaults to Local,
+# so a backend's spans go to the agent on its own node (the chart's apps cannot read HOST_IP from the downward API). It selects the
+# host-network Pods, so their endpoints are the node IPs. Ports: the enabled ones above.
+service:
+  enabled: true
+
 extraEnvs:
   # The OTLP receivers listen on the node IP.
   - name: HOST_IP

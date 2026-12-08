@@ -82,7 +82,8 @@ gateway Synced Healthy
 kyverno Synced Healthy
 policies Synced Healthy
 cnpg Synced Healthy
-app-db Synced Healthy}"
+app-db Synced Healthy
+app Synced Healthy}"
     fi ;;
 esac
 exit 0

@@ -47,6 +47,26 @@ spec:
     - group: '*'
       kind: '*'
 ---
+# apps: the template app. Its chart (signed, pinned) and this repository, into the namespace app only, and no cluster-scoped kind:
+# a workload must not be able to change the cluster (platform, above, can).
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: apps
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/sync-options: Delete=false
+spec:
+  description: The template app, from its signed chart
+  sourceRepos:
+    - '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
+    - ghcr.io/lodestar-platform/fullstack_template/charts
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: app
+  clusterResourceWhitelist: []
+---
 # The default project allows everything out of the box. Nothing uses it, so it allows nothing
 # (the restricted form in Argo CD's "Projects" documentation).
 apiVersion: argoproj.io/v1alpha1

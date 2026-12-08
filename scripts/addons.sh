@@ -206,7 +206,15 @@ cmd_render_apps() {
     [[ "${url}" == *://* ]] || url="oci://${url}"
     fetch_locked "${url}" "${chart}" "${ver}"
     vals=()
-    while read -r f; do [[ -z "${f}" ]] || vals+=(-f "${ROOT}/${f#\$values/}"); done < <(N="${n}" I="${i}" yq 'select(.kind == "Application" and .metadata.name == strenv(N)) | (.spec.sources // [.spec.source])[env(I)].helm.valueFiles[]?' "${apps}")
+    while read -r f; do
+      [[ -z "${f}" ]] && continue
+      if [[ "${f}" == '$values/'* ]]; then
+        vals+=(-f "${ROOT}/${f#\$values/}")
+      else # no $values/ prefix: a file inside the chart (the template's values.production.yaml), as Argo CD reads it
+        tar -xzOf "${TMP}/${chart}-${ver}/${chart}-${ver}.tgz" "${chart}/${f}" >"${TMP}/${chart}-${ver}/${f##*/}" || die "${f} is not in ${chart} ${ver}"
+        vals+=(-f "${TMP}/${chart}-${ver}/${f##*/}")
+      fi
+    done < <(N="${n}" I="${i}" yq 'select(.kind == "Application" and .metadata.name == strenv(N)) | (.spec.sources // [.spec.source])[env(I)].helm.valueFiles[]?' "${apps}")
     echo "---"
     helm template "${rel}" "${TMP}/${chart}-${ver}/${chart}-${ver}.tgz" --namespace "${ns}" --kube-version "${kv}" --include-crds "${vals[@]}" ||
       die "helm template of ${n} (${chart} ${ver}) failed"
