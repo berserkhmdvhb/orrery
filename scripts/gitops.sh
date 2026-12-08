@@ -70,8 +70,9 @@ CRD_RE='\.(longhorn\.io|monitoring\.coreos\.com|cert-manager\.io)$'
 CHECK_GROUPS=(longhorn.io monitoring.coreos.com cert-manager.io acme.cert-manager.io argoproj.io)
 CHECK_RE='\.(longhorn\.io|monitoring\.coreos\.com|cert-manager\.io|argoproj\.io)$'
 # The names of the add-ons' admission webhook configurations: the final check fails on any that remains (a webhook left behind
-# without its Service refuses every later create of the resources it covers). Later add-ons extend it: cert-manager|kyverno|...
-WEBHOOK_RE='cert-manager'
+# without its Service refuses every later create of the resources it covers). Read from the live cluster (Task 2): cert-manager-webhook
+# (validating and mutating), longhorn-webhook-validator and longhorn-webhook-mutator. Later add-ons extend it.
+WEBHOOK_RE='cert-manager|longhorn-webhook'
 
 KC=(kubectl --kubeconfig "${KUBECONFIG_FILE}")
 # k: a read. kc: a call that changes something: printed (▶) and run; under DRY_RUN a piped manifest is drained and nothing runs.

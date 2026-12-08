@@ -32,8 +32,8 @@ case "$*" in
     [ -z "${STUB_WEBHOOK_LIST_FAILS:-}" ] || { echo "stub: the server is unreachable" >&2; exit 1; }
     if [ -n "${STUB_WEBHOOK_REMAIN:-}" ]; then
       case "$*" in
-        *validating*) echo validatingwebhookconfiguration.admissionregistration.k8s.io/cert-manager-webhook ;;
-        *) echo mutatingwebhookconfiguration.admissionregistration.k8s.io/cert-manager-webhook ;;
+        *validating*) echo validatingwebhookconfiguration.admissionregistration.k8s.io/"${STUB_WEBHOOK_REMAIN}" ;;
+        *) echo mutatingwebhookconfiguration.admissionregistration.k8s.io/"${STUB_WEBHOOK_REMAIN}" ;;
       esac
     fi ;;
   *"get crd -o name"*)

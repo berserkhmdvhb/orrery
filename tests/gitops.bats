@@ -926,16 +926,23 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 @test "down ends with a check that no cert-manager webhook configuration remains, from one listing of each kind" {
   run "${GITOPS}" down
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"✓ no webhook configuration matching cert-manager remains"* ]]
+  [[ "${output}" == *"✓ no webhook configuration matching cert-manager|longhorn-webhook remains"* ]]
   [ "$(calls | grep -c 'get validatingwebhookconfigurations')" -eq 1 ]
   [ "$(calls | grep -c 'get mutatingwebhookconfigurations')" -eq 1 ]
 }
 
 @test "down fails, naming it, when a cert-manager webhook configuration remains" {
-  STUB_WEBHOOK_REMAIN=1 run "${GITOPS}" down
+  STUB_WEBHOOK_REMAIN=cert-manager-webhook run "${GITOPS}" down
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"✗"*cert-manager-webhook* ]]
   [[ "${output}" != *"✓ no webhook configuration"* ]]
+}
+
+@test "down also fails on Longhorn's webhook configurations, which the live cluster lists (WEBHOOK_RE names every add-on's)" {
+  STUB_WEBHOOK_REMAIN=longhorn-webhook-validator run "${GITOPS}" down
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗"*longhorn-webhook-validator* ]]
+  grep -q "^WEBHOOK_RE='cert-manager|longhorn-webhook'$" "${ROOT}/scripts/gitops.sh"
 }
 
 @test "down never says no webhook configuration remains when the listing fails" {
