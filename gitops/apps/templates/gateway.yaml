@@ -1,0 +1,34 @@
+# The lab CA, the Gateway and its certificate (gitops/gateway). The CRs need cert-manager's CRDs and webhook, and the Gateway
+# needs the GatewayClass cilium (Cilium and the Gateway API CRDs come with the Talos machine config, not an Application).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: gateway
+  namespace: argocd
+  annotations:
+    # Sync wave 1: waits for wave 0: the Issuers and Certificates need the CRDs and the webhook of the cert-manager Application (Healthy).
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  source:
+    repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
+    targetRevision: "{{ .Values.targetRevision }}"
+    path: gitops/gateway
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: gateway-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+    # The webhook can be Available before its CA bundle is injected: the first apply of an Issuer may be refused once.
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

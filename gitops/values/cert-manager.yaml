@@ -1,0 +1,44 @@
+# cert-manager's values, read by the cert-manager Application (a second source of it). Everything not set here is the chart's default.
+# Lab difference from production: one replica each of the controller, the webhook and the cainjector (the chart's default; production runs 2 or 3).
+
+# The CRDs come with the chart; the chart's default keeps them on delete, and `gitops-down` sweeps them by group.
+crds:
+  enabled: true
+
+# The hook Job that only waits for the webhook: Argo CD would loop its syncs on it.
+startupapicheck:
+  enabled: false
+
+# Memory requests and limits from the working sets read from the kubelet summary API on the real run (one sample, 3 min after
+# sync): controller 25 Mi, webhook 12 Mi, cainjector 54 Mi. Request = that + 25 % (rounded up), limit about 2x to 2.5x; no CPU limits.
+replicaCount: 1
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 64Mi
+
+webhook:
+  replicaCount: 1
+  resources:
+    requests:
+      cpu: 10m
+      memory: 16Mi
+    limits:
+      memory: 48Mi
+
+cainjector:
+  replicaCount: 1
+  resources:
+    requests:
+      cpu: 10m
+      memory: 68Mi
+    limits:
+      memory: 128Mi
+
+# Prometheus selects every ServiceMonitor (serviceMonitorSelectorNilUsesHelmValues: false in monitoring.yaml): no label is needed.
+prometheus:
+  enabled: true
+  servicemonitor:
+    enabled: true

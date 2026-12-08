@@ -1,0 +1,25 @@
+# One alert for cert-manager's certificates. Validated by `make rules` (promtool), since the operator's admission webhook is off.
+# The metric names are cert-manager's own (certmanager_certificate_expiration_timestamp_seconds, certmanager_certificate_ready_status),
+# scraped through the ServiceMonitor of the cert-manager chart.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: cert-manager
+  namespace: monitoring
+spec:
+  groups:
+    - name: cert-manager
+      rules:
+        # Either branch: a certificate that expires in under 14 days (renewal, 30 days before expiry, did not happen), or one whose
+        # Ready condition is not True. `for` holds both for 15 minutes, so a renewal in progress does not page.
+        - alert: CertificateExpiringSoon
+          expr: |
+            max by (name, namespace) (certmanager_certificate_expiration_timestamp_seconds - time()) < 14 * 24 * 3600
+            or
+            max by (name, namespace) (certmanager_certificate_ready_status{condition="True"}) == 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Certificate {{ $labels.namespace }}/{{ $labels.name }} is expiring or not Ready"
+            description: "cert-manager reports the certificate with under 14 days left, or not Ready for 15 minutes. See docs/operations/troubleshooting.md, 'a certificate is not Ready'."

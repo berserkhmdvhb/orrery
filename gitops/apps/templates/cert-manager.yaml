@@ -1,0 +1,47 @@
+# cert-manager (values in gitops/values/cert-manager.yaml): issues the lab CA and the Gateway's certificate (gitops/gateway).
+# The chart is an OCI chart (no scheme in an Argo CD OCI source); its CRDs come with the chart (crds.enabled) and stay on delete
+# (helm.sh/resource-policy: keep), so `scripts/gitops.sh down` sweeps them by group.
+# ServerSideApply: the CRDs are large. The namespace is restricted: cert-manager's pods run as non-root with no capabilities.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cert-manager
+  namespace: argocd
+  annotations:
+    # Sync wave 0: needs nothing from the other add-ons (it runs on the cluster as Talos and Cilium leave it). Its ServiceMonitor needs the monitoring.coreos.com CRDs, which the monitoring Application brings in the same wave, so the first sync can retry once.
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  sources:
+    - repoURL: quay.io/jetstack/charts
+      chart: cert-manager
+      targetRevision: v1.21.3
+      helm:
+        releaseName: cert-manager
+        valueFiles:
+          - $values/gitops/values/cert-manager.yaml
+    - repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
+      targetRevision: "{{ .Values.targetRevision }}"
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cert-manager
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - SkipDryRunOnMissingResource=true
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/enforce: restricted
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

@@ -61,13 +61,18 @@ FIELD_MANAGER=argocd-controller
 ARGO_APP="${ROOT}/gitops/apps/templates/argocd.yaml"
 VALUES="${ROOT}/gitops/values/argocd.yaml"
 # Namespaces that `down` removes at the end; later add-ons append theirs.
-NAMESPACES=(argocd longhorn-system monitoring)
-# The CRD groups `up` installs through the add-ons (Longhorn, kube-prometheus-stack): `down` removes them, last.
-CRD_GROUPS=(longhorn.io monitoring.coreos.com)
-CRD_RE='\.(longhorn\.io|monitoring\.coreos\.com)$'
+NAMESPACES=(argocd longhorn-system monitoring cert-manager gateway-system)
+# The CRD groups `up` installs through the add-ons (Longhorn, kube-prometheus-stack, cert-manager): `down` removes them, last.
+# (The regexes match a group by its suffix, so cert-manager.io also covers acme.cert-manager.io.)
+CRD_GROUPS=(longhorn.io monitoring.coreos.com cert-manager.io acme.cert-manager.io)
+CRD_RE='\.(longhorn\.io|monitoring\.coreos\.com|cert-manager\.io)$'
 # The final check also covers Argo CD's own CRDs: the render delete removes them, and it must have.
-CHECK_GROUPS=(longhorn.io monitoring.coreos.com argoproj.io)
-CHECK_RE='\.(longhorn\.io|monitoring\.coreos\.com|argoproj\.io)$'
+CHECK_GROUPS=(longhorn.io monitoring.coreos.com cert-manager.io acme.cert-manager.io argoproj.io)
+CHECK_RE='\.(longhorn\.io|monitoring\.coreos\.com|cert-manager\.io|argoproj\.io)$'
+# The names of the add-ons' admission webhook configurations: the final check fails on any that remains (a webhook left behind
+# without its Service refuses every later create of the resources it covers). Read from the live cluster (Task 2): cert-manager-webhook
+# (validating and mutating), longhorn-webhook-validator and longhorn-webhook-mutator. Later add-ons extend it.
+WEBHOOK_RE='cert-manager|longhorn-webhook'
 
 KC=(kubectl --kubeconfig "${KUBECONFIG_FILE}")
 # k: a read. kc: a call that changes something: printed (▶) and run; under DRY_RUN a piped manifest is drained and nothing runs.
@@ -328,7 +333,7 @@ cmd_down() {
   done
   # The charts keep their CRDs (helm.sh/resource-policy: keep, which Argo CD maps to Delete=false) and Longhorn's uninstall Job
   # leaves them; they go last, and only those of the groups gitops-up installs (Argo CD's own go with the render delete).
-  local crds all left
+  local crds all left groups
   all="$(k get crd -o name)" || die "cannot list the CRDs; the CRDs of ${CRD_GROUPS[*]} may remain"
   mapfile -t crds < <(grep -E "${CRD_RE}" <<<"${all}" || true)
   if [[ "${#crds[@]}" -gt 0 ]]; then kc delete "${crds[@]}" --ignore-not-found --timeout="${TIMEOUT}s"; fi
@@ -339,7 +344,18 @@ cmd_down() {
     if [[ -n "${left}" ]]; then
       fail "CRDs remain: ${left//$'\n'/ }"
     else
-      pass "no CRD of ${CHECK_GROUPS[0]}, ${CHECK_GROUPS[1]} or ${CHECK_GROUPS[2]} remains"
+      groups="$(printf '%s, ' "${CHECK_GROUPS[@]:0:${#CHECK_GROUPS[@]}-1}")"
+      pass "no CRD of ${groups%, } or ${CHECK_GROUPS[-1]} remains"
+    fi
+    # Same for the webhook configurations: one listing of each kind, and a failed listing must not read as "nothing left".
+    local vw mw wh
+    vw="$(k get validatingwebhookconfigurations -o name)" || die "cannot list the validating webhook configurations for the final check; those matching ${WEBHOOK_RE} may remain"
+    mw="$(k get mutatingwebhookconfigurations -o name)" || die "cannot list the mutating webhook configurations for the final check; those matching ${WEBHOOK_RE} may remain"
+    wh="$(grep -E "${WEBHOOK_RE}" <<<"${vw}"$'\n'"${mw}" || true)"
+    if [[ -n "${wh}" ]]; then
+      fail "webhook configurations remain: ${wh//$'\n'/ }"
+    else
+      pass "no webhook configuration matching ${WEBHOOK_RE} remains"
     fi
   fi
   summary "Argo CD, the add-ons and their CRDs are gone"

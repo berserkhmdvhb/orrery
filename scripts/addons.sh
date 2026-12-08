@@ -202,6 +202,8 @@ cmd_render_apps() {
   kv="$(tr -d '[:space:]' <"${ROOT}/image/kubernetes-version")"
   # shellcheck disable=SC2016
   while IFS=$'\t' read -r n i url chart ver rel ns; do
+    # An Argo CD OCI source has no scheme (registry/path); the lock holds it as oci:// (see refs).
+    [[ "${url}" == *://* ]] || url="oci://${url}"
     fetch_locked "${url}" "${chart}" "${ver}"
     vals=()
     while read -r f; do [[ -z "${f}" ]] || vals+=(-f "${ROOT}/${f#\$values/}"); done < <(N="${n}" I="${i}" yq 'select(.kind == "Application" and .metadata.name == strenv(N)) | (.spec.sources // [.spec.source])[env(I)].helm.valueFiles[]?' "${apps}")

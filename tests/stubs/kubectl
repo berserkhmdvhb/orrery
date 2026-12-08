@@ -19,6 +19,23 @@ case "$*" in
     [ -z "${STUB_NS_TIMEOUT:-}" ] || { echo "error: timed out waiting for the condition on namespaces/longhorn-system" >&2; exit 1; } ;;
   *"get namespace longhorn-system"*) echo "NamespaceDeletionContentFailure=True stub: failed calling webhook validator.longhorn.io" ;;
   *"delete customresourcedefinition"*) : > "$BATS_TEST_TMPDIR/crds-deleted" ;;
+  *"get secret orrery-ca"*)
+    # The lab CA Secret: -o jsonpath={.data.ca\.crt} (or tls.crt) answers base64, as the API does. STUB_CA_EMPTY: ca.crt is empty.
+    # STUB_CA_WITH_KEY: the data also holds a private key block. STUB_CA_MISSING: no such Secret.
+    [ -z "${STUB_CA_MISSING:-}" ] || { echo 'Error from server (NotFound): secrets "orrery-ca" not found' >&2; exit 1; }
+    case "$*" in *'ca\.crt'*) [ -z "${STUB_CA_EMPTY:-}" ] || exit 0 ;; esac
+    pem='-----BEGIN CERTIFICATE-----\nTUlJQmZha2VjZXJ0aWZpY2F0ZQ==\n-----END CERTIFICATE-----\n'
+    [ -z "${STUB_CA_WITH_KEY:-}" ] || pem="${pem}-----BEGIN PRIVATE KEY-----\nZmFrZQ==\n-----END PRIVATE KEY-----\n"
+    printf %b "${pem}" | base64 -w0 ;;
+  *"get validatingwebhookconfigurations -o name"* | *"get mutatingwebhookconfigurations -o name"*)
+    # Webhook configurations: STUB_WEBHOOK_REMAIN leaves cert-manager's after the CRD deletes, STUB_WEBHOOK_LIST_FAILS fails the listing.
+    [ -z "${STUB_WEBHOOK_LIST_FAILS:-}" ] || { echo "stub: the server is unreachable" >&2; exit 1; }
+    if [ -n "${STUB_WEBHOOK_REMAIN:-}" ]; then
+      case "$*" in
+        *validating*) echo validatingwebhookconfiguration.admissionregistration.k8s.io/"${STUB_WEBHOOK_REMAIN}" ;;
+        *) echo mutatingwebhookconfiguration.admissionregistration.k8s.io/"${STUB_WEBHOOK_REMAIN}" ;;
+      esac
+    fi ;;
   *"get crd -o name"*)
     [ -z "${STUB_CRD_LIST_FAILS:-}" ] || { echo "stub: the server is unreachable" >&2; exit 1; }
     # After the deletes no CRD of the owned groups is left (Argo CD's own went with the render delete), unless STUB_CRD_REMAIN says they stay.
@@ -29,7 +46,8 @@ case "$*" in
       :
     else
       printf '%s\n' customresourcedefinition.apiextensions.k8s.io/volumes.longhorn.io customresourcedefinition.apiextensions.k8s.io/applications.argoproj.io customresourcedefinition.apiextensions.k8s.io/nodes.longhorn.io \
-        customresourcedefinition.apiextensions.k8s.io/prometheuses.monitoring.coreos.com customresourcedefinition.apiextensions.k8s.io/servicemonitors.monitoring.coreos.com
+        customresourcedefinition.apiextensions.k8s.io/prometheuses.monitoring.coreos.com customresourcedefinition.apiextensions.k8s.io/servicemonitors.monitoring.coreos.com \
+        customresourcedefinition.apiextensions.k8s.io/certificates.cert-manager.io customresourcedefinition.apiextensions.k8s.io/challenges.acme.cert-manager.io
     fi ;;
   *"get nodes -o name"*) sleep "${STUB_NODES_SLEEP:-0}"; for i in $(seq 1 "${STUB_NODE_COUNT:-3}"); do echo "node/orrery-n${i}"; done ;;
   *"get nodes"*) printf '%s\n' "NAME STATUS ROLES" "orrery-cp1 NotReady control-plane" ;;
@@ -52,7 +70,9 @@ monitors Synced Healthy
 otel-agent Synced Healthy
 otel-cluster Synced Healthy
 loki Synced Healthy
-tempo Synced Healthy}"
+tempo Synced Healthy
+cert-manager Synced Healthy
+gateway Synced Healthy}"
     fi ;;
 esac
 exit 0
