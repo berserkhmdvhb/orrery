@@ -1173,18 +1173,28 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "$(yq '.spec.podSelector.matchLabels["cnpg.io/cluster"]' <<< "${np}")" = app-db ]
   [ "$(yq '.spec.policyTypes | join(",")' <<< "${np}")" = Ingress,Egress ]
   [ "$(yq '.spec.ingress | length' <<< "${np}")" = 4 ]
-  [ "$(yq '[.spec.ingress[].ports[].port] | sort | join(",")' <<< "${np}")" = 5432,5432,8000,9187 ]
+  [ "$(yq '[.spec.ingress[].ports[].port] | sort | join(",")' <<< "${np}")" = 5432,5432,8000,8000,9187 ]
   [[ "${np}" == *"orrery.io/db-client"* ]]
   [ "$(yq '.spec.ingress[1].from[0].podSelector.matchExpressions[0].values | join(",")' <<< "${np}")" = backend,migration ]
   [ "$(yq '.spec.ingress[2].from[0].namespaceSelector.matchLabels["kubernetes.io/metadata.name"]' <<< "${np}")" = cnpg-system ]
   [ "$(yq '.spec.ingress[3].from[0].namespaceSelector.matchLabels["kubernetes.io/metadata.name"]' <<< "${np}")" = monitoring ]
 }
 
+@test "the instances reach each other's status port 8000, both ways (CloudNativePG's primary isolation check)" {
+  f="${ROOT}/gitops/app-db/network-policy.yaml"
+  np="$(yq 'select(.kind == "NetworkPolicy" and .metadata.name == "app-db")' "${f}")"
+  [ "$(yq '.spec.ingress[0].from[0].podSelector.matchLabels["cnpg.io/cluster"]' <<< "${np}")" = app-db ]
+  [ "$(yq '.spec.ingress[0].ports[].port' <<< "${np}" | tr '\n' ',')" = 5432,8000, ]
+  [ "$(yq '.spec.egress[1].to[0].podSelector.matchLabels["cnpg.io/cluster"]' <<< "${np}")" = app-db ]
+  [ "$(yq '.spec.egress[1].ports[].port' <<< "${np}" | tr '\n' ',')" = 5432,8000, ]
+  grep -q isolationCheck "${f}"
+}
+
 @test "the database's egress: DNS, the other instance on 5432, and the API server through a CiliumNetworkPolicy entity" {
   f="${ROOT}/gitops/app-db/network-policy.yaml"
   np="$(yq 'select(.kind == "NetworkPolicy" and .metadata.name == "app-db")' "${f}")"
   [ "$(yq '.spec.egress | length' <<< "${np}")" = 2 ]
-  [ "$(yq '[.spec.egress[].ports[].port] | sort | join(",")' <<< "${np}")" = 53,53,5432 ]
+  [ "$(yq '[.spec.egress[].ports[].port] | sort | join(",")' <<< "${np}")" = 53,53,5432,8000 ]
   c="$(yq 'select(.kind == "CiliumNetworkPolicy")' "${f}")"
   [ "$(yq '.apiVersion' <<< "${c}")" = cilium.io/v2 ]
   [ "$(yq '.spec.endpointSelector.matchLabels["cnpg.io/cluster"]' <<< "${c}")" = app-db ]

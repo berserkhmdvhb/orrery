@@ -28,6 +28,10 @@ spec:
               cnpg.io/cluster: app-db
       ports:
         - {protocol: TCP, port: 5432}
+        # The instances' status port. CloudNativePG's primary isolation check (spec.probes.liveness.isolationCheck, on by default since
+        # 1.27) has the primary ask its replicas on 8000 whether it is still connected to them; without the flow Cilium's monitor showed
+        # app-db-1 -> app-db-2 :8000 dropped (Task 5 live run), and a primary cut off from the API server could not tell it still has peers.
+        - {protocol: TCP, port: 8000}
     - from:
         - podSelector:
             matchExpressions:
@@ -72,6 +76,7 @@ spec:
               cnpg.io/cluster: app-db
       ports:
         - {protocol: TCP, port: 5432}
+        - {protocol: TCP, port: 8000}   # the isolation check, see the ingress rule above
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
