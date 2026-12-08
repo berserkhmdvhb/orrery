@@ -12,6 +12,10 @@ output "installer_image" {
   value = local.installer_image
 }
 
+output "vip" {
+  value = var.vip
+}
+
 output "endpoint" {
   value = local.endpoint
 }

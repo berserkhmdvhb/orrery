@@ -5,28 +5,28 @@ variables {
   image_path       = "/nonexistent/test.qcow2"
 }
 
-run "three_nodes" {
+run "three_control_planes" {
   command = plan
 
   assert {
-    condition     = length(output.nodes) == 3
-    error_message = "expected 3 nodes"
+    condition     = length(output.nodes) == 3 && join(",", sort(keys(output.nodes))) == "orrery-cp1,orrery-cp2,orrery-cp3"
+    error_message = "expected the three nodes orrery-cp1, orrery-cp2 and orrery-cp3"
   }
   assert {
-    condition     = output.nodes["orrery-cp1"].ip == "10.231.0.11"
-    error_message = "cp1 ip"
+    condition     = alltrue([for n in output.nodes : n.role == "controlplane"])
+    error_message = "every node must be a controlplane"
   }
   assert {
-    condition     = output.nodes["orrery-w2"].mac == "52:54:00:0e:00:22"
-    error_message = "w2 mac"
+    condition     = output.nodes["orrery-cp1"].ip == "10.231.0.11" && output.nodes["orrery-cp2"].ip == "10.231.0.12" && output.nodes["orrery-cp3"].ip == "10.231.0.13"
+    error_message = "the node IPs must be .11, .12 and .13"
   }
   assert {
-    condition     = alltrue([for n in output.nodes : n.vcpu == 4 && n.disk_gib == 60])
-    error_message = "every node must be 4 vCPU, 60 GiB"
+    condition     = output.nodes["orrery-cp3"].mac == "52:54:00:0e:00:13"
+    error_message = "cp3 mac"
   }
   assert {
-    condition     = output.nodes["orrery-cp1"].memory_mib == 6144 && output.nodes["orrery-w1"].memory_mib == 8192 && output.nodes["orrery-w2"].memory_mib == 8192
-    error_message = "the control plane must be 6144 MiB and each worker 8192 MiB"
+    condition     = alltrue([for n in output.nodes : n.vcpu == 4 && n.memory_mib == 10240 && n.disk_gib == 60])
+    error_message = "every node must be 4 vCPU, 10240 MiB and 60 GiB"
   }
 }
 
@@ -150,7 +150,7 @@ run "each_node_has_a_data_volume" {
     error_message = "the data volume must be the second disk, vdb on virtio, as a file disk"
   }
   assert {
-    condition     = contains(output.object_names, "orrery-w1-data") && output.nodes["orrery-w1"].data_disk_gib == 40
+    condition     = contains(output.object_names, "orrery-cp2-data") && output.nodes["orrery-cp2"].data_disk_gib == 40
     error_message = "data volumes must be in object_names so the prefix test covers them"
   }
 }

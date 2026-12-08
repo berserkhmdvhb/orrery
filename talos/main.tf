@@ -8,7 +8,8 @@ locals {
   nodes     = jsondecode(file(var.nodes_file))
   cp_names  = sort([for k, n in local.nodes : k if n.role == "controlplane"])
   bootstrap = local.nodes[local.cp_names[0]].ip
-  endpoint  = "https://${local.bootstrap}:6443"
+  cp_ips    = [for k in local.cp_names : local.nodes[k].ip]
+  endpoint  = "https://${var.vip}:6443"
 
   pod_cidr = trimspace(file("${path.module}/../pod-cidr"))
 
@@ -40,7 +41,7 @@ data "talos_machine_configuration" "controlplane" {
   talos_version      = local.talos_version
   kubernetes_version = local.kubernetes_version
   config_patches = concat(
-    [local.common_patch, templatefile("${path.module}/patches/controlplane.yaml", { pod_cidr = local.pod_cidr })],
+    [local.common_patch, templatefile("${path.module}/patches/controlplane.yaml", { pod_cidr = local.pod_cidr, vip = var.vip })],
     var.cilium_inline ? [local.cilium_patch] : [],
     [file("${path.module}/patches/logging.yaml")],
   )
@@ -82,11 +83,12 @@ resource "talos_machine_bootstrap" "this" {
   endpoint             = local.bootstrap
 }
 
-# By-hand step 6: the talosconfig (endpoint and default node set).
+# By-hand step 6: the talosconfig. The endpoints are the control plane IPs, never the VIP: the VIP needs etcd and the API server
+# healthy, and talosctl is what repairs them (Talos v1.14, Virtual (shared) IP, Caveats).
 data "talos_client_configuration" "this" {
   cluster_name         = local.cluster_name
   client_configuration = talos_machine_secrets.this.client_configuration
-  endpoints            = [local.bootstrap]
+  endpoints            = local.cp_ips
   nodes                = [local.bootstrap]
 }
 

@@ -12,8 +12,8 @@ run "cluster_identity" {
     error_message = "cluster name must be orrery"
   }
   assert {
-    condition     = data.talos_machine_configuration.controlplane.cluster_endpoint == "https://10.231.0.11:6443"
-    error_message = "endpoint must be the cp1 API"
+    condition     = data.talos_machine_configuration.controlplane.cluster_endpoint == "https://10.231.0.10:6443" && output.endpoint == "https://${var.vip}:6443"
+    error_message = "the cluster endpoint must be the shared VIP"
   }
   assert {
     condition     = data.talos_machine_configuration.controlplane.talos_version == trimspace(file("../image/talos-version"))
@@ -29,7 +29,7 @@ run "every_node_applied" {
   command = plan
 
   assert {
-    condition     = length(talos_machine_configuration_apply.node) == 3
+    condition     = length(talos_machine_configuration_apply.node) == 3 && alltrue([for k, n in talos_machine_configuration_apply.node : n.node == jsondecode(file("../nodes.json"))[k].ip])
     error_message = "every node must get a config"
   }
   assert {
@@ -165,5 +165,54 @@ run "nodes_send_logs_to_the_local_agent" {
       strcontains(p, "kind: KmsgLogConfig\nname: local-agent\nurl: tcp://127.0.0.1:54171/")
     )])
     error_message = "both roles must send service logs (json_lines) and kernel logs (KmsgLogConfig) to the agent on 127.0.0.1 of the same node"
+  }
+}
+
+run "vip_is_a_free_address_of_the_node_subnet" {
+  command = plan
+
+  # The subnet and the DHCP range are machines/main.tf's locals; tests/topology.bats checks these literals against them, and the VIP against orrery-pool.
+  assert {
+    condition     = cidrcontains("10.231.0.0/24", var.vip) && !contains([for n in jsondecode(file("../nodes.json")) : n.ip], var.vip)
+    error_message = "the VIP must be inside the node subnet and not a node IP"
+  }
+  assert {
+    condition     = tonumber(split(".", var.vip)[3]) < 100 || tonumber(split(".", var.vip)[3]) > 199
+    error_message = "the VIP must be outside the DHCP range 10.231.0.100-199"
+  }
+  assert {
+    condition     = output.vip == var.vip
+    error_message = "the vip output must be the variable"
+  }
+}
+
+run "vip_on_the_controlplane_interface" {
+  command = plan
+
+  assert {
+    condition     = strcontains(data.talos_machine_configuration.controlplane.config_patches[1], "kind: Layer2VIPConfig\nname: ${var.vip}\nlink: ens3")
+    error_message = "the control plane patch must carry a Layer2VIPConfig document (Talos v1.14, Networking, Virtual (shared) IP) for the VIP on ens3"
+  }
+  assert {
+    condition     = !strcontains(join("\n", data.talos_machine_configuration.worker.config_patches), "Layer2VIPConfig")
+    error_message = "the VIP is control plane only"
+  }
+}
+
+run "controlplanes_run_workloads" {
+  command = plan
+
+  assert {
+    condition     = strcontains(data.talos_machine_configuration.controlplane.config_patches[1], "kind: KubeNodeConfig\ntaints:\n  node-role.kubernetes.io/control-plane:\n    $patch: delete")
+    error_message = "the control plane must drop its NoSchedule taint in the v1.14 KubeNodeConfig document (Talos v1.14, Enable workloads on your control plane nodes)"
+  }
+}
+
+run "talosconfig_endpoints_are_the_node_ips" {
+  command = plan
+
+  assert {
+    condition     = join(",", data.talos_client_configuration.this.endpoints) == "10.231.0.11,10.231.0.12,10.231.0.13"
+    error_message = "the talosconfig endpoints must be the three control plane IPs, never the VIP (it needs etcd and the API server healthy)"
   }
 }
