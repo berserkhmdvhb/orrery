@@ -268,13 +268,14 @@ section 5.
 
 - **A values change** (`gitops/values/*.yaml`, `gitops/apps/templates/*`): edit, `make gitops-lint`, commit, push (a pull request
   to `main`). Argo CD applies it within about a minute (the check of section 4). Never edit the live objects.
-- **A chart or pin bump:** a new chart version is not taken for 7 days after its release (Renovate's `minimumReleaseAge`, and
-  the same by hand). Edit the version (`addons/cilium/Chart.yaml`, or `targetRevision` in `gitops/apps/templates/<app>.yaml`),
+- **A chart or pin bump:** take the newest stable release that is at least 7 days old (check the `created` date in the chart
+  repository's `index.yaml`; orrery has no Renovate, so this is by hand). Edit the version (`addons/cilium/Chart.yaml`, or `targetRevision` in `gitops/apps/templates/<app>.yaml`),
   then `make addons-lock` (appends the new sha256; never edit an existing line), `make addons-verify` and `make gitops-lint`.
   For Cilium also `make render-cilium` and `make render-check`. A tool pin changes in `tools/pins.tsv` with its sha256, then
   `make tools`. Detail: [setup, section 4](setup.md#4-the-tools-and-the-checks).
-- **A Talos patch** (`talos/patches/*.yaml`): edit, `scripts/tofu.sh talos plan` and read it, then `make cluster-up`. Talos
-  applies most changes without a reboot; check with the second plan of section 3. Cilium inline changes only take effect on a
+- **A Talos patch** (`talos/patches/*.yaml`): edit, `scripts/tofu.sh talos plan` and read it, then `make cluster-up`. The Talos
+  provider applies in its default `auto` mode: a change that can apply live does, and Talos reboots the node for one that can't,
+  so read the plan first. Check with the second plan of section 3. Cilium inline changes only take effect on a
   live cluster by `helm upgrade` ([build.md, section 6](build.md#6-the-network-cilium-comes-with-make-up)).
 
 ## 8. Teardown
