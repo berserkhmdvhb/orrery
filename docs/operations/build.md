@@ -1,5 +1,7 @@
 # Build the machines
 
+The whole path in order, with these steps in their place: [end-to-end.md](end-to-end.md).
+
 Needs [setup](setup.md) done. All commands run from the repository root:
 
 ```

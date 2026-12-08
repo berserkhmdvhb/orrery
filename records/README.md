@@ -10,3 +10,17 @@ A record is one exercise, written as course material for a learner who has never
   addresses, versions and statuses are fine.
 - *Expected* comes from a real run. *What happened* and *Time taken* are filled in by the person who runs it.
 - Never use `~/.talos/config` or `~/.kube/config`.
+
+## The records
+
+| Record | What it is |
+|---|---|
+| [01-build-by-hand-then-from-code.md](01-build-by-hand-then-from-code.md) | the Talos cluster with `talosctl`, then from code |
+| [data-disk.md](data-disk.md) | a data disk per node |
+| [addons-cilium.md](addons-cilium.md) | step 4: Cilium replaces Flannel and kube-proxy |
+| [addons-longhorn.md](addons-longhorn.md) | step 4: Longhorn through Argo CD, its teardown and the bug found there |
+| [addons-monitoring.md](addons-monitoring.md) | step 4: kube-prometheus-stack through Argo CD |
+| [addons-logs-traces.md](addons-logs-traces.md) | step 4: the OpenTelemetry Collector, Loki and Tempo |
+
+The runbook that ties them together is [end-to-end.md](../docs/operations/end-to-end.md); `tests/docs.bats` checks that every record
+has the sections above.

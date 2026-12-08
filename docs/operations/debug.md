@@ -1,11 +1,86 @@
 # Debug
 
-Steps for finding what is wrong when the log and trace pipeline does not deliver. Each page of this kind ends in an entry in
-[troubleshooting.md](troubleshooting.md) once the cause is known. All commands run from the repository root:
+How to gather evidence before changing anything, then how to find a node's missing logs or traces. **Every debugging session ends in
+an entry in [troubleshooting.md](troubleshooting.md)** (symptom, check, cause, fix) once the cause is known. The order of the whole
+runbook set is in [end-to-end.md](end-to-end.md#9-when-something-fails). All commands run from the repository root:
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
 ```
+
+## Gather evidence first
+
+Before you delete, restart or re-sync anything, capture what the cluster says now. A deleted namespace or a restarted Pod takes
+its evidence with it.
+
+### Argo CD: controller logs, conditions and finalizers
+
+```
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd logs argocd-application-controller-0 --tail=200
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd get application <name> -o jsonpath='{.status.conditions}{"\n"}{.status.operationState.message}{"\n"}{.metadata.finalizers}{"\n"}'
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd get application <name> -o yaml
+```
+
+Read `status.conditions` (the error text), `status.operationState.message`, `status.sync.revision` (the commit it is on) and the
+finalizers: a `resources-finalizer` or `pre-delete-finalizer` explains an Application that will not go away.
+
+### Events, including those of a deleted namespace
+
+```
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get events -A --sort-by=.lastTimestamp
+```
+
+The cluster keeps Events for about an hour and drops those of a deleted namespace. Loki keeps them for 48 hours; port-forward
+`svc/loki 3100:3100` and run the query of [operate.md](operate.md#find-the-logs-and-events-of-a-deleted-namespace)
+(`{service_name="k8s-events", k8s_namespace_name="<ns>"}`).
+
+### Talos: logs and dmesg
+
+```
+talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.21 -e 10.231.0.21 dmesg | tail -50
+talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.21 -e 10.231.0.21 logs kubelet | tail -50
+talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.21 -e 10.231.0.21 service
+```
+
+(the node IPs are `.11` for `orrery-cp1`, `.21` and `.22` for the workers). The same lines are in Loki as
+`{service_name="talos-kernel"}` and `{service_name="kubelet"}` while the log pipeline works.
+
+### The timed watchers
+
+For anything that takes minutes (a sync, a teardown), start these in separate terminals first, and keep their output: it gives
+the timeline that the end state cannot.
+
+```
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd logs -f argocd-application-controller-0 | while IFS= read -r l; do printf '%s %s\n' "$(date +%T)" "${l}"; done
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get events -A -w | while IFS= read -r l; do printf '%s %s\n' "$(date +%T)" "${l}"; done
+while true; do printf '%s ' "$(date +%T)"; kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get pv,ns --no-headers 2>&1 | tr '\n' ';'; echo; sleep 2; done
+```
+
+Stop them with Ctrl-C. Quote the timestamps in the troubleshooting entry.
+
+### A sync keeps retrying an old revision
+
+**Symptom.** After a fix is merged, an Application keeps retrying the operation of the old commit (`status.operationState.syncResult.revision`
+is not the new one), or `OutOfSync` stays although Git is right.
+
+**Check.** Compare the commit Argo CD is on with Git, and look at the running operation:
+
+```
+git rev-parse origin/main
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd get application <name> -o jsonpath='{.status.sync.revision}{"\n"}{.operation}{"\n"}'
+```
+
+**Fix.** Terminate the stuck operation, then make Argo CD read Git again:
+
+```
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd patch application <name> --type=merge -p '{"operation":null}'
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd annotate application <name> argocd.argoproj.io/refresh=hard --overwrite
+```
+
+*Expected:* within a minute the Application is on the new revision and `Synced`. In Task 6's run this was worked around with a fresh
+start; the same two commands are in
+[the `admission-create` entry](troubleshooting.md#the-monitoring-sync-loops-on-the-admission-create-hook-job). If it still waits,
+`make gitops-down`, `make down` and a new build is the last resort, and the teardown works with a half-synced Application.
 
 ## A node's logs are missing
 

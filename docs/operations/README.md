@@ -20,6 +20,7 @@ cd ~/Documents/projects/k8s/repo/orrery
 
 | Category | Page | Use it to |
 |---|---|---|
+| **End to end** | [end-to-end.md](end-to-end.md) | the whole path in order: prerequisites, checks, the cluster, GitOps, each add-on verified, day to day, changes, teardown |
 | Setup | [setup.md](setup.md) | prepare the workstation once |
 | Build | [build.md](build.md) | fetch the image, create the network, pool, volumes and three VMs, then the Talos cluster |
 | Build, by hand | [Talos by hand](../../records/01-build-by-hand-then-from-code.md) | build the Talos cluster with `talosctl` alone (Part A) |
@@ -32,7 +33,7 @@ cd ~/Documents/projects/k8s/repo/orrery
 | Operate, storage | [operate.md](operate.md#longhorn-the-ui-and-volume-health), [troubleshooting.md](troubleshooting.md#a-longhorn-volume-is-degraded) | Longhorn UI by port-forward, volume health, degraded volumes and unschedulable disks |
 | Operate, monitoring | [build.md](build.md#monitoring-arrives-through-make-gitops-up), [operate.md](operate.md#monitoring-grafana-prometheus-and-alertmanager), [troubleshooting.md](troubleshooting.md#a-prometheus-target-is-down) | Prometheus, Alertmanager and Grafana by port-forward, the Grafana password file, down targets and stuck Applications |
 | Operate, logs and traces | [build.md](build.md#logs-and-traces-arrive-through-make-gitops-up), [operate.md](operate.md#logs-events-and-traces-loki-tempo-and-grafana), [debug.md](debug.md), [Logs and traces](../../records/addons-logs-traces.md) | LogQL, the Events of a deleted namespace, following a trace, the Grafana click-through, and finding a node's missing logs |
-| Debug | [debug.md](debug.md) | find why a node's logs or traces do not arrive |
+| Debug | [debug.md](debug.md) | gather evidence first (Argo CD logs and conditions, Events, `talosctl` logs, the timed watchers), a sync stuck on an old revision, a node's missing logs, traces that do not arrive |
 | Build, storage | [Longhorn, install and uninstall](../../records/addons-longhorn.md) | Longhorn through Argo CD, its teardown and the bug found there |
 | Teardown | [teardown.md](teardown.md) | remove everything orrery made |
 | Build, from code | [build.md, section 5](build.md#5-from-code-the-talos-cluster), [Part B](../../records/01-build-by-hand-then-from-code.md#part-b-the-from-code-build) | configure the Talos cluster with the `talos/` root (`make up`), and compare it with Part A |
