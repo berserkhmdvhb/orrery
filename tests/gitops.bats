@@ -1001,11 +1001,17 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "$(yq '.spec.syncPolicy.managedNamespaceMetadata.labels["pod-security.kubernetes.io/enforce"]' "${a}")" = restricted ]
 }
 
-@test "kyverno: one replica of each controller, ServiceMonitors, the webhook cleanup on, the other hook Jobs off, memory requests and limits and no CPU limit" {
+@test "kyverno: the admission controller has two replicas, a PDB of minAvailable 1 and preferred anti-affinity; the others one replica; ServiceMonitors, the webhook cleanup on, the other hook Jobs off, memory requests and limits and no CPU limit" {
   v="${ROOT}/gitops/values/kyverno.yaml"
   for c in admissionController backgroundController cleanupController reportsController; do
-    [ "$(yq ".${c}.replicas" "${v}")" = 1 ]
     [ "$(yq ".${c}.serviceMonitor.enabled" "${v}")" = true ]
+  done
+  [ "$(yq '.admissionController.replicas' "${v}")" = 2 ]
+  [ "$(yq '.admissionController.podDisruptionBudget.enabled' "${v}")" = true ]
+  [ "$(yq '.admissionController.podDisruptionBudget.minAvailable' "${v}")" = 1 ]
+  [ "$(yq '.admissionController.antiAffinity.enabled' "${v}")" = true ]
+  for c in backgroundController cleanupController reportsController; do
+    [ "$(yq ".${c}.replicas" "${v}")" = 1 ]
   done
   [ "$(yq '.webhooksCleanup.enabled' "${v}")" != false ]
   [ "$(yq '.crds.migration.enabled' "${v}")" = false ]
@@ -1022,6 +1028,26 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${a}")" = 1 ]
   [ "$(yq '.spec.source.path' "${a}")" = gitops/policies ]
   [ "$(yq '.spec.syncPolicy.syncOptions | contains(["ServerSideApply=true"])' "${a}")" = true ]
+}
+
+# chart_render NAME REPO CHART VERSION NAMESPACE VALUES: a locked chart rendered with our values, cached per test file (needs network once).
+chart_render() {
+  local out="${BATS_FILE_TMPDIR}/render-$1.yaml" d="${BATS_FILE_TMPDIR}/chart-$1"
+  if [ ! -s "${out}" ]; then
+    PATH="${ROOT}/.tools/bin:${PATH}" "${ROOT}/scripts/addons.sh" fetch "$2" "$3" "$4" "${d}" >/dev/null
+    "${ROOT}/.tools/bin/helm" template "$1" "${d}/$3-$4.tgz" --namespace "$5" --kube-version 1.36.7 -f "$6" > "${out}"
+  fi
+  cat "${out}"
+}
+
+@test "the rendered kyverno chart: two admission replicas, a PDB minAvailable 1 on them, the preferred anti-affinity on the hostname; one of each other controller" {
+  r="$(chart_render kyverno https://kyverno.github.io/kyverno kyverno 3.10.0 kyverno "${ROOT}/gitops/values/kyverno.yaml")"
+  [ "$(yq 'select(.kind == "Deployment" and .metadata.name == "kyverno-admission-controller") | .spec.replicas' <<< "${r}" | grep -v '^---$')" = 2 ]
+  [ "$(yq 'select(.kind == "PodDisruptionBudget" and .metadata.name == "kyverno-admission-controller") | .spec.minAvailable' <<< "${r}" | grep -v '^---$')" = 1 ]
+  [ "$(yq 'select(.kind == "Deployment" and .metadata.name == "kyverno-admission-controller") | .spec.template.spec.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.topologyKey' <<< "${r}" | grep -v '^---$')" = kubernetes.io/hostname ]
+  for c in background cleanup reports; do
+    [ "$(yq "select(.kind == \"Deployment\" and .metadata.name == \"kyverno-${c}-controller\") | .spec.replicas" <<< "${r}" | grep -v '^---$')" = 1 ]
+  done
 }
 
 @test "the platform project allows the kyverno chart repository and the kyverno and app namespaces" {

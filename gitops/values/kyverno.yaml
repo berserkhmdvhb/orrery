@@ -1,6 +1,10 @@
 # Kyverno's values, read by the kyverno Application (a second source of it). Everything not set here is the chart's default.
-# Lab difference from production: one replica of each controller (admission, background, cleanup, reports). Production runs three
-# admission controllers and two of each other one, so a node loss or an upgrade never leaves the webhook without a pod.
+# The admission controller runs two replicas, on different nodes when the scheduler can, with a PodDisruptionBudget of minAvailable 1:
+# it is the only Kyverno controller in a request path. Its webhook `ivpol.mutate.kyverno.svc-fail` (failurePolicy Fail) sees every Pod
+# update in the namespace app, and a drain that took the single replica made CloudNativePG's relabelling of the new database primary
+# fail for 85 s, so the app answered 503 for 101 s (records/app-disruption.md, test C2). The background, cleanup and reports
+# controllers stay at one replica: none sits in a request path (a lab difference: production runs three admission controllers and
+# two of each other one).
 
 # The CRDs come with the chart; `gitops-down` sweeps them by group.
 
@@ -9,7 +13,14 @@
 # 98 Mi. Request = that + 25 to 30 % (rounded up), limit about 2x or more (the admission controller holds the verification caches);
 # no CPU limits.
 admissionController:
-  replicas: 1
+  replicas: 2
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  # The chart's own preferred anti-affinity (weight 1, topologyKey kubernetes.io/hostname, component admission-controller), kept on
+  # and written out here. Preferred, not required: with two workers an evicted replica must still be able to land beside the other.
+  antiAffinity:
+    enabled: true
   container:
     resources:
       requests:
