@@ -1086,3 +1086,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   f="${ROOT}/gitops/policies/app-images.yaml"
   [ "$(yq '.spec.validations[0].expression' "${f}" | grep -c "i.contains('@sha256:') && verifyImageSignatures(i, \[attestors.template\]) > 0")" -eq 1 ]
 }
+
+@test "the policy is admission only: background scanning would leave it not Ready (the reports controller cannot list pods/ephemeralcontainers)" {
+  [ "$(yq '.spec.evaluation.background.enabled' "${ROOT}/gitops/policies/app-images.yaml")" = false ]
+}

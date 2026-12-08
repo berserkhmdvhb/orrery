@@ -37,6 +37,11 @@ spec:
   # verifyDigest is off so the second rule's message is the one a tag-only image gets (it is not allowlisted); the first rule
   # requires a digest itself (mutateDigest has rewritten the tag by then), so a template image that reaches validation by tag,
   # with no mutation, is refused rather than verified by a tag the kubelet would resolve again later.
+  # Admission only: with background scanning on, the policy is not Ready (so the Application is Degraded) until the reports controller
+  # may list pods/ephemeralcontainers, a subresource it cannot list at all (measured live, Task 3 Phase 2).
+  evaluation:
+    background:
+      enabled: false
   validationConfigurations:
     mutateDigest: true
     required: false
