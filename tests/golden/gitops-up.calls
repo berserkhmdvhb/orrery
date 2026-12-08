@@ -9,6 +9,9 @@ kubectl --kubeconfig <TMP>/kubeconfig -n argocd rollout status deployment --time
 kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --field-manager=orrery-gitops -f -
 kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --field-manager=orrery-gitops -f -
 kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --field-manager=orrery-gitops -f -
+kubectl --kubeconfig <TMP>/kubeconfig -n app get secret app-db-credentials app-secrets --ignore-not-found -o name
+kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --field-manager=orrery-gitops -f -
+kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --field-manager=orrery-gitops -f -
 helm template root <TMP>/repo/gitops/apps --show-only templates/projects.yaml --set-string repoURL=git@github.com:someone/thing.git --set-string targetRevision=main
 kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --force-conflicts --field-manager=orrery-gitops -f -
 kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --field-manager=orrery-gitops -f -
