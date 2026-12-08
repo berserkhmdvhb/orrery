@@ -24,3 +24,17 @@ config:
       shutdownGracePeriodSeconds: 5
     - priority: 2000001000
       shutdownGracePeriodSeconds: 10
+  # Room for the node's own daemons, taken off the allocatable (8307 -> 7539 MiB of memory per node), so the scheduler leaves it free.
+  # Kubernetes "Reserve Compute Resources for System Daemons": kubeReserved is for the Kubernetes daemons (the kubelet, containerd),
+  # systemReserved for the OS. Talos v1.14.7 sets systemReserved to 50m / 512Mi on a control plane only when the key is absent
+  # (kubelet_spec.go:378-390, constants.go:426-439) and sets no kubeReserved; one key here replaces the whole map, so all four are
+  # written out (cpu 100m instead of 50m; pid and ephemeral-storage are new). Why: records/03-upgrades.md, the cp2 stall of 2026-12-08
+  # (a node-wide memory squeeze starved containerd and the kubelet). The eviction thresholds are not changed here (Task 9, node pressure).
+  kubeReserved:
+    cpu: 200m
+    memory: 768Mi
+  systemReserved:
+    cpu: 100m
+    memory: 512Mi
+    pid: "100"
+    ephemeral-storage: 256Mi
