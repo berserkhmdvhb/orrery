@@ -1,0 +1,23 @@
+# CloudNativePG operator values, read by the cnpg Application (a second source of it). Everything not set here is the chart's default.
+# Lab difference from production: one operator replica (production runs two with leader election, so an upgrade or a node loss never
+# leaves the Clusters unmanaged).
+
+# The operator image by digest: the operator injects its own image into every instance Pod as an init container, so the image policy of
+# the namespace app sees it (gitops/policies/app-images.yaml allowlists this exact string). The chart builds "repository:tag", and
+# a tag may carry the digest: 1.30.2 is the chart's appVersion (chart 0.29.2). Signature verified with cosign (records/addons-cloudnative-pg.md).
+image:
+  repository: ghcr.io/cloudnative-pg/cloudnative-pg
+  tag: 1.30.2@sha256:f96f6be3d81ec93819b443c665c575c609342fca840df90d4d87dae314a5b913
+replicaCount: 1
+
+# Working set 55 Mi (kubelet summary API, one sample 12 minutes after the sync); request = that + 25 % (rounded up), limit 2x. No CPU limit.
+resources:
+  requests:
+    cpu: 10m
+    memory: 72Mi
+  limits:
+    memory: 144Mi
+
+monitoring:
+  # Prometheus selects every PodMonitor (gitops/values/monitoring.yaml).
+  podMonitorEnabled: true

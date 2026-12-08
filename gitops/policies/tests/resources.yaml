@@ -47,3 +47,53 @@ spec:
   containers:
     - name: c
       image: postgres@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+---
+# CloudNativePG's instance Pod: the operator's image (injected as an init container) and the PostgreSQL image, both allowlisted.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: operator-allowed
+  namespace: app
+spec:
+  initContainers:
+    - name: bootstrap-controller
+      image: ghcr.io/cloudnative-pg/cloudnative-pg:1.30.2@sha256:f96f6be3d81ec93819b443c665c575c609342fca840df90d4d87dae314a5b913
+  containers:
+    - name: postgres
+      image: ghcr.io/cloudnative-pg/postgresql:16.16-202611300810-minimal-trixie@sha256:6b2642e8a327036affcd89b5844a774621131b346119634b777bc49dc329c716
+---
+# The operator image at another digest is refused.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: operator-other-digest
+  namespace: app
+spec:
+  initContainers:
+    - name: bootstrap-controller
+      image: ghcr.io/cloudnative-pg/cloudnative-pg:1.30.2@sha256:0000000000000000000000000000000000000000000000000000000000000000
+  containers:
+    - name: postgres
+      image: ghcr.io/cloudnative-pg/postgresql:16.16-202611300810-minimal-trixie@sha256:6b2642e8a327036affcd89b5844a774621131b346119634b777bc49dc329c716
+---
+# The PostgreSQL image of the Cluster, at its pinned digest.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: postgresql-allowed
+  namespace: app
+spec:
+  containers:
+    - name: postgres
+      image: ghcr.io/cloudnative-pg/postgresql:16.16-202611300810-minimal-trixie@sha256:6b2642e8a327036affcd89b5844a774621131b346119634b777bc49dc329c716
+---
+# The same repository at another digest.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: postgresql-other-digest
+  namespace: app
+spec:
+  containers:
+    - name: postgres
+      image: ghcr.io/cloudnative-pg/postgresql@sha256:0000000000000000000000000000000000000000000000000000000000000000

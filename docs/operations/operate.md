@@ -529,3 +529,28 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno get pods
 *Expected:* `app-images` with `READY true`, and four Kyverno Pods Running (one replica each). To add a third-party image: put its
 repository and digest (with the reason) into `allowed`, run `make check`, and push. The record
 [addons-kyverno.md](../../records/addons-kyverno.md) has the admit and refuse commands.
+
+## The app's database (CloudNativePG)
+
+`gitops-up` creates the credentials once (never printed): the Secrets `app-db-credentials` (for the database's first user) and `app-secrets` (the
+same password, for the app), in namespace `app`. A second `gitops-up` keeps them; with only one of the two present it stops. Argo CD then
+installs the operator (`cnpg`, namespace `cnpg-system`) and the Cluster `app-db` (two instances, one per worker, 2Gi each on the StorageClass `longhorn-single`).
+CloudNativePG makes the Service `app-db-rw.app.svc:5432` and the Secrets `app-db-ca` and `app-db-server`; with our own credentials Secret it makes no `app-db-app`.
+
+```
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n app get cluster,pods,pdb -o wide
+kubectl cnpg status app-db -n app --kubeconfig ~/.local/state/orrery/kubeconfig
+```
+
+*Expected:* `Cluster in healthy state`, two instances Ready on different nodes, and in the status a Standby `streaming`. (`kubectl cnpg` needs `--kubeconfig` after the subcommand.)
+
+A switchover (promote the replica; writes fail for about 4 s, measured):
+
+```
+kubectl cnpg promote app-db app-db-2 -n app --kubeconfig ~/.local/state/orrery/kubeconfig
+```
+
+`psql` without printing the password: the database accepts only Pods in `app` labelled `orrery.io/db-client=true` (and the template's backend and migration).
+Run a throwaway Pod with the allowlisted `postgres@sha256:f2f98726...` image, the restricted security context, and the password from the Secret as the env
+variable `PGPASSWORD` through `secretKeyRef` (name `app-db-credentials`, key `password`); never write the value on a command line. The commands of the record
+[addons-cloudnative-pg.md](../../records/addons-cloudnative-pg.md) do it.

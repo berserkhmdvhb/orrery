@@ -1,0 +1,93 @@
+# The database is isolated from the moment it exists, so the default-deny the template's chart adds later (task 5) changes nothing for it.
+# Ingress to the instance Pods: the other instance (replication), the template's backend and migration Pods (the labels its chart
+# 4.5.2 gives them: app.kubernetes.io/component backend and migration) and any Pod labelled orrery.io/db-client=true (throwaway test
+# clients), the operator (the instance status port, 8000) and Prometheus (metrics, 9187).
+# Egress: DNS, the other instance, and the Kubernetes API (the instance manager reads and writes the Cluster status there). The API is
+# in the CiliumNetworkPolicy below: a plain NetworkPolicy cannot select the API server reliably (its address is a node address or the
+# Service ClusterIP, depending on the datapath), and Cilium names it as the entity kube-apiserver.
+# Cilium unions the allowed traffic of every policy that selects a Pod, so the two objects together are the egress list.
+# The same CiliumNetworkPolicy lets the API server reach port 8000 only: `kubectl cnpg status` reads each instance's status through the
+# API server's pod proxy, whose traffic comes from the control plane's host network, not from a Pod (measured live: without this rule
+# the status shows ServiceUnavailable for both instances, while replication itself works).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: app-db
+  namespace: app
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: app-db
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: app-db
+      ports:
+        - {protocol: TCP, port: 5432}
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app.kubernetes.io/component, operator: In, values: [backend, migration]}
+        - podSelector:
+            matchLabels:
+              orrery.io/db-client: "true"
+      ports:
+        - {protocol: TCP, port: 5432}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cnpg-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: cloudnative-pg
+      ports:
+        - {protocol: TCP, port: 8000}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - {protocol: TCP, port: 9187}
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    - to:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: app-db
+      ports:
+        - {protocol: TCP, port: 5432}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: app-db-apiserver
+  namespace: app
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  endpointSelector:
+    matchLabels:
+      cnpg.io/cluster: app-db
+  ingress:
+    - fromEntities: [kube-apiserver]
+      toPorts:
+        - ports:
+            - {port: "8000", protocol: TCP}
+  egress:
+    - toEntities: [kube-apiserver]
