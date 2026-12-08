@@ -1015,7 +1015,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "$(yq '.spec.failurePolicy' "${f}")" = Fail ]
   [ "$(yq '.spec.validationActions | join(",")' "${f}")" = Deny ]
   [ "$(yq '.spec.matchConstraints.namespaceSelector.matchLabels["kubernetes.io/metadata.name"]' "${f}")" = app ]
-  [ "$(yq '.spec.matchConstraints.resourceRules[0].resources | join(",")' "${f}")" = pods ]
+  [ "$(yq '.spec.matchConstraints.resourceRules[0].resources | join(",")' "${f}")" = pods,pods/ephemeralcontainers ]
   [ "$(yq '.spec.validations | length' "${f}")" = 2 ]
   [ "$(yq '.spec.validationConfigurations.mutateDigest' "${f}")" = true ]
 }
@@ -1080,4 +1080,9 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   STUB_CRD_REMAIN=1 run "${GITOPS}" down
   [ "${status}" -eq 1 ]
   [[ "${output}" == *clusterpolicies.kyverno.io* ]]
+}
+
+@test "the policy app-images requires a digest before it verifies a template image's signature" {
+  f="${ROOT}/gitops/policies/app-images.yaml"
+  [ "$(yq '.spec.validations[0].expression' "${f}" | grep -c "i.contains('@sha256:') && verifyImageSignatures(i, \[attestors.template\]) > 0")" -eq 1 ]
 }
