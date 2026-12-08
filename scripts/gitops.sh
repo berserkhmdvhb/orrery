@@ -65,6 +65,9 @@ NAMESPACES=(argocd longhorn-system monitoring)
 # The CRD groups `up` installs through the add-ons (Longhorn, kube-prometheus-stack): `down` removes them, last.
 CRD_GROUPS=(longhorn.io monitoring.coreos.com)
 CRD_RE='\.(longhorn\.io|monitoring\.coreos\.com)$'
+# The final check also covers Argo CD's own CRDs: the render delete removes them, and it must have.
+CHECK_GROUPS=(longhorn.io monitoring.coreos.com argoproj.io)
+CHECK_RE='\.(longhorn\.io|monitoring\.coreos\.com|argoproj\.io)$'
 
 KC=(kubectl --kubeconfig "${KUBECONFIG_FILE}")
 # k: a read. kc: a call that changes something: printed (▶) and run; under DRY_RUN a piped manifest is drained and nothing runs.
@@ -330,11 +333,13 @@ cmd_down() {
   mapfile -t crds < <(grep -E "${CRD_RE}" <<<"${all}" || true)
   if [[ "${#crds[@]}" -gt 0 ]]; then kc delete "${crds[@]}" --ignore-not-found --timeout="${TIMEOUT}s"; fi
   if ! dry; then
-    left="$(k get crd -o name | grep -E "${CRD_RE}" || true)"
+    # List first: a failed listing must not read as "nothing left".
+    all="$(k get crd -o name)" || die "cannot list the CRDs for the final check; the CRDs of ${CRD_GROUPS[*]} may remain"
+    left="$(grep -E "${CHECK_RE}" <<<"${all}" || true)"
     if [[ -n "${left}" ]]; then
-      fail "CRDs of ${CRD_GROUPS[*]} remain: ${left//$'\n'/ }"
+      fail "CRDs remain: ${left//$'\n'/ }"
     else
-      pass "no CRD of ${CRD_GROUPS[0]} or ${CRD_GROUPS[1]} remains"
+      pass "no CRD of ${CHECK_GROUPS[0]}, ${CHECK_GROUPS[1]} or ${CHECK_GROUPS[2]} remains"
     fi
   fi
   summary "Argo CD, the add-ons and their CRDs are gone"
