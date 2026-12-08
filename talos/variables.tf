@@ -20,3 +20,10 @@ variable "vip" {
   type    = string
   default = "10.231.0.10"
 }
+
+# The directory of talos-version, kubernetes-version (and image.sha256): empty means ../image. `make up UPGRADE_START=1` sets it
+# (ORRERY_PINS_DIR, through scripts/tofu.sh) to image/upgrade-start, the older pins the upgrade exercise starts from.
+variable "pins_dir" {
+  type    = string
+  default = ""
+}

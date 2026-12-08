@@ -10,6 +10,11 @@ ifdef NODES
 export ORRERY_NODES := $(abspath $(NODES))
 endif
 
+# make up UPGRADE_START=1 builds from the older pins of image/upgrade-start (the upgrade exercise's start); the main pins are not touched.
+ifdef UPGRADE_START
+export ORRERY_PINS_DIR := $(CURDIR)/image/upgrade-start
+endif
+
 .PHONY: help tools secrets actions scripts rules tofu check addons-verify addons-lock render-cilium render-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status ca-cert probe upgrade-talos upgrade-k8s image machines-up machines-down cluster-up cluster-down up down stop start status
 
 help:
@@ -41,7 +46,7 @@ help:
 	  machines-down "Ask to confirm, then tofu destroy the libvirt machines" \
 	  cluster-up "tofu apply the Talos cluster, then write talosconfig and kubeconfig (asks to confirm)" \
 	  cluster-down "Ask to confirm, then tofu destroy the Talos cluster state and remove those two files" \
-	  up "machines-up, then cluster-up" \
+	  up "machines-up, then cluster-up (make up UPGRADE_START=1 builds from the older pins of image/upgrade-start)" \
 	  down "Ask once to confirm, then cluster-down and machines-down" \
 	  stop "Shut the node VMs down (forced power-off after a timeout)" \
 	  start "Start the node VMs that are not running (preflight first)" \

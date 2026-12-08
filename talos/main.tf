@@ -1,7 +1,8 @@
 locals {
   cluster_name       = "orrery"
-  talos_version      = trimspace(file("${path.module}/../image/talos-version"))
-  kubernetes_version = trimspace(file("${path.module}/../image/kubernetes-version"))
+  pins_dir           = var.pins_dir != "" ? var.pins_dir : "${path.module}/../image"
+  talos_version      = trimspace(file("${local.pins_dir}/talos-version"))
+  kubernetes_version = trimspace(file("${local.pins_dir}/kubernetes-version"))
   schematic_id       = trimspace(file("${path.module}/../image/schematic.id"))
   installer_image    = "factory.talos.dev/installer/${local.schematic_id}:${local.talos_version}"
 

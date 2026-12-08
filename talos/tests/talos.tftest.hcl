@@ -225,3 +225,23 @@ run "kubeconfig_follows_the_endpoint" {
     error_message = "the kubeconfig's trigger must be the cluster endpoint, https://<vip>:6443 (talos_cluster_kubeconfig has replace_triggered_by on it)"
   }
 }
+
+run "start_pins" {
+  command = plan
+  variables {
+    pins_dir = "../image/upgrade-start"
+  }
+
+  assert {
+    condition     = data.talos_machine_configuration.controlplane.talos_version == trimspace(file("../image/upgrade-start/talos-version")) && data.talos_machine_configuration.worker.talos_version == trimspace(file("../image/upgrade-start/talos-version"))
+    error_message = "with pins_dir set, the Talos version must come from there"
+  }
+  assert {
+    condition     = data.talos_machine_configuration.controlplane.kubernetes_version == trimspace(file("../image/upgrade-start/kubernetes-version"))
+    error_message = "with pins_dir set, the Kubernetes version must come from there"
+  }
+  assert {
+    condition     = output.installer_image == "factory.talos.dev/installer/${trimspace(file("../image/schematic.id"))}:${trimspace(file("../image/upgrade-start/talos-version"))}"
+    error_message = "the installer is the same schematic at the start version"
+  }
+}

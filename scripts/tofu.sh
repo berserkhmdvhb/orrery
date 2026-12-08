@@ -22,6 +22,7 @@ there is no -auto-approve here.
 
 Environment:
   TF_VAR_image_path  the Talos image (machines apply; destroy takes a placeholder)
+  ORRERY_PINS_DIR    the directory of the Talos and Kubernetes pins (make up UPGRADE_START=1); tofu gets it as TF_VAR_pins_dir
 Examples:
   scripts/tofu.sh machines plan
   scripts/tofu.sh talos output -raw kubeconfig > ~/.local/state/orrery/kubeconfig
@@ -44,6 +45,7 @@ pass_file=${HOME}/.config/orrery/state-passphrase
 need_file "${pass_file}" 600 "create it as the README says"
 TF_VAR_state_passphrase=$(<"${pass_file}")
 export TF_VAR_state_passphrase
+[[ -z "${ORRERY_PINS_DIR:-}" ]] || export TF_VAR_pins_dir="${ORRERY_PINS_DIR}"
 
 state_dir=${HOME}/.local/state/orrery
 mkdir -p "${state_dir}"

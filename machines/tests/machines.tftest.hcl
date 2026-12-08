@@ -195,3 +195,49 @@ run "each_node_has_a_data_volume" {
     error_message = "data volumes must be in object_names so the prefix test covers them"
   }
 }
+
+run "base_volume_default_pins" {
+  command = plan
+
+  assert {
+    condition     = libvirt_volume.base.name == "orrery-talos-${trimspace(file("../image/schematic.id"))}-${trimspace(file("../image/talos-version"))}"
+    error_message = "the base volume is named after the main pins"
+  }
+}
+
+run "base_volume_start_pins" {
+  command = plan
+  variables {
+    pins_dir = "../image/upgrade-start"
+  }
+
+  assert {
+    condition     = libvirt_volume.base.name == "orrery-talos-${trimspace(file("../image/schematic.id"))}-${trimspace(file("../image/upgrade-start/talos-version"))}"
+    error_message = "with pins_dir set, the base volume is named after the start pins"
+  }
+}
+
+# Talos upgrades in place: the image matters only at first boot. Built from the start pins, then planned with the main pins (the lab after
+# its upgrades), the base volume must not change, and with it no node disk, so no domain is replaced.
+run "built_from_the_start_pins" {
+  command = apply
+  variables {
+    pins_dir = "../image/upgrade-start"
+  }
+}
+
+run "main_pins_change_nothing_in_a_built_lab" {
+  command = plan
+  variables {
+    image_path = "/nonexistent/another.qcow2"
+  }
+
+  assert {
+    condition     = libvirt_volume.base.name == "orrery-talos-${trimspace(file("../image/schematic.id"))}-${trimspace(file("../image/upgrade-start/talos-version"))}"
+    error_message = "the base volume of a built lab keeps its name when the pins move on: the image is an install-time input"
+  }
+  assert {
+    condition     = alltrue([for k, v in libvirt_volume.node : v.backing_store.path == libvirt_volume.base.path])
+    error_message = "the node disks keep their backing file"
+  }
+}

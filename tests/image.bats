@@ -95,3 +95,26 @@ sum_of() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
   cmp "${ORRERY_IMAGE_DIR}/image.sha256" "${BATS_TEST_TMPDIR}/sha.before"
   [ ! -e "${ORRERY_CACHE_DIR}/talos-${ID2}-v1.14.7-metal-amd64.qcow2.part" ]
 }
+
+@test "ORRERY_PINS_DIR: the version and the sha256 pin come from that directory, the schematic stays in the image directory" {
+  pins="${BATS_TEST_TMPDIR}/pins"
+  mkdir -p "${pins}"
+  printf 'v1.14.6\n' > "${pins}/talos-version"
+  ORRERY_PINS_DIR="${pins}" run --separate-stderr "${IMAGE}"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "${ORRERY_CACHE_DIR}/talos-${ID1}-v1.14.6-metal-amd64.qcow2" ]
+  grep -q "factory.talos.dev/image/${ID1}/v1.14.6/metal-amd64.qcow2" "${BATS_TEST_TMPDIR}/downloads"
+  [ "$(cat "${pins}/image.sha256")" = "$(sum_of fake-image-bytes)  talos-${ID1}-v1.14.6-metal-amd64.qcow2" ]
+  [ ! -e "${ORRERY_IMAGE_DIR}/image.sha256" ]
+  [ "$(cat "${ORRERY_IMAGE_DIR}/schematic.id")" = "${ID1}" ]
+}
+
+@test "ORRERY_PINS_DIR: a download that differs from that directory's sha256 is refused" {
+  pins="${BATS_TEST_TMPDIR}/pins"
+  mkdir -p "${pins}"
+  printf 'v1.14.6\n' > "${pins}/talos-version"
+  printf '%s  %s\n' "$(sum_of fake-image-bytes)" "talos-${ID1}-v1.14.6-metal-amd64.qcow2" > "${pins}/image.sha256"
+  ORRERY_PINS_DIR="${pins}" STUB_IMAGE_BYTES=other-bytes run --separate-stderr "${IMAGE}"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"sha256 mismatch"* ]]
+}

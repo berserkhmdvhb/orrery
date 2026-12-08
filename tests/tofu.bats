@@ -85,3 +85,13 @@ scratch_repo() {
   [[ "${output}" != *state-passphrase* ]]
   [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
 }
+
+@test "ORRERY_PINS_DIR reaches tofu as TF_VAR_pins_dir; unset, tofu gets none" {
+  fixture
+  run "${TOFU}" machines plan
+  [ "${status}" -eq 0 ]
+  run ! grep -q pins_dir "${BATS_TEST_TMPDIR}/calls"
+  ORRERY_PINS_DIR=/some/pins run "${TOFU}" talos plan
+  [ "${status}" -eq 0 ]
+  grep -qx 'pins_dir=/some/pins' "${BATS_TEST_TMPDIR}/calls"
+}
