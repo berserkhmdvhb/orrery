@@ -18,4 +18,4 @@ passphrase-in-env
 umask 0077
 kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig get --raw /readyz
 kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig get nodes -o name
-kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig wait --for=condition=Ready node --all --timeout=300s
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig wait --for=condition=Ready node --all --timeout=<N>s
