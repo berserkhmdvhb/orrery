@@ -63,7 +63,25 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [[ "$(calls)" != *destroy* ]]
 }
 
-@test "stop does not ask for confirmation: it works with no terminal and no ORRERY_YES" {
+@test "stop: a forced power-off with no terminal and no ORRERY_YES exits 2, names the machines, and destroys nothing" {
+  nodes_are running
+  run "$STOP" < /dev/null
+  [ "$status" -eq 2 ]
+  [[ "$output" == *orrery-w1* ]]
+  [[ "$output" == *etcd* ]]
+  [[ "$output" == *ORRERY_YES* ]]
+  [[ "$(calls)" != *destroy* ]]
+  [ "$(cat "$BATS_TEST_TMPDIR/state/orrery-w1")" = running ]
+}
+
+@test "stop: ORRERY_YES=1 answers the forced power-off, and destroy is called" {
+  nodes_are running
+  ORRERY_YES=1 run "$STOP" < /dev/null
+  [ "$status" -eq 0 ]
+  [ "$(calls | grep -c destroy)" -eq 3 ]
+}
+
+@test "stop: a graceful stop needs no confirmation: no terminal and no ORRERY_YES" {
   nodes_are running
   STUB_SHUTDOWN_WORKS=1 run "${STOP}" < /dev/null
   [ "${status}" -eq 0 ]
