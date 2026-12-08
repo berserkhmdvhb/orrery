@@ -21,8 +21,12 @@ run "three_nodes" {
     error_message = "w2 mac"
   }
   assert {
-    condition     = alltrue([for n in output.nodes : n.vcpu == 4 && n.memory_mib == 6144 && n.disk_gib == 60])
-    error_message = "every node must be 4 vCPU, 6144 MiB, 60 GiB"
+    condition     = alltrue([for n in output.nodes : n.vcpu == 4 && n.disk_gib == 60])
+    error_message = "every node must be 4 vCPU, 60 GiB"
+  }
+  assert {
+    condition     = output.nodes["orrery-cp1"].memory_mib == 6144 && output.nodes["orrery-w1"].memory_mib == 8192 && output.nodes["orrery-w2"].memory_mib == 8192
+    error_message = "the control plane must be 6144 MiB and each worker 8192 MiB"
   }
 }
 

@@ -90,7 +90,7 @@ fetch_sha() {
       sha256sum "${dir}/${name}-${ver}.yaml" | cut -d' ' -f1
       return
       ;;
-    oci://*) helm pull "${url%/}/${name}" --version "${ver}" --destination "${dir}" >/dev/null ;;
+    oci://*) helm pull "${url%/}/${name}" --version "${ver}" --destination "${dir}" | sed -n 's/^Digest: //p' >"${dir}/digest" ;;
     *) helm pull "${name}" --repo "${url}" --version "${ver}" --destination "${dir}" >/dev/null ;;
   esac
   sha256sum "${dir}/${name}-${ver}.tgz" | cut -d' ' -f1
@@ -99,6 +99,20 @@ fetch_sha() {
 locked_sha() { # URL NAME VERSION: the sha256 in the lock, empty when there is no line
   [[ -f "${LOCK}" ]] || return 0
   awk -v k="$1 $2 $3" '!/^#/ && NF==4 && $1" "$2" "$3==k {print $4; exit}' "${LOCK}"
+}
+
+# Our own template's chart is signed keyless by its release workflow: check the signature of the pulled digest on every verify.
+TEMPLATE_CHARTS="oci://ghcr.io/lodestar-platform/fullstack_template/charts"
+verify_signature() { # URL NAME VERSION: cosign verify of the digest helm pulled
+  local ref
+  ref="${1#oci://}/$2@$(tr -d '[:space:]' <"${TMP}/$2-$3/digest")"
+  if cosign verify "${ref}" \
+    --certificate-identity-regexp '^https://github.com/lodestar-platform/fullstack_template/\.github/workflows/reusable-(build|chart-release)\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$' \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null 2>&1; then
+    pass "$2 $3 signature verifies (${ref##*@})"
+  else
+    fail "$2 $3 cosign verify failed for ${ref}"
+  fi
 }
 
 cmd_verify() {
@@ -122,6 +136,7 @@ cmd_verify() {
       fail "${name} ${ver} sha256 differs from the lock (lock ${want}, pulled ${got})"
     else
       pass "${name} ${ver} matches the lock"
+      [[ "${url}" != "${TEMPLATE_CHARTS}" ]] || verify_signature "${url}" "${name}" "${ver}"
     fi
   done <<<"${list}"
   summary

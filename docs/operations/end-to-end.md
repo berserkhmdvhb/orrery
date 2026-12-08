@@ -26,7 +26,7 @@ Once per workstation, in detail in [setup.md](setup.md).
 | git, curl, openssl, python3, `gh` | clone, downloads, the passphrase, the scripts, the deploy key | your distribution's packages |
 | `virt-viewer` (optional) | a node's console | **Owner:** [setup, section 2](setup.md#2-a-console-viewer-optional) |
 | `.tools/bin` | the pinned `talosctl`, `kubectl`, `tofu`, `helm` and the rest | `make tools` ([setup, section 4](setup.md#4-the-tools-and-the-checks)) |
-| 22 GiB of free memory | 4 GiB plus 6 GiB for each of the three nodes | `scripts/preflight.sh` ([setup, section 6](setup.md#6-memory-and-the-pre-flight)) |
+| 26 GiB of free memory | 4 GiB plus 6 GiB for the control plane and 8 GiB for each of the two workers | `scripts/preflight.sh` ([setup, section 6](setup.md#6-memory-and-the-pre-flight)) |
 
 The files under `~/.config/orrery/` (the directory is mode 700). Never `cat` them into a log:
 

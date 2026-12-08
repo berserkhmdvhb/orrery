@@ -38,7 +38,7 @@ It runs the pre-flight, then the image step, then `tofu apply`. OpenTofu shows t
 `yes` after you have read the plan. `ORRERY_YES=1` does not answer that: it is for orrery's own confirmations. An unattended run (an agent,
 a script) feeds the approval on stdin: `ORRERY_YES=1 bash -c 'yes yes | make up'`.
 
-*Expected:* `══ machines up ══`, the `══ preflight ══` block (`✓ MemAvailable is 46 GiB, at least 22 GiB`, `✓ 10.231.0.0/16 is routed by nothing but orrery-br0`,
+*Expected:* `══ machines up ══`, the `══ preflight ══` block (`✓ MemAvailable is 46 GiB, at least 26 GiB`, `✓ 10.231.0.0/16 is routed by nothing but orrery-br0`,
 `✓ libvirt answers at qemu:///system`, `✓ 3 checks passed`), the image step, then `▶ .../scripts/tofu.sh machines apply`, `Plan: 13 to add, 0 to change, 0 to destroy.`, and
 after `yes`, `Apply complete! Resources: 13 added` and `✓ the machines are up (6s)`. `make cluster-up` ends with `▶ chmod 600 ...talosconfig ...kubeconfig`,
 `cluster.sh: ✓ wrote ...talosconfig and ...kubeconfig (mode 600)` then `==> waiting for the API and 3 Ready nodes (up to 300s)`, three `node/... condition met` lines and `✓ the cluster is up (131s)`: the check mark appears only when `/readyz` answers and all three nodes are Ready (`ORRERY_READY_TIMEOUT` changes the 300 s). Add `DRY_RUN=1` to see the `▶` lines without running them.

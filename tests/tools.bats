@@ -111,3 +111,10 @@ pin() { printf '# comment\n%s\t%s\tlinux-amd64\t%s\t%s\n' "$1" "$2" "$3" "$4" > 
   [ "$(readlink "${TOOLS_DIR}/bin/fake")" = "../opt/fake-1.0/fake" ]
   [ -x "${TOOLS_DIR}/bin/fake" ]
 }
+
+@test "the pins file pins cosign, kyverno and kubectl-cnpg, each with a sha256 and an https url" {
+  for t in cosign kyverno kubectl-cnpg; do
+    run awk -F'\t' -v t="${t}" '$1==t && $3=="linux-amd64" && $4 ~ /^https:\/\// && $5 ~ /^[0-9a-f]{64}$/ {n++} END {exit n==1 ? 0 : 1}' "${ROOT}/tools/pins.tsv"
+    [ "${status}" -eq 0 ]
+  done
+}

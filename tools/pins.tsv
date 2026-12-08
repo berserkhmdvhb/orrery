@@ -14,6 +14,9 @@
 # gitops/values/otel-*.yaml (the charts' appVersion), release v0.166.0 of 2026-11-24 of opentelemetry-collector-releases (its .tar.gz.sha256 files).
 # Task 6b pin (published at least 7 days before 2026-12-07): shfmt v3.14.1 of 2026-09-06 is the newest stable one that old (v3.15.0 of
 # 2026-12-01 is too new); the bare binary, its sha256 the GitHub release-asset digest (the release has no checksum file).
+# Step 5 pins (newest stable releases at least 7 days old on 2026-12-08, sha256 from the vendor checksum files, equal to the GitHub
+# release-asset digests): cosign v3.1.6 of 2026-11-25 (a bare binary; v2.6.6 of 2026-12-03 is too new), the kyverno CLI v1.20.0 of
+# 2026-11-12 (the Kyverno chart's appVersion) and the kubectl-cnpg plugin 1.30.2 of 2026-11-17 (the CloudNativePG operator's version).
 # Rows with url uv:<pkg> are Python tools installed from hash-pinned tools/requirements/<name>.txt.
 tofu	1.13.10	linux-amd64	https://github.com/opentofu/opentofu/releases/download/v1.13.10/tofu_1.13.10_linux_amd64.tar.gz	f606b6117ee03177374806d56d580bde7b512aff69f86d2b9f3148dced4ca375
 talosctl	v1.14.7	linux-amd64	https://github.com/siderolabs/talos/releases/download/v1.14.7/talosctl-linux-amd64	823deb86e20d79f08d000b266e63e4bffc772ee80364ce405bad5659bcacfb18
@@ -32,3 +35,6 @@ promtool	3.16.0	linux-amd64	https://github.com/prometheus/prometheus/releases/do
 otelcol-contrib	0.166.0	linux-amd64	https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v0.166.0/otelcol-contrib_0.166.0_linux_amd64.tar.gz	928cb39c115d428c53211818b7e33cd8b26810b8896dc74e0bd13b8d1457c391
 otelcol-k8s	0.166.0	linux-amd64	https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v0.166.0/otelcol-k8s_0.166.0_linux_amd64.tar.gz	e07a857b3e6db1d08c909741e28db7f2e3e0657736e30c67e31432d8d535f508
 shfmt	v3.14.1	linux-amd64	https://github.com/mvdan/sh/releases/download/v3.14.1/shfmt_v3.14.1_linux_amd64	76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf
+cosign	v3.1.6	linux-amd64	https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64	318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
+kyverno	v1.20.0	linux-amd64	https://github.com/kyverno/kyverno/releases/download/v1.20.0/kyverno-cli_v1.20.0_linux_x86_64.tar.gz	06b8f3ca7b5626473be8fb4d343ad54ab84e317142766f72420e7d44b80942e2
+kubectl-cnpg	1.30.2	linux-amd64	https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v1.30.2/kubectl-cnpg_1.30.2_linux_x86_64.tar.gz	a926584a2506f2beff624af03d22eb742d6227e259e364e603ea2f88a791a507

@@ -15,12 +15,12 @@ meminfo() { printf 'MemTotal: 65000000 kB\nMemAvailable: %d kB\n' $(($1 * 104857
   [ "${status}" -eq 0 ]
 }
 
-@test "fails with 20 GiB available, naming MemAvailable and 22 GiB" {
+@test "fails with 20 GiB available, naming MemAvailable and 26 GiB" {
   meminfo 20
   run "${PRE}"
   [ "${status}" -eq 1 ]
   [[ "${output}" == *MemAvailable* ]]
-  [[ "${output}" == *"22 GiB"* ]]
+  [[ "${output}" == *"26 GiB"* ]]
 }
 
 @test "one node to start needs only its memory plus 4 GiB: 12 GiB passes" {
@@ -29,16 +29,29 @@ meminfo() { printf 'MemTotal: 65000000 kB\nMemAvailable: %d kB\n' $(($1 * 104857
   [ "${status}" -eq 0 ]
 }
 
-@test "three nodes to start with 21 GiB refuses with the computed 22 GiB" {
-  meminfo 21
+@test "three nodes to start with 25 GiB refuses with the computed 26 GiB (4 + 6 + 8 + 8)" {
+  meminfo 25
   run "${PRE}" orrery-cp1 orrery-w1 orrery-w2
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"need at least 22 GiB"* ]]
+  [[ "${output}" == *"need at least 26 GiB"* ]]
 }
 
-@test "one node with 9 GiB refuses with the computed 10 GiB" {
-  meminfo 9
+@test "three nodes to start with 26 GiB passes the memory check" {
+  meminfo 26
+  run "${PRE}" orrery-cp1 orrery-w1 orrery-w2
+  [[ "${output}" == *"at least 26 GiB"* ]]
+}
+
+@test "one worker with 11 GiB refuses with the computed 12 GiB" {
+  meminfo 11
   run "${PRE}" orrery-w1
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"need at least 12 GiB"* ]]
+}
+
+@test "the control plane with 9 GiB refuses with the computed 10 GiB" {
+  meminfo 9
+  run "${PRE}" orrery-cp1
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"need at least 10 GiB"* ]]
 }
