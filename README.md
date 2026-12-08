@@ -1,6 +1,6 @@
 # orrery
 
-Runbooks for every operation: [docs/operations/README.md](docs/operations/README.md).
+Runbooks for every operation: start with the whole path, [docs/operations/end-to-end.md](docs/operations/end-to-end.md) (an empty machine to a running platform and back); the index is [docs/operations/README.md](docs/operations/README.md).
 
 A learning lab: a three-node Talos Linux cluster on libvirt, built with OpenTofu. It is a private
 repository, never part of any platform release, CI run or deploy.
@@ -43,11 +43,18 @@ Keep a copy somewhere safe: without it the encrypted state cannot be read.
 | `make machines-down` | `tofu destroy` of the `machines/` root; asks you to confirm |
 | `make cluster-up` | `tofu apply` of the `talos/` root, then writes `talosconfig` and `kubeconfig` (mode 600) to `~/.local/state/orrery`; asks you to confirm |
 | `make cluster-down` | `tofu destroy` of the `talos/` root, then removes those two files; asks you to confirm |
-| `make up` / `make down` | `machines-up` then `cluster-up` / `cluster-down` then `machines-down` (`down` asks once; `ORRERY_YES=1` for an unattended run) |
+| `make up` / `make down` | `machines-up` then `cluster-up`, which waits until the API answers and all three nodes are Ready (`ORRERY_READY_TIMEOUT`, 300 s) / `cluster-down` then `machines-down` (`down` asks once; `ORRERY_YES=1` for an unattended run; tofu asks its own `yes`) |
 | `make stop` | Shuts the node VMs down, workers first; after `ORRERY_STOP_TIMEOUT` seconds per group (default 120) it asks before a forced power-off (`ORRERY_YES=1` for an unattended run) |
 | `make start` | Starts the node VMs that are not running; runs the preflight first only if one needs starting |
-| `make status` | Lists the `orrery-` domains |
-| `make secrets`, `actions`, `scripts`, `tofu` | The individual gates |
+| `make status` | Lists the `orrery-` domains and any leftover network, pool or volume |
+| `make addons-lock`, `make addons-verify` | Append the sha256 of new chart archives to `addons/charts.lock`; check every chart reference against it (network) |
+| `make render-cilium`, `make render-check` | Re-render `talos/manifests/cilium.yaml`; fail when it is stale (network) |
+| `make gitops-lint` | `kubeconform -strict` over the rendered charts and manifests, the collector configs and the StatefulSet retention (network) |
+| `make gitops-keygen` | Writes the read-only Argo CD deploy key pair to `~/.config/orrery` (never overwrites) |
+| `make gitops-up` | Installs Argo CD and the root Application, then waits until every Application is Synced and Healthy |
+| `make gitops-status` | Lists the Argo CD Applications |
+| `make gitops-down` | Asks you to confirm, then removes the Applications, Argo CD, their namespaces and CRDs |
+| `make secrets`, `actions`, `scripts`, `rules`, `tofu` | The individual gates |
 
 CI runs the same through `make tools check`. Pins are in `tools/pins.tsv`; `image/talos-version` and
 `image/kubernetes-version` are checked against the `talosctl` and `kubectl` pins. Kubernetes is v1.36.7:

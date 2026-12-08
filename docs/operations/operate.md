@@ -1,5 +1,7 @@
 # Operate day to day
 
+The whole path in order, with these steps in their place: [end-to-end.md](end-to-end.md).
+
 ```
 cd ~/Documents/projects/k8s/repo/orrery
 ```

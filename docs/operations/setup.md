@@ -1,5 +1,7 @@
 # Setup (once per workstation)
 
+The whole path in order, with these steps in their place: [end-to-end.md](end-to-end.md).
+
 ## 1. libvirt and the libvirt group
 
 ```

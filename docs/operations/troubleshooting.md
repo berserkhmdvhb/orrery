@@ -1,6 +1,7 @@
 # Troubleshooting
 
-Each entry: Symptom, Check, Cause, Fix. All commands run from the repository root:
+Each entry: Symptom, Check, Cause, Fix. Gather evidence first with [debug.md](debug.md); the symptoms in the order you meet them are in
+[end-to-end.md](end-to-end.md#9-when-something-fails). All commands run from the repository root:
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery

@@ -1,5 +1,7 @@
 # Teardown
 
+The whole path in order, with these steps in their place: [end-to-end.md](end-to-end.md).
+
 Removes everything orrery made in libvirt. It never touches the `default` network or any other VM.
 
 ```
