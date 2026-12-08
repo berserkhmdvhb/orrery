@@ -1052,3 +1052,14 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno logs deploy/kyv
 - `Policy app-images error: failed to update digest: ... MANIFEST_UNKNOWN`: from the mutating step: the tag does not exist in the registry.
 - A registry or TUF error (timeouts, `dial tcp`) in the message: Kyverno cannot reach ghcr.io or the Sigstore TUF mirror from the cluster. A Rekor outage is not one of them for bundle-signed images (the proof is in the bundle).
 - `failed calling webhook` on every Pod in `app`: the Kyverno admission controller is down and the policy has `failurePolicy: Fail`. Only `app` is affected. `kubectl -n kyverno get pods`, then its logs.
+
+## The Cluster app-db is refused, or `kubectl cnpg status` shows ServiceUnavailable
+
+**Symptom.** The `app-db` Application is OutOfSync with `admission webhook "vcluster.cnpg.io" denied the request: ... Can't use just the image sha as we can't detect upgrades`; or `kubectl cnpg status app-db -n app` prints `ServiceUnavailable` for the instances and `failed to get status by proxying to the pod`, while the Cluster is healthy.
+
+**Cause and fix.**
+
+- `spec.imageName` has a digest and no tag. Write `repository:tag@sha256:...` (the allowlist entry in `gitops/policies/app-images.yaml` is the same string).
+- The status goes through the API server's pod proxy to port 8000, which is not a Pod: the CiliumNetworkPolicy `app-db-apiserver` must allow `kube-apiserver` to port 8000. `kubectl -n app get ciliumnetworkpolicy`.
+- A client Pod cannot connect (`timeout expired`): the NetworkPolicy `app-db` admits only Pods labelled `orrery.io/db-client: "true"` (and the template's backend and migration) in `app`.
+- `gitops-up` says `only app-secrets exists` (or `app-db-credentials`): one of the pair was deleted. Delete the other too (`kubectl -n app delete secret ...`, only on a database you can lose, because the password in the volume stays the old one), then run it again.

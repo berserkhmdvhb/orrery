@@ -21,6 +21,7 @@ A record is one exercise, written as course material for a learner who has never
 | [addons-longhorn.md](addons-longhorn.md) | step 4: Longhorn through Argo CD, its teardown and the bug found there |
 | [addons-monitoring.md](addons-monitoring.md) | step 4: kube-prometheus-stack through Argo CD |
 | [addons-logs-traces.md](addons-logs-traces.md) | step 4: the OpenTelemetry Collector, Loki and Tempo |
+| [addons-cloudnative-pg.md](addons-cloudnative-pg.md) | step 5: CloudNativePG and the template app's database |
 
 The runbook that ties them together is [end-to-end.md](../docs/operations/end-to-end.md); `tests/docs.bats` checks that every record
 has the sections above.
