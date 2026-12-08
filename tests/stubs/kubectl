@@ -31,6 +31,10 @@ case "$*" in
       printf '%s\n' customresourcedefinition.apiextensions.k8s.io/volumes.longhorn.io customresourcedefinition.apiextensions.k8s.io/applications.argoproj.io customresourcedefinition.apiextensions.k8s.io/nodes.longhorn.io \
         customresourcedefinition.apiextensions.k8s.io/prometheuses.monitoring.coreos.com customresourcedefinition.apiextensions.k8s.io/servicemonitors.monitoring.coreos.com
     fi ;;
+  *"get nodes -o name"*) for i in $(seq 1 "${STUB_NODE_COUNT:-3}"); do echo "node/orrery-n${i}"; done ;;
+  *"get nodes"*) printf '%s\n' "NAME STATUS ROLES" "orrery-cp1 NotReady control-plane" ;;
+  *"wait --for=condition=Ready node"*)
+    [ -z "${STUB_NODES_NOT_READY:-}" ] || { echo "error: timed out waiting for the condition on nodes/orrery-cp1" >&2; exit 1; } ;;
   *"get --raw /readyz"*) [ -z "${STUB_API_DOWN:-}" ] || { echo "stub: connection refused" >&2; exit 1; } ;;
   *"get pv "*) # the stub cannot run a jsonpath filter: it reports the PVs only when the filter selects by the Longhorn CSI driver
     case "$*" in *'spec.csi.driver=="driver.longhorn.io"'*) printf '%s' "${STUB_PV_LEFT:-}" ;; esac ;;

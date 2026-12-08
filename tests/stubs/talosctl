@@ -1,0 +1,10 @@
+#!/bin/bash
+# talosctl stub: records argv; `health` prints a few lines, and fails when STUB_HEALTH_FAILS is set.
+printf 'talosctl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+case "$*" in
+  *" health "*)
+    echo "discovered nodes: [\"10.231.0.11\"]"
+    echo "waiting for etcd to be healthy: ..."
+    [ -z "${STUB_HEALTH_FAILS:-}" ] || { echo "error: healthcheck error: context deadline exceeded" >&2; exit 1; } ;;
+esac
+exit 0
