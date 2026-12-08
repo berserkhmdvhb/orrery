@@ -1,0 +1,36 @@
+# The admission policies (gitops/policies): the namespace app and the image policy for it. The policy kinds need Kyverno's CRDs and
+# its webhooks, so this is wave 1 (the kyverno Application is wave 0 and Healthy by then).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: policies
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  source:
+    repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
+    targetRevision: "{{ .Values.targetRevision }}"
+    path: gitops/policies
+    directory:
+      # tests/ holds the `kyverno test` cases, not manifests.
+      exclude: "tests/*"
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: app
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+    # The webhook of a new policy can be Available before its CA bundle is injected: the first apply may be refused once.
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

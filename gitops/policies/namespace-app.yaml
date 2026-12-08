@@ -1,0 +1,13 @@
+# The namespace of the template app and its database. It is created here, before the policy, so that the policy's namespace
+# selector has something to select and the app's Pods meet the restricted Pod Security Standard from the first one.
+# The Gateway lets this namespace attach routes by its name (kubernetes.io/metadata.name): no label is needed for that.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: app
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted

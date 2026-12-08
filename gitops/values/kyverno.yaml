@@ -1,0 +1,59 @@
+# Kyverno's values, read by the kyverno Application (a second source of it). Everything not set here is the chart's default.
+# Lab difference from production: one replica of each controller (admission, background, cleanup, reports). Production runs three
+# admission controllers and two of each other one, so a node loss or an upgrade never leaves the webhook without a pod.
+
+# The CRDs come with the chart; `gitops-down` sweeps them by group.
+
+# Memory requests and limits: the chart's own defaults for now (admission 128Mi/384Mi, the others 64Mi/128Mi), to be replaced by the
+# working sets read from the kubelet summary API on the real run (records/addons-kyverno.md). No CPU limits.
+admissionController:
+  replicas: 1
+  container:
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        memory: 384Mi
+  serviceMonitor:
+    enabled: true
+backgroundController:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 64Mi
+    limits:
+      memory: 128Mi
+  serviceMonitor:
+    enabled: true
+cleanupController:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 64Mi
+    limits:
+      memory: 128Mi
+  serviceMonitor:
+    enabled: true
+reportsController:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 64Mi
+    limits:
+      memory: 128Mi
+  serviceMonitor:
+    enabled: true
+
+# Hook Jobs Argo CD would only loop on, or that have nothing to do on a fresh cluster: the CRD storage migration (post-upgrade) and
+# the legacy-policy check (pre-install). The webhook cleanup (pre-delete, webhooksCleanup: on by default) stays: it removes Kyverno's
+# webhook configurations before its pods go, and the Application declares the finalizers that make Argo CD run it.
+crds:
+  migration:
+    enabled: false
+upgrade:
+  legacyPolicyCheck:
+    enabled: false

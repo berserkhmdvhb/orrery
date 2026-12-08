@@ -60,19 +60,21 @@ NS=argocd
 FIELD_MANAGER=argocd-controller
 ARGO_APP="${ROOT}/gitops/apps/templates/argocd.yaml"
 VALUES="${ROOT}/gitops/values/argocd.yaml"
-# Namespaces that `down` removes at the end; later add-ons append theirs.
-NAMESPACES=(argocd longhorn-system monitoring cert-manager gateway-system)
+# Namespaces that `down` removes at the end; later add-ons append theirs. app goes before kyverno: its Pods are deleted while
+# Kyverno's webhook (which covers only Pod CREATE and UPDATE) is still there to answer.
+NAMESPACES=(argocd longhorn-system monitoring cert-manager gateway-system app kyverno)
 # The CRD groups `up` installs through the add-ons (Longhorn, kube-prometheus-stack, cert-manager): `down` removes them, last.
 # (The regexes match a group by its suffix, so cert-manager.io also covers acme.cert-manager.io.)
-CRD_GROUPS=(longhorn.io monitoring.coreos.com cert-manager.io acme.cert-manager.io)
-CRD_RE='\.(longhorn\.io|monitoring\.coreos\.com|cert-manager\.io)$'
+CRD_GROUPS=(longhorn.io monitoring.coreos.com cert-manager.io acme.cert-manager.io kyverno.io policies.kyverno.io reports.kyverno.io wgpolicyk8s.io)
+CRD_RE='\.(longhorn\.io|monitoring\.coreos\.com|cert-manager\.io|kyverno\.io|wgpolicyk8s\.io)$'
 # The final check also covers Argo CD's own CRDs: the render delete removes them, and it must have.
-CHECK_GROUPS=(longhorn.io monitoring.coreos.com cert-manager.io acme.cert-manager.io argoproj.io)
-CHECK_RE='\.(longhorn\.io|monitoring\.coreos\.com|cert-manager\.io|argoproj\.io)$'
+CHECK_GROUPS=(longhorn.io monitoring.coreos.com cert-manager.io acme.cert-manager.io kyverno.io policies.kyverno.io reports.kyverno.io wgpolicyk8s.io argoproj.io)
+CHECK_RE='\.(longhorn\.io|monitoring\.coreos\.com|cert-manager\.io|kyverno\.io|wgpolicyk8s\.io|argoproj\.io)$'
 # The names of the add-ons' admission webhook configurations: the final check fails on any that remains (a webhook left behind
 # without its Service refuses every later create of the resources it covers). Read from the live cluster (Task 2): cert-manager-webhook
-# (validating and mutating), longhorn-webhook-validator and longhorn-webhook-mutator. Later add-ons extend it.
-WEBHOOK_RE='cert-manager|longhorn-webhook'
+# (validating and mutating), longhorn-webhook-validator and longhorn-webhook-mutator; Kyverno's (kyverno-resource-validating-webhook-cfg and the like) are named by
+# the chart and listed live in Phase 2 of Task 3. Later add-ons extend it.
+WEBHOOK_RE='cert-manager|longhorn-webhook|kyverno'
 
 KC=(kubectl --kubeconfig "${KUBECONFIG_FILE}")
 # k: a read. kc: a call that changes something: printed (▶) and run; under DRY_RUN a piped manifest is drained and nothing runs.
