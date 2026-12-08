@@ -1,17 +1,18 @@
 #!/usr/bin/env bats
+# shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
 
 # scripts/check/render.sh: checks on the rendered Applications (what make gitops-lint feeds it): every OpenTelemetry Collector
 # config validates with the release binary of the image's version, and every StatefulSet with volumes deletes its PVCs.
 
 setup() {
-  ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
-  export PATH="$ROOT/.tools/bin:$PATH"
-  R="$BATS_TEST_TMPDIR/render.yaml"
+  ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
+  export PATH="${ROOT}/.tools/bin:${PATH}"
+  R="${BATS_TEST_TMPDIR}/render.yaml"
 }
 
 # render RECEIVER: a rendered DaemonSet with a collector config whose receivers are RECEIVER
 render() {
-  cat > "$R" <<EOS
+  cat > "${R}" <<EOS
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -49,29 +50,29 @@ EOS
 
 @test "check-render accepts a collector config with real component names" {
   render file_log
-  run "$ROOT/scripts/check/render.sh" "$R"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"col (otelcol-contrib 0.166.0)"* ]]
+  run "${ROOT}/scripts/check/render.sh" "${R}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"col (otelcol-contrib 0.166.0)"* ]]
 }
 
 @test "check-render fails on a misspelled component, naming the config" {
   render filelog_x
-  run "$ROOT/scripts/check/render.sh" "$R"
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"col"* ]]
-  [[ "$output" == *"unknown type"* ]]
+  run "${ROOT}/scripts/check/render.sh" "${R}"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"col"* ]]
+  [[ "${output}" == *"unknown type"* ]]
 }
 
 @test "check-render fails when the image's version differs from the pinned binary" {
   render file_log
-  sed -i 's/contrib:0.166.0/contrib:0.165.0/' "$R"
-  run "$ROOT/scripts/check/render.sh" "$R"
-  [ "$status" -ne 0 ]
-  [[ "$output" == *0.165.0* ]]
+  sed -i 's/contrib:0.166.0/contrib:0.165.0/' "${R}"
+  run "${ROOT}/scripts/check/render.sh" "${R}"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *0.165.0* ]]
 }
 
 @test "check-render fails on a StatefulSet whose PVCs outlive it" {
-  cat > "$R" <<'EOS'
+  cat > "${R}" <<'EOS'
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -81,14 +82,14 @@ spec:
     - metadata:
         name: data
 EOS
-  run "$ROOT/scripts/check/render.sh" "$R"
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"StatefulSet db"* ]]
-  [[ "$output" == *whenDeleted* ]]
+  run "${ROOT}/scripts/check/render.sh" "${R}"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"StatefulSet db"* ]]
+  [[ "${output}" == *whenDeleted* ]]
 }
 
 @test "check-render accepts a StatefulSet with whenDeleted Delete" {
-  cat > "$R" <<'EOS'
+  cat > "${R}" <<'EOS'
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -100,6 +101,6 @@ spec:
     - metadata:
         name: data
 EOS
-  run "$ROOT/scripts/check/render.sh" "$R"
-  [ "$status" -eq 0 ]
+  run "${ROOT}/scripts/check/render.sh" "${R}"
+  [ "${status}" -eq 0 ]
 }

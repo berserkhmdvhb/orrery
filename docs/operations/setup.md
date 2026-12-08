@@ -51,7 +51,7 @@ echo $?
 ends with exit code 0 and gitleaks reports no leaks.
 
 Kubernetes is pinned to v1.36.7 (`image/kubernetes-version` and the `kubectl` pin, which must agree;
-`scripts/check-versions.sh` also checks the range Talos v1.14 supports, 1.33 to 1.37). It is 1.36, not
+`scripts/check/versions.sh` also checks the range Talos v1.14 supports, 1.33 to 1.37). It is 1.36, not
 1.37, because Cilium 1.20, the newest stable Cilium, is tested on Kubernetes 1.33 to 1.36 only. Moving to 1.37
 waits for a stable Cilium that lists it, and is done in exercise 3, the Kubernetes minor upgrade.
 

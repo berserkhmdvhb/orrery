@@ -1,0 +1,240 @@
+#!/usr/bin/env bash
+# Install the pinned dev toolchain into ./.tools (never system-wide, never via a piped installer).
+#
+# Every download goes to a temp file, is checked against the sha256 in tools/pins.tsv, and only
+# then extracted. A mismatch aborts before anything lands in .tools. Python tools install from
+# hash-pinned requirements (tools/requirements/<name>.txt) into their own venv.
+set -Eeuo pipefail
+# shellcheck source=../lib/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
+
+script_opt() {
+  case $1 in
+    --dry-run) DRY_RUN=1 ;;
+    *) return 1 ;;
+  esac
+}
+usage() {
+  cat <<'EOS'
+tools.sh: install the pinned dev toolchain into ./.tools (never system-wide, never via a piped installer). CI runs it too.
+
+Usage: scripts/check/tools.sh [--dry-run] [-q] install [NAME...]   install all pins, or just the named ones
+       scripts/check/tools.sh list                                 show the pins for this platform
+       scripts/check/tools.sh -h
+
+Every download goes to a temp file, is checked against the sha256 in tools/pins.tsv, and only then extracted: a mismatch aborts
+before anything lands in .tools. Python tools install from hash-pinned requirements (tools/requirements/NAME.txt) into their own
+venv. --dry-run (the same as DRY_RUN=1) prints each step with ▶ and installs nothing.
+
+Environment (the tests set these):
+  PINS         the pins file (default tools/pins.tsv)
+  TOOLS_DIR    where to install (default ./.tools)
+  TOOLS_PROTO  curl --proto for the download (default =https)
+Examples:
+  make tools
+  scripts/check/tools.sh install shfmt
+  scripts/check/tools.sh --dry-run install
+EOS
+  help_common
+}
+parse_args "$@"
+set -- "${ARGS[@]}"
+
+ROOT="${ORRERY_ROOT}"
+PINS="${PINS:-${ROOT}/tools/pins.tsv}"
+REQS="${REQS:-${ROOT}/tools/requirements}"
+TOOLS_DIR="${TOOLS_DIR:-${ROOT}/.tools}"
+TMP="" PART=""
+SILENT=0 # 1: the call is housekeeping on a tool that is already installed, so no ▶ line
+
+case "$(uname -s)-$(uname -m)" in
+  Linux-x86_64) PLATFORM=linux-amd64 ;;
+  Darwin-arm64) PLATFORM=darwin-arm64 ;;
+  *) die "unsupported platform $(uname -s)-$(uname -m)" ;;
+esac
+
+# hk CMD...: run, with a ▶ line unless SILENT.
+hk() {
+  if [[ "${SILENT}" == 1 ]]; then "$@"; else run "$@"; fi
+}
+
+# Executable path(s) inside the unpacked artifact: "<relpath>:<link name>" (VER is the pinned version).
+exes_for() {
+  case "$1" in
+    helm) echo "linux-amd64/helm:helm" ;;
+    bats) echo "bats-core-${VER}/bin/bats:bats" ;;
+    shellcheck) echo "shellcheck-v${VER}/shellcheck:shellcheck" ;;
+    promtool) echo "prometheus-${VER}.linux-amd64/promtool:promtool" ;;
+    *) echo "$1:$1" ;;
+  esac
+}
+
+# Entry points a Python tool's venv exposes in .tools/bin.
+uv_exes_for() {
+  case "$1" in
+    *) echo "$1" ;;
+  esac
+}
+
+verify() { # file sha256
+  local got
+  got="$(sha256sum "$1" | cut -d' ' -f1)"
+  [[ "${got}" == "$2" ]] || die "checksum mismatch for ${NAME} ${VER}: expected $2, got ${got}; refusing to install"
+}
+
+# Interpreter for scripts/safe_extract.py: a system python3 >= 3.12, else the uv-managed one.
+safe_python() {
+  if python3 -c 'import sys; sys.exit(sys.version_info < (3, 12))' 2>/dev/null; then
+    command -v python3
+  else
+    uv python find --managed-python "$(pin_version python)" 2>/dev/null ||
+      die "${NAME}: needs python >= 3.12 (system python3 too old; run 'scripts/tools.sh install python')"
+  fi
+}
+
+# Extract with tarfile's "data" filter (refuses escaping names, links, devices; strips setuid).
+safe_extract() { # archive dest
+  local py
+  py="$(safe_python)"
+  "${py}" -I "${ROOT}/scripts/safe_extract.py" "$1" "$2" || die "${NAME}: unsafe archive; refusing to install"
+}
+
+link_exes() { # dir of the unpacked artifact
+  local pair rel name
+  for pair in $(exes_for "${NAME}"); do
+    rel="${pair%%:*}"
+    name="${pair##*:}"
+    { dry || [[ -f "$1/${rel}" ]]; } || die "${NAME}: '${rel}' not found in the artifact"
+    hk chmod +x "$1/${rel}"
+    hk ln -sfn "$1/${rel}" "${TOOLS_DIR}/bin/${name}"
+  done
+}
+
+pin_version() { # name -> version of that pin (platform "any")
+  awk -F'\t' -v n="$1" '!/^#/ && $1==n && $3=="any" {print $2; exit}' "${PINS}"
+}
+
+install_uv() { # pkg
+  local pkg="$1" req venv py exe pybin
+  req="${REQS}/${NAME}.txt"
+  [[ -f "${req}" ]] || die "${NAME}: missing hash-pinned requirements ${req}; refusing to install"
+  grep -qiE "^${pkg//./\\.}==${VER//./\\.}([[:space:]\\]|\$)" "${req}" || die "${NAME}: ${req} does not pin ${pkg}==${VER}; refusing to install"
+  grep -q -- '--hash=sha256:' "${req}" || die "${NAME}: ${req} has no hashes; refusing to install"
+  py="$(pin_version python)"
+  venv="${TOOLS_DIR}/uv-tools/${NAME}"
+  step "${NAME} ${VER} (uv, --require-hashes, python ${py:-default})"
+  # The uv-managed interpreter by path, never a system python that happens to match 3.13.
+  if dry; then
+    pybin="<uv-managed python ${py:-3.13}>"
+  else
+    pybin="$(uv python find --managed-python "${py:-3.13}" 2>/dev/null || true)"
+    if [[ -z "${pybin}" ]]; then
+      UV_PYTHON_BIN_DIR="${TOOLS_DIR}/bin" uv python install "${py:-3.13}"
+      pybin="$(uv python find --managed-python "${py:-3.13}")" || die "${NAME}: no uv-managed python ${py:-3.13}"
+    fi
+  fi
+  run rm -rf "${venv}"
+  run uv venv --quiet --python "${pybin}" "${venv}"
+  run uv pip install --quiet --python "${venv}/bin/python" --require-hashes --no-deps -r "${req}"
+  run mkdir -p "${TOOLS_DIR}/bin"
+  for exe in $(uv_exes_for "${NAME}"); do
+    run ln -sfn "${venv}/bin/${exe}" "${TOOLS_DIR}/bin/${exe}"
+  done
+  dry || pass "${NAME} ${VER} installed (uv)"
+}
+
+install_pin() { # uses NAME VER URL SHA
+  local dest file
+  case "${URL}" in
+    uv:python)
+      run env UV_PYTHON_BIN_DIR="${TOOLS_DIR}/bin" uv python install "${VER}"
+      dry || pass "${NAME} ${VER} installed (uv)"
+      return
+      ;;
+    uv:*)
+      install_uv "${URL#uv:}"
+      return
+      ;;
+  esac
+  dest="${TOOLS_DIR}/opt/${NAME}-${VER}"
+  if [[ -d "${dest}" ]] && ! dry; then
+    pass "${NAME} ${VER} already installed"
+    SILENT=1
+  else
+    step "${NAME} ${VER} (${URL})"
+    if dry; then
+      info "DRY_RUN: would download, verify sha256 ${SHA}, extract to ${dest}"
+    else
+      TMP="$(mktemp -d)"
+      cleanup_add "${TMP}"
+      file="${TMP}/${URL##*/}"
+      curl -fsSL --proto "${TOOLS_PROTO:-=https}" --proto-redir =https -o "${file}" "${URL}"
+      verify "${file}" "${SHA}"
+      PART="${dest}.part"
+      cleanup_add "${PART}"
+      rm -rf "${PART}"
+      mkdir -p "${PART}"
+      if [[ "${URL}" == *.tar.* || "${URL}" == *.tgz || "${URL}" == *.zip ]]; then
+        safe_extract "${file}" "${PART}"
+      else
+        cp "${file}" "${PART}/${NAME}"
+      fi
+      mv "${PART}" "${dest}"
+      PART=""
+      rm -rf "${TMP}"
+      TMP=""
+    fi
+  fi
+  hk mkdir -p "${TOOLS_DIR}/bin"
+  link_exes "${dest}"
+  [[ "${SILENT}" == 1 ]] || dry || pass "${NAME} ${VER} installed"
+  SILENT=0
+}
+
+# split_row LINE: set NAME VER PLAT URL SHA from exactly five tab-separated, non-empty fields.
+split_row() {
+  local line="$1" rest tabs
+  tabs="${line//[^$'\t']/}"
+  [[ ${#tabs} -eq 4 ]] || die "malformed pin (need exactly 5 tab-separated fields): ${line}"
+  NAME="${line%%$'\t'*}"
+  rest="${line#*$'\t'}"
+  VER="${rest%%$'\t'*}"
+  rest="${rest#*$'\t'}"
+  PLAT="${rest%%$'\t'*}"
+  rest="${rest#*$'\t'}"
+  URL="${rest%%$'\t'*}"
+  SHA="${rest#*$'\t'}"
+  [[ -n "${NAME}" && -n "${VER}" && -n "${PLAT}" && -n "${URL}" && -n "${SHA}" ]] || die "malformed pin (empty field): ${line}"
+}
+
+cmd_install() {
+  local wanted=" $* " found=" " line n NAME VER PLAT URL SHA
+  [[ -r "${PINS}" ]] || die "cannot read ${PINS}"
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    [[ -z "${line}" || "${line}" == \#* ]] && continue
+    split_row "${line}"
+    [[ "${PLAT}" == any || "${PLAT}" == "${PLATFORM}" ]] || continue
+    [[ $# -eq 0 || "${wanted}" == *" ${NAME} "* ]] || continue
+    found+="${NAME} "
+    [[ "${URL}" == uv:* || "${SHA}" =~ ^[0-9a-f]{64}$ ]] || die "${NAME}: pin has no sha256"
+    install_pin
+  done <"${PINS}"
+  for n in "$@"; do [[ "${found}" == *" ${n} "* ]] || die "no pin named '${n}' for ${PLATFORM}"; done
+  if dry; then summary "dry-run: nothing was installed"; else summary; fi
+}
+
+cmd_list() {
+  awk -F'\t' -v p="${PLATFORM}" '!/^#/ && NF && ($3=="any" || $3==p) {print $1, $2}' "${PINS}"
+  summary "listed the pins for ${PLATFORM}"
+}
+
+banner "tools" "the pinned toolchain in ${TOOLS_DIR}"
+case "${1:-}" in
+  install)
+    shift
+    cmd_install "$@"
+    ;;
+  list) cmd_list ;;
+  '') usage_error "a subcommand is required" ;;
+  *) usage_error "unknown subcommand: $1" ;;
+esac

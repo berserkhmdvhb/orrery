@@ -1,21 +1,23 @@
 #!/usr/bin/env bats
-# shellcheck shell=bats
+# shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
+
+bats_require_minimum_version 1.5.0
 
 # scripts/lib/common.sh: the one library every script sources, and the convention it sets (docs/operations/scripts.md).
 
 setup() {
-  ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
-  LIB="$ROOT/scripts/lib/common.sh"
-  export PATH="$BATS_TEST_DIRNAME/stubs:$ROOT/.tools/bin:$PATH"
+  ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
+  LIB="${ROOT}/scripts/lib/common.sh"
+  export PATH="${BATS_TEST_DIRNAME}/stubs:${ROOT}/.tools/bin:${PATH}"
   unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES
-  T="$BATS_TEST_TMPDIR/t.sh"
-  : > "$BATS_TEST_TMPDIR/calls"
+  T="${BATS_TEST_TMPDIR}/t.sh"
+  : > "${BATS_TEST_TMPDIR}/calls"
 }
 
 # mk BODY: a scratch script that sources the library, then runs BODY.
 mk() {
-  printf '#!/bin/bash\nsource "%s"\n%s\n' "$LIB" "$1" > "$T"
-  chmod +x "$T"
+  printf '#!/bin/bash\nsource "%s"\n%s\n' "${LIB}" "$1" > "${T}"
+  chmod +x "${T}"
 }
 
 # on_tty CMD...: run CMD with a terminal on stdin and stderr (script(1)); the answers come from this test's stdin.
@@ -23,229 +25,229 @@ on_tty() { script -qec "$(printf '%q ' "$@")" /dev/null; }
 
 @test "run prints the command after a triangle, then runs it" {
   mk 'run echo hi there'
-  run "$T"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"▶ echo hi there"* ]]
-  [[ "$output" == *$'\n'"hi there"* ]]
+  run "${T}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"▶ echo hi there"* ]]
+  [[ "${output}" == *$'\n'"hi there"* ]]
 }
 
 @test "DRY_RUN=1 prints the command and does not run it" {
   mk 'run touch "$1"'
-  DRY_RUN=1 run "$T" "$BATS_TEST_TMPDIR/made"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"▶ touch "* ]]
-  [ ! -e "$BATS_TEST_TMPDIR/made" ]
+  DRY_RUN=1 run "${T}" "${BATS_TEST_TMPDIR}/made"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"▶ touch "* ]]
+  [ ! -e "${BATS_TEST_TMPDIR}/made" ]
 }
 
 @test "run quotes its arguments so the printed line can be pasted" {
   mk 'run echo "a b" ";"'
-  run "$T"
-  [[ "$output" == *"▶ echo a\\ b \;"* ]]
+  run "${T}"
+  [[ "${output}" == *"▶ echo a\\ b \;"* ]]
 }
 
 @test "a failing command under run fails the script and the error trap names it" {
   mk 'run false'
-  run "$T"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"▶ false"* ]]
+  run "${T}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"▶ false"* ]]
 }
 
 @test "NO_COLOR=1 prints no escape codes, even on a terminal" {
   mk 'banner Title; info hello; ok fine; warn careful; err bad'
-  NO_COLOR=1 TERM=xterm run on_tty "$T"
-  [[ "$output" == *Title* ]]
-  [[ "$output" != *$'\033'* ]]
+  NO_COLOR=1 TERM=xterm run on_tty "${T}"
+  [[ "${output}" == *Title* ]]
+  [[ "${output}" != *$'\033'* ]]
 }
 
 @test "TERM=dumb prints no escape codes, even on a terminal" {
   mk 'banner Title; info hello'
-  TERM=dumb run on_tty "$T"
-  [[ "$output" != *$'\033'* ]]
+  TERM=dumb run on_tty "${T}"
+  [[ "${output}" != *$'\033'* ]]
 }
 
 @test "a terminal gets colour" {
   mk 'banner Title; ok fine'
-  TERM=xterm run on_tty "$T"
-  [[ "$output" == *$'\033['* ]]
+  TERM=xterm run on_tty "${T}"
+  [[ "${output}" == *$'\033['* ]]
 }
 
 @test "a non-terminal gets no escape codes" {
   mk 'banner Title; step one; info hello; ok fine; warn careful; err bad; run true'
-  run "$T"
-  [[ "$output" == *Title* ]]
-  [[ "$output" != *$'\033'* ]]
+  run "${T}"
+  [[ "${output}" == *Title* ]]
+  [[ "${output}" != *$'\033'* ]]
 }
 
 @test "info, ok, warn and err go to stderr with the script's name" {
   mk 'info a; ok b; warn c; err d'
-  run --separate-stderr "$T"
-  [ -z "$output" ]
-  [[ "$stderr" == *"t.sh"*a* && "$stderr" == *b* && "$stderr" == *c* && "$stderr" == *d* ]]
+  run --separate-stderr "${T}"
+  [ -z "${output}" ]
+  [[ "${stderr}" == *"t.sh"*a* && "${stderr}" == *b* && "${stderr}" == *c* && "${stderr}" == *d* ]]
 }
 
 @test "die exits 1 by default and with the code it is given" {
   mk 'die oops'
-  run "$T"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"t.sh: oops"* ]]
+  run "${T}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"t.sh: oops"* ]]
   mk 'die misuse 2'
-  run "$T"
-  [ "$status" -eq 2 ]
+  run "${T}"
+  [ "${status}" -eq 2 ]
 }
 
 @test "with GITHUB_ACTIONS=true, die prints an ::error:: line" {
   mk 'die broke'
-  GITHUB_ACTIONS=true run "$T"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"::error::"*broke* ]]
+  GITHUB_ACTIONS=true run "${T}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"::error::"*broke* ]]
 }
 
 @test "with GITHUB_ACTIONS=true, a banner opens a group and the summary closes it" {
   mk 'banner Title; pass one; summary'
-  GITHUB_ACTIONS=true run "$T"
-  [[ "$output" == *"::group::"*Title* ]]
-  [[ "$output" == *"::endgroup::"* ]]
+  GITHUB_ACTIONS=true run "${T}"
+  [[ "${output}" == *"::group::"*Title* ]]
+  [[ "${output}" == *"::endgroup::"* ]]
 }
 
 @test "confirm refuses with no terminal and no ORRERY_YES, naming the variable" {
   mk 'confirm "Delete it?"; echo went-on'
-  run "$T" < /dev/null
-  [ "$status" -ne 0 ]
-  [[ "$output" == *ORRERY_YES* ]]
-  [[ "$output" != *went-on* ]]
+  run "${T}" < /dev/null
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *ORRERY_YES* ]]
+  [[ "${output}" != *went-on* ]]
 }
 
 @test "ORRERY_YES=1 answers confirm" {
   mk 'confirm "Delete it?"; echo went-on'
-  ORRERY_YES=1 run "$T" < /dev/null
-  [ "$status" -eq 0 ]
-  [[ "$output" == *went-on* ]]
+  ORRERY_YES=1 run "${T}" < /dev/null
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *went-on* ]]
 }
 
 @test "confirm on a terminal accepts yes" {
   mk 'confirm "Delete it?"; echo went-on'
-  run on_tty "$T" <<< "yes"
-  [[ "$output" == *went-on* ]]
+  run on_tty "${T}" <<< "yes"
+  [[ "${output}" == *went-on* ]]
 }
 
 @test "confirm on a terminal refuses any answer other than yes" {
   mk 'confirm "Delete it?"; echo went-on'
-  run on_tty "$T" <<< "y"
-  [[ "$output" != *went-on* ]]
-  run on_tty "$T" <<< "no"
-  [[ "$output" != *went-on* ]]
+  run on_tty "${T}" <<< "y"
+  [[ "${output}" != *went-on* ]]
+  run on_tty "${T}" <<< "no"
+  [[ "${output}" != *went-on* ]]
 }
 
 @test "the error trap names the file, the line and the failed command" {
   mk 'true
 false'
-  run "$T"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"t.sh:3"* ]]
-  [[ "$output" == *false* ]]
+  run "${T}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"t.sh:4"* ]]
+  [[ "${output}" == *false* ]]
 }
 
 @test "need_cmd exits 127 and says make tools" {
   mk 'need_cmd true no-such-tool-here'
-  run "$T"
-  [ "$status" -eq 127 ]
-  [[ "$output" == *"no-such-tool-here"* ]]
-  [[ "$output" == *"make tools"* ]]
+  run -127 "${T}"
+  [ "${status}" -eq 127 ]
+  [[ "${output}" == *"no-such-tool-here"* ]]
+  [[ "${output}" == *"make tools"* ]]
 }
 
 @test "need_cmd passes when every tool is there" {
   mk 'need_cmd true sh; echo fine'
-  run "$T"
-  [ "$status" -eq 0 ]
+  run "${T}"
+  [ "${status}" -eq 0 ]
 }
 
 @test "need_file refuses a missing file, a wrong mode, and accepts the right one" {
-  f="$BATS_TEST_TMPDIR/secret"
+  f="${BATS_TEST_TMPDIR}/secret"
   mk 'need_file "$1" "${2:-}"'
-  run "$T" "$f"
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"$f"* ]]
-  printf x > "$f"
-  chmod 644 "$f"
-  run "$T" "$f"
-  [ "$status" -eq 0 ]
-  run "$T" "$f" 600
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"mode 600"* ]]
-  chmod 600 "$f"
-  run "$T" "$f" 600
-  [ "$status" -eq 0 ]
+  run "${T}" "${f}"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"${f}"* ]]
+  printf x > "${f}"
+  chmod 644 "${f}"
+  run "${T}" "${f}"
+  [ "${status}" -eq 0 ]
+  run "${T}" "${f}" 600
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"mode 600"* ]]
+  chmod 600 "${f}"
+  run "${T}" "${f}" 600
+  [ "${status}" -eq 0 ]
 }
 
 @test "cleanup_add paths are gone after the script exits, whatever the exit" {
   mk 'mkdir -p "$1/d"; touch "$1/f"; cleanup_add "$1/d"; cleanup_add "$1/f"; exit 3'
-  run "$T" "$BATS_TEST_TMPDIR"
-  [ "$status" -eq 3 ]
-  [ ! -e "$BATS_TEST_TMPDIR/d" ]
-  [ ! -e "$BATS_TEST_TMPDIR/f" ]
+  run "${T}" "${BATS_TEST_TMPDIR}"
+  [ "${status}" -eq 3 ]
+  [ ! -e "${BATS_TEST_TMPDIR}/d" ]
+  [ ! -e "${BATS_TEST_TMPDIR}/f" ]
 }
 
 @test "summary: every check passed gives a count and exit 0" {
   mk 'pass a; pass b; pass c; summary'
-  run "$T"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"✓ a"* && "$output" == *"✓ b"* && "$output" == *"✓ c"* ]]
-  [[ "$output" == *"✓ 3 checks passed"* ]]
+  run "${T}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓ a"* && "${output}" == *"✓ b"* && "${output}" == *"✓ c"* ]]
+  [[ "${output}" == *"✓ 3 checks passed"* ]]
 }
 
 @test "summary: a failed check gives ✗ lines, the count and exit 1" {
   mk 'pass a; fail "b is wrong"; pass c; summary'
-  run "$T"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"✗ b is wrong"* ]]
-  [[ "$output" == *"✗ 1 of 3 checks failed"* ]]
+  run "${T}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ b is wrong"* ]]
+  [[ "${output}" == *"✗ 1 of 3 checks failed"* ]]
 }
 
 @test "-q keeps the failures and the result line only" {
   mk 'QUIET=1; pass a; fail "b is wrong"; summary'
-  run "$T"
-  [ "$status" -eq 1 ]
-  [[ "$output" != *"✓ a"* ]]
-  [[ "$output" == *"✗ b is wrong"* ]]
-  [[ "$output" == *"1 of 2 checks failed"* ]]
+  run "${T}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" != *"✓ a"* ]]
+  [[ "${output}" == *"✗ b is wrong"* ]]
+  [[ "${output}" == *"1 of 2 checks failed"* ]]
 }
 
 @test "a script that dies still ends with a result line" {
   mk 'die oops'
-  run "$T"
-  [[ "$output" == *"✗"*failed* ]]
+  run "${T}"
+  [[ "${output}" == *"✗"*failed* ]]
 }
 
-ALL_SCRIPTS() { find "$ROOT/scripts" -name '*.sh' | sort; }
+ALL_SCRIPTS() { find "${ROOT}/scripts" -name '*.sh' | sort; }
 
 @test "every script answers -h with its usage and exit 0" {
   while read -r s; do
-    run --separate-stderr "$s" -h
-    [ "$status" -eq 0 ] || { echo "$s -h: status $status"; return 1; }
-    [[ "$output" == *"Usage:"* ]] || { echo "$s -h: no Usage"; return 1; }
-    [[ "$output" == *"Exit codes"* ]] || { echo "$s -h: no exit codes"; return 1; }
-    run --separate-stderr "$s" --help
-    [ "$status" -eq 0 ] || { echo "$s --help: status $status"; return 1; }
+    run --separate-stderr "${s}" -h
+    [ "${status}" -eq 0 ] || { echo "${s} -h: status ${status}"; return 1; }
+    [[ "${output}" == *"Usage:"* ]] || { echo "${s} -h: no Usage"; return 1; }
+    [[ "${output}" == *"Exit codes"* ]] || { echo "${s} -h: no exit codes"; return 1; }
+    run --separate-stderr "${s}" --help
+    [ "${status}" -eq 0 ] || { echo "${s} --help: status ${status}"; return 1; }
   done < <(ALL_SCRIPTS)
 }
 
 @test "every script answers an unknown option with the usage on stderr and exit 2" {
   while read -r s; do
-    run --separate-stderr "$s" --no-such-option
-    [ "$status" -eq 2 ] || { echo "$s --no-such-option: status $status"; return 1; }
-    [[ "$stderr" == *"Usage:"* ]] || { echo "$s: no usage on stderr"; return 1; }
+    run --separate-stderr "${s}" --no-such-option
+    [ "${status}" -eq 2 ] || { echo "${s} --no-such-option: status ${status}"; return 1; }
+    [[ "${stderr}" == *"Usage:"* ]] || { echo "${s}: no usage on stderr"; return 1; }
   done < <(ALL_SCRIPTS)
 }
 
 @test "every lab script refuses with exit 2 under CI=true, and under GITHUB_ACTIONS=true" {
   while read -r s args; do
     # shellcheck disable=SC2086 # the words are separate arguments
-    CI=true run "$ROOT/scripts/$s" $args
-    [ "$status" -eq 2 ] || { echo "CI=true $s: status $status: $output"; return 1; }
-    [[ "$output" == *CI* ]] || { echo "$s: the refusal does not say CI"; return 1; }
+    CI=true run "${ROOT}/scripts/${s}" ${args}
+    [ "${status}" -eq 2 ] || { echo "CI=true ${s}: status ${status}: ${output}"; return 1; }
+    [[ "${output}" == *CI* ]] || { echo "${s}: the refusal does not say CI"; return 1; }
     # shellcheck disable=SC2086
-    GITHUB_ACTIONS=true run "$ROOT/scripts/$s" $args
-    [ "$status" -eq 2 ] || { echo "GITHUB_ACTIONS=true $s: status $status"; return 1; }
+    GITHUB_ACTIONS=true run "${ROOT}/scripts/${s}" ${args}
+    [ "${status}" -eq 2 ] || { echo "GITHUB_ACTIONS=true ${s}: status ${status}"; return 1; }
   done <<'EOS'
 machines.sh up
 machines.sh down
@@ -262,20 +264,20 @@ EOS
 }
 
 @test "check scripts never call require_lab" {
-  ! grep -rn 'require_lab' "$ROOT/scripts/check"
+  run ! grep -rn 'require_lab' "${ROOT}/scripts/check"
 }
 
 @test "every script sources lib/common.sh and defines no die, refuse, bad or say of its own" {
   while read -r s; do
-    case $s in */lib/common.sh) continue ;; esac
-    grep -q 'lib/common.sh' "$s" || { echo "$s does not source lib/common.sh"; return 1; }
-    ! grep -nE '^(die|refuse|bad|say)\(\)' "$s" || { echo "$s defines its own"; return 1; }
+    case ${s} in */lib/common.sh) continue ;; esac
+    grep -q 'lib/common.sh' "${s}" || { echo "${s} does not source lib/common.sh"; return 1; }
+    ! grep -nE '^(die|refuse|bad|say)\(\)' "${s}" || { echo "${s} defines its own"; return 1; }
   done < <(ALL_SCRIPTS)
-  [ ! -e "$ROOT/scripts/lib.sh" ]
+  [ ! -e "${ROOT}/scripts/lib.sh" ]
 }
 
 @test "the library is executable as a script: -h says it is a library" {
-  run "$LIB" -h
-  [ "$status" -eq 0 ]
-  [[ "$output" == *Usage:* ]]
+  run "${LIB}" -h
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *Usage:* ]]
 }

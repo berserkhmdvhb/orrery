@@ -52,7 +52,7 @@ jobs:
       - run: make actions
 
   scripts:
-    name: Scripts (shellcheck, bats)
+    name: Scripts (shellcheck, shfmt, bats)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

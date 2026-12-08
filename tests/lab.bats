@@ -1,96 +1,96 @@
 #!/usr/bin/env bats
-# shellcheck shell=bats
+# shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
 
 # The lab scripts that wrap what the Makefile used to do inline: machines.sh, cluster.sh and down.sh. tofu and the libvirt
 # tools are stubs; the calls they get are in $BATS_TEST_TMPDIR/calls.
 
 setup() {
-  ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
-  export PATH="$BATS_TEST_DIRNAME/stubs:$ROOT/.tools/bin:$PATH"
+  ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
+  export PATH="${BATS_TEST_DIRNAME}/stubs:${ROOT}/.tools/bin:${PATH}"
   unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES
-  export HOME="$BATS_TEST_TMPDIR/home"
-  mkdir -p "$HOME/.config/orrery" "$HOME/.local/state/orrery"
-  printf 'fixture-pass\n' > "$HOME/.config/orrery/state-passphrase"
-  chmod 600 "$HOME/.config/orrery/state-passphrase"
-  export ORRERY_VIRSH="$BATS_TEST_DIRNAME/stubs/virsh"
-  printf '#!/bin/bash\necho preflight "$*" >> "$BATS_TEST_TMPDIR/calls"\n' > "$BATS_TEST_TMPDIR/preflight"
-  printf '#!/bin/bash\necho image >> "$BATS_TEST_TMPDIR/calls"\necho /cache/talos.qcow2\n' > "$BATS_TEST_TMPDIR/image"
-  chmod +x "$BATS_TEST_TMPDIR/preflight" "$BATS_TEST_TMPDIR/image"
-  export ORRERY_PREFLIGHT="$BATS_TEST_TMPDIR/preflight" ORRERY_IMAGE="$BATS_TEST_TMPDIR/image"
-  : > "$BATS_TEST_TMPDIR/calls"
+  export HOME="${BATS_TEST_TMPDIR}/home"
+  mkdir -p "${HOME}/.config/orrery" "${HOME}/.local/state/orrery"
+  printf 'fixture-pass\n' > "${HOME}/.config/orrery/state-passphrase"
+  chmod 600 "${HOME}/.config/orrery/state-passphrase"
+  export ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
+  printf '#!/bin/bash\necho preflight "$*" >> "$BATS_TEST_TMPDIR/calls"\n' > "${BATS_TEST_TMPDIR}/preflight"
+  printf '#!/bin/bash\necho image >> "$BATS_TEST_TMPDIR/calls"\necho /cache/talos.qcow2\n' > "${BATS_TEST_TMPDIR}/image"
+  chmod +x "${BATS_TEST_TMPDIR}/preflight" "${BATS_TEST_TMPDIR}/image"
+  export ORRERY_PREFLIGHT="${BATS_TEST_TMPDIR}/preflight" ORRERY_IMAGE="${BATS_TEST_TMPDIR}/image"
+  : > "${BATS_TEST_TMPDIR}/calls"
 }
 
-calls() { cat "$BATS_TEST_TMPDIR/calls"; }
+calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 
 @test "machines.sh up: preflight, then the image, then tofu apply with the image path" {
-  run "$ROOT/scripts/machines.sh" up
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"▶"* ]]
-  [ "$(calls | grep -n '^preflight' | cut -d: -f1)" -lt "$(calls | grep -n '^image' | cut -d: -f1)" ]
+  run "${ROOT}/scripts/machines.sh" up
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"▶"* ]]
+  [ "$(calls | grep -n '^preflight' | cut -d: -f1)" -lt "$(calls | grep -n '^image$' | cut -d: -f1)" ]
   calls | grep -q 'machines apply'
   calls | grep -q '^image_path=/cache/talos.qcow2$'
 }
 
 @test "machines.sh up: a failing preflight stops before the image and tofu" {
-  printf '#!/bin/bash\necho preflight >> "$BATS_TEST_TMPDIR/calls"\nexit 1\n' > "$BATS_TEST_TMPDIR/preflight"
-  run "$ROOT/scripts/machines.sh" up
-  [ "$status" -ne 0 ]
+  printf '#!/bin/bash\necho preflight >> "$BATS_TEST_TMPDIR/calls"\nexit 1\n' > "${BATS_TEST_TMPDIR}/preflight"
+  run "${ROOT}/scripts/machines.sh" up
+  [ "${status}" -ne 0 ]
   [[ "$(calls)" != *image* ]]
   [[ "$(calls)" != *tofu* ]]
 }
 
 @test "machines.sh up under DRY_RUN=1 prints the plan and runs nothing" {
-  DRY_RUN=1 run "$ROOT/scripts/machines.sh" up
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"▶"*tofu.sh* ]]
-  [ ! -s "$BATS_TEST_TMPDIR/calls" ]
+  DRY_RUN=1 run "${ROOT}/scripts/machines.sh" up
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"▶"*tofu.sh* ]]
+  [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
 }
 
 @test "machines.sh down asks first, and with ORRERY_YES=1 destroys with a placeholder image" {
-  run "$ROOT/scripts/machines.sh" down < /dev/null
-  [ "$status" -ne 0 ]
-  [ ! -s "$BATS_TEST_TMPDIR/calls" ]
-  ORRERY_YES=1 run "$ROOT/scripts/machines.sh" down
-  [ "$status" -eq 0 ]
+  run "${ROOT}/scripts/machines.sh" down < /dev/null
+  [ "${status}" -ne 0 ]
+  [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
+  ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" down
+  [ "${status}" -eq 0 ]
   calls | grep -q 'machines destroy'
   calls | grep -q '^image_path=/nonexistent/destroy-placeholder.qcow2$'
 }
 
 @test "cluster.sh up: apply, then talosconfig and kubeconfig written with mode 600" {
-  run "$ROOT/scripts/cluster.sh" up
-  [ "$status" -eq 0 ]
+  run "${ROOT}/scripts/cluster.sh" up
+  [ "${status}" -eq 0 ]
   calls | grep -q 'talos apply'
   calls | grep -q 'talos output -raw talosconfig'
   calls | grep -q 'talos output -raw kubeconfig'
-  [ "$(stat -c %a "$HOME/.local/state/orrery/talosconfig")" = 600 ]
-  [ "$(stat -c %a "$HOME/.local/state/orrery/kubeconfig")" = 600 ]
-  [[ "$output" == *"mode 600"* ]]
+  [ "$(stat -c %a "${HOME}/.local/state/orrery/talosconfig")" = 600 ]
+  [ "$(stat -c %a "${HOME}/.local/state/orrery/kubeconfig")" = 600 ]
+  [[ "${output}" == *"mode 600"* ]]
 }
 
 @test "cluster.sh up under DRY_RUN=1 writes no client file" {
-  DRY_RUN=1 run "$ROOT/scripts/cluster.sh" up
-  [ "$status" -eq 0 ]
-  [ ! -e "$HOME/.local/state/orrery/talosconfig" ]
-  [ ! -s "$BATS_TEST_TMPDIR/calls" ]
+  DRY_RUN=1 run "${ROOT}/scripts/cluster.sh" up
+  [ "${status}" -eq 0 ]
+  [ ! -e "${HOME}/.local/state/orrery/talosconfig" ]
+  [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
 }
 
 @test "cluster.sh down asks first, then destroys and removes the two client files" {
-  touch "$HOME/.local/state/orrery/talosconfig" "$HOME/.local/state/orrery/kubeconfig"
-  run "$ROOT/scripts/cluster.sh" down < /dev/null
-  [ "$status" -ne 0 ]
-  [ -e "$HOME/.local/state/orrery/talosconfig" ]
-  ORRERY_YES=1 run "$ROOT/scripts/cluster.sh" down
-  [ "$status" -eq 0 ]
+  touch "${HOME}/.local/state/orrery/talosconfig" "${HOME}/.local/state/orrery/kubeconfig"
+  run "${ROOT}/scripts/cluster.sh" down < /dev/null
+  [ "${status}" -ne 0 ]
+  [ -e "${HOME}/.local/state/orrery/talosconfig" ]
+  ORRERY_YES=1 run "${ROOT}/scripts/cluster.sh" down
+  [ "${status}" -eq 0 ]
   calls | grep -q 'talos destroy'
-  [ ! -e "$HOME/.local/state/orrery/talosconfig" ]
-  [ ! -e "$HOME/.local/state/orrery/kubeconfig" ]
+  [ ! -e "${HOME}/.local/state/orrery/talosconfig" ]
+  [ ! -e "${HOME}/.local/state/orrery/kubeconfig" ]
 }
 
 @test "down.sh asks once, then runs the cluster destroy and the machines destroy in that order" {
-  run "$ROOT/scripts/down.sh" < /dev/null
-  [ "$status" -ne 0 ]
-  [ ! -s "$BATS_TEST_TMPDIR/calls" ]
-  ORRERY_YES=1 run "$ROOT/scripts/down.sh"
-  [ "$status" -eq 0 ]
+  run "${ROOT}/scripts/down.sh" < /dev/null
+  [ "${status}" -ne 0 ]
+  [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
+  ORRERY_YES=1 run "${ROOT}/scripts/down.sh"
+  [ "${status}" -eq 0 ]
   [ "$(calls | grep -n 'talos destroy' | cut -d: -f1)" -lt "$(calls | grep -n 'machines destroy' | cut -d: -f1)" ]
 }

@@ -1,0 +1,5 @@
+# Used by shellcheck over scripts/**/*.sh and tests/*.bats (make scripts).
+external-sources=true
+enable=require-variable-braces
+enable=check-unassigned-uppercase
+source-path=SCRIPTDIR

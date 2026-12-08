@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# shellcheck shell=bats
+# shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
 
 # Characterization: the stub call log (kubectl, helm, virsh, tofu, preflight) of the paths that change real state, recorded
 # from the code as it was before the shell-library refactor and kept in tests/golden/. A refactor may change how the scripts
@@ -7,136 +7,132 @@
 # that only in a commit of its own, with the reason in the message.
 
 setup() {
-  REPO="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
-  export PATH="$BATS_TEST_DIRNAME/stubs:$REPO/.tools/bin:$PATH"
+  REPO="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
+  export PATH="${BATS_TEST_DIRNAME}/stubs:${REPO}/.tools/bin:${PATH}"
   unset CI GITHUB_ACTIONS
   export ORRERY_YES=1
-  export HOME="$BATS_TEST_TMPDIR/home"
-  export TMPDIR="$BATS_TEST_TMPDIR/tmp"
-  mkdir -p "$HOME/.config/orrery" "$TMPDIR" "$BATS_TEST_TMPDIR/state"
-  export GITOPS_ROOT="$BATS_TEST_TMPDIR/repo"
-  mkdir -p "$GITOPS_ROOT/image" "$GITOPS_ROOT/addons"
-  cp -r "$REPO/gitops" "$GITOPS_ROOT/gitops"
-  cp "$REPO/image/kubernetes-version" "$GITOPS_ROOT/image/"
-  git -C "$GITOPS_ROOT" init -q
-  git -C "$GITOPS_ROOT" remote add origin https://github.com/someone/thing.git
+  export HOME="${BATS_TEST_TMPDIR}/home"
+  export TMPDIR="${BATS_TEST_TMPDIR}/tmp"
+  mkdir -p "${HOME}/.config/orrery" "${TMPDIR}" "${BATS_TEST_TMPDIR}/state"
+  export GITOPS_ROOT="${BATS_TEST_TMPDIR}/repo"
+  mkdir -p "${GITOPS_ROOT}/image" "${GITOPS_ROOT}/addons"
+  cp -r "${REPO}/gitops" "${GITOPS_ROOT}/gitops"
+  cp "${REPO}/image/kubernetes-version" "${GITOPS_ROOT}/image/"
+  git -C "${GITOPS_ROOT}" init -q
+  git -C "${GITOPS_ROOT}" remote add origin https://github.com/someone/thing.git
   SUM="$(printf '%s' chart-bytes | sha256sum | cut -d' ' -f1)"
-  for v in 10.20.2 9.9.9; do echo "https://argoproj.github.io/argo-helm argo-cd $v $SUM"; done > "$GITOPS_ROOT/addons/charts.lock"
-  export ORRERY_KUBECONFIG="$BATS_TEST_TMPDIR/kubeconfig"
-  : > "$ORRERY_KUBECONFIG"
-  export ORRERY_DEPLOY_KEY="$BATS_TEST_TMPDIR/keys/argocd-deploy-key"
-  mkdir -p "$BATS_TEST_TMPDIR/keys"
-  printf 'FAKE-PRIVATE-KEY-%s\n' "$(printf 'k%.0s' {1..40})" > "$ORRERY_DEPLOY_KEY"
-  chmod 600 "$ORRERY_DEPLOY_KEY"
-  export ORRERY_GRAFANA_PASSWORD_FILE="$BATS_TEST_TMPDIR/grafana/grafana-admin-password"
-  mkdir -m 700 "$BATS_TEST_TMPDIR/grafana"
-  printf 'FAKE-GRAFANA-PASSWORD-%s' "$(printf 'g%.0s' {1..20})" > "$ORRERY_GRAFANA_PASSWORD_FILE"
-  chmod 600 "$ORRERY_GRAFANA_PASSWORD_FILE"
+  for v in 10.20.2 9.9.9; do echo "https://argoproj.github.io/argo-helm argo-cd ${v} ${SUM}"; done > "${GITOPS_ROOT}/addons/charts.lock"
+  export ORRERY_KUBECONFIG="${BATS_TEST_TMPDIR}/kubeconfig"
+  : > "${ORRERY_KUBECONFIG}"
+  export ORRERY_DEPLOY_KEY="${BATS_TEST_TMPDIR}/keys/argocd-deploy-key"
+  mkdir -p "${BATS_TEST_TMPDIR}/keys"
+  printf 'FAKE-PRIVATE-KEY-%s\n' "$(printf 'k%.0s' {1..40})" > "${ORRERY_DEPLOY_KEY}"
+  chmod 600 "${ORRERY_DEPLOY_KEY}"
+  export ORRERY_GRAFANA_PASSWORD_FILE="${BATS_TEST_TMPDIR}/grafana/grafana-admin-password"
+  mkdir -m 700 "${BATS_TEST_TMPDIR}/grafana"
+  printf 'FAKE-GRAFANA-PASSWORD-%s' "$(printf 'g%.0s' {1..20})" > "${ORRERY_GRAFANA_PASSWORD_FILE}"
+  chmod 600 "${ORRERY_GRAFANA_PASSWORD_FILE}"
   export GITOPS_TIMEOUT=1 GITOPS_POLL=0
-  export ORRERY_VIRSH="$BATS_TEST_DIRNAME/stubs/virsh"
+  export ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
   export ORRERY_STOP_TIMEOUT=1 ORRERY_STOP_POLL=0.2
-  printf '#!/bin/bash\necho preflight "$*" >> "$BATS_TEST_TMPDIR/calls"\n' > "$BATS_TEST_TMPDIR/preflight"
-  chmod +x "$BATS_TEST_TMPDIR/preflight"
-  export ORRERY_PREFLIGHT="$BATS_TEST_TMPDIR/preflight"
-  printf 'fixture-pass\n' > "$HOME/.config/orrery/state-passphrase"
-  chmod 600 "$HOME/.config/orrery/state-passphrase"
-  : > "$BATS_TEST_TMPDIR/calls"
+  printf '#!/bin/bash\necho preflight "$*" >> "$BATS_TEST_TMPDIR/calls"\n' > "${BATS_TEST_TMPDIR}/preflight"
+  chmod +x "${BATS_TEST_TMPDIR}/preflight"
+  export ORRERY_PREFLIGHT="${BATS_TEST_TMPDIR}/preflight"
+  printf 'fixture-pass\n' > "${HOME}/.config/orrery/state-passphrase"
+  chmod 600 "${HOME}/.config/orrery/state-passphrase"
+  : > "${BATS_TEST_TMPDIR}/calls"
 }
 
-# norm: the machine-specific parts of a log become placeholders.
+# norm: the machine-specific parts of a log become placeholders, and the base64 secrets of the fixtures are not kept.
 norm() {
-  sed -e "s#$BATS_TEST_TMPDIR#<TMP>#g" -e "s#$REPO#<REPO>#g" -e 's#tmp\.[A-Za-z0-9]\{6,\}#tmp.X#g'
+  sed -e "s#${BATS_TEST_TMPDIR}#<TMP>#g" -e "s#${REPO}#<REPO>#g" -e 's#tmp\.[A-Za-z0-9]\{6,\}#tmp.X#g' \
+    -e 's#^\(  \(sshPrivateKey\|admin-password\): \).*#\1<redacted>#'
 }
 
 # golden NAME: compare stdin with tests/golden/NAME (or rewrite it under UPDATE_GOLDEN=1).
 golden() {
-  local f="$BATS_TEST_DIRNAME/golden/$1"
-  if [ -n "${UPDATE_GOLDEN:-}" ]; then norm > "$f"; return 0; fi
-  norm | diff -u "$f" -
+  local f="${BATS_TEST_DIRNAME}/golden/$1"
+  if [ -n "${UPDATE_GOLDEN:-}" ]; then norm > "${f}"; return 0; fi
+  norm | diff -u "${f}" -
 }
 
-nodes_are() { for n in orrery-cp1 orrery-w1 orrery-w2; do echo "$1" > "$BATS_TEST_TMPDIR/state/$n"; done; }
+nodes_are() { for n in orrery-cp1 orrery-w1 orrery-w2; do echo "$1" > "${BATS_TEST_TMPDIR}/state/${n}"; done; }
 
 # The mutating virsh calls only (the domstate polls vary with timing). The workers' shutdowns run in parallel, so each
 # contiguous run of them is put in name order.
 mutations() {
-  grep -E ' (shutdown|destroy|start) |^preflight' "$BATS_TEST_TMPDIR/calls" | awk '
+  grep -E ' (shutdown|destroy|start) |^preflight' "${BATS_TEST_TMPDIR}/calls" | awk '
     function flush() { if (n) { cmd = "sort"; for (i = 1; i <= n; i++) print buf[i] | cmd; close(cmd); n = 0 } }
     / shutdown orrery-w/ { buf[++n] = $0; next }
     { flush(); print }
     END { flush() }' || true
 }
 
-# down_path: what `make down` runs: the Talos state destroyed and the client files removed, then the machines destroyed
-# (the destroy needs only a placeholder image path).
-down_path() {
-  "$REPO/scripts/tofu.sh" talos destroy
-  rm -f "$HOME/.local/state/orrery/talosconfig" "$HOME/.local/state/orrery/kubeconfig"
-  TF_VAR_image_path=/nonexistent/destroy-placeholder.qcow2 "$REPO/scripts/tofu.sh" machines destroy
-}
+# down_path: what `make down` runs.
+down_path() { "${REPO}/scripts/down.sh"; }
 
 @test "gitops up: kubectl, helm calls and manifests" {
-  run "$REPO/scripts/gitops.sh" up
-  [ "$status" -eq 0 ]
-  golden gitops-up.calls < "$BATS_TEST_TMPDIR/calls"
-  golden gitops-up.stdin < "$BATS_TEST_TMPDIR/stdin"
+  run "${REPO}/scripts/gitops.sh" up
+  [ "${status}" -eq 0 ]
+  golden gitops-up.calls < "${BATS_TEST_TMPDIR}/calls"
+  golden gitops-up.stdin < "${BATS_TEST_TMPDIR}/stdin"
 }
 
 @test "gitops down: reads first, then the flag, root, argocd, projects, render, namespaces, CRDs" {
-  run "$REPO/scripts/gitops.sh" down
-  [ "$status" -eq 0 ]
-  golden gitops-down.calls < "$BATS_TEST_TMPDIR/calls"
+  run "${REPO}/scripts/gitops.sh" down
+  [ "${status}" -eq 0 ]
+  golden gitops-down.calls < "${BATS_TEST_TMPDIR}/calls"
 }
 
 @test "gitops down without longhorn skips the flag" {
-  STUB_NO_LONGHORN=1 run "$REPO/scripts/gitops.sh" down
-  [ "$status" -eq 0 ]
-  golden gitops-down-no-longhorn.calls < "$BATS_TEST_TMPDIR/calls"
+  STUB_NO_LONGHORN=1 run "${REPO}/scripts/gitops.sh" down
+  [ "${status}" -eq 0 ]
+  golden gitops-down-no-longhorn.calls < "${BATS_TEST_TMPDIR}/calls"
 }
 
 @test "gitops down with a stuck namespace stops with the diagnosis" {
-  STUB_NS_TIMEOUT=1 run "$REPO/scripts/gitops.sh" down
-  [ "$status" -ne 0 ]
-  golden gitops-down-ns-stuck.calls < "$BATS_TEST_TMPDIR/calls"
+  STUB_NS_TIMEOUT=1 run "${REPO}/scripts/gitops.sh" down
+  [ "${status}" -ne 0 ]
+  golden gitops-down-ns-stuck.calls < "${BATS_TEST_TMPDIR}/calls"
 }
 
 @test "gitops down with a Longhorn PV left stops before the namespaces" {
-  STUB_PV_LEFT='pvc-1 claim=monitoring/prom-0 phase=Released finalizers=[]' run "$REPO/scripts/gitops.sh" down
-  [ "$status" -ne 0 ]
-  golden gitops-down-pv-left.calls < "$BATS_TEST_TMPDIR/calls"
+  STUB_PV_LEFT='pvc-1 claim=monitoring/prom-0 phase=Released finalizers=[]' run "${REPO}/scripts/gitops.sh" down
+  [ "${status}" -ne 0 ]
+  golden gitops-down-pv-left.calls < "${BATS_TEST_TMPDIR}/calls"
 }
 
 @test "stop: graceful shutdown, workers before the control plane" {
   nodes_are running
-  STUB_SHUTDOWN_WORKS=1 run "$REPO/scripts/stop.sh"
-  [ "$status" -eq 0 ]
+  STUB_SHUTDOWN_WORKS=1 run "${REPO}/scripts/stop.sh"
+  [ "${status}" -eq 0 ]
   mutations | golden stop-graceful.calls
 }
 
 @test "stop: ignored shutdown is forced off" {
   nodes_are running
-  run "$REPO/scripts/stop.sh"
-  [ "$status" -eq 0 ]
+  run "${REPO}/scripts/stop.sh"
+  [ "${status}" -eq 0 ]
   mutations | golden stop-forced.calls
 }
 
 @test "start: one node off runs the preflight for it and starts it" {
   nodes_are running
-  echo "shut off" > "$BATS_TEST_TMPDIR/state/orrery-w1"
-  run "$REPO/scripts/start.sh"
-  [ "$status" -eq 0 ]
-  golden start-one.calls < "$BATS_TEST_TMPDIR/calls"
+  echo "shut off" > "${BATS_TEST_TMPDIR}/state/orrery-w1"
+  run "${REPO}/scripts/start.sh"
+  [ "${status}" -eq 0 ]
+  golden start-one.calls < "${BATS_TEST_TMPDIR}/calls"
 }
 
 @test "start: every node off" {
   nodes_are "shut off"
-  run "$REPO/scripts/start.sh"
-  [ "$status" -eq 0 ]
-  golden start-all.calls < "$BATS_TEST_TMPDIR/calls"
+  run "${REPO}/scripts/start.sh"
+  [ "${status}" -eq 0 ]
+  golden start-all.calls < "${BATS_TEST_TMPDIR}/calls"
 }
 
 @test "down path: tofu destroy of talos, then of machines with the placeholder image" {
   run down_path
-  [ "$status" -eq 0 ]
-  golden down-path.calls < "$BATS_TEST_TMPDIR/calls"
+  [ "${status}" -eq 0 ]
+  golden down-path.calls < "${BATS_TEST_TMPDIR}/calls"
 }

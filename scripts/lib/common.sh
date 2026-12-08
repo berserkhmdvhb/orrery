@@ -1,0 +1,242 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+# The one library every orrery script sources (docs/operations/scripts.md). Source it first, then define usage() and call parse_args:
+#   source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"      (scripts/check/ uses ../lib/common.sh)
+# It sets strict mode and an ERR trap, and gives every script the same logging, banner, command printing (run, DRY_RUN),
+# checks (need_cmd, need_file, confirm, require_lab), cleanup and result line (pass, fail, summary).
+# Presentation goes to stderr, so a script's stdout stays data. Colour only on a terminal, never with NO_COLOR or TERM=dumb.
+set -Eeuo pipefail
+
+ORRERY_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# The pinned tools of `make tools`, after everything already on PATH (a stub or a system tool wins).
+case ":${PATH}:" in *":${ORRERY_ROOT}/.tools/bin:"*) ;; *) PATH="${PATH}:${ORRERY_ROOT}/.tools/bin" ;; esac
+_ME="${ORRERY_SCRIPT:-$(basename "${BASH_SOURCE[${#BASH_SOURCE[@]} - 1]}")}"
+_T0=${SECONDS}
+QUIET=0 # -q: only failures and the result line
+_PASS=0 _FAIL=0
+_SUMMARIZED=0 # 1 once the result line is printed (or the script's output is data and has none)
+_GROUP=0
+_CLEAN=()
+
+if [[ -t 2 && -z "${NO_COLOR:-}" && "${TERM:-dumb}" != dumb ]]; then
+  C_RED=$'\033[31m' C_GRN=$'\033[32m' C_YEL=$'\033[33m' C_DIM=$'\033[2m' C_BOLD=$'\033[1m' C_OFF=$'\033[0m'
+else
+  C_RED='' C_GRN='' C_YEL='' C_DIM='' C_BOLD='' C_OFF=''
+fi
+
+_gha() { [[ "${GITHUB_ACTIONS:-}" == true ]]; }
+
+# --- logging: all of it on stderr, with the script's name -----------------------------------------------------------------
+info() { [[ "${QUIET}" == 1 ]] || printf '%s: %s\n' "${_ME}" "$*" >&2; }
+ok() { [[ "${QUIET}" == 1 ]] || printf '%s: %s✓%s %s\n' "${_ME}" "${C_GRN}" "${C_OFF}" "$*" >&2; }
+warn() {
+  if _gha; then printf '::warning::%s: %s\n' "${_ME}" "$*" >&2; else printf '%s: %swarning:%s %s\n' "${_ME}" "${C_YEL}" "${C_OFF}" "$*" >&2; fi
+}
+err() {
+  if _gha; then printf '::error::%s: %s\n' "${_ME}" "$*" >&2; else printf '%s: %s%s%s\n' "${_ME}" "${C_RED}" "$*" "${C_OFF}" >&2; fi
+}
+# die MSG [CODE]: 1 by default, 2 for misuse or a refusal, 127 for a missing tool.
+die() {
+  err "$1"
+  exit "${2:-1}"
+}
+
+# --- output ---------------------------------------------------------------------------------------------------------------
+# banner TITLE [SUBTITLE]: opens a ::group:: under GitHub Actions.
+banner() {
+  [[ "${QUIET}" == 1 ]] && return 0
+  if _gha; then
+    _GROUP=1
+    printf '::group::%s\n' "$1" >&2
+  else
+    printf '%s══ %s ══%s\n' "${C_BOLD}" "$1" "${C_OFF}" >&2
+  fi
+  [[ -z "${2:-}" ]] || printf '%s%s%s\n' "${C_DIM}" "$2" "${C_OFF}" >&2
+}
+step() { [[ "${QUIET}" == 1 ]] || printf '%s==>%s %s\n' "${C_BOLD}" "${C_OFF}" "$*" >&2; }
+_end_group() {
+  [[ "${_GROUP}" == 1 ]] || return 0
+  _GROUP=0
+  printf '::endgroup::\n' >&2
+}
+
+# --- running commands -----------------------------------------------------------------------------------------------------
+# run CMD...: print "▶ CMD..." (quoted so it can be pasted), then run it; DRY_RUN=1 prints without running.
+# Secrets never travel in argv (they go by stdin or the environment), so every command is safe to print.
+run() {
+  local s
+  s="$(printf '%q ' "$@")"
+  [[ "${QUIET}" == 1 ]] || printf '%s▶%s %s\n' "${C_DIM}" "${C_OFF}" "${s% }" >&2
+  [[ "${DRY_RUN:-}" == 1 ]] || "$@"
+}
+dry() { [[ "${DRY_RUN:-}" == 1 ]]; }
+
+# Run CMD directly when the session is in the libvirt group, else through `sg libvirt -c`.
+with_libvirt_group() {
+  if [[ " $(id -nG) " == *" libvirt "* ]]; then
+    "$@"
+  else
+    local cmd
+    cmd=$(printf '%q ' "$@")
+    sg libvirt -c "${cmd}"
+  fi
+}
+
+# --- checks ---------------------------------------------------------------------------------------------------------------
+# need_cmd NAME...: a missing tool exits 127 with the fix hint.
+need_cmd() {
+  local c
+  for c in "$@"; do
+    command -v "${c}" >/dev/null || die "${c} not found; run make tools" 127
+  done
+}
+# need_file PATH [MODE [HINT]]: the file exists and, when MODE is given, has that mode.
+need_file() {
+  [[ -f "$1" ]] || die "$1 is missing${3:+ ($3)}"
+  [[ -z "${2:-}" || "$(stat -c %a "$1")" == "$2" ]] || die "$1 must have mode $2 (run: chmod $2 $1)"
+}
+# confirm PROMPT: type yes. ORRERY_YES=1 answers for you; with no terminal and no ORRERY_YES it refuses.
+confirm() {
+  local ans=''
+  if [[ "${ORRERY_YES:-}" == 1 ]]; then
+    info "ORRERY_YES=1: confirmed: $1"
+    return 0
+  fi
+  [[ -t 0 && -t 2 ]] || die "$1 Refusing without a terminal: set ORRERY_YES=1 to confirm unattended." 2
+  printf '%s%s%s Type yes to continue: ' "${C_BOLD}" "$1" "${C_OFF}" >&2
+  IFS= read -r ans || ans=''
+  [[ "${ans}" == yes ]] || die "not confirmed (you typed '${ans}', not yes); nothing was changed"
+}
+# require_lab [cluster]: a lab script needs the VMs, so it refuses in CI and when libvirt is not there. `cluster` skips the libvirt
+# check (gitops talks to the cluster, not to libvirt). ORRERY_VIRSH set means a test double: nothing to look for.
+require_lab() {
+  if [[ (-n "${CI:-}" && "${CI}" != false) || "${GITHUB_ACTIONS:-}" == true ]]; then
+    die "${_ME} is a lab script (it needs the VMs); it refuses to run in CI (CI is set)" 2
+  fi
+  [[ "${1:-}" == cluster || -n "${ORRERY_VIRSH:-}" || -S /var/run/libvirt/libvirt-sock || -S /var/run/libvirt/virtqemud-sock ]] ||
+    die "${_ME} is a lab script: qemu:///system is not reachable (is libvirt installed and running?)" 2
+}
+
+# --- cleanup and result ---------------------------------------------------------------------------------------------------
+# cleanup_add PATH...: an EXIT trap removes each one, whatever the exit.
+cleanup_add() { _CLEAN+=("$@"); }
+
+# pass TEXT / fail TEXT: one ✓ or ✗ line per thing compared; summary counts them.
+pass() {
+  _PASS=$((_PASS + 1))
+  [[ "${QUIET}" == 1 ]] || printf '%s✓%s %s\n' "${C_GRN}" "${C_OFF}" "$*" >&2
+}
+fail() {
+  _FAIL=$((_FAIL + 1))
+  printf '%s✗ %s%s\n' "${C_RED}" "$*" "${C_OFF}" >&2
+  ! _gha || printf '::error::%s\n' "$*" >&2
+}
+_plural() { [[ "$1" == 1 ]] && printf 'check' || printf 'checks'; }
+# summary [TEXT]: the result line with the time taken; exits 1 when a check failed. TEXT is the result when no check was counted.
+summary() {
+  local total=$((_PASS + _FAIL)) secs=$((SECONDS - _T0))
+  _SUMMARIZED=1
+  if [[ "${_FAIL}" -gt 0 ]]; then
+    printf '%s✗ %s of %s %s failed%s (%ss)\n' "${C_RED}" "${_FAIL}" "${total}" "$(_plural "${total}")" "${C_OFF}" "${secs}" >&2
+    _end_group
+    exit 1
+  fi
+  if [[ "${total}" -gt 0 ]]; then
+    printf '%s✓ %s %s passed%s (%ss)\n' "${C_GRN}" "${total}" "$(_plural "${total}")" "${C_OFF}" "${secs}" >&2
+  else
+    printf '%s✓ %s%s (%ss)\n' "${C_GRN}" "${1:-done}" "${C_OFF}" "${secs}" >&2
+  fi
+  _end_group
+}
+# data_script: for a script whose stdout is data or that is called in a loop (virt.sh): no banner and no result line.
+data_script() {
+  QUIET=1
+  _SUMMARIZED=1
+}
+
+_on_err() {                     # EXIT-CODE LINE COMMAND FILE
+  [[ "$1" != 141 ]] || return 0 # SIGPIPE: the reader (head) went away; not a failure to report
+  printf '%s: %s%s:%s: command failed (exit %s): %s%s\n' "${_ME}" "${C_RED}" "$4" "$2" "$1" "$3" "${C_OFF}" >&2
+}
+_on_exit() {
+  local rc=$? p
+  trap - ERR
+  for p in ${_CLEAN[@]+"${_CLEAN[@]}"}; do
+    [[ -z "${p}" || "${p}" == / ]] || rm -rf -- "${p}"
+  done
+  if [[ "${rc}" -ne 0 && "${rc}" -ne 141 && "${_SUMMARIZED}" != 1 ]]; then
+    printf '%s✗ %s failed (exit %s, %ss)%s\n' "${C_RED}" "${_ME}" "${rc}" "$((SECONDS - _T0))" "${C_OFF}" >&2
+  fi
+  _end_group
+  return "${rc}"
+}
+trap '_on_err "$?" "$LINENO" "$BASH_COMMAND" "${BASH_SOURCE[0]}"' ERR
+trap _on_exit EXIT
+
+# --- help and arguments ---------------------------------------------------------------------------------------------------
+# help_common: the options, environment and exit codes every script shares; each usage() ends with it.
+help_common() {
+  cat <<'EOS'
+
+Common options:
+  -h, --help   print this help and exit 0
+  -q, --quiet  print only failures and the result line
+Common environment:
+  DRY_RUN=1    print each command that would change something (the ▶ lines) and run none of them
+  NO_COLOR=1   no colour (colour only ever shows on a terminal)
+Exit codes:
+  0    success
+  1    the operation or a check failed (or you did not confirm)
+  2    misuse (unknown option or subcommand), or a lab script refused to run (CI, no libvirt, no terminal to confirm on)
+  127  a required tool is missing (make tools)
+EOS
+}
+# usage_error MSG: the message and the usage on stderr, exit 2.
+usage_error() {
+  err "$1"
+  usage >&2
+  _SUMMARIZED=1
+  exit 2
+}
+# parse_args "$@": the leading -h/--help and -q/--quiet; any other leading option goes to script_opt (if the script defines it:
+# return 0 when it took the option), else it is a usage error. The rest is left in ARGS: `set -- "${ARGS[@]}"`.
+ARGS=()
+parse_args() {
+  while [[ $# -gt 0 ]]; do
+    case $1 in
+      -h | --help)
+        usage
+        _SUMMARIZED=1
+        exit 0
+        ;;
+      -q | --quiet) QUIET=1 ;;
+      --)
+        shift
+        break
+        ;;
+      -*)
+        if declare -F script_opt >/dev/null && script_opt "$1"; then :; else usage_error "unknown option: $1"; fi
+        ;;
+      *) break ;;
+    esac
+    shift
+  done
+  # shellcheck disable=SC2034 # read by the scripts, after parse_args
+  ARGS=("$@")
+}
+
+# Run directly, this file is only a library.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  usage() {
+    cat <<'EOS'
+Usage: source scripts/lib/common.sh
+
+The shared library of every orrery script: strict mode, logging (info ok warn err die), banner and step, run and DRY_RUN,
+need_cmd, need_file, confirm, require_lab, cleanup_add, pass, fail and summary. Source it; it does nothing when run.
+See docs/operations/scripts.md.
+EOS
+    help_common
+  }
+  parse_args "$@"
+  usage_error "this is a library: source it from a script"
+fi

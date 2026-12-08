@@ -1,0 +1,2 @@
+# The fixture password of tests/characterization.bats, base64 in the first golden file (later commits redact it).
+709e92854f80627404f2e9efea148f13b6c1fa25:tests/golden/gitops-up.stdin:generic-api-key:38

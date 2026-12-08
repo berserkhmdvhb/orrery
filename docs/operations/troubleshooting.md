@@ -956,7 +956,7 @@ include `trace_id` (Loki keeps it as structured metadata, not as an index label)
 
 ## `make gitops-lint` fails: `unknown type: "filelog_x"` (or another component name)
 
-**Symptom.** `make gitops-lint` ends with `check-render: DaemonSet otel-agent-agent (otelcol-contrib 0.166.0) config is invalid:` and an `unknown type` line.
+**Symptom.** `make gitops-lint` ends with `✗ DaemonSet otel-agent-agent (otelcol-contrib 0.166.0) config is invalid:` and an `unknown type` line.
 
 **Cause.** A receiver, processor or exporter name in `gitops/values/otel-agent.yaml` or `otel-cluster.yaml` does not exist in that collector
 distribution. Since 0.149 the names are `file_log`, `tcp_log`, `k8s_attributes`, `k8s_objects`, `otlp_http`, `otlp_grpc` (the old ones are aliases that log a

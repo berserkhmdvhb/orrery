@@ -18,7 +18,7 @@ stringData:
   type: git
   url: "git@github.com:someone/thing.git"
 data:
-  sshPrivateKey: RkFLRS1QUklWQVRFLUtFWS1ra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2trCg==
+  sshPrivateKey: <redacted>
 --- kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --field-manager=orrery-gitops -f -
 apiVersion: v1
 kind: Namespace
@@ -35,7 +35,7 @@ metadata:
 type: Opaque
 data:
   admin-user: YWRtaW4=
-  admin-password: RkFLRS1HUkFGQU5BLVBBU1NXT1JELWdnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dn
+  admin-password: <redacted>
 --- kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --force-conflicts --field-manager=orrery-gitops -f -
 # rendered
 kind: AppProject-stub
