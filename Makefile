@@ -15,7 +15,7 @@ ifdef UPGRADE_START
 export ORRERY_PINS_DIR := $(CURDIR)/image/upgrade-start
 endif
 
-.PHONY: help tools secrets actions scripts rules tofu check addons-verify addons-lock render-cilium render-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status ca-cert probe upgrade-talos upgrade-k8s image machines-up machines-down cluster-up cluster-down up down stop start status
+.PHONY: help tools secrets actions scripts rules tofu check addons-verify addons-lock render-cilium render-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status ca-cert probe upgrade-talos upgrade-k8s reboot image machines-up machines-down cluster-up cluster-down up down stop start status
 
 help:
 	@printf 'Available Makefile commands:\n'
@@ -40,6 +40,7 @@ help:
 	  ca-cert "Write the lab CA certificate (public only) to ~/.local/state/orrery/orrery-ca.crt" \
 	  probe "Send five requests a second through the Gateway for DURATION seconds and show each second (make probe DURATION=300)" \
 	  upgrade-talos "Upgrade Talos node by node, drained, one at a time (make upgrade-talos VERSION=v1.14.7)" \
+	  reboot "Reboot one node, drained, the database primary moved off first (make reboot NODE=orrery-cp1)" \
 	  upgrade-k8s "Upgrade Kubernetes with talosctl upgrade-k8s, after a dry run (make upgrade-k8s VERSION=v1.36.7)" \
 	  image "Fetch the Talos image into the cache, pinned by sha256" \
 	  machines-up "Preflight, then tofu apply the libvirt machines (asks to confirm)" \
@@ -111,6 +112,10 @@ upgrade-talos:
 
 upgrade-k8s:
 	@scripts/upgrade.sh kubernetes $(VERSION)
+
+# The planned reboot of one node, drained: make reboot NODE=orrery-cp1. NODE is not quoted, as VERSION above.
+reboot:
+	@scripts/nodes.sh reboot $(NODE)
 
 image:
 	@scripts/image.sh

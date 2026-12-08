@@ -589,6 +589,19 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig uncordon <worker>
 
 CloudNativePG switches the primary over by itself when its node is cordoned. The backend, frontend and the standby database instance that were on the worker stay Pending until the uncordon (spread and required anti-affinity); then the standby rejoins as a replica. Expect failed seconds in the probe: see [records/app-disruption.md](../../records/app-disruption.md) for the first measurement.
 
+## Reboot a node
+
+Reboot a node only this way. It drains the node, waits until the database primary has left it (CloudNativePG switches over), reboots it, waits until it is Ready and etcd is healthy, and uncordons it. The same pre-checks as a Talos upgrade apply: it refuses (✗, nothing changed) when a node is NotReady, an etcd member is unhealthy or an Application is not Healthy.
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+make reboot NODE=orrery-cp1
+```
+
+*Expected:* ends with `✓ orrery-cp1 is rebooted and back in the cluster`. The probe window is at most 10 s for the node holding the primary and 0 s for any other. If the run stops after the drain, the error names the node left cordoned: re-run the same command, or `kubectl uncordon NODE`.
+
+A bare `talosctl reboot` is not a planned reboot: nothing is drained and the primary is still on the node. It is the drill for an unplanned reboot (a power cut), nothing more.
+
 ## Add a node, remove a node, make a node bigger
 
 The nodes file lists the nodes that exist (name, role, vCPU, memory, disks); the MAC and IP of every slot (three control planes and two workers) are in the address plan `network/hosts.json`, so a nodes file can add or drop a node without touching the network. A node whose name is not in the plan is refused with its name. See [records/02-three-control-planes.md](../../records/02-three-control-planes.md) for a run with every number.

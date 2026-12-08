@@ -3,6 +3,8 @@
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+# shellcheck source=lib/rolling.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/rolling.sh"
 
 usage() {
   cat <<'EOS'
@@ -81,14 +83,7 @@ wait_for() {
 banner "upgrade ${sub}" "${version}"
 [[ "${version}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || decline "${version} is not a version of the form vX.Y.Z"
 
-# The Nodes: "name ip Ready-status kubelet-version" per line, in the order of the address plan; the control planes by name.
-nodes_table() { "${KC[@]}" get nodes -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.addresses[?(@.type=="InternalIP")].address}{" "}{range .status.conditions[?(@.type=="Ready")]}{.status}{end}{" "}{.status.nodeInfo.kubeletVersion}{"\n"}{end}'; }
-table=$(nodes_table)
-cps=$("${KC[@]}" get nodes -l node-role.kubernetes.io/control-plane -o name | sed 's#^node/##')
-ip_of() { awk -v n="$1" '$1 == n {print $2}' <<<"${table}"; }
-order=$(yq -r '.[].name' "${ORRERY_ROOT}/network/hosts.json" | grep -Fx -f <(awk '{print $1}' <<<"${table}"))
-# via NODE: a control plane other than NODE (NODE itself when it is the only one): the endpoint that stays up while NODE reboots.
-via() { grep -vx "$1" <<<"${cps}" | head -n 1 || true; }
+load_cluster
 
 # shows_version IP ENDPOINT: the node's `talosctl version` (the Server section) shows the version.
 node_version() { "${TC[@]}" --nodes "$1" --endpoints "$2" version | awk '/^Server:/ {s = 1} s && $1 == "Tag:" {print $2}'; }
@@ -107,39 +102,10 @@ step_ok() {
   [[ $(($(minor_of "${version}") - $(minor_of "$3"))) -le 1 ]] ||
     decline "$1 runs $2$3: ${version} $([[ -n "$2" ]] && echo 'skips a minor' || echo 'is more than one minor ahead')"
 }
-# The node left cordoned by a run that stopped after its drain: say how to go on.
-cordoned=""
-left_cordoned() {
-  local rc=$?
-  [[ "${rc}" -eq 0 || -z "${cordoned}" ]] ||
-    err "${cordoned} is left cordoned (the run stopped after its drain). Re-run scripts/upgrade.sh ${sub} ${version} to resume, or uncordon it: kubectl --kubeconfig ${state_dir}/kubeconfig uncordon ${cordoned}"
-  return "${rc}"
-}
+rerun_hint="scripts/upgrade.sh ${sub} ${version}"
 trap 'left_cordoned; _on_exit' EXIT
 
-# Pre-checks: nothing changes unless the cluster is whole.
-while read -r n _ st _; do
-  [[ "${st}" == True ]] || decline "the node ${n} is NotReady (is ${st:-unknown}); bring it back first"
-done <<<"${table}"
-# etcd_check: succeeds when every control plane is an etcd member that answers; else prints the first that is not and fails.
-etcd_check() {
-  local first members m ip
-  first=$(head -n 1 <<<"${cps}")
-  ip=$(ip_of "${first}")
-  members=$("${TC[@]}" --nodes "${ip}" --endpoints "${ip}" etcd members | grep -oE 'orrery-[A-Za-z0-9]+' | sort -u)
-  for m in ${cps}; do
-    ip=$(ip_of "${m}")
-    if ! grep -qx "${m}" <<<"${members}" || ! "${TC[@]}" --nodes "${ip}" --endpoints "${ip}" etcd status >/dev/null 2>&1; then
-      printf '%s' "${m}"
-      return 1
-    fi
-  done
-}
-bad=$(etcd_check) || decline "the etcd member ${bad} is unhealthy"
-while read -r app health; do
-  [[ "${health}" == Healthy ]] || decline "the Application ${app} is ${health:-unknown}, not Healthy"
-done < <("${KC[@]}" -n argocd get applications.argoproj.io -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.health.status}{"\n"}{end}')
-ok "every node is Ready, every etcd member answers and every Application is Healthy"
+precheck_cluster
 
 if [[ "${sub}" == talos ]]; then
   schematic=$(tr -d '[:space:]' <"${ORRERY_IMAGE_DIR:-${ORRERY_ROOT}/image}/schematic.id")
@@ -154,31 +120,9 @@ if [[ "${sub}" == talos ]]; then
   [[ -n "${todo}" ]] || exit 0
   confirm "This upgrades Talos to ${version} on every node, one at a time: each is drained, upgraded (it reboots) and uncordoned."
 
-  primary_node() {
-    local p
-    p=$("${KC[@]}" -n "${db_ns}" get cluster.postgresql.cnpg.io "${db}" -o jsonpath='{.status.currentPrimary}' 2>/dev/null) || return 0
-    "${KC[@]}" -n "${db_ns}" get pods -l "cnpg.io/cluster=${db}" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.nodeName}{"\n"}{end}' | awk -v p="${p}" '$1 == p {print $2}'
-  }
+  upgrade_node() { run "${TC[@]}" --nodes "$1" --endpoints "$2" upgrade --image "${image}" --wait; }
   for node in ${todo}; do
-    ip=$(ip_of "${node}")
-    v=$(via "${node}")
-    ep=$(ip_of "${v:-${node}}")
-    step "${node}: drain"
-    cordoned="${node}"
-    run "${KC[@]}" drain "${node}" --ignore-daemonsets --delete-emptydir-data --timeout=10m
-    no_primary() { [[ "$(primary_node)" != "${node}" ]]; }
-    wait_for "no ${db} primary is on ${node}" no_primary
-    step "${node}: upgrade to ${version}"
-    run "${TC[@]}" --nodes "${ip}" --endpoints "${ep}" upgrade --image "${image}" --wait
-    node_back() {
-      local st
-      st=$(nodes_table | awk -v n="${node}" '$1 == n {print $3}') || return 1
-      [[ "${st}" == True ]] && etcd_check >/dev/null && shows_version "${ip}" "${ep}"
-    }
-    wait_for "${node} is Ready, etcd is healthy and the node shows Talos ${version}" node_back
-    step "${node}: uncordon"
-    run "${KC[@]}" uncordon "${node}"
-    cordoned=""
+    roll_node "${node}" "upgrade to ${version}" " and the node shows Talos ${version}" shows_version upgrade_node
   done
   for node in ${order}; do
     ip=$(ip_of "${node}")

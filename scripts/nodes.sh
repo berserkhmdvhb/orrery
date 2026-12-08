@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
-# Take a node out of the cluster safely: cordon, move the database, empty Longhorn, drain, leave etcd, delete the Node.
+# Planned node operations: take a node out of the cluster safely (cordon, move the database, empty Longhorn, drain, leave etcd, delete
+# the Node), or reboot one drained.
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+# shellcheck source=lib/rolling.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/rolling.sh"
 
 usage() {
   cat <<'EOS'
-nodes.sh: take a node out of the running cluster (a lab script: it needs libvirt and declines to run in CI).
+nodes.sh: take a node out of the running cluster, or reboot one (a lab script: it needs libvirt and declines to run in CI).
 
 Usage: scripts/nodes.sh [-q] remove NODE
+       scripts/nodes.sh [-q] reboot NODE
        scripts/nodes.sh -h
 
 remove NODE   NODE is an orrery- node of the cluster. In this order:
@@ -24,6 +28,16 @@ remove NODE   NODE is an orrery- node of the cluster. In this order:
               member, when another etcd member is unhealthy, or when another Node is NotReady.
               The VM stays: remove it with `make up NODES=<a nodes file without NODE>`.
 
+reboot NODE   the planned reboot, the same per-node sequence as a Talos upgrade (scripts/lib/rolling.sh): the same pre-checks (every
+              node Ready, every etcd member healthy, every Application Healthy; ✗ and nothing changed otherwise), then
+                1. kubectl drain, then wait until no app-db primary is on the node (CloudNativePG switches over: a window of at most
+                   about 10 s; a node without the primary: none);
+                2. talosctl reboot --wait;
+                3. wait for the Node to be Ready and every etcd member healthy;
+                4. kubectl uncordon.
+              Reboot only this way: a bare `talosctl reboot` is the drill for an unplanned reboot. If a run stops after the drain, the
+              error names the node left cordoned: re-run, or `kubectl uncordon NODE`.
+
 It asks you to type yes first (ORRERY_YES=1 answers). DRY_RUN=1 prints the commands that change something (the ▶ lines), runs none
 and does not wait. Reads still run. It uses ~/.local/state/orrery/kubeconfig and talosconfig.
 
@@ -33,6 +47,7 @@ Environment:
   ORRERY_NODE_POLL    seconds between polls (default 5)
 Examples:
   scripts/nodes.sh remove orrery-cp2
+  scripts/nodes.sh reboot orrery-cp1
   ORRERY_YES=1 scripts/nodes.sh remove orrery-cp3
 EOS
   help_common
@@ -41,7 +56,7 @@ parse_args "$@"
 set -- "${ARGS[@]}"
 sub="${1:-}"
 case "${sub}" in
-  remove) [[ $# -eq 2 ]] || usage_error "remove takes one NODE" ;;
+  remove | reboot) [[ $# -eq 2 ]] || usage_error "${sub} takes one NODE" ;;
   '') usage_error "a subcommand is required" ;;
   *) usage_error "unknown subcommand: ${sub}" ;;
 esac
@@ -75,8 +90,21 @@ wait_for() {
   ok "${what}"
 }
 
-banner "nodes remove" "${node}"
+banner "nodes ${sub}" "${node}"
 [[ "${node}" == orrery-* ]] || decline "${node} is not an orrery- node"
+
+if [[ "${sub}" == reboot ]]; then
+  load_cluster
+  [[ -n "$(ip_of "${node}")" ]] || decline "${node} is not a node of this cluster"
+  rerun_hint="scripts/nodes.sh reboot ${node}"
+  trap 'left_cordoned; _on_exit' EXIT
+  precheck_cluster
+  confirm "This reboots ${node}: it is drained (the database primary moves off it first), rebooted, and uncordoned when it is back."
+  reboot_node() { run "${TC[@]}" --nodes "$1" --endpoints "$2" reboot --wait; }
+  roll_node "${node}" "reboot" "" true reboot_node
+  summary "${node} is rebooted and back in the cluster"
+  exit 0
+fi
 
 # The Nodes: "name ip Ready-status" per line, and which of them are control planes.
 table=$("${KC[@]}" get nodes -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.addresses[?(@.type=="InternalIP")].address}{" "}{range .status.conditions[?(@.type=="Ready")]}{.status}{end}{"\n"}{end}')

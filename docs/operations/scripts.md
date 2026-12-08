@@ -54,6 +54,7 @@ runbooks then show only what is specific to a step.
 | `make machines-down`, `make cluster-down` | each on its own |
 | `make gitops-down` | deleting every Application and the Longhorn volumes; it then removes every CRD of the add-ons and checks that none of their groups or `argoproj.io` is left, and that no add-on webhook configuration remains |
 | `scripts/nodes.sh remove NODE` | taking the node out of the cluster (cordon, database, Longhorn, drain, etcd, delete); `ORRERY_YES=1` answers |
+| `scripts/nodes.sh reboot NODE` (`make reboot NODE=`) | the planned reboot: drain, primary off the node, reboot, wait, uncordon; `ORRERY_YES=1` answers |
 | `scripts/upgrade.sh talos VERSION`, `kubernetes VERSION` | upgrading every node (Talos, one at a time, drained) or the cluster's Kubernetes; `ORRERY_YES=1` answers |
 | `make stop` | only when a graceful shutdown timed out: it names the machines still running and says a forced power-off loses what the guests have not synced (etcd and Longhorn writes). Once per group (workers, then the control plane). A graceful stop never asks. |
 
