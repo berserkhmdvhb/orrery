@@ -30,6 +30,21 @@ apiVersion: v1alpha1
 kind: KubeControllerManagerConfig
 extraArgs:
   bind-address: 0.0.0.0
+# Memory requests that match use (records/03-upgrades.md, "Requests match reality"; tests/resource-requests.bats): p95 of the working
+# set over the lab's history, rounded up to 64 MiB. Setting only memory keeps Talos's default CPU request (200m, 50m:
+# k8stemplates/resources.go and apiserver.go, controller-manager.go in v1.14.7). The controller manager's default was 256Mi.
+resources:
+  requests:
+    memory: 128Mi
+---
+# kube-apiserver: Talos v1.14 reference, KubeAPIServerConfig `resources`. The default request is 512Mi; the working set is 1.6-1.7 GiB
+# on every node, so the scheduler saw about 1.2 GiB of room per node that was not there. No limit: an OOM kill of an API server
+# is worse than a tight node.
+apiVersion: v1alpha1
+kind: KubeAPIServerConfig
+resources:
+  requests:
+    memory: 1728Mi
 ---
 apiVersion: v1alpha1
 kind: KubeSchedulerConfig
