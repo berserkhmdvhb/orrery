@@ -121,14 +121,15 @@ it is lost, run `gh repo deploy-key delete`, remove both files and make a new on
 
 ## 6. Memory and the pre-flight
 
-The pre-flight needs 4 GiB of headroom plus the memory of the nodes about to start (6 GiB for the control plane and 8 GiB for each worker, from
-`nodes.json`), rounded up: 26 GiB for all three, 10 GiB for the control plane, 12 GiB for one worker. It reads `MemAvailable`. Run it alone at any
-time (no names means all three; or name nodes):
+The pre-flight needs 4 GiB of headroom plus the memory of the nodes about to start (10 GiB for each of the three control planes, from
+`nodes.json`), rounded up: 34 GiB for all three, 14 GiB for one. It reads `MemAvailable`. With no names it counts the nodes of the nodes file that
+are not already running (`make up NODES=<file>` adding a fourth node to a running cluster needs only 4 + 10 GiB). Run it alone at any
+time (no names means every node not yet running; or name nodes):
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
 scripts/preflight.sh
-scripts/preflight.sh orrery-w1
+scripts/preflight.sh orrery-cp2
 echo $?
 ```
 

@@ -10,7 +10,7 @@ export PATH="${PWD}/.tools/bin:${PATH}"
 
 (the second line puts the pinned `kubectl`, `talosctl`, `tofu` and `helm` first, for this shell only). Steps marked **Owner:** need you (sudo, a secret, a login). An agent never runs them and never prints their output.
 Times are wall-clock. Every time below is from the timed rebuild of this runbook (2026-12-08, from a fresh clone, empty libvirt, image cached,
-`~/.config/orrery` files in place, tofu's approval fed on stdin; nodes of 4 vCPU, 6 GiB for the control plane and 8 GiB for each worker, 60 GiB system and 40 GiB data disks);
+`~/.config/orrery` files in place, tofu's approval fed on stdin; nodes of 4 vCPU, 10 GiB each (three control plane nodes that also run workloads), 60 GiB system and 40 GiB data disks);
 expect the same within about 20 %. The summary table is at the end.
 
 **OpenTofu's approval.** `make up`, `make down` and their parts show a plan and stop at tofu's own prompt: read the plan, then
@@ -27,7 +27,7 @@ Once per workstation, in detail in [setup.md](setup.md).
 | git, curl, openssl, python3, `gh` | clone, downloads, the passphrase, the scripts, the deploy key | your distribution's packages |
 | `virt-viewer` (optional) | a node's console | **Owner:** [setup, section 2](setup.md#2-a-console-viewer-optional) |
 | `.tools/bin` | the pinned `talosctl`, `kubectl`, `tofu`, `helm` and the rest | `make tools` ([setup, section 4](setup.md#4-the-tools-and-the-checks)) |
-| 26 GiB of free memory | 4 GiB plus 6 GiB for the control plane and 8 GiB for each of the two workers | `scripts/preflight.sh` ([setup, section 6](setup.md#6-memory-and-the-pre-flight)) |
+| 34 GiB of free memory | 4 GiB plus 10 GiB for each of the three nodes | `scripts/preflight.sh` ([setup, section 6](setup.md#6-memory-and-the-pre-flight)) |
 
 The files under `~/.config/orrery/` (the directory is mode 700). Never `cat` them into a log:
 
@@ -166,7 +166,7 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system get nod
 kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get storageclass
 ```
 
-*Expected:* the two workers `Ready`, scheduling `true`; the StorageClasses `longhorn (default)`, `longhorn-single` and `longhorn-static`. Now a 1 GiB volume and a Pod that writes to it:
+*Expected:* the three nodes `Ready`, scheduling `true`; the StorageClasses `longhorn (default)`, `longhorn-single` and `longhorn-static`. Now a 1 GiB volume and a Pod that writes to it:
 
 ```
 kubectl --kubeconfig ~/.local/state/orrery/kubeconfig create namespace lh-test
@@ -201,8 +201,7 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n lh-test wait --for=cond
 kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system get volumes.longhorn.io,replicas.longhorn.io
 ```
 
-*Expected:* the Pod Ready; six volumes `attached` and `healthy`: Prometheus, Loki, Tempo and the test one with two replicas each, on `orrery-w1` and
-`orrery-w2`, and the two database volumes (`longhorn-single`) with one replica each. The Pod's PodSecurity warning is harmless. Delete the test before going on
+*Expected:* the Pod Ready; six volumes `attached` and `healthy`: Prometheus, Loki, Tempo and the test one with two replicas each, on two of the three nodes each, and the two database volumes (`longhorn-single`) with one replica each. The Pod's PodSecurity warning is harmless. Delete the test before going on
 (a volume left over makes `make gitops-down` stop):
 
 ```
@@ -278,7 +277,7 @@ make start
 make status
 ```
 
-`make stop` shuts the workers down, then the control plane (27 to 63 s); `make start` starts what is off (the nodes answer
+`make stop` shuts the nodes down (27 to 63 s); `make start` starts what is off (the nodes answer
 about a minute later, volumes pass through `degraded` and return to `healthy`). Both in [operate.md](operate.md#stop-the-nodes).
 The UIs are the port-forwards of section 5. **Owner:** the passwords are read only in your terminal, by the commands of
 section 5.

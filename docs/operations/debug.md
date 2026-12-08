@@ -42,7 +42,7 @@ talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.21 -e 10.23
 talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.21 -e 10.231.0.21 service
 ```
 
-(the node IPs are `.11` for `orrery-cp1`, `.21` and `.22` for the workers). The same lines are in Loki as
+(the node IPs are `.11`, `.12` and `.13` for `orrery-cp1`, `orrery-cp2` and `orrery-cp3`). The same lines are in Loki as
 `{service_name="talos-kernel"}` and `{service_name="kubelet"}` while the log pipeline works.
 
 ### The timed watchers

@@ -69,8 +69,8 @@ for rc in json.load(sys.stdin)["resource_changes"]:
 
 *Expected:* thirteen lines starting with `create`: `terraform_data.node_checks`, `libvirt_network.net`
 (`orrery-net`), `libvirt_pool.pool` (`orrery-pool`), `libvirt_volume.base`
-(`orrery-talos-<id>-v1.14.7`), three `libvirt_volume.node[...]` (`orrery-cp1-disk`, `orrery-w1-disk`,
-`orrery-w2-disk`), three `libvirt_volume.data[...]` (`orrery-cp1-data`, `orrery-w1-data`, `orrery-w2-data`) and three `libvirt_domain.node[...]` (`orrery-cp1`, `orrery-w1`, `orrery-w2`).
+(`orrery-talos-<id>-v1.14.7`), three `libvirt_volume.node[...]` (`orrery-cp1-disk`, `orrery-cp2-disk`,
+`orrery-cp3-disk`), three `libvirt_volume.data[...]` (`orrery-cp1-data`, `orrery-cp2-data`, `orrery-cp3-data`) and three `libvirt_domain.node[...]` (`orrery-cp1`, `orrery-cp2`, `orrery-cp3`).
 
 Check that every name starts with `orrery-` (this prints nothing when all is well):
 
@@ -103,7 +103,7 @@ cd ~/Documents/projects/k8s/repo/orrery
 make status
 ```
 
-*Expected:* `orrery-cp1`, `orrery-w1` and `orrery-w2`, all `running`.
+*Expected:* `orrery-cp1`, `orrery-cp2` and `orrery-cp3`, all `running`.
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
@@ -112,7 +112,7 @@ scripts/virt.sh net-dumpxml orrery-net
 
 *Expected:* `<forward mode='nat'/>`, `<bridge name='orrery-br0' .../>`, address `10.231.0.1` prefix
 `16` (netmask `255.255.0.0`), a DHCP range `10.231.0.100` to `10.231.0.199`, and three `<host>` entries (MACs
-`52:54:00:0e:00:11`, `:21`, `:22`; IPs `10.231.0.11`, `.21`, `.22`).
+`52:54:00:0e:00:11`, `:12`, `:13`; IPs `10.231.0.11`, `.12`, `.13`).
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
@@ -126,7 +126,7 @@ talosconfig:
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-for ip in 10.231.0.11 10.231.0.21 10.231.0.22; do
+for ip in 10.231.0.11 10.231.0.12 10.231.0.13; do
   .tools/bin/talosctl --talosconfig /dev/null version --insecure -n "${ip}" -e "${ip}"
 done
 ```
@@ -170,7 +170,7 @@ OpenTofu shows the plan and asks you to type `yes`. *Expected:* `Plan: 6 to add,
 then `Apply complete! Resources: 6 added`, then the line `wrote ...talosconfig and ...kubeconfig (mode 600)`.
 The two files are written through a file, never to the terminal, into `~/.local/state/orrery/`:
 
-- `talosconfig`: the `talosctl` client credentials, endpoint `10.231.0.11` and default node already set.
+- `talosconfig`: the `talosctl` client credentials, the three control plane IPs as endpoints (never the VIP: it needs etcd and the API server healthy, and `talosctl` is what repairs them) and the default node `10.231.0.11` already set.
 - `kubeconfig`: the Kubernetes API credentials.
 
 Both are mode 600. They are outputs of the state, so `make cluster-up` writes them again, with the same
@@ -185,7 +185,7 @@ stat -c '%a %n' ~/.local/state/orrery/talosconfig ~/.local/state/orrery/kubeconf
 ```
 
 *Expected:* the same checks as Part A step 8 (`waiting for all k8s nodes to report schedulable: OK` last), three
-nodes `Ready` (`orrery-cp1` as `control-plane`, `orrery-w1` and `orrery-w2`), and mode `600` twice. Transient
+nodes `Ready` (all three as `control-plane`), and mode `600` twice. Transient
 `connection refused` lines while the cluster forms are normal. Run only after `bootstrap`: the root never runs
 it twice (it is a resource in the state).
 
@@ -204,8 +204,8 @@ for rc in json.load(sys.stdin)["resource_changes"]:
 ```
 
 *Expected:* `Plan: 6 to add`, and six `create` lines: `talos_machine_secrets.this`,
-`talos_machine_configuration_apply.node[...]` for `orrery-cp1` (`10.231.0.11`), `orrery-w1` (`10.231.0.21`) and
-`orrery-w2` (`10.231.0.22`), `talos_machine_bootstrap.this` (`10.231.0.11`) and `talos_cluster_kubeconfig.this`
+`talos_machine_configuration_apply.node[...]` for `orrery-cp1` (`10.231.0.11`), `orrery-cp2` (`10.231.0.12`) and
+`orrery-cp3` (`10.231.0.13`), `talos_machine_bootstrap.this` (`10.231.0.11`) and `talos_cluster_kubeconfig.this`
 (`10.231.0.11`), plus three `read` lines for the data sources (the two machine configs and the client
 config). Apply, then write the two files the way `make cluster-up` does:
 
@@ -286,8 +286,8 @@ Each node has a second disk, `vdb`: a plain thin qcow2 volume `orrery-<node>-dat
 `nodes.json`), not an overlay on the base image. `machines/main.tf` attaches it as the second virtio file disk.
 Both role patches in `talos/patches/` carry a `UserVolumeConfig` named `longhorn` (xfs). Its selector is
 `disk.dev_path == "/dev/vdb" && !system_disk`: only the second disk, and never the one Talos is installed on.
-Talos partitions and formats it on the first boot and mounts it at `/var/mnt/longhorn`. The control plane's disk
-stays unused while it is tainted. Longhorn uses the workers' disks (section 8).
+Talos partitions and formats it on the first boot and mounts it at `/var/mnt/longhorn`. Every node is a control plane that also
+runs workloads (its NoSchedule taint is removed), so Longhorn uses all three disks (section 8).
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
@@ -348,7 +348,7 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system get nod
 kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get storageclass
 ```
 
-*Expected:* the two workers listed as `Ready` and `true` under ALLOWSCHEDULING; `longhorn (default)` in the classes.
+*Expected:* the three nodes listed as `Ready` and `true` under ALLOWSCHEDULING; `longhorn (default)` in the classes.
 
 ### Monitoring arrives through `make gitops-up`
 

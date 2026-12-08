@@ -13,7 +13,7 @@ cd ~/Documents/projects/k8s/repo/orrery
   scripts reach libvirt through `sg libvirt -c` on their own.
 - **Passphrase.** The file `~/.config/orrery/state-passphrase` must exist (mode 600) and be backed up. Without
   it the encrypted state cannot be read. Never print it or put it in the repository.
-- **Memory.** Starting nodes needs 4 GiB plus the memory of the nodes being started (6 GiB for the control plane, 8 GiB per worker; 26 GiB for all three); `ORRERY_MIN_FREE_GIB` overrides it.
+- **Memory.** Starting nodes needs 4 GiB plus the memory of the nodes being started (10 GiB per node; 34 GiB for all three; only the nodes not yet running count, so adding one needs 14 GiB); `ORRERY_MIN_FREE_GIB` overrides it.
 - Steps marked "(owner, once)" need sudo or create a secret. Nothing else uses sudo.
 
 ## Index
