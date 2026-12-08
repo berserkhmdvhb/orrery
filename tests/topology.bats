@@ -34,9 +34,12 @@ vip() { sed -n '/^variable "vip"/,/^}/p' "${ROOT}/talos/variables.tf" | sed -n '
   [ "$(yq -p json '[.[] | select(.vcpu == 4 and .memory_mib == 10240)] | length' "${ROOT}/nodes.json")" = 3 ]
 }
 
-@test "the L2 announcement policy does not exclude control plane nodes (every node is one)" {
-  [ "$(yq '.spec.nodeSelector' "${ROOT}/gitops/cilium-config/l2-policy.yaml")" = null ]
-  [ -z "$(grep 'DoesNotExist' "${ROOT}/gitops/cilium-config/l2-policy.yaml" || true)" ]
+@test "the L2 announcement policy selects the control planes and excludes only a node labelled orrery.lab/maintenance" {
+  f="${ROOT}/gitops/cilium-config/l2-policy.yaml"
+  [ "$(yq '.spec.nodeSelector.matchExpressions | length' "${f}")" = 1 ]
+  [ "$(yq '.spec.nodeSelector.matchExpressions[0] | .key + " " + .operator' "${f}")" = "orrery.lab/maintenance DoesNotExist" ]
+  [ "$(yq '.spec.nodeSelector.matchLabels' "${f}")" = null ]
+  [ -z "$(yq '.. | select(tag == "!!str" and . == "node-role.kubernetes.io/control-plane")' "${f}")" ]
 }
 
 @test "no orrery-w1 or orrery-w2 in scripts/, gitops/, talos/, machines/ or docs/ (records/, tests/ and machines/tests keep the old topology)" {

@@ -32,7 +32,7 @@ golden() {
 }
 
 # writes: the calls that change something (reads are not part of the contract of an order).
-writes() { calls | grep -E ' (drain|uncordon|upgrade|upgrade-k8s) '; }
+writes() { calls | grep -E ' (drain|uncordon|upgrade|upgrade-k8s|promote|label) '; }
 
 @test "upgrade.sh -h describes the script and exits 0" {
   run "${UPGRADE}" -h
@@ -116,12 +116,34 @@ writes() { calls | grep -E ' (drain|uncordon|upgrade|upgrade-k8s) '; }
   writes | golden upgrade-talos.calls
 }
 
-@test "talos waits until the database primary has left the drained node" {
+@test "talos moves the database primary and the L2 announcement off a node before draining it, and removes the label after the uncordon" {
   run "${UPGRADE}" talos v1.14.7
   [ "${status}" -eq 0 ]
+  p=$(calls | grep -n 'kubectl-cnpg .* promote app-db app-db-2' | head -n 1 | cut -d: -f1)
+  l=$(calls | grep -n ' label node orrery-cp1 orrery.lab/maintenance=true' | head -n 1 | cut -d: -f1)
   d=$(calls | grep -n ' drain orrery-cp1 ' | cut -d: -f1)
-  u=$(calls | grep -n -- '--nodes 10.231.0.11 .* upgrade --image' | cut -d: -f1)
-  [ "$(calls | sed -n "${d},${u}p" | grep -c currentPrimary)" -ge 2 ]
+  u=$(calls | grep -n ' uncordon orrery-cp1' | cut -d: -f1)
+  r=$(calls | grep -n ' label node orrery-cp1 orrery.lab/maintenance-' | head -n 1 | cut -d: -f1)
+  [ "${p}" -lt "${l}" ] && [ "${l}" -lt "${d}" ] && [ "${d}" -lt "${u}" ] && [ "${u}" -lt "${r}" ]
+  # the primary is awaited on the new instance, its Service endpoint and the Cluster's health before the drain
+  [ "$(calls | sed -n "${p},${d}p" | grep -c 'get endpointslices')" -ge 1 ]
+  [ "$(calls | sed -n "${p},${d}p" | grep -c 'status.phase')" -ge 1 ]
+  # a node without the primary: no promote (cp3 never holds it here)
+  [ "$(calls | grep -c ' promote ')" -le 2 ]
+}
+
+@test "talos stops before the drain, naming the cause, when the L2 lease does not move; the label is named as left" {
+  STUB_L2_STUCK=1 ORRERY_L2_TIMEOUT=1 run "${UPGRADE}" talos v1.14.7
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"still held by orrery-cp1"* && "${output}" == *"orrery.lab/maintenance"* && "${output}" == *"l2-policy.yaml"* ]]
+  [[ "${output}" == *"label node orrery-cp1 orrery.lab/maintenance-"* ]]
+  [ "$(calls | grep -cE ' (drain|upgrade) ')" = 0 ]
+}
+
+@test "talos with no L2 lease in the cluster still labels, and goes on" {
+  STUB_NO_L2=1 run "${UPGRADE}" talos v1.14.7
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"holds no L2 announcement lease"* ]]
 }
 
 @test "talos without an app-db Cluster skips the database wait" {

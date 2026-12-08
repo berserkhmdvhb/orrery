@@ -21,11 +21,14 @@ already at VERSION is skipped, so a re-run after a failure resumes. If a run sto
 cordoned: re-run, or `kubectl uncordon NODE`.
 
 talos VERSION       for each node, in the order of the address plan (network/hosts.json), one at a time:
-                      1. kubectl drain (daemonsets ignored, emptyDir deleted, 10 minutes: the options of nodes.sh), then wait until no
-                         app-db primary is on the node (CloudNativePG switches over on the drain);
-                      2. talosctl upgrade --image factory.talos.dev/installer/<image/schematic.id>:VERSION --wait;
-                      3. wait for the Node to be Ready, every etcd member healthy and `talosctl version` of the node to show VERSION;
-                      4. kubectl uncordon.
+                      1. if the node holds the primary of app-db, kubectl cnpg promote a ready instance on another node and wait until it
+                         is the primary, app-db-rw has its address and the Cluster is healthy;
+                      2. label the node orrery.lab/maintenance (the L2 policy excludes it) and wait, at most 30 s, until another node holds
+                         the Gateway's L2 announcement lease (✗ naming the cause when it does not move);
+                      3. kubectl drain (daemonsets ignored, emptyDir deleted, 10 minutes: the options of nodes.sh);
+                      4. talosctl upgrade --image factory.talos.dev/installer/<image/schematic.id>:VERSION --wait;
+                      5. wait for the Node to be Ready, every etcd member healthy and `talosctl version` of the node to show VERSION;
+                      6. kubectl uncordon, then remove the label.
                     It ends with ✓ only when all the nodes show VERSION. (--preserve is deprecated in Talos v1.14 and not needed.)
 kubernetes VERSION  talosctl upgrade-k8s --to VERSION --dry-run (the plan), then the same command for real. It ends with ✓ when every
                     Node reports VERSION.
@@ -57,6 +60,7 @@ require_lab cluster
 
 state_dir="${HOME}/.local/state/orrery"
 KC=(kubectl --kubeconfig "${state_dir}/kubeconfig")
+CNPG=(kubectl-cnpg --kubeconfig "${state_dir}/kubeconfig")
 TC=(talosctl --talosconfig "${state_dir}/talosconfig")
 timeout="${ORRERY_UPGRADE_TIMEOUT:-900}"
 poll="${ORRERY_UPGRADE_POLL:-5}"

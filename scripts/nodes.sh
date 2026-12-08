@@ -17,26 +17,31 @@ Usage: scripts/nodes.sh [-q] remove NODE
 
 remove NODE   NODE is an orrery- node of the cluster. In this order:
                 1. cordon;
-                2. if NODE holds the primary of the database app-db, kubectl cnpg promote the other instance, and wait for it;
+                2. if NODE holds the primary of the database app-db, kubectl cnpg promote the other instance, and wait until it is the
+                   primary, app-db-rw has its address and the Cluster is healthy;
                 3. if NODE holds a database instance, kubectl cnpg destroy it, so CloudNativePG rebuilds the instance on another
                    node; wait until NODE holds none and the Cluster has 2 ready instances again;
                 4. Longhorn: allowScheduling false and evictionRequested true on NODE's node; wait until NODE holds no replica;
-                5. kubectl drain (daemonsets ignored, emptyDir deleted, 10 minutes);
-                6. if NODE is a control plane, talosctl reset --graceful on it, which leaves etcd;
-                7. kubectl delete node, and delete Longhorn's node.
+                5. label NODE orrery.lab/maintenance and wait, at most 30 s, until another node holds the Gateway's L2 lease;
+                6. kubectl drain (daemonsets ignored, emptyDir deleted, 10 minutes);
+                7. if NODE is a control plane, talosctl reset --graceful on it, which leaves etcd;
+                8. kubectl delete node, and delete Longhorn's node.
               It refuses (✗, exit 1, nothing changed) when NODE is not an orrery- node of the cluster, when NODE is the last etcd
               member, when another etcd member is unhealthy, or when another Node is NotReady.
               The VM stays: remove it with `make up NODES=<a nodes file without NODE>`.
 
 reboot NODE   the planned reboot, the same per-node sequence as a Talos upgrade (scripts/lib/rolling.sh): the same pre-checks (every
               node Ready, every etcd member healthy, every Application Healthy; ✗ and nothing changed otherwise), then
-                1. kubectl drain, then wait until no app-db primary is on the node (CloudNativePG switches over: a window of at most
-                   about 10 s; a node without the primary: none);
-                2. talosctl reboot --wait;
-                3. wait for the Node to be Ready and every etcd member healthy;
-                4. kubectl uncordon.
+                1. if NODE holds the primary of app-db, kubectl cnpg promote a ready instance on another node, and wait until it is the
+                   primary, app-db-rw has its address and the Cluster is healthy;
+                2. label NODE orrery.lab/maintenance (the L2 policy excludes it) and wait, at most 30 s, until another node holds the
+                   Gateway's L2 announcement lease; ✗ naming the cause when it does not move;
+                3. kubectl drain;
+                4. talosctl reboot --wait;
+                5. wait for the Node to be Ready and every etcd member healthy;
+                6. kubectl uncordon, then remove the label.
               Reboot only this way: a bare `talosctl reboot` is the drill for an unplanned reboot. If a run stops after the drain, the
-              error names the node left cordoned: re-run, or `kubectl uncordon NODE`.
+              error names the node left cordoned: re-run, or `kubectl uncordon NODE`; it names the label too when it is left.
 
 It asks you to type yes first (ORRERY_YES=1 answers). DRY_RUN=1 prints the commands that change something (the ▶ lines), runs none
 and does not wait. Reads still run. It uses ~/.local/state/orrery/kubeconfig and talosconfig.
@@ -142,16 +147,8 @@ run "${KC[@]}" cordon "${node}"
 # The database: app-db's instances and the primary (no Cluster: skip).
 pods=$("${KC[@]}" -n "${db_ns}" get pods -l "cnpg.io/cluster=${db}" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.nodeName}{"\n"}{end}' 2>/dev/null || true)
 inst=$(awk -v n="${node}" '$2 == n {print $1}' <<<"${pods}" | head -n 1)
-primary() { "${KC[@]}" -n "${db_ns}" get cluster.postgresql.cnpg.io "${db}" -o jsonpath='{.status.currentPrimary}'; }
 if [[ -n "${inst}" ]]; then
-  if [[ "$(primary)" == "${inst}" ]]; then
-    other=$(awk -v n="${node}" '$2 != n {print $1}' <<<"${pods}" | head -n 1)
-    [[ -n "${other}" ]] || die "${node} holds the primary ${inst} and no other instance exists to promote"
-    step "switch the primary of ${db} from ${inst} to ${other}"
-    run "${CNPG[@]}" -n "${db_ns}" promote "${db}" "${other}"
-    is_primary() { [[ "$(primary)" == "${other}" ]]; }
-    wait_for "${other} is the primary of ${db}" is_primary
-  fi
+  switch_primary "${node}"
   step "destroy the instance ${inst}: CloudNativePG rebuilds it on another node"
   run "${CNPG[@]}" -n "${db_ns}" destroy "${db}" "${inst}"
   db_rebuilt() {
@@ -173,6 +170,7 @@ else
   ok "${node} has no Longhorn node"
 fi
 
+l2_handoff "${node}"
 step "drain"
 run "${KC[@]}" drain "${node}" --ignore-daemonsets --delete-emptydir-data --timeout=10m
 

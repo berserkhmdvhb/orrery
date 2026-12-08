@@ -599,7 +599,7 @@ make probe DURATION=1200 &              # in a second terminal: the app's view, 
 make upgrade-talos VERSION=v1.14.7
 ```
 
-For each node, in the order of the address plan: drain, wait until the database primary has left it, `talosctl upgrade --wait` to the installer image of the same schematic (`image/schematic.id`), wait for Ready, etcd healthy and the new version, uncordon. A node already at VERSION is skipped, so a re-run after a failure resumes; an error that names a node left cordoned is cleared by re-running, or `kubectl uncordon NODE`.
+For each node, in the order of the address plan, the maintenance order (move what users depend on off the node before draining it; [records/03-upgrades.md](../../records/03-upgrades.md), U1): if the node holds the database primary, `kubectl cnpg promote` a ready instance on another node and wait until it is the primary, `app-db-rw` points at it and the Cluster is healthy; label the node `orrery.lab/maintenance` (the L2 policy excludes it) and wait, at most 30 s, until another node holds the Gateway's L2 lease; drain; `talosctl upgrade --wait` to the installer image of the same schematic (`image/schematic.id`); wait for Ready, etcd healthy and the new version; uncordon; remove the label. A node already at VERSION is skipped, so a re-run after a failure resumes; an error that names a node left cordoned is cleared by re-running, or `kubectl uncordon NODE`. If it names the label left on a node, re-running clears it at the end, or clear it: `kubectl label node NODE orrery.lab/maintenance-`. A ✗ that says the L2 lease is still held 30 s after the label means the policy (`gitops/cilium-config/l2-policy.yaml`) does not exclude the label, or Cilium did not give the lease up: nothing was drained.
 
 *Expected:* ends `✓ every node runs Talos v1.14.7`. The probe shows at most 10 seconds of ✗ for the node that held the primary and none for the others. After it, bring the pin in line (`image/talos-version`), so `make up` does not report the nodes as older than the pin (see [troubleshooting](troubleshooting.md#a-node-runs-an-older-talos-than-the-pin)). To start a lab one patch behind on purpose (to practise this), `make up UPGRADE_START=1` builds from `image/upgrade-start/`.
 
@@ -616,7 +616,7 @@ It prints the plan (`talosctl upgrade-k8s --dry-run`), asks, then upgrades the c
 
 ## Reboot a node
 
-Reboot a node only this way. It drains the node, waits until the database primary has left it (CloudNativePG switches over), reboots it, waits until it is Ready and etcd is healthy, and uncordons it. The same pre-checks as a Talos upgrade apply: it refuses (✗, nothing changed) when a node is NotReady, an etcd member is unhealthy or an Application is not Healthy.
+Reboot a node only this way. It follows the maintenance order of the Talos upgrade: switches the database primary over explicitly when the node holds it, hands the Gateway's L2 announcement to another node (the label `orrery.lab/maintenance`), drains the node, reboots it, waits until it is Ready and etcd is healthy, uncordons it and removes the label. The same pre-checks as a Talos upgrade apply: it refuses (✗, nothing changed) when a node is NotReady, an etcd member is unhealthy or an Application is not Healthy.
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery

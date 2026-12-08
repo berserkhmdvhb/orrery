@@ -2,6 +2,7 @@ kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig cordon orrery-cp1
 kubectl-cnpg --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig -n app promote app-db app-db-2
 kubectl-cnpg --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig -n app destroy app-db app-db-1
 kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig -n longhorn-system patch nodes.longhorn.io orrery-cp1 --type merge -p {"spec":{"allowScheduling":false,"evictionRequested":true}}
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig label node orrery-cp1 orrery.lab/maintenance=true --overwrite
 kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig drain orrery-cp1 --ignore-daemonsets --delete-emptydir-data --timeout=10m
 talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 reset --graceful
 kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig delete node orrery-cp1

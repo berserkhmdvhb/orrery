@@ -28,7 +28,7 @@ golden() {
 }
 
 # writes: the calls that change something (reads are not part of the contract of an order).
-writes() { calls | grep -E ' (cordon|drain|patch|delete|promote|destroy|reset) '; }
+writes() { calls | grep -E ' (cordon|drain|patch|delete|promote|destroy|reset|label) '; }
 
 @test "nodes.sh -h describes the script and exits 0" {
   run "${NODES}" -h

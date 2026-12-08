@@ -2,9 +2,11 @@
 # Needs lib/common.sh: sourced here when the caller has not.
 # shellcheck source=common.sh
 [[ -n "$(type -t ok)" ]] || source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
-# The per-node sequence of a planned disruption, shared by scripts/upgrade.sh (a Talos upgrade) and scripts/nodes.sh reboot: the same
-# pre-checks, then drain, wait until no database primary is on the node, the disruptive command, wait until the node is back, uncordon.
-# The caller defines KC, TC, state_dir, db, db_ns, wait_for, decline and rerun_hint (the command that resumes a stopped run).
+# The per-node sequence of a planned disruption, shared by scripts/upgrade.sh (a Talos upgrade) and scripts/nodes.sh (reboot, remove): the
+# standard maintenance order, moving what users depend on off the node before it is drained (records/03-upgrades.md, U1): the same
+# pre-checks, switch the database primary over explicitly, hand the Gateway's L2 announcement to another node, drain, the disruptive
+# command, wait until the node is back, uncordon, remove the maintenance label.
+# The caller defines KC, CNPG, TC, state_dir, db, db_ns, wait_for, decline and rerun_hint (the command that resumes a stopped run).
 
 # The Nodes: "name ip Ready-status kubelet-version" per line, in the order of the address plan; the control planes by name.
 nodes_table() { "${KC[@]}" get nodes -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.addresses[?(@.type=="InternalIP")].address}{" "}{range .status.conditions[?(@.type=="Ready")]}{.status}{end}{" "}{.status.nodeInfo.kubeletVersion}{"\n"}{end}'; }
@@ -43,11 +45,60 @@ precheck_cluster() {
   done < <("${KC[@]}" -n argocd get applications.argoproj.io -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.health.status}{"\n"}{end}')
   ok "every node is Ready, every etcd member answers and every Application is Healthy"
 }
+# db_pods: "pod node ready" per instance of the database (nothing when there is no Cluster).
+db_pods() { "${KC[@]}" -n "${db_ns}" get pods -l "cnpg.io/cluster=${db}" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.nodeName}{" "}{range .status.conditions[?(@.type=="Ready")]}{.status}{end}{"\n"}{end}' 2>/dev/null; }
+db_primary() { "${KC[@]}" -n "${db_ns}" get cluster.postgresql.cnpg.io "${db}" -o jsonpath='{.status.currentPrimary}' 2>/dev/null; }
 # primary_node: the node holding the primary of the database (nothing when there is no Cluster).
 primary_node() {
   local p
-  p=$("${KC[@]}" -n "${db_ns}" get cluster.postgresql.cnpg.io "${db}" -o jsonpath='{.status.currentPrimary}' 2>/dev/null) || return 0
-  "${KC[@]}" -n "${db_ns}" get pods -l "cnpg.io/cluster=${db}" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.nodeName}{"\n"}{end}' | awk -v p="${p}" '$1 == p {print $2}'
+  p=$(db_primary) || return 0
+  db_pods | awk -v p="${p}" '$1 == p {print $2}'
+}
+# switch_primary NODE: when the primary is on NODE, promote a ready instance on another node and wait until it is the primary, the
+# Service ${db}-rw has its address as the ready endpoint and the Cluster reports healthy. Shared by roll_node and nodes.sh remove.
+switch_primary() {
+  local node="$1" p other
+  [[ "$(primary_node)" == "${node}" ]] || return 0
+  p=$(db_primary)
+  other=$(db_pods | awk -v n="${node}" '$2 != n && $3 == "True" {print $1}' | head -n 1)
+  [[ -n "${other}" ]] || die "${node} holds the primary ${p} and no ready ${db} instance on another node can take over"
+  step "${node}: switch the primary of ${db} from ${p} to ${other}"
+  run "${CNPG[@]}" -n "${db_ns}" promote "${db}" "${other}"
+  new_primary_ready() {
+    local ip
+    [[ "$(db_primary)" == "${other}" ]] || return 1
+    ip=$("${KC[@]}" -n "${db_ns}" get pod "${other}" -o jsonpath='{.status.podIP}')
+    [[ -n "${ip}" && "$("${KC[@]}" -n "${db_ns}" get endpointslices -l "kubernetes.io/service-name=${db}-rw" -o jsonpath='{range .items[*].endpoints[*]}{.addresses[0]}{" "}{.conditions.ready}{"\n"}{end}')" == "${ip} true" ]] || return 1
+    [[ "$("${KC[@]}" -n "${db_ns}" get cluster.postgresql.cnpg.io "${db}" -o jsonpath='{.status.phase}')" == "Cluster in healthy state" ]]
+  }
+  wait_for "${other} is the primary of ${db}, ${db}-rw points at it and ${db} is healthy" new_primary_ready
+}
+
+# The Gateway's address is announced by one node (a Cilium L2 announcement lease). The policy (gitops/cilium-config/l2-policy.yaml)
+# excludes the nodes that carry this label, so labelling a node moves the announcement before the node is drained.
+maint_label="orrery.lab/maintenance"
+labeled=""
+# l2_leases: "lease holder" per L2 announcement lease (the holder is empty while the lease is free).
+l2_leases() { "${KC[@]}" -n kube-system get leases -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.holderIdentity}{"\n"}{end}' | awk '$1 ~ /^cilium-l2announce-/'; }
+# l2_handoff NODE: label NODE and wait (at most ORRERY_L2_TIMEOUT seconds, default 30) until every L2 lease it held has another holder.
+l2_handoff() {
+  local node="$1" held deadline=$((SECONDS + ${ORRERY_L2_TIMEOUT:-30}))
+  step "${node}: label it ${maint_label} so another node announces the Gateway's address"
+  labeled="${node}"
+  run "${KC[@]}" label node "${node}" "${maint_label}=true" --overwrite
+  dry && return 0
+  held=$(l2_leases | awk -v n="${node}" '$2 == n {print $1}')
+  # (the label was set first: a lease taken between the read and the label is caught by the wait below)
+  l2_moved() { ! l2_leases | awk -v n="${node}" 'NF < 2 || $2 == n {f = 1} END {exit !f}'; }
+  [[ -n "${held}" ]] || {
+    ok "${node} holds no L2 announcement lease"
+    return 0
+  }
+  until l2_moved; do
+    [[ "${SECONDS}" -lt "${deadline}" ]] || die "the L2 lease ${held} is still held by ${node} ${ORRERY_L2_TIMEOUT:-30}s after labelling it ${maint_label}: the policy gitops/cilium-config/l2-policy.yaml must exclude that label, and Cilium must give the lease up"
+    sleep "${poll}"
+  done
+  ok "another node holds ${held}"
 }
 
 # The node left cordoned by a run that stopped after its drain: say how to go on.
@@ -56,17 +107,21 @@ left_cordoned() {
   local rc=$?
   [[ "${rc}" -eq 0 || -z "${cordoned}" ]] ||
     err "${cordoned} is left cordoned (the run stopped after its drain). Re-run ${rerun_hint} to resume, or uncordon it: kubectl --kubeconfig ${state_dir}/kubeconfig uncordon ${cordoned}"
+  [[ "${rc}" -eq 0 || -z "${labeled}" ]] ||
+    err "${labeled} carries the label ${maint_label} (the L2 policy excludes it from announcing). Re-run ${rerun_hint}, which clears it at the end, or clear it: kubectl --kubeconfig ${state_dir}/kubeconfig label node ${labeled} ${maint_label}-"
   return "${rc}"
 }
 
-# roll_node NODE STEP WAITING EXTRA ACTION: drain NODE, wait until the database primary has left it, `ACTION IP ENDPOINT` (the command
-# that takes the node down, named STEP), wait until the node is Ready, etcd is healthy and `EXTRA IP ENDPOINT` succeeds (WAITING
-# describes it), uncordon. ENDPOINT is another control plane, the one that stays up.
+# roll_node NODE STEP WAITING EXTRA ACTION: switch the database primary off NODE, hand its L2 announcement to another node, drain it,
+# `ACTION IP ENDPOINT` (the command that takes the node down, named STEP), wait until the node is Ready, etcd is healthy and
+# `EXTRA IP ENDPOINT` succeeds (WAITING describes it), uncordon, remove the label. ENDPOINT is another control plane, the one that stays up.
 roll_node() {
   local node="$1" label="$2" waiting="$3" extra="$4" action="$5" ip v ep
   ip=$(ip_of "${node}")
   v=$(via "${node}")
   ep=$(ip_of "${v:-${node}}")
+  switch_primary "${node}"
+  l2_handoff "${node}"
   step "${node}: drain"
   cordoned="${node}"
   run "${KC[@]}" drain "${node}" --ignore-daemonsets --delete-emptydir-data --timeout=10m
@@ -83,6 +138,9 @@ roll_node() {
   step "${node}: uncordon"
   run "${KC[@]}" uncordon "${node}"
   cordoned=""
+  step "${node}: remove the label ${maint_label}"
+  run "${KC[@]}" label node "${node}" "${maint_label}-"
+  labeled=""
 }
 
 # Run directly, this file is only a library.
@@ -91,8 +149,8 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
     cat <<'EOS'
 Usage: source scripts/lib/rolling.sh
 
-The per-node sequence shared by scripts/upgrade.sh and scripts/nodes.sh reboot: precheck_cluster, roll_node (drain, primary off,
-the disruptive command, wait, uncordon). Source it after common.sh; it does nothing when run.
+The per-node sequence shared by scripts/upgrade.sh and scripts/nodes.sh: precheck_cluster, roll_node (primary switched over, L2
+announcement handed off, drain, the disruptive command, wait, uncordon, label removed), switch_primary and l2_handoff. Source it after common.sh; it does nothing when run.
 EOS
     help_common
   }

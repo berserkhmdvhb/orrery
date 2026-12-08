@@ -8,6 +8,16 @@ printf 'kubectl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
 s="$BATS_TEST_TMPDIR/stubstate"
 mkdir -p "$s"
 case "$*" in
+  *"get leases"*)
+    # one Cilium L2 announcement lease; STUB_L2_HOLDER (default orrery-cp1) holds it, STUB_NO_L2=1: none exists
+    [ -n "${STUB_NO_L2:-}" ] || printf 'cilium-l2announce-gateway-system.cilium-gateway-orrery-gateway %s\n' "$(cat "$s/l2" 2>/dev/null || echo "${STUB_L2_HOLDER:-orrery-cp1}")" ;;
+  *" label node "*)
+    # labelling the holder with orrery.lab/maintenance moves the lease to the next node (unless STUB_L2_STUCK=1: it never moves)
+    n="$*"; n="${n#*label node }"; n="${n%% *}"
+    h=$(cat "$s/l2" 2>/dev/null || echo "${STUB_L2_HOLDER:-orrery-cp1}")
+    case "$*" in *"maintenance="*) [ -n "${STUB_L2_STUCK:-}" ] || [ "$h" != "$n" ] || { [ "$n" = orrery-cp2 ] && echo orrery-cp3 || echo orrery-cp2; } > "$s/l2" ;; esac ;;
+  *"get pod app-db-"*podIP*) n="$*"; n="${n#*get pod }"; n="${n%% *}"; echo "10.0.0.${n##*-}" ;;
+  *"get endpointslices"*) p=$(cat "$s/primary" 2>/dev/null || echo "${STUB_DB_PRIMARY:-app-db-1}"); echo "10.0.0.${p##*-} true" ;;
   *"get nodes -l node-role.kubernetes.io/control-plane"*) printf 'node/orrery-cp1\nnode/orrery-cp2\nnode/orrery-cp3\n' ;;
   *"get nodes -o jsonpath"*)
     kv=$(cat "$s/k8s" 2>/dev/null || echo "${STUB_K8S_FROM:-v1.35.11}")
@@ -23,6 +33,7 @@ case "$*" in
       [ "${STUB_APP_UNHEALTHY:-}" != "$a" ] || h=Progressing
       echo "$a $h"
     done ;;
+  *"get cluster.postgresql.cnpg.io"*status.phase*) printf 'Cluster in healthy state' ;;
   *"get cluster.postgresql.cnpg.io"*)
     [ -z "${STUB_NO_DB:-}" ] || { echo 'Error from server (NotFound): clusters.postgresql.cnpg.io "app-db" not found' >&2; exit 1; }
     p=$(cat "$s/primary" 2>/dev/null || echo app-db-1)
@@ -34,7 +45,7 @@ case "$*" in
     printf '%s' "$p" ;;
   *"get pods -l cnpg.io/cluster=app-db"*)
     [ -z "${STUB_NO_DB:-}" ] || exit 0
-    printf 'app-db-1 orrery-cp1\napp-db-2 orrery-cp2\n' ;;
+    printf 'app-db-1 orrery-cp1 True\napp-db-2 orrery-cp2 True\n' ;;
   *" drain "*)
     # the primary's node is drained: CloudNativePG switches the primary over, seen from the second read on
     p=$(cat "$s/primary" 2>/dev/null || echo app-db-1)

@@ -24,9 +24,9 @@ golden() {
   if [ -n "${UPDATE_GOLDEN:-}" ]; then norm > "${f}"; return 0; fi
   norm | diff -u "${f}" -
 }
-writes() { calls | grep -E ' (drain|uncordon|reboot) '; }
+writes() { calls | grep -E ' (drain|uncordon|reboot|promote|label) '; }
 
-@test "reboot NODE: drain, wait for the primary to leave, reboot, wait, uncordon (the node holding the primary)" {
+@test "reboot NODE: primary switched over, L2 handed off, drain, reboot, wait, uncordon, label removed (the node holding the primary)" {
   run "${NODES}" reboot orrery-cp1
   echo "${output}"
   [ "${status}" -eq 0 ]
