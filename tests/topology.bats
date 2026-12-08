@@ -28,10 +28,10 @@ vip() { sed -n '/^variable "vip"/,/^}/p' "${ROOT}/talos/variables.tf" | sed -n '
   [ "${vi}" -lt "$(ip_int "${start}")" ] || [ "${vi}" -gt "$(ip_int "${stop}")" ]
 }
 
-@test "nodes.json: three control planes, 4 vCPU and 10240 MiB each" {
+@test "nodes.json: three control planes, 4 vCPU and 9216 MiB each" {
   [ "$(yq -p json 'length' "${ROOT}/nodes.json")" = 3 ]
   [ "$(yq -p json '[.[] | select(.role == "controlplane")] | length' "${ROOT}/nodes.json")" = 3 ]
-  [ "$(yq -p json '[.[] | select(.vcpu == 4 and .memory_mib == 10240)] | length' "${ROOT}/nodes.json")" = 3 ]
+  [ "$(yq -p json '[.[] | select(.vcpu == 4 and .memory_mib == 9216)] | length' "${ROOT}/nodes.json")" = 3 ]
 }
 
 @test "the L2 announcement policy does not exclude control plane nodes (every node is one)" {
