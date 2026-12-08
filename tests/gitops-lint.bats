@@ -150,3 +150,20 @@ rc_script() {
   [[ "${output}" == *"the CloudNativePG operator's replicas: expected 2, found 1"* ]]
   grep -q 'render_checks "${t}" gitops/cilium-config/\*.yaml gitops/cnpg-extra/\*.yaml' "${F}"
 }
+
+@test "render_checks fails on an app image pinned by a tag, naming it" {
+  rc_script
+  sed -i 's#ghcr.io/example/frontend@sha256:[0-9a-f]*#ghcr.io/example/frontend:1.2.3#' "${BATS_TEST_TMPDIR}/render.yaml"
+  run "${BATS_TEST_TMPDIR}/r.sh" "${BATS_TEST_TMPDIR}/render.yaml" "${BATS_TEST_TMPDIR}/pdbs.yaml"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"the app's image ghcr.io/example/frontend:1.2.3 is not pinned by @sha256:"* ]]
+}
+
+@test "render_checks fails on a renamed migration Job and says it is a recorded fact tied to migration.jobName: checksum" {
+  rc_script
+  sed -i 's/app-your-service-name-migrate-r1/app-your-service-name-migrate-abc123/' "${BATS_TEST_TMPDIR}/render.yaml"
+  run "${BATS_TEST_TMPDIR}/r.sh" "${BATS_TEST_TMPDIR}/render.yaml" "${BATS_TEST_TMPDIR}/pdbs.yaml"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"the app's migration Job name (a recorded fact"*"migration.jobName: checksum"*"expected app-your-service-name-migrate-r1, found app-your-service-name-migrate-abc123"* ]]
+}
+

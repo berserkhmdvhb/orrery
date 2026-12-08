@@ -1343,18 +1343,6 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [[ "${output}" == *clusters.postgresql.cnpg.io* ]]
 }
 
-# app_render: the template chart (locked, cosign-checked by make addons-verify) rendered with both value files, as Argo CD does.
-# Cached per test file; needs network once, like make gitops-lint.
-app_render() {
-  local out="${BATS_FILE_TMPDIR}/app-render.yaml" d="${BATS_FILE_TMPDIR}/app-chart"
-  if [ ! -s "${out}" ]; then
-    PATH="${ROOT}/.tools/bin:${PATH}" "${ROOT}/scripts/addons.sh" fetch oci://ghcr.io/lodestar-platform/fullstack_template/charts your-service-name 4.5.2 "${d}" >/dev/null
-    "${ROOT}/.tools/bin/helm" template app "${d}/your-service-name-4.5.2.tgz" --namespace app --kube-version 1.36.7 \
-      -f <(tar -xzOf "${d}/your-service-name-4.5.2.tgz" your-service-name/values.production.yaml) -f "${ROOT}/gitops/values/app.yaml" > "${out}"
-  fi
-  cat "${out}"
-}
-
 @test "app is wave 3 from the template's OCI chart 4.5.2 with production's values first, then ours, in the existing namespace app, project apps" {
   a="${ROOT}/gitops/apps/templates/app.yaml"
   [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${a}")" = 3 ]
@@ -1392,24 +1380,6 @@ app_render() {
   [ "$(yq '.database.tls.caSecret.name + " " + .database.tls.caSecret.key' "${v}")" = "app-db-ca ca.crt" ]
   [ "$(yq '.hpa.backend.enabled + " " + .hpa.frontend.enabled' "${v}")" = "false false" ]
   [ "$(yq '.resources.backend.limits.cpu' "${v}")" = null ]
-}
-
-@test "the rendered app: only @sha256: images, 2 backend and 2 frontend replicas, a PDB each, an HTTPRoute on orrery-gateway/https, a ServiceMonitor, no ExternalSecret" {
-  r="$(app_render)"
-  imgs="$(yq '.. | select(has("image")) | .image' <<< "${r}" | grep -v '^---$' | sort -u)"
-  [ -n "${imgs}" ]
-  [ "$(grep -vc '@sha256:' <<< "${imgs}")" = 0 ]
-  [ "$(yq 'select(.kind == "Deployment") | .metadata.labels["app.kubernetes.io/component"] + "=" + .spec.replicas' <<< "${r}" | grep -v '^---$' | sort | tr '\n' ' ')" = "backend=2 frontend=2 " ]
-  [ "$(yq 'select(.kind == "PodDisruptionBudget") | .spec.minAvailable' <<< "${r}" | grep -v '^---$' | tr '\n' ' ')" = "1 1 " ]
-  [ "$(yq 'select(.kind == "HorizontalPodAutoscaler") | .kind' <<< "${r}" | grep -c .)" = 0 ]
-  [ "$(yq 'select(.kind == "HTTPRoute") | .spec.parentRefs[0] | .name + "/" + .namespace + "/" + .sectionName' <<< "${r}" | grep -v '^---$' | sort -u)" = orrery-gateway/gateway-system/https ]
-  [ "$(yq 'select(.kind == "HTTPRoute") | .spec.hostnames[0]' <<< "${r}" | grep -v '^---$' | sort -u)" = app.orrery.test ]
-  [ "$(yq 'select(.kind == "ServiceMonitor") | .kind' <<< "${r}" | grep -c .)" = 1 ]
-  [ "$(yq 'select(.kind == "ExternalSecret") | .kind' <<< "${r}" | grep -c .)" = 0 ]
-}
-
-@test "the migration Job is named <release>-migrate-r1 under Argo CD (the revision never moves: an upgrade waits for the template's migration.jobName: image)" {
-  [ "$(yq 'select(.kind == "Job") | .metadata.name' <<< "$(app_render)")" = app-your-service-name-migrate-r1 ]
 }
 
 @test "app-extra: the Gateway's ingress identity reaches the frontend on 3000 and the backend on 8000; the backend reaches the node agent's OTLP on 4318 through the host entity" {

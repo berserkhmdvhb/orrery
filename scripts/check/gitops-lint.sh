@@ -99,7 +99,7 @@ render_checks() {
   # want DESCRIPTION EXPECTED QUERY: the first value the query selects must equal EXPECTED.
   want() {
     v="$(yq "$3" "${files[@]}" 2>/dev/null | grep -v '^---$' | head -n 1 || true)"
-    [[ "${v}" == "$2" ]] || bad+=("$1: expected $2, found ${v:-nothing}")
+    [[ "${v}" == "$2" || ("$2" == nothing && -z "${v}") ]] || bad+=("$1: expected $2, found ${v:-nothing}")
   }
   local files=("$@") d
   want "the Kyverno admission controller's replicas" 2 'select(.kind == "Deployment" and .metadata.name == "kyverno-admission-controller") | .spec.replicas'
@@ -116,8 +116,29 @@ render_checks() {
       "$(yq "select(.kind == \"PodDisruptionBudget\" and .metadata.name == \"cnpg-cloudnative-pg\") | .spec.selector.matchLabels[\"${d}\"]" "${files[@]}" 2>/dev/null | grep -v '^---$' | head -n 1 || true)" \
       "select(.kind == \"Deployment\" and .metadata.name == \"cnpg-cloudnative-pg\") | .spec.template.metadata.labels[\"${d}\"]"
   done
+  # The template app (resources named app-your-service-name-*, from the render of the Application app)
+  local app='select(.metadata.name | test("^app-your-service-name"))' img n=0
+  while IFS= read -r img; do
+    [[ -n "${img}" && "${img}" != --- ]] || continue
+    n=$((n + 1))
+    [[ "${img}" =~ @sha256:[0-9a-f]{64}$ ]] || bad+=("the app's image ${img} is not pinned by @sha256: and 64 hex digits")
+  done < <(yq "${app} | .. | select(has(\"image\")) | .image" "${files[@]}" 2>/dev/null || true)
+  [[ "${n}" -gt 0 ]] || bad+=("the app's render has no image at all (is the Application app rendered?)")
+  want "the app's backend replicas" 2 "${app} | select(.kind == \"Deployment\" and .metadata.labels[\"app.kubernetes.io/component\"] == \"backend\") | .spec.replicas"
+  want "the app's frontend replicas" 2 "${app} | select(.kind == \"Deployment\" and .metadata.labels[\"app.kubernetes.io/component\"] == \"frontend\") | .spec.replicas"
+  for d in backend frontend; do
+    want "the app's ${d} PodDisruptionBudget minAvailable" 1 "${app} | select(.kind == \"PodDisruptionBudget\" and .metadata.name == \"app-your-service-name-${d}\") | .spec.minAvailable"
+  done
+  want "the app's HTTPRoute parent" orrery-gateway/gateway-system/https "${app} | select(.kind == \"HTTPRoute\") | .spec.parentRefs[0] | .name + \"/\" + .namespace + \"/\" + .sectionName"
+  want "the app's HTTPRoute host" app.orrery.test "${app} | select(.kind == \"HTTPRoute\") | .spec.hostnames[0]"
+  want "the app's ServiceMonitor" ServiceMonitor "${app} | select(.kind == \"ServiceMonitor\") | .kind"
+  for d in HorizontalPodAutoscaler ExternalSecret; do
+    want "the app's ${d} (none expected)" nothing "${app} | select(.kind == \"${d}\") | .kind"
+  done
+  # A recorded fact, not a rule: under Argo CD the release revision never moves, so the chart names the migration Job <release>-migrate-r1.
+  want "the app's migration Job name (a recorded fact: it changes when the template release with migration.jobName: checksum is pinned, and then this check, gitops/values/app.yaml and docs/operations/operate.md change with it)" app-your-service-name-migrate-r1 "${app} | select(.kind == \"Job\") | .metadata.name"
   if [[ "${#bad[@]}" -eq 0 ]]; then
-    pass "rendered charts: Kyverno admission 2 replicas with a PDB, the other controllers 1, the operator 2 replicas, the coredns and operator PDBs"
+    pass "rendered charts: Kyverno admission 2 replicas with a PDB, the other controllers 1, the operator 2 replicas, the coredns and operator PDBs, and the app: images by digest, 2 and 2 replicas, a PDB each, the route, the Job name"
   else
     for d in "${bad[@]}"; do fail "rendered charts: ${d}"; done
   fi

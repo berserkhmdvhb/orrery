@@ -44,3 +44,72 @@ spec:
       labels:
         app.kubernetes.io/name: cloudnative-pg
         app.kubernetes.io/instance: cnpg
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app-your-service-name-backend
+  labels:
+    app.kubernetes.io/component: backend
+spec:
+  replicas: 2
+  template:
+    spec:
+      containers:
+        - name: backend
+          image: ghcr.io/example/backend@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app-your-service-name-frontend
+  labels:
+    app.kubernetes.io/component: frontend
+spec:
+  replicas: 2
+  template:
+    spec:
+      containers:
+        - name: frontend
+          image: ghcr.io/example/frontend@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: app-your-service-name-backend
+spec:
+  minAvailable: 1
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: app-your-service-name-frontend
+spec:
+  minAvailable: 1
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: app-your-service-name-root
+spec:
+  parentRefs:
+    - name: orrery-gateway
+      namespace: gateway-system
+      sectionName: https
+  hostnames: [app.orrery.test]
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: app-your-service-name-backend
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: app-your-service-name-migrate-r1
+spec:
+  template:
+    spec:
+      initContainers:
+        - name: wait-for-db
+          image: postgres@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
