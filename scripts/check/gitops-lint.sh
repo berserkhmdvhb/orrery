@@ -46,11 +46,11 @@ conform() {
 }
 # The floors: the fewest resources kubeconform must find in each step. A render that silently shrinks (or a file kubeconform ignores:
 # it reads only *.yaml, *.yml and *.json, and says "0 resource found in 0 file") then fails instead of passing on nothing.
-# To update after a deliberate change, read the real counts from the ✓ lines of `make gitops-lint` (19, 29 and 426 on 2026-12-08; the 426 holds the 80 CRDs kubeconform skips)
+# To update after a deliberate change, read the real counts from the ✓ lines of `make gitops-lint` (19, 32 and 427 on 2026-12-08; the 427 holds the 80 CRDs kubeconform skips)
 # and set the floors to them.
 FLOOR_APPS=19
-FLOOR_DIRS=29
-FLOOR_RENDER=426
+FLOOR_DIRS=32
+FLOOR_RENDER=427
 FLOOR_POLICY_TESTS=8
 
 # step_check LABEL FLOOR CMD...: the output shows only when the step fails; the last line is kubeconform's summary, and the count in it
