@@ -25,6 +25,7 @@ A record is one exercise, written as course material for a learner who has never
 | [addons-kyverno.md](addons-kyverno.md) | step 5: Kyverno admits only signed or allowlisted images in `app` |
 | [addons-cloudnative-pg.md](addons-cloudnative-pg.md) | step 5: CloudNativePG and the template app's database |
 | [app.md](app.md) | step 5: the template app through the Gateway, its log and its trace |
+| [02-three-control-planes.md](02-three-control-planes.md) | step 6: three control planes behind a shared VIP, growing a running cluster, and the network that must not be replaced |
 | [app-disruption.md](app-disruption.md) | step 5: a request probe, the app under a worker drain, the network policies, the memory |
 
 The runbook that ties them together is [end-to-end.md](../docs/operations/end-to-end.md); `tests/docs.bats` checks that every record

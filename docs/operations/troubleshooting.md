@@ -1106,3 +1106,27 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno logs deploy/kyv
 **Cause.** Kyverno's chart removes its webhook configurations in a pre-delete hook, but a controller that is still running can register them again afterwards (the cleanup controller owns these two). Once the namespace `kyverno` is gone their Service is gone too, and with `failurePolicy: Fail` an orphan would block the API calls it covers. The Kyverno uninstall documentation says to delete the leftover configurations after uninstalling ([Installation, Uninstalling Kyverno](https://kyverno.io/docs/installation/methods/#uninstalling-kyverno)); Kyverno labels all of its webhook configurations `webhook.kyverno.io/managed-by=kyverno` (confirmed live on 2026-12-08: all 10, the cleanup and ttl ones included, e.g. `kubectl get validatingwebhookconfigurations,mutatingwebhookconfigurations -l webhook.kyverno.io/managed-by=kyverno -o name`). The race did not recur in the clean rerun, so `down` printed no `⚠` line.
 
 **Fix.** `down` now deletes, after the namespaces and before its final check, every validating and mutating webhook configuration whose webhook Service namespace is one of the namespaces it just deleted, and prints `⚠ deleting the orphaned ... (created <timestamp>; ...)` for each: the timestamp shows the race. One whose Service namespace still exists is never touched. If a delete fails, the final check still fails. By hand, only on a cluster you are about to destroy: `kubectl get validatingwebhookconfigurations -l webhook.kyverno.io/managed-by=kyverno`, then `kubectl delete validatingwebhookconfiguration <name>`. `DRY_RUN=1` lists them without deleting.
+
+## `make up NODES=` is refused: the plan replaces `libvirt_network.net`
+
+**Symptom.** `machines.sh` prints `✗ the plan replaces or destroys libvirt_network.net while orrery-... run: stop the VMs first (make down)` and exits 1 before any apply.
+
+**Cause.** Something changed the network's DHCP reservations (the address plan `network/hosts.json`, the subnet, the bridge). libvirt replaces the network for any such change and the running VMs lose their bridge: the first grow attempt did this and the cluster went dark (`no route to host`, 329 failed seconds, [records/02-three-control-planes.md](../../records/02-three-control-planes.md)).
+
+**Fix.** Do not apply. If you meant to change the plan, `make down` first. If you only meant to add or remove a node, the nodes file must not change the plan: the reservations come from `network/hosts.json` alone, so look at what else differs (`git diff network/ machines/`).
+
+## `kubectl` through the VIP does not answer
+
+**Symptom.** `kubectl` against `https://10.231.0.10:6443` times out, while `https://10.231.0.11:6443` (a node's own address) answers.
+
+**Cause.** The VIP exists only while etcd and the API server are healthy: the control planes elect its owner through etcd (Talos docs, *Virtual (shared) IP*, *Caveats*). A failover after a crash takes up to a minute; after a graceful shutdown it is almost instant. `ens3` must exist on the node: the document names it.
+
+**Check.** `talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.12 -e 10.231.0.12 get addresses | grep 10.231.0.10` on each control plane shows the holder. `talosctl` always uses the node IPs (the talosconfig's endpoints), never the VIP: it must work when the VIP does not. An old kubeconfig can still point at one node; `make cluster-up` writes the VIP.
+
+## An etcd member is stuck after removing a node
+
+**Symptom.** `talosctl etcd members` lists a member of a node that is gone, or `nodes.sh remove` refuses with `the etcd member orrery-cpN is unhealthy`.
+
+**Cause.** The node was deleted or its VM removed without leaving etcd (`talosctl reset --graceful` is the step that does it), or the member's node is down.
+
+**Fix.** Bring the node back, or, if it is gone for good and two members hold the quorum, `talosctl etcd remove-member <ID>` through a healthy control plane. Never remove a member while the other two are not both healthy.

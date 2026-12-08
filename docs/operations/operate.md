@@ -588,3 +588,30 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig uncordon <worker>
 ```
 
 CloudNativePG switches the primary over by itself when its node is cordoned. The backend, frontend and the standby database instance that were on the worker stay Pending until the uncordon (spread and required anti-affinity); then the standby rejoins as a replica. Expect failed seconds in the probe: see [records/app-disruption.md](../../records/app-disruption.md) for the first measurement.
+
+## Add a node, remove a node, make a node bigger
+
+The nodes file lists the nodes that exist (name, role, vCPU, memory, disks); the MAC and IP of every slot (three control planes and two workers) are in the address plan `network/hosts.json`, so a nodes file can add or drop a node without touching the network. A node whose name is not in the plan is refused with its name. See [records/02-three-control-planes.md](../../records/02-three-control-planes.md) for a run with every number.
+
+**Add a node.** Copy `nodes.json` to a file outside the repository, add the node, and build from it:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+free -g
+ORRERY_YES=1 bash -c 'yes yes | make up NODES=/path/to/nodes-with-the-new-one.json'
+.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n 10.231.0.11 -e 10.231.0.11 etcd members
+```
+
+*Expected:* the preflight counts only the nodes not yet running (4 GiB plus the new node's memory); the guard prints `✓ no network replace under running VMs`; the plan summary is `Plan: 3 to add, 0 to change, 0 to destroy.` (a disk, a data disk and a domain); `etcd members` lists the new control plane by its `orrery-` hostname; probe window 0 s. If the guard refuses, the plan would replace the network: stop and read it.
+
+**Remove a node.** First take it out of the cluster, then remove its VM:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+scripts/nodes.sh remove orrery-cp3
+ORRERY_YES=1 bash -c 'yes yes | make up NODES=/path/to/nodes-without-it.json'
+```
+
+`nodes.sh remove` refuses (✗, nothing changed) when the node is the last etcd member, another etcd member is unhealthy, or another Node is NotReady. It cordons, switches the database primary if the node holds it and destroys the node's instance (CloudNativePG rebuilds it on another node), evicts Longhorn's replicas and waits, drains, makes a control plane leave etcd (`talosctl reset --graceful`) and deletes the Node. A node holding the primary takes about five minutes and the probe shows a window of about 6 s.
+
+**Make a node bigger.** Change `memory_mib` in a copy of the nodes file and `make machines-up NODES=<file>`: libvirt changes the domain in place and the VM restarts (about 100 s for one node, a 4 s probe window with the other two holding quorum). Do one node at a time, and only when the other two are Ready.
