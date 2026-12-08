@@ -1,0 +1,47 @@
+# CloudNativePG, the PostgreSQL operator (values in gitops/values/cnpg.yaml). The database it runs for the template app is in gitops/app-db (wave 2).
+# ServerSideApply: the CRDs are large. The chart keeps its CRDs on delete, so `scripts/gitops.sh down` sweeps the postgresql.cnpg.io group.
+# The operator's PodMonitor needs the monitoring.coreos.com CRDs, which the monitoring Application brings in the same wave:
+# the first sync can retry once. The namespace is restricted: the operator runs as non-root with no capabilities.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cnpg
+  namespace: argocd
+  annotations:
+    # Sync wave 0: needs nothing from the other add-ons. The database (wave 2) waits for its CRDs and webhooks.
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  sources:
+    - repoURL: https://cloudnative-pg.github.io/charts
+      chart: cloudnative-pg
+      targetRevision: 0.29.2
+      helm:
+        releaseName: cnpg
+        valueFiles:
+          - $values/gitops/values/cnpg.yaml
+    - repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
+      targetRevision: "{{ .Values.targetRevision }}"
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cnpg-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - SkipDryRunOnMissingResource=true
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/enforce: restricted
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

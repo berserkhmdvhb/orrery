@@ -19,6 +19,9 @@ case "$*" in
     [ -z "${STUB_NS_TIMEOUT:-}" ] || { echo "error: timed out waiting for the condition on namespaces/longhorn-system" >&2; exit 1; } ;;
   *"get namespace longhorn-system"*) echo "NamespaceDeletionContentFailure=True stub: failed calling webhook validator.longhorn.io" ;;
   *"delete customresourcedefinition"*) : > "$BATS_TEST_TMPDIR/crds-deleted" ;;
+  *"get secret app-db-credentials app-secrets"*)
+    # STUB_APP_SECRETS: the names (newline separated) that already exist; empty: neither does.
+    [ -z "${STUB_APP_SECRETS:-}" ] || printf '%s\n' "${STUB_APP_SECRETS}" ;;
   *"get secret orrery-ca"*)
     # The lab CA Secret: -o jsonpath={.data.ca\.crt} (or tls.crt) answers base64, as the API does. STUB_CA_EMPTY: ca.crt is empty.
     # STUB_CA_WITH_KEY: the data also holds a private key block. STUB_CA_MISSING: no such Secret.
@@ -49,7 +52,8 @@ case "$*" in
         customresourcedefinition.apiextensions.k8s.io/prometheuses.monitoring.coreos.com customresourcedefinition.apiextensions.k8s.io/servicemonitors.monitoring.coreos.com \
         customresourcedefinition.apiextensions.k8s.io/certificates.cert-manager.io customresourcedefinition.apiextensions.k8s.io/challenges.acme.cert-manager.io \
         customresourcedefinition.apiextensions.k8s.io/clusterpolicies.kyverno.io customresourcedefinition.apiextensions.k8s.io/imagevalidatingpolicies.policies.kyverno.io \
-        customresourcedefinition.apiextensions.k8s.io/clusterephemeralreports.reports.kyverno.io customresourcedefinition.apiextensions.k8s.io/policyreports.wgpolicyk8s.io
+        customresourcedefinition.apiextensions.k8s.io/clusterephemeralreports.reports.kyverno.io customresourcedefinition.apiextensions.k8s.io/policyreports.wgpolicyk8s.io \
+        customresourcedefinition.apiextensions.k8s.io/clusters.postgresql.cnpg.io
     fi ;;
   *"get nodes -o name"*) sleep "${STUB_NODES_SLEEP:-0}"; for i in $(seq 1 "${STUB_NODE_COUNT:-3}"); do echo "node/orrery-n${i}"; done ;;
   *"get nodes"*) printf '%s\n' "NAME STATUS ROLES" "orrery-cp1 NotReady control-plane" ;;
@@ -76,7 +80,9 @@ tempo Synced Healthy
 cert-manager Synced Healthy
 gateway Synced Healthy
 kyverno Synced Healthy
-policies Synced Healthy}"
+policies Synced Healthy
+cnpg Synced Healthy
+app-db Synced Healthy}"
     fi ;;
 esac
 exit 0

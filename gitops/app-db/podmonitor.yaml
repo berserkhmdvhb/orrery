@@ -1,0 +1,16 @@
+# Prometheus scrapes the instances' metrics port (9187). Prometheus selects every PodMonitor (gitops/values/monitoring.yaml).
+# Written here because spec.monitoring.enablePodMonitor is deprecated in CloudNativePG 1.30.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: app-db
+  namespace: app
+  annotations:
+    # Retry: the CRD comes from the monitoring Application (wave 0), long before this one (wave 2).
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  selector:
+    matchLabels:
+      cnpg.io/cluster: app-db
+  podMetricsEndpoints:
+    - port: metrics

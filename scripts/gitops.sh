@@ -12,6 +12,12 @@
 # Grafana's admin password lives in ~/.config/orrery/grafana-admin-password: `up` creates it when missing (random, mode 600,
 # never printed) and turns it into the Secret grafana-admin in namespace monitoring, through stdin like the repository Secret.
 #
+# The template app's database credentials are made once per install: `up` ensures the namespace app, then, only when neither
+# exists, makes the Secrets app-db-credentials (basic-auth, for the CloudNativePG Cluster's bootstrap.initdb.secret) and
+# app-secrets (DB_USER, DB_PASSWORD, STATS_PASS, for the template chart's secrets.existingSecret) from the same random values.
+# They go to kubectl on stdin from a mode-600 temp file that is removed at once: never printed, never in argv. When both exist
+# they are kept; when only one does, `up` stops (it never regenerates half a pair).
+#
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
@@ -62,19 +68,20 @@ ARGO_APP="${ROOT}/gitops/apps/templates/argocd.yaml"
 VALUES="${ROOT}/gitops/values/argocd.yaml"
 # Namespaces that `down` removes at the end; later add-ons append theirs. app goes before kyverno: its Pods are deleted while
 # Kyverno's webhook (which covers only Pod CREATE and UPDATE) is still there to answer.
-NAMESPACES=(argocd longhorn-system monitoring cert-manager gateway-system app kyverno)
+NAMESPACES=(argocd longhorn-system monitoring cert-manager gateway-system app cnpg-system kyverno)
 # The CRD groups `up` installs through the add-ons (Longhorn, kube-prometheus-stack, cert-manager): `down` removes them, last.
 # (The regexes match a group by its suffix, so cert-manager.io also covers acme.cert-manager.io.)
-CRD_GROUPS=(longhorn.io monitoring.coreos.com cert-manager.io acme.cert-manager.io kyverno.io policies.kyverno.io reports.kyverno.io wgpolicyk8s.io)
-CRD_RE='\.(longhorn\.io|monitoring\.coreos\.com|cert-manager\.io|kyverno\.io|wgpolicyk8s\.io)$'
+CRD_GROUPS=(longhorn.io monitoring.coreos.com cert-manager.io acme.cert-manager.io kyverno.io policies.kyverno.io reports.kyverno.io wgpolicyk8s.io postgresql.cnpg.io)
+CRD_RE='\.(longhorn\.io|monitoring\.coreos\.com|cert-manager\.io|kyverno\.io|wgpolicyk8s\.io|postgresql\.cnpg\.io)$'
 # The final check also covers Argo CD's own CRDs: the render delete removes them, and it must have.
-CHECK_GROUPS=(longhorn.io monitoring.coreos.com cert-manager.io acme.cert-manager.io kyverno.io policies.kyverno.io reports.kyverno.io wgpolicyk8s.io argoproj.io)
-CHECK_RE='\.(longhorn\.io|monitoring\.coreos\.com|cert-manager\.io|kyverno\.io|wgpolicyk8s\.io|argoproj\.io)$'
+CHECK_GROUPS=(longhorn.io monitoring.coreos.com cert-manager.io acme.cert-manager.io kyverno.io policies.kyverno.io reports.kyverno.io wgpolicyk8s.io postgresql.cnpg.io argoproj.io)
+CHECK_RE='\.(longhorn\.io|monitoring\.coreos\.com|cert-manager\.io|kyverno\.io|wgpolicyk8s\.io|postgresql\.cnpg\.io|argoproj\.io)$'
 # The names of the add-ons' admission webhook configurations: the final check fails on any that remains (a webhook left behind
 # without its Service refuses every later create of the resources it covers). Read from the live cluster (Task 2): cert-manager-webhook
 # (validating and mutating), longhorn-webhook-validator and longhorn-webhook-mutator; and Kyverno's seven validating and three mutating
-# configurations, all named kyverno-*-webhook-cfg (listed live, Task 3). Later add-ons extend it.
-WEBHOOK_RE='cert-manager|longhorn-webhook|kyverno'
+# configurations, all named kyverno-*-webhook-cfg (listed live, Task 3); CloudNativePG's cnpg-validating-webhook-configuration and
+# cnpg-mutating-webhook-configuration (from its chart's templates; to be confirmed on the live cluster). Later add-ons extend it.
+WEBHOOK_RE='cert-manager|longhorn-webhook|kyverno|cnpg'
 
 KC=(kubectl --kubeconfig "${KUBECONFIG_FILE}")
 # k: a read. kc: a call that changes something: printed (▶) and run; under DRY_RUN a piped manifest is drained and nothing runs.
@@ -168,6 +175,64 @@ EOS
   echo
 }
 
+# app_namespace: the namespace app, with the labels the policies Application sets as well (restricted Pod Security), so the Secrets
+# have a place to live before that Application syncs; Argo CD adopts it.
+app_namespace() {
+  printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: app\n  labels:\n'
+  printf '    pod-security.kubernetes.io/%s: restricted\n' enforce audit warn
+}
+
+# app_secrets: see the header. The values exist only in a subshell and in a mode-600 temp file that is removed after the apply.
+app_secrets() {
+  local have n f
+  have="$(k -n app get secret app-db-credentials app-secrets --ignore-not-found -o name)" ||
+    die "cannot read the database Secrets in namespace app; not creating them"
+  n="$(grep -c . <<<"${have}" || true)"
+  if [[ "${n}" -eq 2 ]]; then
+    ok "database Secrets app-db-credentials and app-secrets kept (they exist)"
+    return 0
+  elif [[ "${n}" -eq 1 ]]; then
+    die "only ${have#*/} exists of app-db-credentials and app-secrets in namespace app; not regenerating half a pair (delete it, or restore the other, then run up again)"
+  fi
+  if dry; then
+    info "DRY_RUN: would create app-db-credentials and app-secrets in namespace app (random, never printed)"
+    return 0
+  fi
+  app_namespace | apply_ssa
+  f="$(umask 077 && mktemp)"
+  cleanup_add "${f}"
+  (
+    umask 077
+    pw="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+    st="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+    cat >"${f}" <<EOS
+apiVersion: v1
+kind: Secret
+metadata:
+  name: app-db-credentials
+  namespace: app
+type: kubernetes.io/basic-auth
+stringData:
+  username: app
+  password: ${pw}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: app-secrets
+  namespace: app
+type: Opaque
+stringData:
+  DB_USER: app
+  DB_PASSWORD: ${pw}
+  STATS_PASS: ${st}
+EOS
+  )
+  apply_ssa <"${f}"
+  rm -f "${f}"
+  ok "created app-db-credentials and app-secrets in namespace app (not printed)"
+}
+
 # Application names we expect: root and one per template.
 expected_apps() { {
   echo root
@@ -246,6 +311,7 @@ cmd_up() {
   repo_secret "${url}" | apply_ssa
   monitoring_namespace | apply_ssa
   grafana_secret | apply_ssa
+  app_secrets
   # The AppProjects first: the root Application is in the platform project, which must exist before it.
   helm template root "${ROOT}/gitops/apps" --show-only templates/projects.yaml \
     --set-string "repoURL=${url}" --set-string "targetRevision=${REVISION}" | apply_ssa_force
@@ -316,7 +382,7 @@ cmd_down() {
     err "Applications still there after ${TIMEOUT}s: $(echo "${left}" | tr '\n' ' ')"
     exit 1
   fi
-  # Volume users are gone with root; a PV of the Longhorn CSI driver (any class) that remains would hold its namespace in Terminating.
+  # Volume users are gone with root (the database's PVCs go with its Cluster, before the operator and Longhorn); a PV of the Longhorn CSI driver (any class, longhorn-single included) that remains would hold its namespace in Terminating.
   local pvs
   pvs="$(k get pv -o jsonpath='{range .items[?(@.spec.csi.driver=="driver.longhorn.io")]}{.metadata.name} claim={.spec.claimRef.namespace}/{.spec.claimRef.name} phase={.status.phase} finalizers={.metadata.finalizers}{"\n"}{end}')" ||
     die "cannot list the PersistentVolumes; not deleting anything more"

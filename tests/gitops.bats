@@ -494,7 +494,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 @test "down ends with a check that no CRD of the owned groups remains" {
   run "${GITOPS}" down
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"✓ no CRD of longhorn.io, monitoring.coreos.com, cert-manager.io, acme.cert-manager.io, kyverno.io, policies.kyverno.io, reports.kyverno.io, wgpolicyk8s.io or argoproj.io remains"* ]]
+  [[ "${output}" == *"✓ no CRD of longhorn.io, monitoring.coreos.com, cert-manager.io, acme.cert-manager.io, kyverno.io, policies.kyverno.io, reports.kyverno.io, wgpolicyk8s.io, postgresql.cnpg.io or argoproj.io remains"* ]]
 }
 
 @test "down fails, naming what is left, when a CRD of an owned group remains" {
@@ -514,7 +514,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 @test "the final check names every group it checked, Argo CD's own included" {
   run "${GITOPS}" down
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"✓ no CRD of longhorn.io, monitoring.coreos.com, cert-manager.io, acme.cert-manager.io, kyverno.io, policies.kyverno.io, reports.kyverno.io, wgpolicyk8s.io or argoproj.io remains"* ]]
+  [[ "${output}" == *"✓ no CRD of longhorn.io, monitoring.coreos.com, cert-manager.io, acme.cert-manager.io, kyverno.io, policies.kyverno.io, reports.kyverno.io, wgpolicyk8s.io, postgresql.cnpg.io or argoproj.io remains"* ]]
   STUB_CRD_REMAIN=1 run "${GITOPS}" down
   [ "${status}" -eq 1 ]
   [[ "${output}" == *applications.argoproj.io* ]]
@@ -527,7 +527,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 }
 
 @test "every Application has an explicit sync wave, and each is the wave its dependencies need" {
-  declare -A want=([longhorn]=-1 [argocd]=0 [cilium-config]=0 [monitoring]=0 [loki]=0 [tempo]=0 [otel-agent]=0 [otel-cluster]=0 [monitors]=1 [cert-manager]=0 [gateway]=1 [kyverno]=0 [policies]=1)
+  declare -A want=([longhorn]=-1 [argocd]=0 [cilium-config]=0 [monitoring]=0 [loki]=0 [tempo]=0 [otel-agent]=0 [otel-cluster]=0 [monitors]=1 [cert-manager]=0 [gateway]=1 [kyverno]=0 [policies]=1 [cnpg]=0 [app-db]=2)
   n=0
   for f in "${ROOT}"/gitops/apps/templates/*.yaml; do
     [ "$(yq '.kind' "${f}" | head -1)" = Application ] || continue
@@ -926,7 +926,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 @test "down ends with a check that no cert-manager webhook configuration remains, from one listing of each kind" {
   run "${GITOPS}" down
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"✓ no webhook configuration matching cert-manager|longhorn-webhook|kyverno remains"* ]]
+  [[ "${output}" == *"✓ no webhook configuration matching cert-manager|longhorn-webhook|kyverno|cnpg remains"* ]]
   [ "$(calls | grep -c 'get validatingwebhookconfigurations')" -eq 1 ]
   [ "$(calls | grep -c 'get mutatingwebhookconfigurations')" -eq 1 ]
 }
@@ -942,7 +942,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   STUB_WEBHOOK_REMAIN=longhorn-webhook-validator run "${GITOPS}" down
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"✗"*longhorn-webhook-validator* ]]
-  grep -q "^WEBHOOK_RE='cert-manager|longhorn-webhook|kyverno'$" "${ROOT}/scripts/gitops.sh"
+  grep -q "^WEBHOOK_RE='cert-manager|longhorn-webhook|kyverno|cnpg'$" "${ROOT}/scripts/gitops.sh"
 }
 
 @test "down never says no webhook configuration remains when the listing fails" {
@@ -1028,12 +1028,15 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "$(yq '.spec.variables[] | select(.name == "template") | .expression' "${f}")" = "'ghcr.io/lodestar-platform/fullstack_template/'" ]
 }
 
-@test "the allowlist: the chart's database client image by repository and digest, each entry with a reason, and nothing else yet" {
+@test "the allowlist: the database client image, the operator image and the PostgreSQL image, by repository and digest, each with a reason, and nothing else" {
   f="${ROOT}/gitops/policies/app-images.yaml"
   e="$(yq '.spec.variables[] | select(.name == "allowed") | .expression' "${f}")"
-  [ "$(grep -c "'repository'" <<< "${e}")" = 1 ]
-  [ "$(grep -c "'reason'" <<< "${e}")" = 1 ]
+  [ "$(grep -o "'repository'" <<< "${e}" | wc -l)" = 3 ]
+  [ "$(grep -o "'reason'" <<< "${e}" | wc -l)" = 3 ]
   [[ "${e}" == *"'repository': 'postgres'"* && "${e}" == *"'digest': 'sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d'"* ]]
+  [[ "${e}" == *"'repository': 'ghcr.io/cloudnative-pg/postgresql'"* && "${e}" == *"'digest': 'sha256:6b2642e8a327036affcd89b5844a774621131b346119634b777bc49dc329c716'"* ]]
+  # The operator Pod spells its image repository:tag@digest, and the allowlist compares the string as spelled.
+  [[ "${e}" == *"'repository': 'ghcr.io/cloudnative-pg/cloudnative-pg:1.30.2'"* && "${e}" == *"'digest': 'sha256:f96f6be3d81ec93819b443c665c575c609342fca840df90d4d87dae314a5b913'"* ]]
 }
 
 @test "the policy covers init and ephemeral containers, not only containers" {
@@ -1045,7 +1048,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 @test "the kyverno test suite passes, with the results the suite expects" {
   run "${ROOT}/.tools/bin/kyverno" test "${ROOT}/gitops/policies/tests"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"4 tests passed and 0 tests failed"* ]]
+  [[ "${output}" == *"8 tests passed and 0 tests failed"* ]]
 }
 
 @test "a Pod in default is not covered: the policy has nothing to say, and without its namespace selector it would refuse it" {
@@ -1073,7 +1076,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   STUB_WEBHOOK_REMAIN=kyverno-resource-validating-webhook-cfg run "${GITOPS}" down
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"✗"*kyverno-resource-validating-webhook-cfg* ]]
-  grep -q "^WEBHOOK_RE='cert-manager|longhorn-webhook|kyverno'$" "${ROOT}/scripts/gitops.sh"
+  grep -q "^WEBHOOK_RE='cert-manager|longhorn-webhook|kyverno|cnpg'$" "${ROOT}/scripts/gitops.sh"
 }
 
 @test "down fails when a CRD of a kyverno group remains" {
@@ -1093,4 +1096,173 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 
 @test "the policy is admission only: background scanning would leave it not Ready (the reports controller cannot list pods/ephemeralcontainers)" {
   [ "$(yq '.spec.evaluation.background.enabled' "${ROOT}/gitops/policies/app-images.yaml")" = false ]
+}
+
+@test "cnpg is wave 0 from the CloudNativePG chart, operator image by digest, restricted namespace cnpg-system" {
+  a="${ROOT}/gitops/apps/templates/cnpg.yaml"
+  [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${a}")" = 0 ]
+  [ "$(yq '.spec.sources[0].repoURL + " " + .spec.sources[0].chart + " " + .spec.sources[0].targetRevision' "${a}")" = "https://cloudnative-pg.github.io/charts cloudnative-pg 0.29.2" ]
+  [ "$(yq '.spec.destination.namespace' "${a}")" = cnpg-system ]
+  [ "$(yq '.spec.syncPolicy.syncOptions | contains(["CreateNamespace=true", "ServerSideApply=true", "SkipDryRunOnMissingResource=true"])' "${a}")" = true ]
+  [ "$(yq '.spec.syncPolicy.managedNamespaceMetadata.labels["pod-security.kubernetes.io/enforce"]' "${a}")" = restricted ]
+  v="${ROOT}/gitops/values/cnpg.yaml"
+  [ "$(yq '.image.repository' "${v}")" = ghcr.io/cloudnative-pg/cloudnative-pg ]
+  [[ "$(yq '.image.tag' "${v}")" == 1.30.2@sha256:* ]]
+}
+
+@test "cnpg: one operator replica with a memory request and limit and no CPU limit, a PodMonitor for it" {
+  v="${ROOT}/gitops/values/cnpg.yaml"
+  [ "$(yq '.replicaCount' "${v}")" = 1 ]
+  [ "$(yq '.resources.requests.memory != null and .resources.limits.memory != null and .resources.limits.cpu == null' "${v}")" = true ]
+  [ "$(yq '.monitoring.podMonitorEnabled' "${v}")" = true ]
+}
+
+@test "the platform project allows the CloudNativePG chart repository and the cnpg-system namespace" {
+  out="$("${ROOT}/.tools/bin/helm" template root "${ROOT}/gitops/apps" --show-only templates/projects.yaml --set-string repoURL=x)"
+  [ "$(yq 'select(.metadata.name == "platform") | .spec.sourceRepos | contains(["https://cloudnative-pg.github.io/charts"])' <<< "${out}")" = true ]
+  [ "$(yq 'select(.metadata.name == "platform") | .spec.destinations[].namespace | select(. == "cnpg-system")' <<< "${out}")" = cnpg-system ]
+}
+
+@test "app-db is wave 2, a directory app of gitops/app-db in the existing namespace app" {
+  a="${ROOT}/gitops/apps/templates/app-db.yaml"
+  [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${a}")" = 2 ]
+  [ "$(yq '.spec.source.path' "${a}")" = gitops/app-db ]
+  [ "$(yq '.spec.destination.namespace' "${a}")" = app ]
+  [ "$(yq '.spec.syncPolicy.syncOptions | contains(["ServerSideApply=true"])' "${a}")" = true ]
+  [ "$(yq '.spec.syncPolicy.syncOptions | contains(["CreateNamespace=true"])' "${a}")" = false ]
+}
+
+@test "the StorageClass longhorn-single keeps one Longhorn replica (CloudNativePG replicates itself), before the Cluster" {
+  f="${ROOT}/gitops/app-db/storageclass.yaml"
+  [ "$(yq '.kind + " " + .metadata.name + " " + .provisioner' "${f}")" = "StorageClass longhorn-single driver.longhorn.io" ]
+  [ "$(yq '.parameters.numberOfReplicas' "${f}")" = 1 ]
+  [ "$(yq '.parameters.dataLocality' "${f}")" = best-effort ]
+  [ "$(yq '.reclaimPolicy' "${f}")" = Delete ]
+  [ "$(yq '.allowVolumeExpansion' "${f}")" = true ]
+  [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${f}")" = -1 ]
+  [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${ROOT}/gitops/app-db/cluster.yaml")" = 0 ]
+}
+
+@test "the Cluster app-db: 2 instances on different nodes, PostgreSQL 16 by digest, 2Gi on longhorn-single, database service_template owned by app" {
+  f="${ROOT}/gitops/app-db/cluster.yaml"
+  [ "$(yq '.apiVersion + " " + .kind + " " + .metadata.name + " " + .metadata.namespace' "${f}")" = "postgresql.cnpg.io/v1 Cluster app-db app" ]
+  [ "$(yq '.spec.instances' "${f}")" = 2 ]
+  [ "$(yq '.spec.affinity.podAntiAffinityType + " " + .spec.affinity.topologyKey' "${f}")" = "required kubernetes.io/hostname" ]
+  [[ "$(yq '.spec.imageName' "${f}")" == ghcr.io/cloudnative-pg/postgresql@sha256:6b2642e8a327036affcd89b5844a774621131b346119634b777bc49dc329c716 ]]
+  [ "$(yq '.spec.storage.size + " " + .spec.storage.storageClass' "${f}")" = "2Gi longhorn-single" ]
+  [ "$(yq '.spec.bootstrap.initdb.database + " " + .spec.bootstrap.initdb.owner + " " + .spec.bootstrap.initdb.secret.name' "${f}")" = "service_template app app-db-credentials" ]
+  [ "$(yq '.spec.resources.requests.memory == .spec.resources.limits.memory' "${f}")" = true ]
+  [ "$(yq '.spec.resources.limits.cpu' "${f}")" = null ]
+}
+
+@test "the Cluster is scraped through a PodMonitor of our own: enablePodMonitor is deprecated in CloudNativePG 1.30" {
+  [ "$(yq '.spec.monitoring.enablePodMonitor' "${ROOT}/gitops/app-db/cluster.yaml")" = null ]
+  f="${ROOT}/gitops/app-db/podmonitor.yaml"
+  [ "$(yq '.kind' "${f}")" = PodMonitor ]
+  [ "$(yq '.spec.selector.matchLabels["cnpg.io/cluster"]' "${f}")" = app-db ]
+  [ "$(yq '.spec.podMetricsEndpoints[0].port' "${f}")" = metrics ]
+}
+
+@test "app-db: the Namespace app is not made here (policies makes it)" {
+  [ "$(yq 'select(.kind == "Namespace") | .metadata.name' "${ROOT}"/gitops/app-db/*.yaml | grep -c .)" = 0 ]
+}
+
+@test "the database is isolated: ingress only from the other instance, the template's backend and migration, labelled clients, the operator and Prometheus" {
+  f="${ROOT}/gitops/app-db/network-policy.yaml"
+  np="$(yq 'select(.kind == "NetworkPolicy" and .metadata.name == "app-db")' "${f}")"
+  [ "$(yq '.spec.podSelector.matchLabels["cnpg.io/cluster"]' <<< "${np}")" = app-db ]
+  [ "$(yq '.spec.policyTypes | join(",")' <<< "${np}")" = Ingress,Egress ]
+  [ "$(yq '.spec.ingress | length' <<< "${np}")" = 4 ]
+  [ "$(yq '[.spec.ingress[].ports[].port] | sort | join(",")' <<< "${np}")" = 5432,5432,8000,9187 ]
+  [[ "${np}" == *"orrery.io/db-client"* ]]
+  [ "$(yq '.spec.ingress[1].from[0].podSelector.matchExpressions[0].values | join(",")' <<< "${np}")" = backend,migration ]
+  [ "$(yq '.spec.ingress[2].from[0].namespaceSelector.matchLabels["kubernetes.io/metadata.name"]' <<< "${np}")" = cnpg-system ]
+  [ "$(yq '.spec.ingress[3].from[0].namespaceSelector.matchLabels["kubernetes.io/metadata.name"]' <<< "${np}")" = monitoring ]
+}
+
+@test "the database's egress: DNS, the other instance on 5432, and the API server through a CiliumNetworkPolicy entity" {
+  f="${ROOT}/gitops/app-db/network-policy.yaml"
+  np="$(yq 'select(.kind == "NetworkPolicy" and .metadata.name == "app-db")' "${f}")"
+  [ "$(yq '.spec.egress | length' <<< "${np}")" = 2 ]
+  [ "$(yq '[.spec.egress[].ports[].port] | sort | join(",")' <<< "${np}")" = 53,53,5432 ]
+  c="$(yq 'select(.kind == "CiliumNetworkPolicy")' "${f}")"
+  [ "$(yq '.apiVersion' <<< "${c}")" = cilium.io/v2 ]
+  [ "$(yq '.spec.endpointSelector.matchLabels["cnpg.io/cluster"]' <<< "${c}")" = app-db ]
+  [ "$(yq '.spec.egress[0].toEntities | join(",")' <<< "${c}")" = kube-apiserver ]
+}
+
+@test "up creates the database Secrets once: both from the same values, basic-auth for the Cluster, never printed or in argv" {
+  run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  sed 's/^--- kubectl.*/---/' "${BATS_TEST_TMPDIR}/stdin" > "${BATS_TEST_TMPDIR}/docs.yaml"
+  s="${BATS_TEST_TMPDIR}/docs.yaml"
+  grep -q 'name: app-db-credentials' "${s}"
+  grep -q 'name: app-secrets' "${s}"
+  grep -q 'kubernetes.io/basic-auth' "${s}"
+  [ "$(yq 'select(.metadata.name == "app-db-credentials") | .stringData.username' "${s}")" = app ]
+  [ "$(yq 'select(.metadata.name == "app-secrets") | .stringData.DB_USER' "${s}")" = app ]
+  pw="$(yq 'select(.metadata.name == "app-db-credentials") | .stringData.password' "${s}")"
+  [ "${#pw}" -ge 32 ]
+  [ "$(yq 'select(.metadata.name == "app-secrets") | .stringData.DB_PASSWORD' "${s}")" = "${pw}" ]
+  st="$(yq 'select(.metadata.name == "app-secrets") | .stringData.STATS_PASS' "${s}")"
+  [ "${#st}" -ge 32 ] && [ "${st}" != "${pw}" ]
+  [[ "${output}" != *"${pw}"* && "${output}" != *"${st}"* ]]
+  [[ "$(calls)" != *"${pw}"* && "$(calls)" != *"${st}"* ]]
+}
+
+@test "up applies the namespace app, then the Secrets, before the root Application" {
+  run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  s="${BATS_TEST_TMPDIR}/stdin"
+  ns=$(grep -n '^  name: app$' "${s}" | head -1 | cut -d: -f1)
+  sec=$(grep -n 'name: app-db-credentials' "${s}" | head -1 | cut -d: -f1)
+  root=$(grep -n '^  name: root$' "${s}" | head -1 | cut -d: -f1)
+  [ -n "${ns}" ] && [ "${ns}" -lt "${sec}" ] && [ "${sec}" -lt "${root}" ]
+  grep -q 'pod-security.kubernetes.io/enforce: restricted' "${s}"
+}
+
+@test "up keeps both database Secrets when they exist: no new password, and a message saying so" {
+  STUB_APP_SECRETS=$'secret/app-db-credentials\nsecret/app-secrets' run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *kept* ]]
+  [ "$(grep -c 'name: app-db-credentials' "${BATS_TEST_TMPDIR}/stdin" || true)" = 0 ]
+  [ "$(grep -c 'name: app-secrets' "${BATS_TEST_TMPDIR}/stdin" || true)" = 0 ]
+}
+
+@test "up dies naming the Secret that exists when only one of the two does, and applies nothing for them" {
+  STUB_APP_SECRETS='secret/app-secrets' run "${GITOPS}" up
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *app-secrets* ]]
+  [ "$(grep -c 'name: root$' "${BATS_TEST_TMPDIR}/stdin" || true)" = 0 ]
+  STUB_APP_SECRETS='secret/app-db-credentials' run "${GITOPS}" up
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *app-db-credentials* ]]
+}
+
+@test "DRY_RUN=1 generates no password" {
+  DRY_RUN=1 run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"DRY_RUN"*"app-db-credentials"* ]]
+}
+
+@test "down removes cnpg-system after app and before kyverno, and sweeps the postgresql.cnpg.io CRDs" {
+  run "${GITOPS}" down
+  [ "${status}" -eq 0 ]
+  a=$(calls | grep -n 'delete namespace app ' | head -1 | cut -d: -f1)
+  c=$(calls | grep -n 'delete namespace cnpg-system ' | head -1 | cut -d: -f1)
+  k=$(calls | grep -n 'delete namespace kyverno ' | head -1 | cut -d: -f1)
+  [ -n "${c}" ] && [ "${a}" -lt "${c}" ] && [ "${c}" -lt "${k}" ]
+  [[ "$(calls | grep 'delete customresourcedefinition')" == *clusters.postgresql.cnpg.io* ]]
+}
+
+@test "down fails, naming it, when a cnpg webhook configuration remains" {
+  STUB_WEBHOOK_REMAIN=cnpg-validating-webhook-configuration run "${GITOPS}" down
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗"*cnpg-validating-webhook-configuration* ]]
+}
+
+@test "down fails when a CRD of postgresql.cnpg.io remains" {
+  STUB_CRD_REMAIN=1 run "${GITOPS}" down
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *clusters.postgresql.cnpg.io* ]]
 }

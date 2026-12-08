@@ -1,0 +1,19 @@
+# Longhorn with one replica: CloudNativePG replicates the data itself (two instances), so Longhorn's default of 2 replicas would
+# keep four copies of every block. This follows CloudNativePG's storage guidance (docs: "Storage", "Replication and storage"): when
+# the database replicates, the storage should not. dataLocality best-effort puts the one replica on the node of the instance Pod.
+# Wave -1: it exists before the Cluster asks for it. Deleted with this Application, after the Cluster and its PVCs are gone.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: longhorn-single
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+provisioner: driver.longhorn.io
+allowVolumeExpansion: true
+reclaimPolicy: Delete
+volumeBindingMode: Immediate
+parameters:
+  numberOfReplicas: "1"
+  staleReplicaTimeout: "30"
+  dataLocality: best-effort
+  fsType: ext4

@@ -91,14 +91,14 @@ policy_script() {
 }
 
 @test "the kyverno test step passes on the real suite, with the count in the line, and fails below its floor" {
-  policy_script "policy_tests '${ROOT}/gitops/policies/tests' 4"
+  policy_script "policy_tests '${ROOT}/gitops/policies/tests' 8"
   run "${BATS_TEST_TMPDIR}/p.sh"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"✓"*"4 kyverno tests passed"* ]]
+  [[ "${output}" == *"✓"*"8 kyverno tests passed"* ]]
   policy_script "policy_tests '${ROOT}/gitops/policies/tests' 99"
   run "${BATS_TEST_TMPDIR}/p.sh"
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"✗"*4*99* ]]
+  [[ "${output}" == *"✗"*8*99* ]]
 }
 
 @test "gitops-lint runs the kyverno test step on gitops/policies/tests, with a floor variable, and lints the policy files" {

@@ -1,0 +1,43 @@
+# The template app's database. Two instances (one primary, one streaming replica), one per worker. The password comes from the
+# Secret app-db-credentials, which `scripts/gitops.sh up` creates once (never in git); CloudNativePG then makes the Secrets app-db-app
+# (username, password, uri: what the app reads) and app-db-ca (ca.crt, for verify-full) and the Service app-db-rw.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: app-db
+  namespace: app
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  instances: 2
+  # PostgreSQL 16.16, the "minimal" image (PostgreSQL and the instance manager only; nothing here needs the extra tools of
+  # "standard"), Debian trixie, the build of 2026-11-30 (the newest one at least 7 days old on 2026-12-08), by digest of the multi-arch index.
+  # The image policy of the namespace app allowlists exactly this string. Signature verified with cosign.
+  imageName: ghcr.io/cloudnative-pg/postgresql@sha256:6b2642e8a327036affcd89b5844a774621131b346119634b777bc49dc329c716
+  affinity:
+    # Required, not preferred: with both instances on one worker a node loss would take the database down.
+    podAntiAffinityType: required
+    topologyKey: kubernetes.io/hostname
+  storage:
+    size: 2Gi
+    storageClass: longhorn-single
+  bootstrap:
+    initdb:
+      database: service_template
+      owner: app
+      secret:
+        name: app-db-credentials
+  # Starting values for the lab, recorded in records/addons-cloudnative-pg.md and set from measurement. Memory limit equals the
+  # request (CloudNativePG's advice for PostgreSQL: its memory is mostly shared_buffers and cannot be given back); no CPU limit.
+  resources:
+    requests:
+      cpu: 50m
+      memory: 256Mi
+    limits:
+      memory: 256Mi
+  postgresql:
+    parameters:
+      # A lab database for one small app: shared_buffers is a quarter of the memory limit, and max_connections is far below the default 100.
+      shared_buffers: 64MB
+      max_connections: "50"
+  # Metrics: the PodMonitor in podmonitor.yaml. spec.monitoring.enablePodMonitor is deprecated in CloudNativePG 1.30 (its CRD says so).

@@ -1,0 +1,35 @@
+# The template app's PostgreSQL database (gitops/app-db): a CloudNativePG Cluster in the namespace app, its StorageClass, its
+# PodMonitor and its network policies. Wave 2: it needs the operator's CRDs and webhooks (cnpg, wave 0) and Longhorn (wave -1);
+# the namespace app already exists (the policies Application, wave 1, makes it with the restricted Pod Security profile).
+# Argo CD deletes in reverse wave order, so the Cluster (and, through its ownerReferences, its PVCs) goes before the operator and Longhorn.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: app-db
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  source:
+    repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
+    targetRevision: "{{ .Values.targetRevision }}"
+    path: gitops/app-db
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: app
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+    # The Cluster's webhook can be Available before its CA bundle is injected: the first apply may be refused once.
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m
