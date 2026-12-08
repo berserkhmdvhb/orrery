@@ -14,7 +14,9 @@ Usage: scripts/cluster.sh [-q] up | down
 
 Subcommands:
   up     `tofu apply` of talos/ (tofu asks its own confirmation), then write ~/.local/state/orrery/talosconfig and kubeconfig
-         through a file, mode 600, never to the terminal; then wait until /readyz answers and every node of the nodes file is Ready
+         through a file, mode 600, never to the terminal; then wait until /readyz answers and every node of the nodes file is Ready; then compare each node's
+         Talos version with the pin: an older node (one added after an upgrade) ends the run with ✗, naming it and the exact
+         `make upgrade-talos VERSION=<pin>`
   down   ask to confirm, then `tofu destroy` of talos/ and remove those two files
 
 DRY_RUN=1 prints the commands (the ▶ lines) and runs none of them; no file is written. `down` asks you to type yes
@@ -71,6 +73,26 @@ wait_ready() {
   [[ "${left}" -ge 1 ]] || left=1
   "${kc[@]}" wait --for=condition=Ready node --all --timeout="${left}s" >&2 || not_ready "nodes not Ready within ${timeout}s"
 }
+# check_talos_versions: every node of the nodes file shows the pinned Talos version (the Server tag of `talosctl version`). A node
+# added after an upgrade boots the old base image (machines/main.tf ignores changes to it), so an older one ends the run with the
+# command that brings it to the pin.
+check_talos_versions() {
+  local pin n ip tag cp bad=0
+  pin=$(tr -d '[:space:]' <"${ORRERY_PINS_DIR:-${here}/../image}/talos-version")
+  cp=$(python3 -I -c 'import json,sys; h = {x["name"]: x["ip"] for x in json.load(open(sys.argv[2]))}; print(next(h[k] for k, n in json.load(open(sys.argv[1])).items() if n["role"] == "controlplane"))' "${NODES_FILE}" "${here}/../network/hosts.json")
+  while read -r n ip; do
+    tag=$(talosctl --talosconfig "${state_dir}/talosconfig" --nodes "${ip}" --endpoints "${cp}" version 2>/dev/null | awk '/^Server:/ {s = 1} s && $1 == "Tag:" {print $2}') || tag=""
+    if [[ -z "${tag}" ]]; then
+      fail "${n}: its Talos version cannot be read (talosctl version)"
+      bad=1
+    elif [[ "${tag}" != "${pin}" && "$(printf '%s\n%s\n' "${tag}" "${pin}" | sort -V | tail -n 1)" == "${pin}" ]]; then
+      fail "${n} runs Talos ${tag}, older than the pin ${pin} (it was added after an upgrade and booted the old base image): make upgrade-talos VERSION=${pin}"
+      bad=1
+    fi
+  done < <(python3 -I -c 'import json,sys; h = {x["name"]: x["ip"] for x in json.load(open(sys.argv[2]))}; [print(k, h[k]) for k in json.load(open(sys.argv[1]))]' "${NODES_FILE}" "${here}/../network/hosts.json")
+  [[ "${bad}" -eq 0 ]] || summary
+  ok "every node runs Talos ${pin}"
+}
 if [[ "${sub}" == up ]]; then
   banner "cluster up" "tofu apply of the Talos cluster, then the client files"
   step "tofu apply (talos)"
@@ -85,7 +107,7 @@ if [[ "${sub}" == up ]]; then
   done
   run chmod 600 "${state_dir}/talosconfig" "${state_dir}/kubeconfig"
   ok "wrote ${state_dir}/talosconfig and ${state_dir}/kubeconfig (mode 600)"
-  if ! dry; then wait_ready; fi
+  if ! dry; then wait_ready; check_talos_versions; fi
   summary "the cluster is up"
 else
   banner "cluster down" "tofu destroy of the Talos cluster state"

@@ -85,6 +85,24 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "${t}" -le 7 ]
 }
 
+@test "cluster.sh up: every node runs the pinned Talos, or the run ends with the node and the exact upgrade command" {
+  run "${ROOT}/scripts/cluster.sh" up
+  [ "${status}" -eq 0 ]
+  [ "$(calls | grep -c 'talosctl .* version')" -eq 3 ]
+  pin=$(tr -d '[:space:]' < "${ROOT}/image/talos-version")
+  STUB_TALOS_AT="10.231.0.12=v1.13.0" run "${ROOT}/scripts/cluster.sh" up
+  echo "${output}"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"✗"*"orrery-cp2"*"v1.13.0"*"make upgrade-talos VERSION=${pin}"* ]]
+  [[ "${output}" != *"the cluster is up"* ]]
+}
+
+@test "cluster.sh up: a node whose Talos version cannot be read ends the run too" {
+  STUB_TALOS_UNREADABLE=1 run "${ROOT}/scripts/cluster.sh" up
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"✗"*"Talos version"* ]]
+}
+
 @test "cluster.sh up: an API that never answers dies at ORRERY_READY_TIMEOUT, with no check mark" {
   ORRERY_READY_TIMEOUT=1 ORRERY_READY_POLL=0 STUB_API_DOWN=1 STUB_HEALTH_FAILS=1 run "${ROOT}/scripts/cluster.sh" up
   [ "${status}" -ne 0 ]
