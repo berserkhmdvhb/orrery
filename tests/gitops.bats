@@ -1169,6 +1169,14 @@ chart_render() {
   [[ "$(yq '.image.tag' "${v}")" == 1.30.2@sha256:* ]]
 }
 
+@test "a PDB keeps one CoreDNS running: minAvailable 1 on k8s-app kube-dns in kube-system, deployed by cilium-config (platform allows kube-system)" {
+  f="${ROOT}/gitops/cilium-config/coredns-pdb.yaml"
+  [ "$(yq '.apiVersion + " " + .kind + " " + .metadata.name + " " + .metadata.namespace + " " + .spec.minAvailable + " " + .spec.selector.matchLabels["k8s-app"]' "${f}")" = "policy/v1 PodDisruptionBudget coredns kube-system 1 kube-dns" ]
+  [ "$(yq '.spec.destination.namespace' "${ROOT}/gitops/apps/templates/cilium-config.yaml")" = kube-system ]
+  [ "$(yq '.spec.project' "${ROOT}/gitops/apps/templates/cilium-config.yaml")" = platform ]
+  [ "$(yq 'select(.metadata.name == "platform") | .spec.destinations[].namespace | select(. == "kube-system")' "${ROOT}/gitops/apps/templates/projects.yaml")" = kube-system ]
+}
+
 @test "cnpg: two operator replicas spread over the hostnames, a PDB of minAvailable 1 from gitops/cnpg-extra, a memory request and limit and no CPU limit, a PodMonitor" {
   v="${ROOT}/gitops/values/cnpg.yaml"
   [ "$(yq '.replicaCount' "${v}")" = 2 ]
