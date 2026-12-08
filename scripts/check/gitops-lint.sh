@@ -43,32 +43,50 @@ conform() {
   kubeconform -strict -summary -cache .tools/kubeconform-cache -kubernetes-version "${kube_version}" -schema-location default \
     -schema-location "https://raw.githubusercontent.com/datreeio/CRDs-catalog/${CRDS_CATALOG_SHA}/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" "$@"
 }
-# step_check LABEL CMD...: the output shows only when the step fails; the last line is kubeconform's summary.
+# The floors: the fewest resources kubeconform must find in each step. A render that silently shrinks (or a file kubeconform ignores:
+# it reads only *.yaml, *.yml and *.json, and says "0 resource found in 0 file") then fails instead of passing on nothing.
+# To update after a deliberate change, read the real counts from the ✓ lines of `make gitops-lint` (11, 12 and 258 on 2026-12-08)
+# and set the floors to them.
+FLOOR_APPS=11
+FLOOR_DIRS=12
+FLOOR_RENDER=258
+
+# step_check LABEL FLOOR CMD...: the output shows only when the step fails; the last line is kubeconform's summary, and the count in it
+# must be at least FLOOR.
 step_check() {
-  local label="$1" out
-  shift
-  if out="$("$@" 2>&1)"; then
-    pass "${label}: $(tail -n 1 <<<"${out}")"
-  else
+  local label="$1" floor="$2" out n
+  shift 2
+  if ! out="$("$@" 2>&1)"; then
     printf '%s\n' "${out}" >&2
     fail "${label}"
+    return 0
+  fi
+  n="$(sed -nE 's/^Summary: ([0-9]+) resources? found.*/\1/p' <<<"${out}" | tail -n 1)"
+  if [[ -z "${n}" ]]; then
+    printf '%s\n' "${out}" >&2
+    fail "${label}: no kubeconform summary to read"
+  elif [[ "${n}" -lt "${floor}" ]]; then
+    printf '%s\n' "${out}" >&2
+    fail "${label}: kubeconform found ${n} resources, at least ${floor} expected (a render that shrank, or files it ignored)"
+  else
+    pass "${label}: $(tail -n 1 <<<"${out}")"
   fi
 }
 
 banner "gitops-lint" "kubeconform and the render checks"
-# The renders go through a file, not stdin: kubeconform reading a big stream from stdin gave 46 or 47 errors on the same input and,
-# one run in three, "did not find expected key" on a CRD (Task 6b follow-up); a file path is stable.
-a="$(mktemp)"
+# The renders go through files with a .yaml suffix, not stdin. Measured on the same render of the 258 resources: kubeconform read
+# from stdin reported Errors: 1 (a CRD "did not find expected key") on most runs; read from a file path it reported Errors: 0.
+a="$(mktemp --suffix=.yaml)"
 cleanup_add "${a}"
 apps_chart() { helm template apps gitops/apps --set repoURL=https://example.invalid/repo.git >"${a}" && conform "${a}"; }
-step_check "gitops/apps (rendered)" apps_chart
-step_check "gitops/cilium-config, gitops/monitors, gitops/root.yaml" conform gitops/cilium-config gitops/monitors gitops/root.yaml
+step_check "gitops/apps (rendered)" "${FLOOR_APPS}" apps_chart
+step_check "gitops/cilium-config, gitops/monitors, gitops/root.yaml" "${FLOOR_DIRS}" conform gitops/cilium-config gitops/monitors gitops/root.yaml
 
-t="$(mktemp)"
+t="$(mktemp --suffix=.yaml)"
 cleanup_add "${t}"
 rendered_apps() {
   "${here}/../addons.sh" render-apps >"${t}" && conform -skip CustomResourceDefinition "${t}"
 }
-step_check "every chart-backed Application (locked archive, valueFiles)" rendered_apps
+step_check "every chart-backed Application (locked archive, valueFiles)" "${FLOOR_RENDER}" rendered_apps
 if "${here}/render.sh" "${t}"; then pass "collector configs and StatefulSet retention"; else fail "collector configs and StatefulSet retention (see above)"; fi
 summary

@@ -42,7 +42,7 @@ step_check "few" 11 few'
 step_check "enough" 11 ok11'
   run "${BATS_TEST_TMPDIR}/s.sh"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"✓ enough: 11 resources found"* ]]
+  [[ "${output}" == *"✓ enough: Summary: 11 resources found"* ]]
 }
 
 @test "a summary that cannot be read fails" {
