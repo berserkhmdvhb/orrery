@@ -1,0 +1,10 @@
+# Outside namespace app: the policy has nothing to say about it (tests/gitops.bats runs kyverno apply on it).
+apiVersion: v1
+kind: Pod
+metadata:
+  name: busybox-default
+  namespace: default
+spec:
+  containers:
+    - name: c
+      image: busybox

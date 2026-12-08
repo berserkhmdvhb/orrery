@@ -513,3 +513,19 @@ rm -f "${HOME}/.local/state/orrery/machines.tfplan"
 `talos.tfstate` (encrypted, with the cluster secrets), saved plans (encrypted), and the `talosconfig` and `kubeconfig` (mode 600). It is outside the repository so a
 `git add` can never pick it up, and the mode keeps other users out. The cache of the downloaded image is in
 `~/.cache/orrery` (not secret).
+
+## Kyverno: only signed or allowlisted images run in `app`
+
+`gitops-up` installs Kyverno and the policy `app-images` (an `ImageValidatingPolicy`) for the namespace `app` only. An image of
+`ghcr.io/lodestar-platform/fullstack_template/` must be referenced by tag or digest and carry a keyless signature from the template's
+`reusable-build.yml` on a release tag; Kyverno rewrites the tag to its digest. Any other image must be in the allowlist (the variable
+`allowed` in `gitops/policies/app-images.yaml`), by repository and digest. See the policy and the webhooks:
+
+```
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get imagevalidatingpolicies
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno get pods
+```
+
+*Expected:* `app-images` with `READY true`, and four Kyverno Pods Running (one replica each). To add a third-party image: put its
+repository and digest (with the reason) into `allowed`, run `make check`, and push. The record
+[addons-kyverno.md](../../records/addons-kyverno.md) has the admit and refuse commands.

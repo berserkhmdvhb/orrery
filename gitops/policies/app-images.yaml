@@ -1,0 +1,85 @@
+# Which images may run in namespace `app` (the only namespace this policy covers, and so the only one its webhook is called for:
+# a Kyverno outage never blocks Pods elsewhere). Kyverno 1.20 serves ImageValidatingPolicy at policies.kyverno.io/v1 (GA); the
+# image signatures of the template are Sigstore bundles stored as OCI referrers, which this API verifies (records/addons-kyverno.md).
+#
+# Two rules, the two validations below:
+#   1. an image of ghcr.io/lodestar-platform/fullstack_template/ must carry a keyless signature from reusable-build.yml of a
+#      release tag (GitHub Actions' OIDC issuer), logged in the public Rekor; its tag is rewritten to its digest (mutateDigest);
+#   2. any other image is refused unless it is in the allowlist below, by repository and pinned digest.
+# Init and ephemeral containers are covered too: an init container is code that runs in the Pod.
+#
+# The allowlist is the CEL variable `allowed` of this policy, not a ConfigMap read through a context: the policy is then one
+# reviewable file, `kyverno test` needs no cluster to check it, and a failed read cannot turn into a refused Pod. An entry is
+# written as the Pod spells it: repository@digest.
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: app-images
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  validationActions: [Deny]
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: app
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        # pods/ephemeralcontainers: `kubectl debug` adds a container through this subresource, not through pods.
+        resources: [pods, pods/ephemeralcontainers]
+  # Every image: a policy is skipped when none of the Pod's images matches, and the second rule must see the images that are not the
+  # template's. (It means mutateDigest also resolves the tag of any other image; such an image is then refused by the second rule.)
+  matchImageReferences:
+    - glob: "*"
+  # verifyDigest is off so the second rule's message is the one a tag-only image gets (it is not allowlisted); the first rule
+  # requires a digest itself (mutateDigest has rewritten the tag by then), so a template image that reaches validation by tag,
+  # with no mutation, is refused rather than verified by a tag the kubelet would resolve again later.
+  # Admission only: with background scanning on, the policy is not Ready (so the Application is Degraded) until the reports controller
+  # may list pods/ephemeralcontainers, a subresource it cannot list at all (measured live, Task 3 Phase 2).
+  evaluation:
+    background:
+      enabled: false
+  validationConfigurations:
+    mutateDigest: true
+    required: false
+    verifyDigest: false
+  variables:
+    - name: template
+      expression: "'ghcr.io/lodestar-platform/fullstack_template/'"
+    - name: all
+      expression: images.containers + images.initContainers + images.ephemeralContainers
+    # The third-party images that must run in `app`, and why. Task 4 adds CloudNativePG's PostgreSQL image and the operator image
+    # it injects into its instances (the database is in `app` because the app must read CloudNativePG's Secrets, and a Pod cannot
+    # read Secrets across namespaces).
+    - name: allowed
+      expression: >-
+        [
+        {'repository': 'postgres',
+        'digest': 'sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d',
+        'reason': 'the template chart 4.5.2 postgresql.clientImage: the wait-for-db init container of the migration'}
+        ]
+  attestors:
+    - name: template
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              subjectRegExp: '^https://github\.com/lodestar-platform/fullstack_template/\.github/workflows/reusable-build\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$'
+        ctlog:
+          url: https://rekor.sigstore.dev
+  validations:
+    - expression: >-
+        variables.all.filter(i, i.startsWith(variables.template)).all(i,
+        i.contains('@sha256:') && verifyImageSignatures(i, [attestors.template]) > 0)
+      message: >-
+        an image of ghcr.io/lodestar-platform/fullstack_template/ must be referenced by digest and carry a valid keyless
+        signature from reusable-build.yml of a release tag
+    - expression: >-
+        variables.all.filter(i, !i.startsWith(variables.template)).all(i,
+        variables.allowed.exists(a, i == a.repository + '@' + a.digest))
+      message: >-
+        an image outside ghcr.io/lodestar-platform/fullstack_template/ must be in the allowlist of the policy app-images,
+        by repository and digest

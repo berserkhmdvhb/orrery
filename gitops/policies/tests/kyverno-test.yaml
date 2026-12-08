@@ -1,0 +1,16 @@
+# The cases that need no network: the allowlist rule and the namespace scope (the namespace-not-covered case is in
+# tests/gitops.bats: kyverno test has no way to expect "no result"). The signature rule needs ghcr.io, the Sigstore TUF mirror and Rekor:
+# it is tested live (records/addons-kyverno.md). A policy is one result here, named after the policy.
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: app-images
+policies:
+  - ../app-images.yaml
+resources:
+  - resources.yaml
+results:
+  - {policy: app-images, rule: app-images, resources: [busybox-app], kind: Pod, result: fail}
+  - {policy: app-images, rule: app-images, resources: [allowed-digest], kind: Pod, result: pass}
+  - {policy: app-images, rule: app-images, resources: [other-digest], kind: Pod, result: fail}
+  - {policy: app-images, rule: app-images, resources: [bad-init], kind: Pod, result: fail}

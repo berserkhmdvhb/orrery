@@ -23,7 +23,7 @@ help:
 	  addons-lock "Pull charts with no lock line and append their sha256 to addons/charts.lock" \
 	  render-cilium "Re-render talos/manifests/cilium.yaml from addons/cilium (needs network)" \
 	  render-check "Fail when talos/manifests/cilium.yaml is stale (needs network)" \
-	  gitops-lint "kubeconform -strict over the rendered gitops/apps chart, gitops/cilium-config, gitops/gateway, gitops/monitors and gitops/root.yaml, and every chart-backed Application rendered from its locked archive and valueFiles, then the collector configs validated with the pinned otelcol binaries and the StatefulSet PVC retention checked (needs network)" \
+	  gitops-lint "kubeconform -strict over the rendered gitops/apps chart, gitops/cilium-config, gitops/gateway, gitops/policies, gitops/monitors and gitops/root.yaml, and every chart-backed Application rendered from its locked archive and valueFiles, then kyverno test over gitops/policies/tests, then the collector configs validated with the pinned otelcol binaries and the StatefulSet PVC retention checked (needs network)" \
 	  gitops-keygen "Write the read-only Argo CD deploy key pair to ~/.config/orrery (never overwrites)" \
 	  gitops-up "Install Argo CD, create the repository Secret, apply the root Application, wait for Synced and Healthy" \
 	  gitops-down "Ask to confirm, then delete the root Application, then Argo CD and its namespace" \

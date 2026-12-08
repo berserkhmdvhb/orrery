@@ -1,0 +1,51 @@
+# Kyverno (values in gitops/values/kyverno.yaml): admits the template app's images only when their signature verifies (gitops/policies).
+# ServerSideApply: the CRDs are large. The namespace is restricted: Kyverno's pods and hook Jobs run as non-root with no capabilities.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kyverno
+  namespace: argocd
+  annotations:
+    # Sync wave 0: needs nothing from the other add-ons. Its ServiceMonitors need the monitoring.coreos.com CRDs, which the monitoring
+    # Application brings in the same wave, so the first sync can retry once. The policies (wave 1) wait for its CRDs and webhooks.
+    argocd.argoproj.io/sync-wave: "0"
+  # The chart removes its webhook configurations with a Helm pre-delete hook (webhooksCleanup). Root re-applies this manifest, so
+  # finalizers the controller adds by itself get stripped again; without the pre-delete ones Argo CD skips that hook and leaves the
+  # webhooks behind, refusing every Pod the policy covers (the same as Longhorn's, gitops/apps/templates/longhorn.yaml).
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+    - pre-delete-finalizer.argocd.argoproj.io
+    - pre-delete-finalizer.argocd.argoproj.io/cleanup
+spec:
+  project: platform
+  sources:
+    - repoURL: https://kyverno.github.io/kyverno
+      chart: kyverno
+      targetRevision: 3.10.0
+      helm:
+        releaseName: kyverno
+        valueFiles:
+          - $values/gitops/values/kyverno.yaml
+    - repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
+      targetRevision: "{{ .Values.targetRevision }}"
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kyverno
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - SkipDryRunOnMissingResource=true
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/enforce: restricted
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

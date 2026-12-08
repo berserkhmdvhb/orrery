@@ -1,0 +1,49 @@
+# A Pod with busybox: not the template's, not in the allowlist.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: busybox-app
+  namespace: app
+spec:
+  containers:
+    - name: c
+      image: busybox
+---
+# The allowlisted image at its pinned digest, as the chart renders it.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: allowed-digest
+  namespace: app
+spec:
+  initContainers:
+    - name: wait-for-db
+      image: postgres@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+  containers:
+    - name: c
+      image: postgres@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+---
+# The same repository at another digest.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: other-digest
+  namespace: app
+spec:
+  containers:
+    - name: c
+      image: postgres@sha256:0000000000000000000000000000000000000000000000000000000000000000
+---
+# Only the init container is not allowed: it runs code too.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: bad-init
+  namespace: app
+spec:
+  initContainers:
+    - name: i
+      image: busybox@sha256:0000000000000000000000000000000000000000000000000000000000000000
+  containers:
+    - name: c
+      image: postgres@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
