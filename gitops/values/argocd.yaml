@@ -1,5 +1,5 @@
 # Argo CD's values, read by the argocd Application (a second source of it) and by gitops.sh up.
-# Not high-availability: the cluster has three nodes of 9 GiB shared with everything else, so a second replica of each part would only compete for memory.
+# Not high-availability: the cluster has three nodes of 10 GiB shared with everything else, so a second replica of each part would only compete for memory.
 # Everything not set here is the chart's default: no Ingress (the UI is reached by kubectl port-forward on 127.0.0.1),
 # and the chart's own initial admin password handling.
 global:
