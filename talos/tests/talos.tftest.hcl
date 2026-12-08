@@ -245,3 +245,16 @@ run "start_pins" {
     error_message = "the installer is the same schematic at the start version"
   }
 }
+
+run "kubelet_shutdown_settings_are_explicit" {
+  command = plan
+
+  assert {
+    condition = alltrue([for p in [
+      join("\n", data.talos_machine_configuration.controlplane.config_patches),
+      join("\n", data.talos_machine_configuration.worker.config_patches),
+      ] : strcontains(p, "kind: KubeletConfig") && strcontains(p, "shutdownGracePeriod: 30s") && strcontains(p, "shutdownGracePeriodCriticalPods: 10s")
+    ])
+    error_message = "both roles must set the kubelet's shutdownGracePeriod (30s) and shutdownGracePeriodCriticalPods (10s) in a KubeletConfig document: the database's shutdown budget depends on them"
+  }
+}

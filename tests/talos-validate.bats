@@ -16,13 +16,14 @@
   cp "${ROOT}/talos/patches/worker.yaml" "${d}/worker-patch.yaml"
   # Service logs (machine.logging has no v1.14 document) and kernel logs (KmsgLogConfig) go to the agent on the same node.
   cp "${ROOT}/talos/patches/logging.yaml" "${d}/logging.yaml"
+  cp "${ROOT}/talos/patches/kubelet.yaml" "${d}/kubelet.yaml"
   # The Cilium render goes in a KubeInlineManifestConfig document, as in talos/main.tf.
   yq -n '.apiVersion = "v1alpha1" | .kind = "KubeInlineManifestConfig" | .name = "cilium" | .manifest = load_str("'"${ROOT}"'/talos/manifests/cilium.yaml")' > "${d}/cilium.yaml"
   "${T}" gen secrets --output-file "${d}/secrets.yaml" > /dev/null 2>&1
   "${T}" gen config orrery https://10.231.0.11:6443 --with-secrets "${d}/secrets.yaml" --output-dir "${d}" --install-disk /dev/vda \
     --talos-version "$(tr -d '[:space:]' < "${ROOT}/image/talos-version")" \
     --kubernetes-version "$(tr -d '[:space:]' < "${ROOT}/image/kubernetes-version")" \
-    --config-patch "@${d}/common.yaml" --config-patch "@${d}/logging.yaml" \
+    --config-patch "@${d}/common.yaml" --config-patch "@${d}/logging.yaml" --config-patch "@${d}/kubelet.yaml" \
     --config-patch-control-plane "@${d}/controlplane-patch.yaml" --config-patch-control-plane "@${d}/cilium.yaml" \
     --config-patch-worker "@${d}/worker-patch.yaml" > /dev/null 2>&1
   for r in controlplane worker; do
