@@ -4,47 +4,48 @@
 
 # The CRDs come with the chart; `gitops-down` sweeps them by group.
 
-# Memory requests and limits: the chart's own defaults for now (admission 128Mi/384Mi, the others 64Mi/128Mi), to be replaced by the
-# working sets read from the kubelet summary API on the real run (records/addons-kyverno.md). No CPU limits.
+# Memory requests and limits from the working sets read from the kubelet summary API on the real run (one sample, 8 min after sync,
+# after the policy had verified three images): admission 71 Mi, background 30 Mi, cleanup 60 Mi, reports 53 Mi. Request = that + 25 %
+# (rounded up), limit about 2.5x to 3x (the admission controller holds the verification caches); no CPU limits.
 admissionController:
   replicas: 1
   container:
     resources:
       requests:
-        cpu: 100m
-        memory: 128Mi
+        cpu: 50m
+        memory: 96Mi
       limits:
-        memory: 384Mi
+        memory: 256Mi
   serviceMonitor:
     enabled: true
 backgroundController:
   replicas: 1
   resources:
     requests:
-      cpu: 100m
-      memory: 64Mi
+      cpu: 10m
+      memory: 40Mi
     limits:
-      memory: 128Mi
+      memory: 96Mi
   serviceMonitor:
     enabled: true
 cleanupController:
   replicas: 1
   resources:
     requests:
-      cpu: 100m
-      memory: 64Mi
+      cpu: 10m
+      memory: 80Mi
     limits:
-      memory: 128Mi
+      memory: 160Mi
   serviceMonitor:
     enabled: true
 reportsController:
   replicas: 1
   resources:
     requests:
-      cpu: 100m
-      memory: 64Mi
+      cpu: 10m
+      memory: 68Mi
     limits:
-      memory: 128Mi
+      memory: 160Mi
   serviceMonitor:
     enabled: true
 
