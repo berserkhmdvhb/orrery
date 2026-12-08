@@ -72,6 +72,10 @@ S5 and S6 are the baseline for an undrained reboot of any control plane (probe w
 - The fail-closed Pod webhooks gate every replacement Pod. In S5 the ReplicaSet's replacement Pod hit `ivpol.validate.kyverno.svc-fail` at +15 s and failed with `context deadline exceeded`, because two of the three admission Pods were on the rebooted node. The admission controller now has a hard spread (one Pod per node; `render_checks` asserts it).
 - A PriorityClass for the admission controller was considered and rejected. A user-defined class tops out at 1,000,000,000, which sits in the `longhorn-critical` tier or, below that, in the ordinary tier; only the built-in `system-node-critical` (2000001000) reaches the API server's tier, and it would let Kyverno preempt the app and the database. A later tier would only move the window in which its endpoint is stale later; the endpoint still goes stale when the Pod stops.
 
+### The Kyverno spread after the sync
+
+`gitops-up` at fefa201 synced every Application (82 s). The rolling update left the three admission Pods on cp1, cp1 and cp3 (2/1/0 with cp2 empty): the scheduler checks the spread only when it places a Pod, and the old ReplicaSet's Pods still counted while the new ones were placed. One `kubectl -n kyverno rollout restart deployment/kyverno-admission-controller` gave cp1, cp1 and cp2 (2/1/0 again), so the remedy did not work. The constraint has no `matchLabelKeys: [pod-template-hash]`, which would stop the old ReplicaSet's Pods from counting during a rollout.
+
 ### Observing can break the shutdown
 
 `talosctl logs -k -f` on a static Pod (kube-apiserver) keeps its log file `/var/log/pods/.../0.log` open in Talos's init. At S5 the reboot of cp3 then never finished: Talos looped on `failed to unmount "EPHEMERAL"` ("mount /var held by pid 1 (init)"), the node stayed pingable with its API down, and it needed a hard reset (`scripts/virt.sh reset`). Without the stream the same reboot (S6) completed. Read container logs from Loki, not with a follow stream across a reboot.
