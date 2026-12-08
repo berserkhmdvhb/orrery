@@ -267,6 +267,10 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   done
 }
 
+@test "longhorn lets a worker drain while a database volume's only replica is on it" {
+  [ "$(yq '.defaultSettings.nodeDrainPolicy' "${ROOT}/gitops/values/longhorn.yaml")" = allow-if-replica-is-stopped ]
+}
+
 @test "longhorn application pins replicas and data path" {
   v="${ROOT}/gitops/values/longhorn.yaml"
   a="${ROOT}/gitops/apps/templates/longhorn.yaml"
@@ -997,11 +1001,17 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "$(yq '.spec.syncPolicy.managedNamespaceMetadata.labels["pod-security.kubernetes.io/enforce"]' "${a}")" = restricted ]
 }
 
-@test "kyverno: one replica of each controller, ServiceMonitors, the webhook cleanup on, the other hook Jobs off, memory requests and limits and no CPU limit" {
+@test "kyverno: the admission controller has two replicas, a PDB of minAvailable 1 and preferred anti-affinity; the others one replica; ServiceMonitors, the webhook cleanup on, the other hook Jobs off, memory requests and limits and no CPU limit" {
   v="${ROOT}/gitops/values/kyverno.yaml"
   for c in admissionController backgroundController cleanupController reportsController; do
-    [ "$(yq ".${c}.replicas" "${v}")" = 1 ]
     [ "$(yq ".${c}.serviceMonitor.enabled" "${v}")" = true ]
+  done
+  [ "$(yq '.admissionController.replicas' "${v}")" = 2 ]
+  [ "$(yq '.admissionController.podDisruptionBudget.enabled' "${v}")" = true ]
+  [ "$(yq '.admissionController.podDisruptionBudget.minAvailable' "${v}")" = 1 ]
+  [ "$(yq '.admissionController.antiAffinity.enabled' "${v}")" = true ]
+  for c in backgroundController cleanupController reportsController; do
+    [ "$(yq ".${c}.replicas" "${v}")" = 1 ]
   done
   [ "$(yq '.webhooksCleanup.enabled' "${v}")" != false ]
   [ "$(yq '.crds.migration.enabled' "${v}")" = false ]
@@ -1139,9 +1149,21 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [[ "$(yq '.image.tag' "${v}")" == 1.30.2@sha256:* ]]
 }
 
-@test "cnpg: one operator replica with a memory request and limit and no CPU limit, a PodMonitor for it" {
+@test "a PDB keeps one CoreDNS running: minAvailable 1 on k8s-app kube-dns in kube-system, deployed by cilium-config (platform allows kube-system)" {
+  f="${ROOT}/gitops/cilium-config/coredns-pdb.yaml"
+  [ "$(yq '.apiVersion + " " + .kind + " " + .metadata.name + " " + .metadata.namespace + " " + .spec.minAvailable + " " + .spec.selector.matchLabels["k8s-app"]' "${f}")" = "policy/v1 PodDisruptionBudget coredns kube-system 1 kube-dns" ]
+  [ "$(yq '.spec.destination.namespace' "${ROOT}/gitops/apps/templates/cilium-config.yaml")" = kube-system ]
+  [ "$(yq '.spec.project' "${ROOT}/gitops/apps/templates/cilium-config.yaml")" = platform ]
+  [ "$(yq 'select(.metadata.name == "platform") | .spec.destinations[].namespace | select(. == "kube-system")' "${ROOT}/gitops/apps/templates/projects.yaml")" = kube-system ]
+}
+
+@test "cnpg: two operator replicas spread over the hostnames, a PDB of minAvailable 1 from gitops/cnpg-extra, a memory request and limit and no CPU limit, a PodMonitor" {
   v="${ROOT}/gitops/values/cnpg.yaml"
-  [ "$(yq '.replicaCount' "${v}")" = 1 ]
+  [ "$(yq '.replicaCount' "${v}")" = 2 ]
+  [ "$(yq '.topologySpreadConstraints[0].topologyKey + " " + .topologySpreadConstraints[0].whenUnsatisfiable' "${v}")" = "kubernetes.io/hostname ScheduleAnyway" ]
+  [ "$(yq '.spec.sources[] | select(.path) | .path' "${ROOT}/gitops/apps/templates/cnpg.yaml")" = gitops/cnpg-extra ]
+  f="${ROOT}/gitops/cnpg-extra/operator-pdb.yaml"
+  [ "$(yq '.kind + " " + .metadata.namespace + " " + .spec.minAvailable' "${f}")" = "PodDisruptionBudget cnpg-system 1" ]
   [ "$(yq '.resources.requests.memory != null and .resources.limits.memory != null and .resources.limits.cpu == null' "${v}")" = true ]
   [ "$(yq '.monitoring.podMonitorEnabled' "${v}")" = true ]
 }
@@ -1233,6 +1255,18 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "$(yq '[.spec.ingress[].toPorts[].ports[].port] | join(",")' <<< "${c}")" = 8000 ]
 }
 
+@test "a labelled database client may resolve names and reach the instances on 5432, and nothing else" {
+  f="${ROOT}/gitops/app-db/network-policy.yaml"
+  np="$(yq 'select(.kind == "NetworkPolicy" and .metadata.name == "app-db-client")' "${f}")"
+  [ "$(yq '.spec.podSelector.matchLabels["orrery.io/db-client"]' <<< "${np}")" = true ]
+  [ "$(yq '.spec.policyTypes | join(",")' <<< "${np}")" = Egress ]
+  [ "$(yq '.spec.egress | length' <<< "${np}")" = 2 ]
+  [ "$(yq '.spec.egress[0].to[0].podSelector.matchLabels["k8s-app"]' <<< "${np}")" = kube-dns ]
+  [ "$(yq '[.spec.egress[0].ports[] | .protocol + .port] | sort | join(",")' <<< "${np}")" = TCP53,UDP53 ]
+  [ "$(yq '.spec.egress[1].to[0].podSelector.matchLabels["cnpg.io/cluster"]' <<< "${np}")" = app-db ]
+  [ "$(yq '.spec.egress[1].ports[].port' <<< "${np}")" = 5432 ]
+}
+
 @test "up creates the database Secrets once: both from the same values, basic-auth for the Cluster, never printed or in argv" {
   run "${GITOPS}" up
   [ "${status}" -eq 0 ]
@@ -1309,18 +1343,6 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [[ "${output}" == *clusters.postgresql.cnpg.io* ]]
 }
 
-# app_render: the template chart (locked, cosign-checked by make addons-verify) rendered with both value files, as Argo CD does.
-# Cached per test file; needs network once, like make gitops-lint.
-app_render() {
-  local out="${BATS_FILE_TMPDIR}/app-render.yaml" d="${BATS_FILE_TMPDIR}/app-chart"
-  if [ ! -s "${out}" ]; then
-    PATH="${ROOT}/.tools/bin:${PATH}" "${ROOT}/scripts/addons.sh" fetch oci://ghcr.io/lodestar-platform/fullstack_template/charts your-service-name 4.5.2 "${d}" >/dev/null
-    "${ROOT}/.tools/bin/helm" template app "${d}/your-service-name-4.5.2.tgz" --namespace app --kube-version 1.36.7 \
-      -f <(tar -xzOf "${d}/your-service-name-4.5.2.tgz" your-service-name/values.production.yaml) -f "${ROOT}/gitops/values/app.yaml" > "${out}"
-  fi
-  cat "${out}"
-}
-
 @test "app is wave 3 from the template's OCI chart 4.5.2 with production's values first, then ours, in the existing namespace app, project apps" {
   a="${ROOT}/gitops/apps/templates/app.yaml"
   [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${a}")" = 3 ]
@@ -1358,24 +1380,6 @@ app_render() {
   [ "$(yq '.database.tls.caSecret.name + " " + .database.tls.caSecret.key' "${v}")" = "app-db-ca ca.crt" ]
   [ "$(yq '.hpa.backend.enabled + " " + .hpa.frontend.enabled' "${v}")" = "false false" ]
   [ "$(yq '.resources.backend.limits.cpu' "${v}")" = null ]
-}
-
-@test "the rendered app: only @sha256: images, 2 backend and 2 frontend replicas, a PDB each, an HTTPRoute on orrery-gateway/https, a ServiceMonitor, no ExternalSecret" {
-  r="$(app_render)"
-  imgs="$(yq '.. | select(has("image")) | .image' <<< "${r}" | grep -v '^---$' | sort -u)"
-  [ -n "${imgs}" ]
-  [ "$(grep -vc '@sha256:' <<< "${imgs}")" = 0 ]
-  [ "$(yq 'select(.kind == "Deployment") | .metadata.labels["app.kubernetes.io/component"] + "=" + .spec.replicas' <<< "${r}" | grep -v '^---$' | sort | tr '\n' ' ')" = "backend=2 frontend=2 " ]
-  [ "$(yq 'select(.kind == "PodDisruptionBudget") | .spec.minAvailable' <<< "${r}" | grep -v '^---$' | tr '\n' ' ')" = "1 1 " ]
-  [ "$(yq 'select(.kind == "HorizontalPodAutoscaler") | .kind' <<< "${r}" | grep -c .)" = 0 ]
-  [ "$(yq 'select(.kind == "HTTPRoute") | .spec.parentRefs[0] | .name + "/" + .namespace + "/" + .sectionName' <<< "${r}" | grep -v '^---$' | sort -u)" = orrery-gateway/gateway-system/https ]
-  [ "$(yq 'select(.kind == "HTTPRoute") | .spec.hostnames[0]' <<< "${r}" | grep -v '^---$' | sort -u)" = app.orrery.test ]
-  [ "$(yq 'select(.kind == "ServiceMonitor") | .kind' <<< "${r}" | grep -c .)" = 1 ]
-  [ "$(yq 'select(.kind == "ExternalSecret") | .kind' <<< "${r}" | grep -c .)" = 0 ]
-}
-
-@test "the migration Job is named <release>-migrate-r1 under Argo CD (the revision never moves: an upgrade waits for the template's migration.jobName: image)" {
-  [ "$(yq 'select(.kind == "Job") | .metadata.name' <<< "$(app_render)")" = app-your-service-name-migrate-r1 ]
 }
 
 @test "app-extra: the Gateway's ingress identity reaches the frontend on 3000 and the backend on 8000; the backend reaches the node agent's OTLP on 4318 through the host entity" {

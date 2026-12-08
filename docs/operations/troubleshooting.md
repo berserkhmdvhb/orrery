@@ -1078,6 +1078,27 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno logs deploy/kyv
 - Many 429 answers under a fast loop are the app's rate limiter, not a fault.
 - The migration Job disappears after 24 h and Argo CD recreates it, running the migration again: expected until the template release with `migration.ttlSecondsAfterFinished` and `migration.jobName: checksum`.
 
+## The probe shows ✗, or a drain blocks
+
+**Symptom.** `make probe DURATION=N` prints `✗ HH:MM:SS 3/5 (503 ×3)` or `000`, or `kubectl drain` repeats `Cannot evict pod ... would violate the pod's disruption budget`.
+
+**Cause and fix.**
+
+- `000 ×N` is a timeout or no connection: the Gateway's address (`PROBE_ADDR`), the CA (`make ca-cert`, a new one after every `gitops-up`), or a Pod of the Gateway moving. `429 ×N` is the app's rate limiter: the probe's five requests a second stay under it, so look for another client.
+- `503 ×3` out of five (the `/api/v1/health` requests) means the backend reports the database unreachable: `kubectl -n app logs deploy/app-your-service-name-backend | grep Readiness`, `kubectl cnpg status app-db -n app`. After a switchover the first measurement saw 503 for 88 s although the new primary served after 4 s ([records/app-disruption.md](../../records/app-disruption.md)).
+- A drain blocked on `app/app-db-N` waits for the switchover: CloudNativePG starts it when the node is cordoned; if it does not, `kubectl cnpg promote app-db <other instance> -n app`.
+- A drain blocked on `longhorn-system/instance-manager-...` is Longhorn's `node-drain-policy` (`block-if-contains-last-replica`: the database volumes have one replica each). `gitops/values/longhorn.yaml` sets `allow-if-replica-is-stopped`; `kubectl -n longhorn-system get settings.longhorn.io node-drain-policy -o jsonpath='{.value}'` shows what the cluster has (a default setting applies on the first install only).
+
+## After a drain the app answers 503 for about a minute
+
+**Symptom.** `make probe` shows `✗ ... (503 ×3)` (the `/api/v1/health` requests) for much longer than the database switchover (about 7 s), and `kubectl -n app get endpoints app-db-rw` shows no address while `kubectl cnpg status app-db -n app` already shows a new primary.
+
+**Cause and fix.** The Service selects the Pod labelled `cnpg.io/instanceRole=primary`, and only the CloudNativePG operator sets that label, with a Pod update that Kyverno's mutating webhook `ivpol.mutate.kyverno.svc-fail` (failurePolicy Fail) sees. If the operator or Kyverno's admission controller was on the drained node, the label waits for them.
+
+- See a refused patch in the operator's log: `kubectl -n cnpg-system logs deploy/cnpg-cloudnative-pg | grep -E 'Setting primary label|while patching instance metadata'`. A line with `failed calling webhook "ivpol.mutate.kyverno.svc-fail"` and `no route to host` (or `connection refused`) is this case; the operator retries with backoff (up to about 40 s between attempts), so the label can come up to a minute after Kyverno is back.
+- Check Kyverno: `kubectl -n kyverno get pods -l app.kubernetes.io/component=admission-controller -o wide` must show two Pods Ready on two different nodes; `kubectl -n kyverno get pdb` shows `kyverno-admission-controller` with `ALLOWED DISRUPTIONS 1`. And the operator: `kubectl -n cnpg-system get pods -o wide` shows two Pods, `kubectl -n cnpg-system get pdb` one PodDisruptionBudget. One Pod only means a drain (or a failed image pull on the other worker) took the other: wait for it, or `kubectl -n kyverno describe pod`.
+- Names that do not resolve for a few seconds (`000` instead of `503`, `Temporary failure in name resolution`): CoreDNS has a PodDisruptionBudget (`kubectl -n kube-system get pdb coredns`), but both replicas can still sit on one node (open item: Talos does not let us spread them).
+
 ## gitops-down fails: `webhook configurations remain: kyverno-cleanup-validating-webhook-cfg kyverno-ttl-validating-webhook-cfg`
 
 **Symptom.** `make gitops-down` deletes everything and then ends with `✗ webhook configurations remain: validatingwebhookconfiguration.admissionregistration.k8s.io/kyverno-cleanup-validating-webhook-cfg validatingwebhookconfiguration.admissionregistration.k8s.io/kyverno-ttl-validating-webhook-cfg` and exit 1 (seen once, 2026-12-08, with the app running).

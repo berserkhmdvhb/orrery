@@ -21,6 +21,7 @@ Usage: scripts/check/gitops-lint.sh [-q]
      kubeconform (the CustomResourceDefinition kind itself has no schema in either location: it is skipped, the CRs are checked)
   4. the collector configs validated with the pinned otelcol binaries and the StatefulSet PVC retention checked (check/render.sh)
   5. kyverno test over gitops/policies/tests (the cases that need no network), with a floor on the number of results
+  6. render_checks: replicas and PodDisruptionBudgets in the rendered Kyverno and CloudNativePG charts (and the coredns PDB)
 One ✓ or ✗ line per step, then the result line.
 
 Examples:
@@ -46,11 +47,11 @@ conform() {
 }
 # The floors: the fewest resources kubeconform must find in each step. A render that silently shrinks (or a file kubeconform ignores:
 # it reads only *.yaml, *.yml and *.json, and says "0 resource found in 0 file") then fails instead of passing on nothing.
-# To update after a deliberate change, read the real counts from the ✓ lines of `make gitops-lint` (19, 29 and 426 on 2026-12-08; the 426 holds the 80 CRDs kubeconform skips)
+# To update after a deliberate change, read the real counts from the ✓ lines of `make gitops-lint` (19, 32 and 427 on 2026-12-08; the 427 holds the 80 CRDs kubeconform skips)
 # and set the floors to them.
 FLOOR_APPS=19
-FLOOR_DIRS=29
-FLOOR_RENDER=426
+FLOOR_DIRS=32
+FLOOR_RENDER=427
 FLOOR_POLICY_TESTS=8
 
 # step_check LABEL FLOOR CMD...: the output shows only when the step fails; the last line is kubeconform's summary, and the count in it
@@ -82,7 +83,7 @@ a="$(mktemp --suffix=.yaml)"
 cleanup_add "${a}"
 apps_chart() { helm template apps gitops/apps --set repoURL=https://example.invalid/repo.git >"${a}" && conform "${a}"; }
 step_check "gitops/apps (rendered)" "${FLOOR_APPS}" apps_chart
-step_check "gitops/cilium-config, gitops/gateway, gitops/policies, gitops/app-db, gitops/app-extra, gitops/monitors, gitops/root.yaml" "${FLOOR_DIRS}" conform gitops/cilium-config gitops/gateway gitops/policies/*.yaml gitops/app-db gitops/app-extra gitops/monitors gitops/root.yaml
+step_check "gitops/cilium-config, gitops/gateway, gitops/policies, gitops/app-db, gitops/app-extra, gitops/cnpg-extra, gitops/monitors, gitops/root.yaml" "${FLOOR_DIRS}" conform gitops/cilium-config gitops/gateway gitops/policies/*.yaml gitops/app-db gitops/app-extra gitops/cnpg-extra gitops/monitors gitops/root.yaml
 
 t="$(mktemp --suffix=.yaml)"
 cleanup_add "${t}"
@@ -90,6 +91,58 @@ rendered_apps() {
   "${here}/../addons.sh" render-apps >"${t}" && conform -skip CustomResourceDefinition "${t}"
 }
 step_check "every chart-backed Application (locked archive, valueFiles)" "${FLOOR_RENDER}" rendered_apps
+# render_checks FILE...: assertions on the rendered charts that the values files alone cannot prove (they need the network, so they run
+# here and not in make check). FILE... are the render of every chart-backed Application plus the directory manifests that hold the
+# other PodDisruptionBudgets. Each wrong thing is named; the step passes only when nothing is wrong.
+render_checks() {
+  local bad=() v
+  # want DESCRIPTION EXPECTED QUERY: the first value the query selects must equal EXPECTED.
+  want() {
+    v="$(yq "$3" "${files[@]}" 2>/dev/null | grep -v '^---$' | head -n 1 || true)"
+    [[ "${v}" == "$2" || ("$2" == nothing && -z "${v}") ]] || bad+=("$1: expected $2, found ${v:-nothing}")
+  }
+  local files=("$@") d
+  want "the Kyverno admission controller's replicas" 2 'select(.kind == "Deployment" and .metadata.name == "kyverno-admission-controller") | .spec.replicas'
+  want "the Kyverno admission controller's PodDisruptionBudget minAvailable" 1 'select(.kind == "PodDisruptionBudget" and .metadata.name == "kyverno-admission-controller") | .spec.minAvailable'
+  for d in background cleanup reports; do
+    want "the Kyverno ${d} controller's replicas" 1 "select(.kind == \"Deployment\" and .metadata.name == \"kyverno-${d}-controller\") | .spec.replicas"
+  done
+  want "the CloudNativePG operator's replicas" 2 'select(.kind == "Deployment" and .metadata.name == "cnpg-cloudnative-pg") | .spec.replicas'
+  want "the PodDisruptionBudget cnpg-cloudnative-pg" cnpg-cloudnative-pg 'select(.kind == "PodDisruptionBudget" and .metadata.name == "cnpg-cloudnative-pg") | .metadata.name'
+  want "the PodDisruptionBudget coredns" coredns 'select(.kind == "PodDisruptionBudget" and .metadata.name == "coredns") | .metadata.name'
+  # the operator PDB selects the Pods by the chart's selector labels: they must be on the Deployment's Pods
+  for d in app.kubernetes.io/name app.kubernetes.io/instance; do
+    want "the label ${d} of the operator Pods matches its PodDisruptionBudget selector" \
+      "$(yq "select(.kind == \"PodDisruptionBudget\" and .metadata.name == \"cnpg-cloudnative-pg\") | .spec.selector.matchLabels[\"${d}\"]" "${files[@]}" 2>/dev/null | grep -v '^---$' | head -n 1 || true)" \
+      "select(.kind == \"Deployment\" and .metadata.name == \"cnpg-cloudnative-pg\") | .spec.template.metadata.labels[\"${d}\"]"
+  done
+  # The template app (resources named app-your-service-name-*, from the render of the Application app)
+  local app='select(.metadata.name | test("^app-your-service-name"))' img n=0
+  while IFS= read -r img; do
+    [[ -n "${img}" && "${img}" != --- ]] || continue
+    n=$((n + 1))
+    [[ "${img}" =~ @sha256:[0-9a-f]{64}$ ]] || bad+=("the app's image ${img} is not pinned by @sha256: and 64 hex digits")
+  done < <(yq "${app} | .. | select(has(\"image\")) | .image" "${files[@]}" 2>/dev/null || true)
+  [[ "${n}" -gt 0 ]] || bad+=("the app's render has no image at all (is the Application app rendered?)")
+  want "the app's backend replicas" 2 "${app} | select(.kind == \"Deployment\" and .metadata.labels[\"app.kubernetes.io/component\"] == \"backend\") | .spec.replicas"
+  want "the app's frontend replicas" 2 "${app} | select(.kind == \"Deployment\" and .metadata.labels[\"app.kubernetes.io/component\"] == \"frontend\") | .spec.replicas"
+  for d in backend frontend; do
+    want "the app's ${d} PodDisruptionBudget minAvailable" 1 "${app} | select(.kind == \"PodDisruptionBudget\" and .metadata.name == \"app-your-service-name-${d}\") | .spec.minAvailable"
+  done
+  want "the app's HTTPRoute parent" orrery-gateway/gateway-system/https "${app} | select(.kind == \"HTTPRoute\") | .spec.parentRefs[0] | .name + \"/\" + .namespace + \"/\" + .sectionName"
+  want "the app's HTTPRoute host" app.orrery.test "${app} | select(.kind == \"HTTPRoute\") | .spec.hostnames[0]"
+  want "the app's ServiceMonitor" ServiceMonitor "${app} | select(.kind == \"ServiceMonitor\") | .kind"
+  for d in HorizontalPodAutoscaler ExternalSecret; do
+    want "the app's ${d} (none expected)" nothing "${app} | select(.kind == \"${d}\") | .kind"
+  done
+  # A recorded fact, not a rule: under Argo CD the release revision never moves, so the chart names the migration Job <release>-migrate-r1.
+  want "the app's migration Job name (a recorded fact: it changes when the template release with migration.jobName: checksum is pinned, and then this check, gitops/values/app.yaml and docs/operations/operate.md change with it)" app-your-service-name-migrate-r1 "${app} | select(.kind == \"Job\") | .metadata.name"
+  if [[ "${#bad[@]}" -eq 0 ]]; then
+    pass "rendered charts: Kyverno admission 2 replicas with a PDB, the other controllers 1, the operator 2 replicas, the coredns and operator PDBs, and the app: images by digest, 2 and 2 replicas, a PDB each, the route, the Job name"
+  else
+    for d in "${bad[@]}"; do fail "rendered charts: ${d}"; done
+  fi
+}
 # policy_tests DIR FLOOR: kyverno test over DIR; every case must pass, and at least FLOOR of them must have run.
 policy_tests() {
   local dir="$1" floor="$2" out n
@@ -109,5 +162,6 @@ policy_tests() {
   fi
 }
 policy_tests gitops/policies/tests "${FLOOR_POLICY_TESTS}"
+render_checks "${t}" gitops/cilium-config/*.yaml gitops/cnpg-extra/*.yaml
 if "${here}/render.sh" "${t}"; then pass "collector configs and StatefulSet retention"; else fail "collector configs and StatefulSet retention (see above)"; fi
 summary

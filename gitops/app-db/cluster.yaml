@@ -28,7 +28,8 @@ spec:
       owner: app
       secret:
         name: app-db-credentials
-  # Working sets measured (kubelet summary API, one sample 3 minutes after the first write loop): 55 Mi and 62 Mi, with shared_buffers
+  # Task 6's drain run (5 requests a second): peak 70 Mi on the standby and 96 Mi on the primary, still under the 64 MB shared_buffers'
+  # fill, so 256 Mi stays. Working sets measured earlier (kubelet summary API, one sample 3 minutes after the first write loop): 55 Mi and 62 Mi, with shared_buffers
   # still mostly empty. The container also holds the instance manager (PID 1, a Go process) and every backend, so once the 64 MB of
   # shared_buffers fill under the app's load the working set passes 128 Mi: 256 Mi leaves room for that. The memory limit equals the
   # request (CloudNativePG's advice for PostgreSQL: its memory is mostly shared_buffers and cannot be given back); no CPU limit.

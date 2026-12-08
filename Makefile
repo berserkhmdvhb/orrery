@@ -6,7 +6,7 @@ SHELL := /bin/bash
 export PATH := $(CURDIR)/.tools/bin:$(PATH)
 export TF_PLUGIN_CACHE_DIR := $(CURDIR)/.tools/tf-plugin-cache
 
-.PHONY: help tools secrets actions scripts rules tofu check addons-verify addons-lock render-cilium render-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status ca-cert image machines-up machines-down cluster-up cluster-down up down stop start status
+.PHONY: help tools secrets actions scripts rules tofu check addons-verify addons-lock render-cilium render-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status ca-cert probe image machines-up machines-down cluster-up cluster-down up down stop start status
 
 help:
 	@printf 'Available Makefile commands:\n'
@@ -29,6 +29,7 @@ help:
 	  gitops-down "Ask to confirm, then delete the root Application, then Argo CD and its namespace" \
 	  gitops-status "List the Argo CD Applications" \
 	  ca-cert "Write the lab CA certificate (public only) to ~/.local/state/orrery/orrery-ca.crt" \
+	  probe "Send five requests a second through the Gateway for DURATION seconds and show each second (make probe DURATION=300)" \
 	  image "Fetch the Talos image into the cache, pinned by sha256" \
 	  machines-up "Preflight, then tofu apply the libvirt machines (asks to confirm)" \
 	  machines-down "Ask to confirm, then tofu destroy the libvirt machines" \
@@ -89,6 +90,9 @@ gitops-status:
 
 ca-cert:
 	@scripts/ca.sh export
+
+probe:
+	@scripts/probe.sh run "$(DURATION)"
 
 image:
 	@scripts/image.sh

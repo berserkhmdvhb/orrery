@@ -25,6 +25,10 @@ spec:
     - repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
       targetRevision: "{{ .Values.targetRevision }}"
       ref: values
+    # The operator's PodDisruptionBudget, which the chart does not have.
+    - repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
+      targetRevision: "{{ .Values.targetRevision }}"
+      path: gitops/cnpg-extra
   destination:
     server: https://kubernetes.default.svc
     namespace: cnpg-system

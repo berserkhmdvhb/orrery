@@ -1,6 +1,4 @@
 # CloudNativePG operator values, read by the cnpg Application (a second source of it). Everything not set here is the chart's default.
-# Lab difference from production: one operator replica (production runs two with leader election, so an upgrade or a node loss never
-# leaves the Clusters unmanaged).
 
 # The operator image by digest: the operator injects its own image into every instance Pod as an init container, so the image policy of
 # the namespace app sees it (gitops/policies/app-images.yaml allowlists this exact string). The chart builds "repository:tag", and
@@ -8,13 +6,25 @@
 image:
   repository: ghcr.io/cloudnative-pg/cloudnative-pg
   tag: 1.30.2@sha256:f96f6be3d81ec93819b443c665c575c609342fca840df90d4d87dae314a5b913
-replicaCount: 1
+# Two operator replicas (the chart starts the manager with --leader-elect, so one works and the other takes over), spread over the two
+# workers when the scheduler can (preferred, so an evicted replica can still land beside the other), with a PodDisruptionBudget of
+# minAvailable 1 (gitops/cnpg-extra: the chart has none). After a switchover only a running operator can set the primary label on the
+# new primary's Pod, and a drain of the primary's node used to take the only operator with it (records/app-disruption.md, test C2).
+replicaCount: 2
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels:
+        app.kubernetes.io/name: cloudnative-pg
+        app.kubernetes.io/instance: cnpg
 
-# Working set 55 Mi (kubelet summary API, one sample 12 minutes after the sync); request = that + 25 % (rounded up), limit 2x. No CPU limit.
+# Peak working set 62 Mi (cAdvisor every 15 s through Task 6's drain run; 55 Mi at rest); request = that + 29 % (rounded up), limit about 2x. No CPU limit.
 resources:
   requests:
     cpu: 10m
-    memory: 72Mi
+    memory: 80Mi
   limits:
     memory: 144Mi
 

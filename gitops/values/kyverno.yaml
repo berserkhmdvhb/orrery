@@ -1,19 +1,31 @@
 # Kyverno's values, read by the kyverno Application (a second source of it). Everything not set here is the chart's default.
-# Lab difference from production: one replica of each controller (admission, background, cleanup, reports). Production runs three
-# admission controllers and two of each other one, so a node loss or an upgrade never leaves the webhook without a pod.
+# The admission controller runs two replicas, on different nodes when the scheduler can, with a PodDisruptionBudget of minAvailable 1:
+# it is the only Kyverno controller in a request path. Its webhook `ivpol.mutate.kyverno.svc-fail` (failurePolicy Fail) sees every Pod
+# update in the namespace app, and a drain that took the single replica made CloudNativePG's relabelling of the new database primary
+# fail for 85 s, so the app answered 503 for 101 s (records/app-disruption.md, test C2). The background, cleanup and reports
+# controllers stay at one replica: none sits in a request path (a lab difference: production runs three admission controllers and
+# two of each other one).
 
 # The CRDs come with the chart; `gitops-down` sweeps them by group.
 
-# Memory requests and limits from the working sets read from the kubelet summary API on the real run (one sample, 8 min after sync,
-# after the policy had verified three images): admission 71 Mi, background 30 Mi, cleanup 60 Mi, reports 53 Mi. Request = that + 25 %
-# (rounded up), limit about 2.5x to 3x (the admission controller holds the verification caches); no CPU limits.
+# Memory requests and limits from the peak working sets read from the kubelets' cAdvisor every 15 s during Task 6's run (5 requests a
+# second through the Gateway, a worker drain, the evicted Pods restarting): admission 120 Mi, background 68 Mi, cleanup 81 Mi, reports
+# 98 Mi. Request = that + 25 to 30 % (rounded up), limit about 2x or more (the admission controller holds the verification caches);
+# no CPU limits.
 admissionController:
-  replicas: 1
+  replicas: 2
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  # The chart's own preferred anti-affinity (weight 1, topologyKey kubernetes.io/hostname, component admission-controller), kept on
+  # and written out here. Preferred, not required: with two workers an evicted replica must still be able to land beside the other.
+  antiAffinity:
+    enabled: true
   container:
     resources:
       requests:
         cpu: 50m
-        memory: 96Mi
+        memory: 152Mi
       limits:
         memory: 256Mi
   serviceMonitor:
@@ -23,9 +35,9 @@ backgroundController:
   resources:
     requests:
       cpu: 10m
-      memory: 40Mi
+      memory: 88Mi
     limits:
-      memory: 96Mi
+      memory: 192Mi
   serviceMonitor:
     enabled: true
 cleanupController:
@@ -33,7 +45,7 @@ cleanupController:
   resources:
     requests:
       cpu: 10m
-      memory: 80Mi
+      memory: 104Mi
     limits:
       memory: 160Mi
   serviceMonitor:
@@ -43,9 +55,9 @@ reportsController:
   resources:
     requests:
       cpu: 10m
-      memory: 68Mi
+      memory: 128Mi
     limits:
-      memory: 160Mi
+      memory: 256Mi
   serviceMonitor:
     enabled: true
 

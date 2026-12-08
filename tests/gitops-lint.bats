@@ -106,3 +106,64 @@ policy_script() {
   grep -q 'policy_tests gitops/policies/tests "${FLOOR_POLICY_TESTS}"' "${F}"
   grep -q 'gitops/policies/\*.yaml' "${F}"
 }
+
+# render_checks FILE...: the replica and PodDisruptionBudget assertions on the rendered charts (offline here, on a fixture).
+rc_script() {
+  {
+    printf '#!/bin/bash\nsource "%s/scripts/lib/common.sh"\n' "${ROOT}"
+    sed -n '/^render_checks() {/,/^}/p' "${F}"
+    printf 'render_checks "$@"\nsummary\n'
+  } >"${BATS_TEST_TMPDIR}/r.sh"
+  chmod +x "${BATS_TEST_TMPDIR}/r.sh"
+  cp "${ROOT}"/tests/fixtures/render-checks/*.yaml "${BATS_TEST_TMPDIR}/"
+}
+
+@test "render_checks passes on a render with the expected replicas and PDBs" {
+  rc_script
+  run "${BATS_TEST_TMPDIR}/r.sh" "${BATS_TEST_TMPDIR}/render.yaml" "${BATS_TEST_TMPDIR}/pdbs.yaml"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓ rendered charts"* ]]
+}
+
+@test "render_checks names each wrong thing: admission replicas, its PDB, another controller, the operator, a missing PDB, a label mismatch" {
+  rc_script
+  R="${BATS_TEST_TMPDIR}/render.yaml"
+  sed -i '0,/replicas: 2/s//replicas: 1/' "${R}"
+  sed -i 's/minAvailable: 1/minAvailable: 0/' "${R}"
+  sed -i '/kyverno-cleanup-controller/{n;n;s/replicas: 1/replicas: 3/}' "${R}"
+  sed -i 's/app.kubernetes.io\/instance: cnpg/app.kubernetes.io\/instance: other/' "${R}"
+  sed -i '/name: coredns/,/^---$/d' "${BATS_TEST_TMPDIR}/pdbs.yaml"
+  run "${BATS_TEST_TMPDIR}/r.sh" "${R}" "${BATS_TEST_TMPDIR}/pdbs.yaml"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"the Kyverno admission controller's replicas: expected 2, found 1"* ]]
+  [[ "${output}" == *"PodDisruptionBudget minAvailable: expected 1, found 0"* ]]
+  [[ "${output}" == *"the Kyverno cleanup controller's replicas: expected 1, found 3"* ]]
+  [[ "${output}" == *"the PodDisruptionBudget coredns: expected coredns, found nothing"* ]]
+  [[ "${output}" == *"app.kubernetes.io/instance of the operator Pods"* ]]
+}
+
+@test "render_checks fails on the operator at one replica, and gitops-lint calls it on the render and the two PDB directories" {
+  rc_script
+  sed -i '/name: cnpg-cloudnative-pg/{n;n;s/replicas: 2/replicas: 1/}' "${BATS_TEST_TMPDIR}/render.yaml"
+  run "${BATS_TEST_TMPDIR}/r.sh" "${BATS_TEST_TMPDIR}/render.yaml" "${BATS_TEST_TMPDIR}/pdbs.yaml"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"the CloudNativePG operator's replicas: expected 2, found 1"* ]]
+  grep -q 'render_checks "${t}" gitops/cilium-config/\*.yaml gitops/cnpg-extra/\*.yaml' "${F}"
+}
+
+@test "render_checks fails on an app image pinned by a tag, naming it" {
+  rc_script
+  sed -i 's#ghcr.io/example/frontend@sha256:[0-9a-f]*#ghcr.io/example/frontend:1.2.3#' "${BATS_TEST_TMPDIR}/render.yaml"
+  run "${BATS_TEST_TMPDIR}/r.sh" "${BATS_TEST_TMPDIR}/render.yaml" "${BATS_TEST_TMPDIR}/pdbs.yaml"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"the app's image ghcr.io/example/frontend:1.2.3 is not pinned by @sha256:"* ]]
+}
+
+@test "render_checks fails on a renamed migration Job and says it is a recorded fact tied to migration.jobName: checksum" {
+  rc_script
+  sed -i 's/app-your-service-name-migrate-r1/app-your-service-name-migrate-abc123/' "${BATS_TEST_TMPDIR}/render.yaml"
+  run "${BATS_TEST_TMPDIR}/r.sh" "${BATS_TEST_TMPDIR}/render.yaml" "${BATS_TEST_TMPDIR}/pdbs.yaml"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"the app's migration Job name (a recorded fact"*"migration.jobName: checksum"*"expected app-your-service-name-migrate-r1, found app-your-service-name-migrate-abc123"* ]]
+}
+
