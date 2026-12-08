@@ -140,3 +140,10 @@ EOS
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"✓ argocd-cm"* ]]
 }
+
+@test "gitops-lint's kubeconform call is pinned to the cluster's Kubernetes version and caches the schemas" {
+  body="$(sed -n '/^conform() {/,/^}/p' "${ROOT}/scripts/check/gitops-lint.sh")"
+  [[ "${body}" == *"-kubernetes-version"* ]]
+  [[ "${body}" == *"image/kubernetes-version"* ]]
+  [[ "${body}" == *"-cache"* && "${body}" == *".tools/kubeconform-cache"* ]]
+}

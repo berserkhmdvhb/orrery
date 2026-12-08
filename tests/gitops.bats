@@ -494,7 +494,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 @test "down ends with a check that no CRD of the owned groups remains" {
   run "${GITOPS}" down
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"✓ no CRD of longhorn.io or monitoring.coreos.com remains"* ]]
+  [[ "${output}" == *"✓ no CRD of longhorn.io, monitoring.coreos.com or argoproj.io remains"* ]]
 }
 
 @test "down fails, naming what is left, when a CRD of an owned group remains" {
@@ -502,6 +502,22 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"✗"*volumes.longhorn.io* ]]
   [[ "${output}" == *prometheuses.monitoring.coreos.com* ]]
+}
+
+@test "down never says no CRD remains when the final listing fails" {
+  STUB_CRD_FINAL_FAILS=1 run "${GITOPS}" down
+  [ "${status}" -ne 0 ]
+  [[ "${output}" != *"✓ no CRD"* ]]
+  [[ "${output}" == *"✗"* || "${output}" == *"cannot list"* ]]
+}
+
+@test "the final check names every group it checked, Argo CD's own included" {
+  run "${GITOPS}" down
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓ no CRD of longhorn.io, monitoring.coreos.com or argoproj.io remains"* ]]
+  STUB_CRD_REMAIN=1 run "${GITOPS}" down
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *applications.argoproj.io* ]]
 }
 
 @test "argocd-cm restores the health check of the Application kind (Argo CD docs, health.md: Argocd App)" {
