@@ -311,15 +311,15 @@ apply); installs Argo CD with
 the values from `gitops/values/argocd.yaml`); creates the repository Secret `repo-orrery` from the key file
 through stdin (applied server-side, so the key is not copied into a last-applied annotation); applies the
 AppProjects `platform` and `default` (`gitops/apps/templates/projects.yaml`: `platform` may deploy only from this
-repository and the Argo CD chart repository, into the listed namespaces; `default` allows nothing); applies the root Application; waits up to `GITOPS_TIMEOUT` seconds (default 600) until every
+repository and the Argo CD chart repository, into the listed namespaces; `default` allows nothing); applies the root Application; waits up to `GITOPS_TIMEOUT` seconds (default 1200) until every
 Application is Synced and Healthy, and names any that is not.
 
 The root Application creates the others in sync waves, and each wave must be Healthy before the next is created (Argo CD's `argoproj.io_Application` health check is set in
 `gitops/values/argocd.yaml`; without it the waves order nothing): `longhorn` is wave -1; `argocd`, `cilium-config`, `monitoring`, `loki`, `tempo`, `otel-agent`, `otel-cluster`, `cert-manager`, `cnpg` and `kyverno` are wave 0; `monitors`, `gateway` and `policies` are wave 1; `app-db` is wave 2 and `app` wave 3.
-So `gitops-up` takes longer than it did when everything started at once: measured on 2026-12-08 with the monitoring and logging add-ons only, 286 s and 217 s for two builds on the same cluster (the first has to pull the images); with every add-on and the app, a fresh cluster needs about 730 s, see [end-to-end.md](end-to-end.md#4-gitops). In the first, `longhorn` turned Healthy 52 s after root was created, the wave-0 Applications were created in the same second, and `monitors` was created at the second `loki` (the slowest of wave 0) turned Healthy, 3 min 15 s later. Allow the whole `GITOPS_TIMEOUT` of 600 s on a first build.
+So `gitops-up` takes longer than it did when everything started at once: measured on 2026-12-08 with the monitoring and logging add-ons only, 286 s and 217 s for two builds on the same cluster (the first has to pull the images); with every add-on and the app, a fresh cluster needs about 12 minutes, see [end-to-end.md](end-to-end.md#4-gitops). In the first, `longhorn` turned Healthy 52 s after root was created, the wave-0 Applications were created in the same second, and `monitors` was created at the second `loki` (the slowest of wave 0) turned Healthy, 3 min 15 s later. Allow the whole `GITOPS_TIMEOUT` of 600 s on a first build.
 
 *Expected:* `gitops.sh: ✓ every Application is Synced and Healthy`, then `✓ Argo CD is up and every Application is Synced and Healthy (8s)`, with a `▶ kubectl ... apply --server-side ...` line for each
-command that changed the cluster (the repository Secret goes in by stdin, so no key is in a printed line); on a first build the 600 s are not enough (use `GITOPS_TIMEOUT=1200 make gitops-up`), see
+command that changed the cluster (the repository Secret goes in by stdin, so no key is in a printed line); on a first build allow up to 12 minutes (the wait is 20), see
 [troubleshooting](troubleshooting.md#monitoring-stays-degraded-storage-class-longhorn-does-not-exist); `make gitops-status` lists the 17 Applications of [end-to-end.md, section 4](end-to-end.md#4-gitops). There is no Helm release: `helm list -A` shows nothing for Argo CD, because Argo CD owns its
 own objects after the first sync, and a `helm upgrade` would fight it.
 

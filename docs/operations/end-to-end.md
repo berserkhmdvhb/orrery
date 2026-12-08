@@ -112,16 +112,14 @@ make gitops-up
 ```
 
 It checks the key and the Grafana password file, pulls and verifies the Argo CD chart, installs Argo CD, creates the repository
-Secret, applies the root Application, then waits (up to `GITOPS_TIMEOUT`, 600 s) until every Application is Synced and Healthy.
+Secret, applies the root Application, then waits (up to `GITOPS_TIMEOUT`, 1200 s) until every Application is Synced and Healthy.
 The waves: `longhorn` first (-1); then `argocd`, `cilium-config`, `monitoring`, `loki`, `tempo`, `otel-agent`, `otel-cluster`,
 `cert-manager`, `cnpg` and `kyverno` (0); then `monitors`, `gateway` and `policies` (1); `app-db`, the database (2); and `app` (3). It
 also creates the two database Secrets `app-db-credentials` and `app-secrets` in namespace `app` (never printed; a second run keeps them). Detail: [build.md, section 8](build.md#8-argo-cd-installed-once-then-self-managed).
 
-*Expected:* `✓ every Application is Synced and Healthy`. On a fresh cluster, which pulls every image, this takes about 730 s,
-longer than the default `GITOPS_TIMEOUT` of 600 s: the first run ends `not Synced and Healthy after 600s` with `app`, `app-db` and `root`
-`Synced/Progressing`, and a minute or two later they are Healthy. That is slow, not stuck. On a fresh cluster set the wait yourself:
-`GITOPS_TIMEOUT=1200 make gitops-up`. Running plain `make gitops-up` again is safe (it keeps the Secrets) and ends in about 10 s once
-everything is Healthy. See [troubleshooting](troubleshooting.md#make-gitops-up-times-out-or-gitops-down-leaves-applications).
+*Expected:* `✓ every Application is Synced and Healthy`. A fresh cluster pulls every image and starts Longhorn, so this takes about 12 minutes; the wait allows 20.
+A second run ends in about 10 s (it keeps the database Secrets). See
+[troubleshooting](troubleshooting.md#make-gitops-up-times-out-or-gitops-down-leaves-applications).
 
 ```
 make gitops-status
