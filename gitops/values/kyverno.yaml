@@ -1,6 +1,6 @@
 # Kyverno's values, read by the kyverno Application (a second source of it). Everything not set here is the chart's default.
 # The admission controller runs three replicas (Kyverno's minimum for high availability; one per node now that there are three),
-# on different nodes when the scheduler can, with a PodDisruptionBudget of minAvailable 1:
+# one per node (a hard spread, below), with a PodDisruptionBudget of minAvailable 1:
 # it is the only Kyverno controller in a request path. Its webhook `ivpol.mutate.kyverno.svc-fail` (failurePolicy Fail) sees every Pod
 # update in the namespace app, and a drain that took the single replica made CloudNativePG's relabelling of the new database primary
 # fail for 85 s, so the app answered 503 for 101 s (records/app-disruption.md, test C2; it ran two replicas on two workers then).
@@ -18,10 +18,20 @@ admissionController:
   podDisruptionBudget:
     enabled: true
     minAvailable: 1
-  # The chart's own preferred anti-affinity (weight 1, topologyKey kubernetes.io/hostname, component admission-controller), kept on
-  # and written out here. Preferred, not required: while a node is drained, its replica must still be able to land beside another.
+  # One admission Pod per node, required (maxSkew 1 over kubernetes.io/hostname, DoNotSchedule). Capture S5 (records/03-upgrades.md): two
+  # of the three Pods sat on the rebooted node, so two of the three kyverno-svc endpoints went stale and the fail-closed webhook
+  # ivpol.validate.kyverno.svc-fail timed out for 10 s, delaying the replacement Pods. A rolling update's surge Pod still schedules (skew 1);
+  # with one node down the third replica waits Pending, which the PodDisruptionBudget tolerates (minAvailable 1 of 3). This replaces the
+  # chart's preferred anti-affinity, which it makes redundant.
   antiAffinity:
-    enabled: true
+    enabled: false
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: DoNotSchedule
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/component: admission-controller
   container:
     resources:
       requests:

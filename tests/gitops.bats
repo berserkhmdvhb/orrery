@@ -1011,7 +1011,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "$(yq '.spec.syncPolicy.managedNamespaceMetadata.labels["pod-security.kubernetes.io/enforce"]' "${a}")" = restricted ]
 }
 
-@test "kyverno: the admission controller has three replicas, a PDB of minAvailable 1 and preferred anti-affinity; the others one replica; ServiceMonitors, the webhook cleanup on, the other hook Jobs off, memory requests and limits and no CPU limit" {
+@test "kyverno: the admission controller has three replicas, a PDB of minAvailable 1 and a hard spread over the nodes; the others one replica; ServiceMonitors, the webhook cleanup on, the other hook Jobs off, memory requests and limits and no CPU limit" {
   v="${ROOT}/gitops/values/kyverno.yaml"
   for c in admissionController backgroundController cleanupController reportsController; do
     [ "$(yq ".${c}.serviceMonitor.enabled" "${v}")" = true ]
@@ -1019,7 +1019,9 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "$(yq '.admissionController.replicas' "${v}")" = 3 ]
   [ "$(yq '.admissionController.podDisruptionBudget.enabled' "${v}")" = true ]
   [ "$(yq '.admissionController.podDisruptionBudget.minAvailable' "${v}")" = 1 ]
-  [ "$(yq '.admissionController.antiAffinity.enabled' "${v}")" = true ]
+  [ "$(yq '.admissionController.topologySpreadConstraints[0] | .maxSkew + "/" + .topologyKey + "/" + .whenUnsatisfiable' "${v}")" = 1/kubernetes.io/hostname/DoNotSchedule ]
+  [ "$(yq '.admissionController.topologySpreadConstraints[0].labelSelector.matchLabels["app.kubernetes.io/component"]' "${v}")" = admission-controller ]
+  [ "$(yq '.admissionController.antiAffinity.enabled' "${v}")" = false ]
   for c in backgroundController cleanupController reportsController; do
     [ "$(yq ".${c}.replicas" "${v}")" = 1 ]
   done

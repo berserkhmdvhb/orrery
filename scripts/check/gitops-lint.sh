@@ -104,6 +104,10 @@ render_checks() {
   local files=("$@") d
   want "the Kyverno admission controller's replicas" 3 'select(.kind == "Deployment" and .metadata.name == "kyverno-admission-controller") | .spec.replicas'
   want "the Kyverno admission controller's PodDisruptionBudget minAvailable" 1 'select(.kind == "PodDisruptionBudget" and .metadata.name == "kyverno-admission-controller") | .spec.minAvailable'
+  # A hard spread, one admission Pod per node: in the capture S5 (records/03-upgrades.md) two of the three sat on the rebooted node, so two
+  # of the three kyverno-svc endpoints went stale and the fail-closed webhook (ivpol.validate.kyverno.svc-fail) timed out for 10 s.
+  want "the Kyverno admission controller's topology spread" 1/kubernetes.io/hostname/DoNotSchedule 'select(.kind == "Deployment" and .metadata.name == "kyverno-admission-controller") | .spec.template.spec.topologySpreadConstraints[0] | .maxSkew + "/" + .topologyKey + "/" + .whenUnsatisfiable'
+  want "the Kyverno admission controller's spread selects its own Pods" admission-controller 'select(.kind == "Deployment" and .metadata.name == "kyverno-admission-controller") | .spec.template.spec.topologySpreadConstraints[0].labelSelector.matchLabels["app.kubernetes.io/component"]'
   for d in background cleanup reports; do
     want "the Kyverno ${d} controller's replicas" 1 "select(.kind == \"Deployment\" and .metadata.name == \"kyverno-${d}-controller\") | .spec.replicas"
   done

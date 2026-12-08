@@ -50,7 +50,31 @@ The pass marks for an undrained reboot, written before the runs: a window of at 
 | S3 | cp2, primary app-db-1 | 4-5 s | 6.7 s | +39 s | 0 | 0.05 s | 0.18 (cp3) |
 | S4 | cp1: operator leader, VIP holder, Gateway L2 announcer | 28 s | n/a (not the primary) | +51 s | 0 | 0.02 s | 0 (cp1 itself: 0.54) |
 
-Both CoreDNS replicas were on cp3 in all four runs. S1 to S3 pass every mark. S4 does not pass the window: the probe failed from 22:59:44 to 23:00:12, mostly connection timeouts (`000`), with the Gateway's Envoy on cp1 still forwarding requests whose upstreams did not answer, and the Cilium L2 announcement lease of the Gateway address held by cp1 until 23:00:15 and taken by cp3 at 23:00:17.
+Both CoreDNS replicas were on cp3 in all four runs. S1 to S3 pass every mark. S4 does not pass the window: the probe failed from 22:59:44 to 23:00:12 (+4 s to +33 s), about half the requests, mostly connection timeouts (`000`) and some `503`.
+
+### S4: one unexplained event in six runs (OPEN)
+
+What the raw files show for S4:
+
+- The replicas were spread (one frontend and one backend on cp1, one of each on cp3; the five Pods my first snapshot listed included Failed ones left by S1 to S3), so this is not placement. Envoy on cp1 forwarded to the live Pods on cp2 and cp3 and every reply came back (200, 3 to 53 ms), so it is not a datapath fault on the announcing node.
+- The failures were requests sent to cp1's own app Pods. The kubelet killed them at about +4 s, but they stayed Ready in the EndpointSlices until +33 s, and Envoy kept choosing them.
+- The kubelet had computed `Ready=False` at +5.5 s (the Pods' condition `lastTransitionTime` is 21:59:45 UTC), the same as in S1 to S3, but the API server saw it at +33.3 s. The kubelet's status write waited about 28 s.
+- cp1's own path to the API server, `127.0.0.1:7445` (KubePrism), timed out from +8 s (the standby kube-controller-manager on cp1: `Get .../leases/kube-controller-manager?timeout=5s: context deadline exceeded`, at +8, +18 and +26 s) until cp1's kube-apiserver exited at +30 s, when the status write went through.
+- It is not etcd (no warning until the leadership transfer at +37 s) and not the kube-controller-manager (the leader was on cp3, a survivor, and never changed; the EndpointSlice controller there was working; in the later captures the leader was on the rebooted node and the slices still moved at +5 s). The apiserver logged one `monitor-webhooks.kyverno.svc` timeout (10 s, ending at +30 s), which does not name its lease.
+
+Two targeted captures with the same shape did not reproduce it: S5 (cp3: API VIP, etcd leader, L2 holder and the database primary) and S6 (cp1: kube-controller-manager leader, L2 holder, the Gateway's announcer). In both, the rebooted node's Pods were NotReady in the API at +5.0 s to +5.9 s, and the probe window was 4 s. Capture set: the kubelet service log, the etcd service log, a KubePrism poll, 0.5 s polls of the kube-controller-manager Lease and of the app Pods' Ready conditions, and a GET of that Lease on each API server by node IP, with no `-k` container streams. S4 stays open as a single event: a rebooted node's Pods Ready in the API more than 10 s after their `lastTransitionTime` is its signature, and every remaining live run keeps these collectors.
+
+S5 and S6 are the baseline for an undrained reboot of any control plane (probe window 4 s; NotReady at +5 s). In S6 the L2 lease went empty at +35.4 s and to cp3 at +37.9 s, and the probe lost one second at +36 s (the handoff); S5 lost none.
+
+### Findings kept for Task 6 (the Kyverno policy drills)
+
+- Kyverno's `monitor-webhooks.kyverno.svc` (configuration `kyverno-verify-mutating-webhook-cfg`) matches every `leases` UPDATE (kubelet node leases, the controller managers' and scheduler's leader leases, the Cilium L2 leases, the CloudNativePG operator lease), failurePolicy Ignore, timeout 10 s, with no namespace or object selector and no `matchConditions`. While a `kyverno-svc` endpoint is dead and the Service still routes to it, a lease UPDATE can wait 10 s. A `pods/status` PATCH does not reach Kyverno (the Pod webhooks match `pods` and `pods/ephemeralcontainers` only; `protect-generation-labels` needs a label that Pods lack). Task 6 scopes or bounds this webhook and tests live whether the chart's `config.matchConditions` reaches it; the chart's `config.webhooks` selector does not appear on it.
+- The fail-closed Pod webhooks gate every replacement Pod. In S5 the ReplicaSet's replacement Pod hit `ivpol.validate.kyverno.svc-fail` at +15 s and failed with `context deadline exceeded`, because two of the three admission Pods were on the rebooted node. The admission controller now has a hard spread (one Pod per node; `render_checks` asserts it).
+- A PriorityClass for the admission controller was considered and rejected. A user-defined class tops out at 1,000,000,000, which sits in the `longhorn-critical` tier or, below that, in the ordinary tier; only the built-in `system-node-critical` (2000001000) reaches the API server's tier, and it would let Kyverno preempt the app and the database. A later tier would only move the window in which its endpoint is stale later; the endpoint still goes stale when the Pod stops.
+
+### Observing can break the shutdown
+
+`talosctl logs -k -f` on a static Pod (kube-apiserver) keeps its log file `/var/log/pods/.../0.log` open in Talos's init. At S5 the reboot of cp3 then never finished: Talos looped on `failed to unmount "EPHEMERAL"` ("mount /var held by pid 1 (init)"), the node stayed pingable with its API down, and it needed a hard reset (`scripts/virt.sh reset`). Without the stream the same reboot (S6) completed. Read container logs from Loki, not with a follow stream across a reboot.
 
 The remainder of the exercise (planned reboots, the Talos and Kubernetes upgrades, the main-pin `make up`, the rebuild from code) is not yet run on this build.
 
