@@ -29,7 +29,7 @@ run "every_node_applied" {
   command = plan
 
   assert {
-    condition     = length(talos_machine_configuration_apply.node) == 3 && alltrue([for k, n in talos_machine_configuration_apply.node : n.node == jsondecode(file("../nodes.json"))[k].ip])
+    condition     = length(talos_machine_configuration_apply.node) == 3 && alltrue([for k, n in talos_machine_configuration_apply.node : n.node == { for h in jsondecode(file("../network/hosts.json")) : h.name => h.ip }[k]])
     error_message = "every node must get a config"
   }
   assert {
@@ -173,7 +173,7 @@ run "vip_is_a_free_address_of_the_node_subnet" {
 
   # The subnet and the DHCP range are machines/main.tf's locals; tests/topology.bats checks these literals against them, and the VIP against orrery-pool.
   assert {
-    condition     = cidrcontains("10.231.0.0/24", var.vip) && !contains([for n in jsondecode(file("../nodes.json")) : n.ip], var.vip)
+    condition     = cidrcontains("10.231.0.0/24", var.vip) && !contains([for h in jsondecode(file("../network/hosts.json")) : h.ip], var.vip)
     error_message = "the VIP must be inside the node subnet and not a node IP"
   }
   assert {
@@ -214,5 +214,14 @@ run "talosconfig_endpoints_are_the_node_ips" {
   assert {
     condition     = join(",", data.talos_client_configuration.this.endpoints) == "10.231.0.11,10.231.0.12,10.231.0.13"
     error_message = "the talosconfig endpoints must be the three control plane IPs, never the VIP (it needs etcd and the API server healthy)"
+  }
+}
+
+run "kubeconfig_follows_the_endpoint" {
+  command = plan
+
+  assert {
+    condition     = terraform_data.endpoint.input == "https://${var.vip}:6443" && terraform_data.endpoint.input == output.endpoint
+    error_message = "the kubeconfig's trigger must be the cluster endpoint, https://<vip>:6443 (talos_cluster_kubeconfig has replace_triggered_by on it)"
   }
 }

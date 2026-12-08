@@ -111,8 +111,8 @@ scripts/virt.sh net-dumpxml orrery-net
 ```
 
 *Expected:* `<forward mode='nat'/>`, `<bridge name='orrery-br0' .../>`, address `10.231.0.1` prefix
-`16` (netmask `255.255.0.0`), a DHCP range `10.231.0.100` to `10.231.0.199`, and three `<host>` entries (MACs
-`52:54:00:0e:00:11`, `:12`, `:13`; IPs `10.231.0.11`, `.12`, `.13`).
+`16` (netmask `255.255.0.0`), a DHCP range `10.231.0.100` to `10.231.0.199`, and five `<host>` entries, one per slot of the address plan `network/hosts.json` (the network never depends on which nodes exist: libvirt replaces a network whose DHCP reservations change, which cuts every running VM off; `machines-up` refuses such a plan while VMs run) (MACs
+`52:54:00:0e:00:11`, `:12`, `:13`, `:21`, `:22`; IPs `10.231.0.11`, `.12`, `.13`, `.21`, `.22`).
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery

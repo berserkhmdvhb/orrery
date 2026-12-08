@@ -50,7 +50,7 @@ wait_ready() {
   local deadline=$((SECONDS + timeout))
   local kc=(kubectl --kubeconfig "${state_dir}/kubeconfig")
   want=$(python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))))' "${NODES_FILE}")
-  cp=$(python3 -I -c 'import json,sys; print(next(n["ip"] for n in json.load(open(sys.argv[1])).values() if n["role"] == "controlplane"))' "${NODES_FILE}")
+  cp=$(python3 -I -c 'import json,sys; h = {x["name"]: x["ip"] for x in json.load(open(sys.argv[2]))}; print(next(h[k] for k, n in json.load(open(sys.argv[1])).items() if n["role"] == "controlplane"))' "${NODES_FILE}" "${here}/../network/hosts.json")
   step "waiting for the API and ${want} Ready nodes (up to ${timeout}s)"
   not_ready() {
     err "$1"

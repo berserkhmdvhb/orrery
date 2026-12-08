@@ -60,7 +60,7 @@ run "system_uri" {
 run "rejects_ip_outside_cidr" {
   command = plan
   variables {
-    nodes_file = "tests/fixtures/bad-ip.json"
+    hosts_file = "tests/fixtures/hosts-bad-ip.json"
   }
   expect_failures = [terraform_data.node_checks]
 }
@@ -68,9 +68,50 @@ run "rejects_ip_outside_cidr" {
 run "rejects_duplicate_mac" {
   command = plan
   variables {
-    nodes_file = "tests/fixtures/dup-mac.json"
+    hosts_file = "tests/fixtures/hosts-dup-mac.json"
   }
   expect_failures = [terraform_data.node_checks]
+}
+
+run "rejects_a_node_missing_from_the_address_plan" {
+  command = plan
+  variables {
+    nodes_file = "tests/fixtures/nodes-unknown.json"
+  }
+  expect_failures = [terraform_data.node_checks]
+}
+
+run "network_hosts_are_the_address_plan_for_the_default_nodes_file" {
+  command = plan
+
+  assert {
+    condition     = jsonencode([for h in libvirt_network.net.ips[0].dhcp.hosts : { name = h.name, mac = h.mac, ip = h.ip }]) == jsonencode([for h in jsondecode(file("../network/hosts.json")) : { name = h.name, mac = h.mac, ip = h.ip }])
+    error_message = "the DHCP reservations must be exactly the entries of network/hosts.json, in order"
+  }
+}
+
+run "network_hosts_do_not_depend_on_the_nodes_file" {
+  command = plan
+  variables {
+    nodes_file = "tests/fixtures/nodes-main.json"
+  }
+
+  assert {
+    condition     = jsonencode([for h in libvirt_network.net.ips[0].dhcp.hosts : { name = h.name, mac = h.mac, ip = h.ip }]) == jsonencode([for h in jsondecode(file("../network/hosts.json")) : { name = h.name, mac = h.mac, ip = h.ip }])
+    error_message = "a different nodes file (three nodes, two of them workers) must give the same DHCP reservations: adding a node must never replace the network"
+  }
+}
+
+run "mac_and_ip_come_from_the_plan" {
+  command = plan
+  variables {
+    nodes_file = "tests/fixtures/nodes-main.json"
+  }
+
+  assert {
+    condition     = output.nodes["orrery-w2"].mac == "52:54:00:0e:00:22" && output.nodes["orrery-w2"].ip == "10.231.0.22" && output.nodes["orrery-cp1"].ip == "10.231.0.11"
+    error_message = "each node's MAC and IP must be looked up by name in network/hosts.json"
+  }
 }
 
 run "rejects_unprefixed_name" {

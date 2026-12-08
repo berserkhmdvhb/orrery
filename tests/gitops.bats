@@ -369,7 +369,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 
 @test "etcd is scraped by a static job at the control plane IPs in nodes.json (Argo CD excludes Endpoints)" {
   v="${ROOT}/gitops/values/monitoring.yaml"
-  cp_ips="$(yq -p json -o json -I0 '[.[] | select(.role == "controlplane") | .ip + ":2381"]' "${ROOT}/nodes.json")"
+  cp_ips="$(python3 -I -c 'import json, sys; h = {x["name"]: x["ip"] for x in json.load(open(sys.argv[2]))}; print(json.dumps([h[k] + ":2381" for k, n in json.load(open(sys.argv[1])).items() if n["role"] == "controlplane"], separators=(",", ":")))' "${ROOT}/nodes.json" "${ROOT}/network/hosts.json")"
   [ "$(yq '.kubeEtcd.enabled' "${v}")" = false ]
   j='.prometheus.prometheusSpec.additionalScrapeConfigs[] | select(.job_name == "kube-etcd")'
   [ "$(yq -o json -I0 "${j} | .static_configs[0].targets" "${v}")" = "${cp_ips}" ]

@@ -22,7 +22,7 @@ vip() { sed -n '/^variable "vip"/,/^}/p' "${ROOT}/talos/variables.tf" | sed -n '
   [ "${v%.*}" = "${subnet%.*}" ]
   vi="$(ip_int "${v}")"
   [ "${vi}" -lt "$(ip_int "$(local_value dhcp_start)")" ] || [ "${vi}" -gt "$(ip_int "$(local_value dhcp_end)")" ]
-  while read -r ip; do [ "${ip}" != "${v}" ]; done < <(yq -p json '.[].ip' "${ROOT}/nodes.json")
+  while read -r ip; do [ "${ip}" != "${v}" ]; done < <(yq -p json '.[].ip' "${ROOT}/network/hosts.json")
   start="$(yq '.spec.blocks[0].start' "${ROOT}/gitops/cilium-config/pool.yaml")"
   stop="$(yq '.spec.blocks[0].stop' "${ROOT}/gitops/cilium-config/pool.yaml")"
   [ "${vi}" -lt "$(ip_int "${start}")" ] || [ "${vi}" -gt "$(ip_int "${stop}")" ]
@@ -39,8 +39,9 @@ vip() { sed -n '/^variable "vip"/,/^}/p' "${ROOT}/talos/variables.tf" | sed -n '
   [ -z "$(grep 'DoesNotExist' "${ROOT}/gitops/cilium-config/l2-policy.yaml" || true)" ]
 }
 
-@test "no orrery-w1 or orrery-w2 in scripts/, gitops/, talos/, machines/ or docs/ (records/ and tests/ keep the old topology)" {
-  run grep -rnE 'orrery-w[12]' "${ROOT}/scripts" "${ROOT}/gitops" "${ROOT}/talos" "${ROOT}/machines" "${ROOT}/docs" "${ROOT}/README.md" "${ROOT}/Makefile"
+@test "no orrery-w1 or orrery-w2 in scripts/, gitops/, talos/, machines/ or docs/ (records/, tests/ and machines/tests keep the old topology)" {
+  # Allowed: machines/tests (the tofu tests model a nodes file with workers, and the address plan keeps their slots).
+  run grep -rnE --exclude-dir=tests 'orrery-w[12]' "${ROOT}/scripts" "${ROOT}/gitops" "${ROOT}/talos" "${ROOT}/machines" "${ROOT}/docs" "${ROOT}/README.md" "${ROOT}/Makefile"
   echo "${output}"
   [ "${status}" -eq 1 ]
 }
@@ -50,4 +51,20 @@ vip() { sed -n '/^variable "vip"/,/^}/p' "${ROOT}/talos/variables.tf" | sed -n '
   [[ "${output}" == *"ORRERY_NODES = ${ROOT}/tests/fixtures/nodes-grow.json"* || "${output}" == *"ORRERY_NODES := ${ROOT}/tests/fixtures/nodes-grow.json"* ]]
   run make -s -n -C "${ROOT}" --no-print-directory -p help
   [[ "${output}" != *"ORRERY_NODES :="* ]]
+}
+
+@test "the address plan: every node of nodes.json is in it, MACs and IPs are unique and inside node_subnet, and nodes.json has no address" {
+  h="${ROOT}/network/hosts.json"
+  [ "$(yq -p json 'length' "${h}")" = 5 ]
+  [ "$(yq -p json '[.[].mac] | unique | length' "${h}")" = 5 ]
+  [ "$(yq -p json '[.[].ip] | unique | length' "${h}")" = 5 ]
+  [ "$(yq -p json '[.[] | select(.ip | test("^10\\.231\\.0\\."))] | length' "${h}")" = 5 ]
+  for n in $(yq -p json 'keys | .[]' "${ROOT}/nodes.json"); do
+    [ "$(yq -p json ".[] | select(.name == \"${n}\") | .name" "${h}")" = "${n}" ]
+  done
+  [ "$(yq -p json '[.[] | select(has("ip") or has("mac"))] | length' "${ROOT}/nodes.json")" = 0 ]
+}
+
+@test "the kubeconfig resource is replaced when the endpoint changes (replace_triggered_by the endpoint)" {
+  grep -q 'replace_triggered_by = \[terraform_data.endpoint\]' "${ROOT}/talos/main.tf"
 }

@@ -5,7 +5,9 @@ locals {
   schematic_id       = trimspace(file("${path.module}/../image/schematic.id"))
   installer_image    = "factory.talos.dev/installer/${local.schematic_id}:${local.talos_version}"
 
-  nodes     = jsondecode(file(var.nodes_file))
+  # The nodes file lists the nodes that exist; their IPs come from the address plan (network/hosts.json), by name.
+  host_ip   = { for h in jsondecode(file("${path.module}/../network/hosts.json")) : h.name => h.ip }
+  nodes     = { for k, n in jsondecode(file(var.nodes_file)) : k => merge(n, { ip = local.host_ip[k] }) }
   cp_names  = sort([for k, n in local.nodes : k if n.role == "controlplane"])
   bootstrap = local.nodes[local.cp_names[0]].ip
   cp_ips    = [for k in local.cp_names : local.nodes[k].ip]
@@ -93,8 +95,17 @@ data "talos_client_configuration" "this" {
 }
 
 # By-hand step 9: talosctl kubeconfig.
+# The kubeconfig's server is the cluster endpoint. The resource keeps its value in the state, so a changed endpoint (the VIP applied to a
+# running cluster) must replace it, or the file written by cluster-up still points at the old address.
+resource "terraform_data" "endpoint" {
+  input = local.endpoint
+}
+
 resource "talos_cluster_kubeconfig" "this" {
   depends_on = [talos_machine_bootstrap.this]
+  lifecycle {
+    replace_triggered_by = [terraform_data.endpoint]
+  }
 
   client_configuration = talos_machine_secrets.this.client_configuration
   node                 = local.bootstrap
