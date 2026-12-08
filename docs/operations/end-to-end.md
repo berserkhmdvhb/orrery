@@ -252,6 +252,19 @@ Events of a deleted namespace, and a test trace: run the two exercises in
 **Owner:** the Grafana click-through (log line to trace, trace to logs):
 [operate.md](operate.md#the-grafana-click-through-owner-only-it-needs-the-grafana-login).
 
+### The app: through the Gateway, a request, its log and its trace
+
+Details and real output: [records/app.md](../../records/app.md). The template's chart (4.5.2) is the Application `app` (wave 3, project `apps`, namespace `app`); its migration Job runs first, then two backends and two frontends.
+
+```
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd get applications
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n app get pods,jobs
+make ca-cert
+curl --cacert ~/.local/state/orrery/orrery-ca.crt --resolve app.orrery.test:443:10.231.0.210 https://app.orrery.test/api/v1/health
+```
+
+*Expected:* `app` Synced and Healthy, the Job `app-your-service-name-migrate-r1` Complete, and `{"status":"ok"}`. Create and read an item (the smoke flow), then find its request in Loki and its trace in Tempo ([operate.md](operate.md#the-app)). The upgrade to a newer template release is not run yet: it waits for the template release with `migration.jobName: checksum` and `migration.ttlSecondsAfterFinished` (orrery then sets `checksum` and `null`).
+
 ## 6. Day to day
 
 ```

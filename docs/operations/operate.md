@@ -554,3 +554,24 @@ kubectl cnpg promote app-db app-db-2 -n app --kubeconfig ~/.local/state/orrery/k
 Run a throwaway Pod with the allowlisted `postgres@sha256:f2f98726...` image, the restricted security context, and the password from the Secret as the env
 variable `PGPASSWORD` through `secretKeyRef` (name `app-db-credentials`, key `password`); never write the value on a command line. The commands of the record
 [addons-cloudnative-pg.md](../../records/addons-cloudnative-pg.md) do it.
+
+## The app
+
+The template app is the Application `app` (project `apps`), at `https://app.orrery.test` (10.231.0.210). `make ca-cert` writes the lab CA; every request names it and the address, because `app.orrery.test` has no DNS entry:
+
+```
+make ca-cert
+curl --cacert ~/.local/state/orrery/orrery-ca.crt --resolve app.orrery.test:443:10.231.0.210 https://app.orrery.test/api/v1/health
+curl --cacert ~/.local/state/orrery/orrery-ca.crt --resolve app.orrery.test:443:10.231.0.210 -X POST -H 'content-type: application/json' -d '{"name":"smoke","description":"orrery"}' https://app.orrery.test/api/v1/items
+curl --cacert ~/.local/state/orrery/orrery-ca.crt --resolve app.orrery.test:443:10.231.0.210 -i https://app.orrery.test/api/v1/items
+```
+
+The `-i` shows `x-request-id`. Its logs and trace:
+
+```
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n app logs deploy/app-your-service-name-backend | grep <request id>
+```
+
+The line is JSON with a `trace_id`. In Grafana (port-forward of section "Monitoring" in [end-to-end.md](end-to-end.md)), Loki: `{k8s_namespace_name="app"} |= "<request id>"`; Tempo: search by that trace ID. Metrics: the target `app-your-service-name-backend` on the Prometheus targets page.
+
+**Upgrade.** Change the pin `targetRevision` in `gitops/apps/templates/app.yaml` and the digests in `gitops/values/app.yaml` (both images and the chart are signed: `make addons-lock`, `make addons-verify`), commit and push; Argo CD syncs. Do not do this yet: the migration Job is named by the release revision, which is always 1 under Argo CD, so a second release collides with the kept Job. Wait for the template release with `migration.jobName: checksum` and `migration.ttlSecondsAfterFinished`, and set `checksum` and `null` in `gitops/values/app.yaml` with the pin.
