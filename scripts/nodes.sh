@@ -69,7 +69,7 @@ CNPG=(kubectl-cnpg --kubeconfig "${state_dir}/kubeconfig")
 TC=(talosctl --talosconfig "${state_dir}/talosconfig")
 timeout="${ORRERY_NODE_TIMEOUT:-600}"
 poll="${ORRERY_NODE_POLL:-5}"
-db=app-db
+db="app-db"
 db_ns=app
 lh=longhorn-system
 
@@ -100,6 +100,7 @@ if [[ "${sub}" == reboot ]]; then
   trap 'left_cordoned; _on_exit' EXIT
   precheck_cluster
   confirm "This reboots ${node}: it is drained (the database primary moves off it first), rebooted, and uncordoned when it is back."
+  # shellcheck disable=SC2329 # called by name from roll_node
   reboot_node() { run "${TC[@]}" --nodes "$1" --endpoints "$2" reboot --wait; }
   roll_node "${node}" "reboot" "" true reboot_node
   summary "${node} is rebooted and back in the cluster"

@@ -107,7 +107,10 @@ if [[ "${sub}" == up ]]; then
   done
   run chmod 600 "${state_dir}/talosconfig" "${state_dir}/kubeconfig"
   ok "wrote ${state_dir}/talosconfig and ${state_dir}/kubeconfig (mode 600)"
-  if ! dry; then wait_ready; check_talos_versions; fi
+  if ! dry; then
+    wait_ready
+    check_talos_versions
+  fi
   summary "the cluster is up"
 else
   banner "cluster down" "tofu destroy of the Talos cluster state"

@@ -1,4 +1,7 @@
-# shellcheck shell=bash
+# shellcheck shell=bash disable=SC2154,SC2034,SC2329 # KC, TC, db, wait_for... are the caller's; order and cordoned are read by it; roll_node's helpers are called by name
+# Needs lib/common.sh: sourced here when the caller has not.
+# shellcheck source=common.sh
+[[ -n "$(type -t ok)" ]] || source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 # The per-node sequence of a planned disruption, shared by scripts/upgrade.sh (a Talos upgrade) and scripts/nodes.sh reboot: the same
 # pre-checks, then drain, wait until no database primary is on the node, the disruptive command, wait until the node is back, uncordon.
 # The caller defines KC, TC, state_dir, db, db_ns, wait_for, decline and rerun_hint (the command that resumes a stopped run).
@@ -81,3 +84,18 @@ roll_node() {
   run "${KC[@]}" uncordon "${node}"
   cordoned=""
 }
+
+# Run directly, this file is only a library.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  usage() {
+    cat <<'EOS'
+Usage: source scripts/lib/rolling.sh
+
+The per-node sequence shared by scripts/upgrade.sh and scripts/nodes.sh reboot: precheck_cluster, roll_node (drain, primary off,
+the disruptive command, wait, uncordon). Source it after common.sh; it does nothing when run.
+EOS
+    help_common
+  }
+  parse_args "$@"
+  usage_error "this is a library: source it from a script"
+fi
