@@ -28,13 +28,15 @@ spec:
       - apiGroups: [""]
         apiVersions: [v1]
         operations: [CREATE, UPDATE]
-        resources: [pods]
+        # pods/ephemeralcontainers: `kubectl debug` adds a container through this subresource, not through pods.
+        resources: [pods, pods/ephemeralcontainers]
   # Every image: a policy is skipped when none of the Pod's images matches, and the second rule must see the images that are not the
   # template's. (It means mutateDigest also resolves the tag of any other image; such an image is then refused by the second rule.)
   matchImageReferences:
     - glob: "*"
   # verifyDigest is off so the second rule's message is the one a tag-only image gets (it is not allowlisted); the first rule
-  # verifies the digest it rewrote the tag to.
+  # requires a digest itself (mutateDigest has rewritten the tag by then), so a template image that reaches validation by tag,
+  # with no mutation, is refused rather than verified by a tag the kubelet would resolve again later.
   validationConfigurations:
     mutateDigest: true
     required: false
@@ -66,10 +68,10 @@ spec:
   validations:
     - expression: >-
         variables.all.filter(i, i.startsWith(variables.template)).all(i,
-        verifyImageSignatures(i, [attestors.template]) > 0)
+        i.contains('@sha256:') && verifyImageSignatures(i, [attestors.template]) > 0)
       message: >-
-        an image of ghcr.io/lodestar-platform/fullstack_template/ has no valid keyless signature from reusable-build.yml
-        of a release tag
+        an image of ghcr.io/lodestar-platform/fullstack_template/ must be referenced by digest and carry a valid keyless
+        signature from reusable-build.yml of a release tag
     - expression: >-
         variables.all.filter(i, !i.startsWith(variables.template)).all(i,
         variables.allowed.exists(a, i == a.repository + '@' + a.digest))
