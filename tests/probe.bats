@@ -84,12 +84,37 @@ EOS
   grep -qF -- "--resolve app.orrery.test:443:${want}" "${BATS_TEST_TMPDIR}/calls"
 }
 
-@test "five requests a second: one second takes about a second" {
+@test "a slow request never delays the next: 15 timeouts in 3 s, not 15 s" {
+  cat > "${BATS_TEST_TMPDIR}/bin/curl" <<'EOS'
+#!/bin/bash
+printf 'curl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+sleep 1
+printf 000
+exit 28
+EOS
   start=${EPOCHREALTIME/./}
-  run "${ROOT}/scripts/probe.sh" run 1
+  run "${ROOT}/scripts/probe.sh" run 3
   elapsed=$((${EPOCHREALTIME/./} - start))
-  [ "${elapsed}" -ge 900000 ]
-  [ "${elapsed}" -lt 1600000 ]
+  [ "${status}" -eq 1 ]
+  [ "${elapsed}" -lt 6000000 ]
+  [ "$(wc -l < "${BATS_TEST_TMPDIR}/calls")" -eq 15 ]
+  [ "$(grep -c '^✗ [0-9:]* 0/5 (000 ×5)$' <<< "${output}")" -eq 3 ]
+  [[ "${output}" == *"longest failed run 3 s"* ]]
+  [[ "${output}" == *"first failed "*", last failed "* ]]
+}
+
+@test "a 2 s outage in real time is a window of 2 or 3 s, never 1" {
+  cat > "${BATS_TEST_TMPDIR}/bin/curl" <<'EOS'
+#!/bin/bash
+printf 'curl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+now=${EPOCHREALTIME/./}
+[ -e "$BATS_TEST_TMPDIR/t0" ] || printf '%s' "$now" > "$BATS_TEST_TMPDIR/t0"
+el=$((now - $(cat "$BATS_TEST_TMPDIR/t0")))
+if [ "$el" -ge 2000000 ] && [ "$el" -lt 4000000 ]; then sleep 1; printf 503; else printf 200; fi
+EOS
+  run "${ROOT}/scripts/probe.sh" run 7
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"longest failed run 2 s"* || "${output}" == *"longest failed run 3 s"* ]]
 }
 
 @test "a missing CA file dies and says run make ca-cert" {

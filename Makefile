@@ -29,7 +29,7 @@ help:
 	  gitops-down "Ask to confirm, then delete the root Application, then Argo CD and its namespace" \
 	  gitops-status "List the Argo CD Applications" \
 	  ca-cert "Write the lab CA certificate (public only) to ~/.local/state/orrery/orrery-ca.crt" \
-	  probe "Send five requests a second through the Gateway for SECONDS seconds and show each second (make probe SECONDS=300)" \
+	  probe "Send five requests a second through the Gateway for DURATION seconds and show each second (make probe DURATION=300)" \
 	  image "Fetch the Talos image into the cache, pinned by sha256" \
 	  machines-up "Preflight, then tofu apply the libvirt machines (asks to confirm)" \
 	  machines-down "Ask to confirm, then tofu destroy the libvirt machines" \
@@ -92,7 +92,7 @@ ca-cert:
 	@scripts/ca.sh export
 
 probe:
-	@scripts/probe.sh run "$(SECONDS)"
+	@scripts/probe.sh run "$(DURATION)"
 
 image:
 	@scripts/image.sh
