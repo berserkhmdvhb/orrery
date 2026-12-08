@@ -18,9 +18,16 @@ case "$*" in
   *"delete namespace longhorn-system"*)
     [ -z "${STUB_NS_TIMEOUT:-}" ] || { echo "error: timed out waiting for the condition on namespaces/longhorn-system" >&2; exit 1; } ;;
   *"get namespace longhorn-system"*) echo "NamespaceDeletionContentFailure=True stub: failed calling webhook validator.longhorn.io" ;;
+  *"delete customresourcedefinition"*) : > "$BATS_TEST_TMPDIR/crds-deleted" ;;
   *"get crd -o name"*)
     [ -z "${STUB_CRD_LIST_FAILS:-}" ] || { echo "stub: the server is unreachable" >&2; exit 1; }
-    printf '%s\n' customresourcedefinition.apiextensions.k8s.io/volumes.longhorn.io customresourcedefinition.apiextensions.k8s.io/applications.argoproj.io customresourcedefinition.apiextensions.k8s.io/nodes.longhorn.io ;;
+    # After a delete of CRDs only Argo CD's own is left (it goes with the render delete), unless STUB_CRD_REMAIN says they stay.
+    if [ -f "$BATS_TEST_TMPDIR/crds-deleted" ] && [ -z "${STUB_CRD_REMAIN:-}" ]; then
+      printf '%s\n' customresourcedefinition.apiextensions.k8s.io/applications.argoproj.io
+    else
+      printf '%s\n' customresourcedefinition.apiextensions.k8s.io/volumes.longhorn.io customresourcedefinition.apiextensions.k8s.io/applications.argoproj.io customresourcedefinition.apiextensions.k8s.io/nodes.longhorn.io \
+        customresourcedefinition.apiextensions.k8s.io/prometheuses.monitoring.coreos.com customresourcedefinition.apiextensions.k8s.io/servicemonitors.monitoring.coreos.com
+    fi ;;
   *"get --raw /readyz"*) [ -z "${STUB_API_DOWN:-}" ] || { echo "stub: connection refused" >&2; exit 1; } ;;
   *"get pv "*) # the stub cannot run a jsonpath filter: it reports the PVs only when the filter selects by the Longhorn CSI driver
     case "$*" in *'spec.csi.driver=="driver.longhorn.io"'*) printf '%s' "${STUB_PV_LEFT:-}" ;; esac ;;
