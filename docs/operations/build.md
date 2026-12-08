@@ -33,7 +33,8 @@ make machines-up
 ```
 
 It runs the pre-flight, then the image step, then `tofu apply`. OpenTofu shows the plan and asks you to type
-`yes`.
+`yes` after you have read the plan. `ORRERY_YES=1` does not answer that: it is for orrery's own confirmations. An unattended run (an agent,
+a script) feeds the approval on stdin: `ORRERY_YES=1 bash -c 'yes yes | make up'`.
 
 *Expected:* `══ machines up ══`, the `══ preflight ══` block (`✓ MemAvailable is 46 GiB, at least 22 GiB`, `✓ 10.231.0.0/16 is routed by nothing but orrery-br0`,
 `✓ libvirt answers at qemu:///system`, `✓ 3 checks passed`), the image step, then `▶ .../scripts/tofu.sh machines apply`, `Plan: 13 to add, 0 to change, 0 to destroy.`, and
@@ -310,6 +311,10 @@ through stdin (applied server-side, so the key is not copied into a last-applied
 AppProjects `platform` and `default` (`gitops/apps/templates/projects.yaml`: `platform` may deploy only from this
 repository and the Argo CD chart repository, into the listed namespaces; `default` allows nothing); applies the root Application; waits up to `GITOPS_TIMEOUT` seconds (default 600) until every
 Application is Synced and Healthy, and names any that is not.
+
+The root Application creates the others in sync waves, and each wave must be Healthy before the next is created (Argo CD's `argoproj.io_Application` health check is set in
+`gitops/values/argocd.yaml`; without it the waves order nothing): `longhorn` is wave -1, `argocd`, `cilium-config`, `monitoring`, `loki`, `tempo`, `otel-agent` and `otel-cluster` are wave 0, `monitors` is wave 1.
+So `gitops-up` takes longer than it did when everything started at once: measured on 2026-12-08, 286 s and 217 s for two builds on the same cluster (the first has to pull the images). In the first, `longhorn` turned Healthy 52 s after root was created, the wave-0 Applications were created in the same second, and `monitors` was created at the second `loki` (the slowest of wave 0) turned Healthy, 3 min 15 s later. Allow the whole `GITOPS_TIMEOUT` of 600 s on a first build.
 
 *Expected:* `gitops.sh: ✓ every Application is Synced and Healthy`, then `✓ Argo CD is up and every Application is Synced and Healthy (8s)`, with a `▶ kubectl ... apply --server-side ...` line for each
 command that changed the cluster (the repository Secret goes in by stdin, so no key is in a printed line); on a first build allow the whole 600 s, see
