@@ -1,0 +1,55 @@
+# 03. Rolling upgrades and reboots with the app serving
+
+## Goal
+
+Upgrade Talos and Kubernetes on a running three-node cluster, and reboot a node, while the app keeps answering: at most 10 seconds of failed requests when the node holds the database primary, none otherwise. The exercise is mostly about what stands in the way. A reboot that should take seconds took 60 to 100, and the causes were a shutdown order, a database setting, requests that understated memory use, and two CoreDNS replicas on one node. This record tells that chain in the order it was found, because each step is a lesson the final commands hide.
+
+## Commands
+
+From the repository root. The upgrade exercise starts one patch behind on purpose (`image/upgrade-start/`: Talos v1.14.6, Kubernetes v1.35.11); the main pins are Talos v1.14.7 and Kubernetes v1.36.7.
+
+```
+export PATH="${PWD}/.tools/bin:${PATH}"
+ORRERY_YES=1 bash -c "yes yes | make up UPGRADE_START=1"        # nodes of 10 GiB, Talos v1.14.6
+GITOPS_REVISION=feat/upgrades make gitops-up && make ca-cert
+make capacity                                                   # do the requests fit with one node down?
+make probe DURATION=1200 &                                      # the app's view, in a second terminal
+make reboot NODE=orrery-cp2                                     # a planned reboot: drained first
+make upgrade-talos VERSION=v1.14.7                              # one node at a time, drained
+make upgrade-k8s VERSION=v1.36.7                                # the control plane, the kubelets, the manifests
+```
+
+The runbooks: [operate](../docs/operations/operate.md#upgrade-talos) (upgrade Talos, upgrade Kubernetes, reboot a node, capacity) and [troubleshooting](../docs/operations/troubleshooting.md#a-node-reboot-causes-a-long-outage) (a long outage, a node that freezes, a node older than the pin).
+
+## Expected
+
+`make capacity` prints `✓ all requests fit with orrery-cpN down` three times; `make reboot` of the primary's node shows at most 10 seconds of ✗ in the probe (a node without the primary: none); each `upgrade-talos` step the same; `upgrade-k8s` none.
+
+## What happened
+
+**Phase 2: the tests first.** `scripts/upgrade.sh` and `scripts/nodes.sh reboot` share one per-node sequence (`scripts/lib/rolling.sh`): the pre-checks (every node Ready, every etcd member healthy, every Argo CD Application Healthy, no downgrade, no skipped minor), drain, wait until no database primary is on the node, the disruptive command, wait for Ready, uncordon. A stub cluster (`tests/stubs/upgrade`) tests every branch, including resuming after a failure and naming a node left cordoned. The install image became an install-time input (`machines/main.tf` ignores it afterwards), so `make up` never replaces a disk; a node booted from an older base image is reported by a check at the end of `cluster-up`.
+
+**F1, and the R3 failure.** The first real reboot tests (undrained, as a power cut would be) failed: after `talosctl reboot` of the primary's node, requests failed for 60 to 100 seconds. The first fix made the database's smart shutdown fit the kubelet's node-shutdown window (`smartShutdownTimeout: 5`, `stopDelay` at least smart + 15) and made the window explicit. Run R3 still failed: the primary Pod never reached a terminal state before the node powered off.
+
+**G: the shutdown tiers.** The kubelet stops Pods in groups by priority. With the old pair (30 s, critical 10 s) Longhorn's instance manager, priority 1000000000, fell in the same group as the database, so both stopped at once: the database's volume returned I/O errors or stalled, the primary could not terminate, the node powered off with it Running and Ready, and the replica waited for its lease. `talos/patches/kubelet.yaml` now sets `shutdownGracePeriodByPodPriority`: 0 to 20 s (ordinary Pods, the database included), 1000000000 to 10 s (Longhorn), 2000000000 to 5 s (system-cluster-critical), 2000001000 to 10 s (the Cilium agent). The old pair must be `0s` (Kubernetes rejects both, and Talos fills in 30 s and 10 s only when the keys are absent). `tests/shutdown-budget.bats` keeps the order and the sum under Talos's cap. Three undrained reboots of the primary's node on cp3 then showed windows of 5 to 9 seconds, the primary terminal before the node went down, no I/O error.
+
+**H, I and J: the cp1 reboot that still stalled 87 seconds.** The reboot of cp1 (the API VIP holder) was worse. H: not the CloudNativePG operator (`LeaderElectionReleaseOnCancel` is on, and its leader was elsewhere). I: cp2 stalled for about 3 minutes, with every Pod on it failing its probes, and the kernel burning about 2 of 4 cores outside every container. J: no single container was thrashing at its own limit; cp2 had run out of memory room (MemFree near 130 MiB, page cache falling from 1.6 to 1.2 GiB), and the Argo CD controller's 1 GiB limit killed it only at the end, a late victim (its DNS retries had grown it from 481 to 1015 MiB while both CoreDNS replicas, on cp1, were down). The evidence is in `.superpowers/sdd/2026-12-08-orrery-step-6-plan/task-2-debug-results-2.md` and `-3.md`.
+
+**K: requests that tell the truth.** The scheduler had packed cp2 by requests that understated use: the Cilium agent asked for 0 and used 1.6 GiB, kube-apiserver asked for 512Mi and used 1.7 GiB. The rule that came out of it: a container whose working set differs from its request by more than 25 % and 100 MiB gets, as its request, the p95 of its working set rounded up to 64 MiB; a limit becomes max(peak x 1.5, the old limit), never lowered. The table of what changed is in `task-2-debug-results-4.md` (17 containers). Three things came with it. `make capacity` (`scripts/capacity.sh`) checks live that every request fits with any one node down (DaemonSet and static Pods stay with their node) and that each container above 100 MiB asks within 25 % of use; components that cannot carry a request (Longhorn's instance manager, 320 MiB per node, measured 271) are listed in `capacity/unrequested.tsv`. The kubelet got reserves (`kubeReserved` 200m and 768Mi, `systemReserved` written out), which lowers allocatable memory from 8307 to 7539 MiB per node. And the nodes went back to 10 GiB: with the honest requests, 16109 MiB were needed against 15079 MiB on the other two nodes at 9 GiB, against 17127 MiB at 10 GiB. A Cilium change reaches a built cluster with `talosctl upgrade-k8s` at the same version (there is no Helm release to upgrade).
+
+**Decisions.** F3: the Gateway does not retry (Cilium 1.20.5 needs the experimental channel and its default `retryOn` always includes `reset`); an open item waits for HTTPRoute retry in the standard channel, Cilium claiming conformance, and a policy limited to connection failures. K3: Talos documents no placement field for CoreDNS (`KubeCoreDNSConfig` has `enabled` and `image`) and its Deployment only prefers to spread; the alert `CoreDNSReplicasColocated` says when it did not, and a hard guarantee (our own CoreDNS from a rendered manifest, with a hard spread and a PDB) is Task 5's. Eviction thresholds are untouched: they belong to Task 9 (node pressure), with the cp2 evidence as its starting point.
+
+**The retest on the upgrade's start build (10 GiB, Talos v1.14.6).** `make up UPGRADE_START=1` took 202 s and `gitops-up` 606 s; `make capacity` showed the fit ✓ with one node down (16749 MiB of requests against 17096 MiB; about 350 MiB to spare). The first undrained reboot of the primary's node (cp2) passed on the window (the probe failed from 22:34:12 to 22:34:16), the primary terminal 6.7 s after the reboot command and 30 s before the node went down, and no I/O error in the app's logs. It missed the memory-pressure mark by two seconds: on the surviving cp1 memory PSI `full avg10` peaked at 0.36 and stayed above 0.10 for 12 seconds (an exponentially decaying average, so a short burst leaves a long tail). Both CoreDNS replicas were on cp3 in that run.
+
+The remainder of the exercise (more undrained and planned reboots, the Talos and Kubernetes upgrades, the main-pin `make up`, the rebuild from code) is not yet run on this build.
+
+## Time taken
+
+From a clean host: `make up UPGRADE_START=1` 202 s, `gitops-up` 606 s (every Application Synced and Healthy), `make capacity` 1 s. One undrained reboot test: about 5 minutes including the 25 s of quiet before and the recovery after.
+
+## What to remember
+
+- Shutdown order is a design decision: storage must stop after the Pods that use it. Read the order from the kubelet's tiers, not from the defaults.
+- A request is a promise to the scheduler. If it is far below use, the node fills up and the kernel, not the scheduler, decides who suffers. `make capacity` checks the promise.
+- Measure before changing a limit, and never lower one; an OOM kill at the end of a stall is usually a victim, not the cause.
+- A reboot test needs its pass marks written before the run: the window, the primary's state before the node goes down, no I/O error, and the pressure on the other nodes.
