@@ -48,7 +48,7 @@ groups=$(python3 -I -c '
 import json, sys
 n = json.load(open(sys.argv[1]))
 print(*[k for k, v in n.items() if v["role"] != "controlplane"])
-print(*[k for k, v in n.items() if v["role"] == "controlplane"])' "${here}/../nodes.json")
+print(*[k for k, v in n.items() if v["role"] == "controlplane"])' "${NODES_FILE}")
 
 rc=0
 stopped=0

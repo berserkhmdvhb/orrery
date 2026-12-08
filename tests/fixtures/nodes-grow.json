@@ -1,0 +1,6 @@
+{
+  "orrery-cp1": {"role": "controlplane", "ip": "10.231.0.11", "mac": "52:54:00:0e:00:11", "vcpu": 4, "memory_mib": 10240, "disk_gib": 60, "data_disk_gib": 40},
+  "orrery-cp2": {"role": "controlplane", "ip": "10.231.0.12", "mac": "52:54:00:0e:00:12", "vcpu": 4, "memory_mib": 10240, "disk_gib": 60, "data_disk_gib": 40},
+  "orrery-w1":  {"role": "worker",       "ip": "10.231.0.21", "mac": "52:54:00:0e:00:21", "vcpu": 4, "memory_mib": 10240, "disk_gib": 60, "data_disk_gib": 40},
+  "orrery-w2":  {"role": "worker",       "ip": "10.231.0.22", "mac": "52:54:00:0e:00:22", "vcpu": 4, "memory_mib": 10240, "disk_gib": 60, "data_disk_gib": 40}
+}

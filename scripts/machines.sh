@@ -22,6 +22,7 @@ DRY_RUN=1 prints the commands (the ▶ lines) and runs none of them. `down` asks
 
 Environment:
   ORRERY_YES=1       answer the confirmation of `down`
+  ORRERY_NODES       the nodes file (make up NODES=<file>; default nodes.json): tofu gets -var nodes_file=<file>
   ORRERY_PREFLIGHT   the preflight script (tests; default scripts/preflight.sh)
   ORRERY_IMAGE       the image script (tests; default scripts/image.sh)
 Examples:
@@ -50,12 +51,12 @@ if [[ "${sub}" == up ]]; then
   : "${img:=<image path>}"
   step "tofu apply (machines)"
   export TF_VAR_image_path="${img}"
-  run "${here}/tofu.sh" machines apply
+  run "${here}/tofu.sh" machines apply "${NODES_VAR[@]}"
   summary "the machines are up"
 else
   banner "machines down" "tofu destroy of the libvirt machines"
   confirm "This destroys the libvirt machines: the VMs, their disks (the Longhorn data disks included), the network and the pool."
   export TF_VAR_image_path=/nonexistent/destroy-placeholder.qcow2
-  run "${here}/tofu.sh" machines destroy
+  run "${here}/tofu.sh" machines destroy "${NODES_VAR[@]}"
   summary "the machines are destroyed"
 fi

@@ -10,6 +10,7 @@ setup() {
   chmod +x "${BATS_TEST_TMPDIR}/preflight"
   export ORRERY_PREFLIGHT="${BATS_TEST_TMPDIR}/preflight"
   unset CI GITHUB_ACTIONS ORRERY_YES
+  export ORRERY_NODES="${BATS_TEST_DIRNAME}/fixtures/nodes-main.json" # the old topology: workers first, then the control plane
   : > "${BATS_TEST_TMPDIR}/calls"
 }
 

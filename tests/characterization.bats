@@ -57,7 +57,10 @@ golden() {
   norm | diff -u "${f}" -
 }
 
-nodes_are() { for n in orrery-cp1 orrery-w1 orrery-w2; do echo "$1" > "${BATS_TEST_TMPDIR}/state/${n}"; done; }
+nodes_are() {
+  export ORRERY_NODES="${BATS_TEST_DIRNAME}/fixtures/nodes-main.json" # the old topology: workers first, then the control plane
+  for n in orrery-cp1 orrery-w1 orrery-w2; do echo "$1" > "${BATS_TEST_TMPDIR}/state/${n}"; done
+}
 
 # The mutating virsh calls only (the domstate polls vary with timing). The workers' shutdowns run in parallel, so each
 # contiguous run of them is put in name order.

@@ -14,7 +14,7 @@ Usage: scripts/cluster.sh [-q] up | down
 
 Subcommands:
   up     `tofu apply` of talos/ (tofu asks its own confirmation), then write ~/.local/state/orrery/talosconfig and kubeconfig
-         through a file, mode 600, never to the terminal; then wait until /readyz answers and every node of nodes.json is Ready
+         through a file, mode 600, never to the terminal; then wait until /readyz answers and every node of the nodes file is Ready
   down   ask to confirm, then `tofu destroy` of talos/ and remove those two files
 
 DRY_RUN=1 prints the commands (the ▶ lines) and runs none of them; no file is written. `down` asks you to type yes
@@ -22,6 +22,7 @@ DRY_RUN=1 prints the commands (the ▶ lines) and runs none of them; no file is 
 
 Environment:
   ORRERY_YES=1  answer the confirmation of `down`
+  ORRERY_NODES  the nodes file (make up NODES=<file>; default nodes.json): tofu gets -var nodes_file=<file>
   ORRERY_READY_TIMEOUT  seconds `up` waits for the API and the nodes (default 300)
 Examples:
   make cluster-up
@@ -48,8 +49,8 @@ wait_ready() {
   local timeout="${ORRERY_READY_TIMEOUT:-300}" poll="${ORRERY_READY_POLL:-5}" want cp have=0 left
   local deadline=$((SECONDS + timeout))
   local kc=(kubectl --kubeconfig "${state_dir}/kubeconfig")
-  want=$(python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))))' "${here}/../nodes.json")
-  cp=$(python3 -I -c 'import json,sys; print(next(n["ip"] for n in json.load(open(sys.argv[1])).values() if n["role"] == "controlplane"))' "${here}/../nodes.json")
+  want=$(python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))))' "${NODES_FILE}")
+  cp=$(python3 -I -c 'import json,sys; print(next(n["ip"] for n in json.load(open(sys.argv[1])).values() if n["role"] == "controlplane"))' "${NODES_FILE}")
   step "waiting for the API and ${want} Ready nodes (up to ${timeout}s)"
   not_ready() {
     err "$1"
@@ -73,7 +74,7 @@ wait_ready() {
 if [[ "${sub}" == up ]]; then
   banner "cluster up" "tofu apply of the Talos cluster, then the client files"
   step "tofu apply (talos)"
-  run "${here}/tofu.sh" talos apply
+  run "${here}/tofu.sh" talos apply "${NODES_VAR[@]}"
   step "writing the client files (mode 600)"
   for f in talosconfig kubeconfig; do
     if dry; then
@@ -89,7 +90,7 @@ if [[ "${sub}" == up ]]; then
 else
   banner "cluster down" "tofu destroy of the Talos cluster state"
   confirm "This destroys the Talos cluster state and removes talosconfig and kubeconfig; the VMs stay."
-  run "${here}/tofu.sh" talos destroy
+  run "${here}/tofu.sh" talos destroy "${NODES_VAR[@]}"
   run rm -f "${state_dir}/talosconfig" "${state_dir}/kubeconfig"
   summary "the cluster state is destroyed"
 fi

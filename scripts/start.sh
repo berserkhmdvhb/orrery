@@ -29,7 +29,7 @@ require_lab
 need_cmd python3
 
 banner "start" "node VMs"
-nodes=$(python3 -I -c 'import json,sys; print(*json.load(open(sys.argv[1])))' "${here}/../nodes.json")
+nodes=$(python3 -I -c 'import json,sys; print(*json.load(open(sys.argv[1])))' "${NODES_FILE}")
 
 todo=()
 for n in ${nodes}; do
