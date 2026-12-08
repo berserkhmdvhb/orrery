@@ -238,7 +238,7 @@ curl -s 127.0.0.1:3100/loki/api/v1/labels
 curl -s 127.0.0.1:3100/loki/api/v1/label/k8s_node_name/values
 ```
 
-*Expected:* the three nodes `orrery-cp1`, `orrery-w1`, `orrery-w2` with counts above 0; the labels list shows the five above.
+*Expected:* the three nodes `orrery-cp1`, `orrery-w1`, `orrery-w2` with counts above 0; the labels list shows the five above (and `__stream_shard__`).
 
 ### Find the logs and Events of a deleted namespace
 

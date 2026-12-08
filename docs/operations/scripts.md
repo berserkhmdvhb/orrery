@@ -52,7 +52,7 @@ runbooks then show only what is specific to a step.
 |---|---|
 | `make down` | once, for the cluster state and the machines (`down.sh` then answers the two it calls) |
 | `make machines-down`, `make cluster-down` | each on its own |
-| `make gitops-down` | deleting every Application and the Longhorn volumes; it then removes every `longhorn.io` and `monitoring.coreos.com` CRD and checks that none of those two groups or `argoproj.io` is left |
+| `make gitops-down` | deleting every Application and the Longhorn volumes; it then removes every CRD of the add-ons and checks that none of their groups or `argoproj.io` is left, and that no add-on webhook configuration remains |
 | `make stop` | only when a graceful shutdown timed out: it names the machines still running and says a forced power-off loses what the guests have not synced (etcd and Longhorn writes). Once per group (workers, then the control plane). A graceful stop never asks. |
 
 With no terminal and no `ORRERY_YES=1` it refuses with exit 2 and changes nothing. Unattended: `ORRERY_YES=1 make gitops-down`.
@@ -120,7 +120,7 @@ stop.sh: ✓ orrery-cp1 is off
 ```
 ══ gitops down ══
 Argo CD, the add-ons and the Longhorn volumes
-gitops.sh: This deletes every Application, the Longhorn volumes (their data) and the namespaces argocd longhorn-system monitoring. Refusing without a terminal: set ORRERY_YES=1 to confirm unattended.
+gitops.sh: This deletes every Application, the Longhorn volumes (their data) and the namespaces argocd longhorn-system monitoring cert-manager gateway-system app cnpg-system kyverno. Refusing without a terminal: set ORRERY_YES=1 to confirm unattended.
 ✗ gitops.sh failed (exit 2, 0s)
 ```
 

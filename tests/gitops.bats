@@ -293,6 +293,15 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   calls | grep -- '-n longhorn-system patch'
 }
 
+@test "the wait defaults to 20 minutes, in the help and in use" {
+  run "${GITOPS}" -h
+  [[ "${output}" == *"GITOPS_TIMEOUT"*"(default 1200)"* ]]
+  unset GITOPS_TIMEOUT
+  run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"(up to 1200s)"* ]]
+}
+
 @test "down asks first: with no terminal and no ORRERY_YES it refuses and runs nothing" {
   ORRERY_YES='' run "${GITOPS}" down < /dev/null
   [ "${status}" -ne 0 ]

@@ -42,7 +42,7 @@ DRY_RUN=1 prints each command that changes the cluster (the ▶ lines) and runs 
 
 Environment:
   GITOPS_REVISION   git revision Argo CD follows (default main)
-  GITOPS_TIMEOUT    seconds to wait (default 600)
+  GITOPS_TIMEOUT    seconds to wait (default 1200)
   GITOPS_POLL       seconds between checks (default 5)
   ORRERY_YES=1      answer the confirmation of `down`
   For the tests: GITOPS_ROOT, ORRERY_KUBECONFIG, ORRERY_DEPLOY_KEY, ORRERY_GRAFANA_PASSWORD_FILE
@@ -60,7 +60,7 @@ KEY="${ORRERY_DEPLOY_KEY:-${HOME}/.config/orrery/argocd-deploy-key}"
 GRAFANA_PW="${ORRERY_GRAFANA_PASSWORD_FILE:-${HOME}/.config/orrery/grafana-admin-password}"
 KUBECONFIG_FILE="${ORRERY_KUBECONFIG:-${HOME}/.local/state/orrery/kubeconfig}"
 REVISION="${GITOPS_REVISION:-main}"
-TIMEOUT="${GITOPS_TIMEOUT:-600}"
+TIMEOUT="${GITOPS_TIMEOUT:-1200}"
 POLL="${GITOPS_POLL:-5}"
 NS=argocd
 FIELD_MANAGER=argocd-controller

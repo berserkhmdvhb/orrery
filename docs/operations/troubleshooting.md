@@ -608,7 +608,7 @@ node, see "a node's logs are missing" in `debug.md` and the VM console (`virsh c
 
 ## `monitoring` stays Degraded: storage class "longhorn" does not exist
 
-**Symptom.** `make gitops-up` ends `gitops.sh: not Synced and Healthy after 600s:` with `monitoring (Synced/Degraded)` and everything else Healthy. In `monitoring`
+**Symptom.** `make gitops-up` ends `gitops.sh: not Synced and Healthy after 1200s:` with `monitoring (Synced/Degraded)` and everything else Healthy. In `monitoring`
 there is no `prometheus-...-0` Pod; `kubectl -n monitoring get prometheus` shows `RECONCILED False`.
 
 **Check.** `kubectl -n monitoring get prometheus -o jsonpath='{.items[0].status.conditions}'` says `storage class "longhorn" does not exist`; the operator's log
@@ -635,7 +635,7 @@ documentation), and every Application has an `argocd.argoproj.io/sync-wave` anno
 
 ## `make gitops-up` times out, or `gitops-down` leaves Applications
 
-**Symptom.** `gitops.sh: not Synced and Healthy after 600s:` followed by lines like `cilium-config (OutOfSync/Missing)`, or
+**Symptom.** `gitops.sh: not Synced and Healthy after 1200s:` followed by lines like `cilium-config (OutOfSync/Missing)`, or
 `gitops-down` prints `Applications still there`.
 
 **Check.**
@@ -655,6 +655,7 @@ kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n argocd logs dep
 - `app is not allowed in project` or `destination ... not permitted`: a new Application needs its namespace or source
   added to the `platform` project in `gitops/apps/templates/projects.yaml`.
 - `(missing/missing)`: the Application does not exist yet, because the root has not synced; check the `root` line.
+- A slow first install: Longhorn's start and the image pulls can take about 12 minutes on a fresh cluster, and the wait allows 20. If it still times out, run `make gitops-up` again (it keeps the Secrets).
 - `gitops-down`: a child Application waits on its finalizer while its resources delete. Look at its events; do not
   remove the finalizer by hand unless you have checked what it would leave behind.
 
@@ -879,7 +880,7 @@ conflicts.
 
 ## `make gitops-down` hangs: the `root` Application is stuck deleting
 
-**Symptom.** `gitops.sh: Applications still there after 600s: root`, and `make gitops-status` shows `root` with `Unknown` / `Unknown`.
+**Symptom.** `gitops.sh: Applications still there after 1200s: root`, and `make gitops-status` shows `root` with `Unknown` / `Unknown`.
 
 **Evidence.**
 

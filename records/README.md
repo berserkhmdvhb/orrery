@@ -21,7 +21,10 @@ A record is one exercise, written as course material for a learner who has never
 | [addons-longhorn.md](addons-longhorn.md) | step 4: Longhorn through Argo CD, its teardown and the bug found there |
 | [addons-monitoring.md](addons-monitoring.md) | step 4: kube-prometheus-stack through Argo CD |
 | [addons-logs-traces.md](addons-logs-traces.md) | step 4: the OpenTelemetry Collector, Loki and Tempo |
+| [addons-cert-manager-gateway.md](addons-cert-manager-gateway.md) | step 5: cert-manager, the lab CA and the Gateway |
+| [addons-kyverno.md](addons-kyverno.md) | step 5: Kyverno admits only signed or allowlisted images in `app` |
 | [addons-cloudnative-pg.md](addons-cloudnative-pg.md) | step 5: CloudNativePG and the template app's database |
+| [app.md](app.md) | step 5: the template app through the Gateway, its log and its trace |
 | [app-disruption.md](app-disruption.md) | step 5: a request probe, the app under a worker drain, the network policies, the memory |
 
 The runbook that ties them together is [end-to-end.md](../docs/operations/end-to-end.md); `tests/docs.bats` checks that every record
