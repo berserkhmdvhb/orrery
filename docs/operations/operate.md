@@ -629,14 +629,14 @@ A bare `talosctl reboot` is not a planned reboot: nothing is drained and the pri
 
 ## Capacity: do the requests fit with one node down
 
-Read-only. Run it after any change of a request or a limit, and before a planned reboot or upgrade. It prints, per node, the allocatable memory, the summed requests of its Pods and the working set its containers really use, then two checks: every request still fits on the other two nodes with any one node down (DaemonSet and static Pods stay with their node), and every container that uses 100 MiB or more asks for within 25 % of that.
+Read-only. Run it after any change of a request or a limit, and before a planned reboot or upgrade. It prints, per node, the allocatable memory, the summed requests of its Pods and the working set its containers really use, then two checks: every request still fits on the other two nodes with any one node down (DaemonSet and static Pods stay with their node), and every container whose working set has a p95 of 100 MiB or more asks for within 25 % of that p95 (read from Prometheus over the container's life, at most 24 h; a container with under 1 h of history is shown as – and not judged).
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
 make capacity
 ```
 
-*Expected:* three `✓ all requests fit with orrery-cpN down` lines and `✓ requests are within 25 % of use`. A `✗ all requests fit` line means a node failure would leave Pods Pending: lower a request that is too high, or give the nodes more memory (`memory_mib` in `nodes.json`, then rebuild). A `✗ requests are within 25 % of use` line names the container: change its request in the chart values (or, for the control plane Pods, in `talos/patches/controlplane.yaml`) to the p95 of its working set rounded up to 64 MiB. It reads the use once, so read a ✗ twice before acting on it. A component whose Pods cannot carry a request (the Longhorn instance manager, 320 MiB per node) is listed in `capacity/unrequested.tsv` with its measured use and the reason: the fit counts the allowance for every surviving node and the use check shows it as a ✓ with the reason, or a ✗ if it uses more than the allowance. Add a line there, never a request you cannot set.
+*Expected:* three `✓ all requests fit with orrery-cpN down` lines and `✓ requests are within 25 % of use`. A `✗ all requests fit` line means a node failure would leave Pods Pending: lower a request that is too high, or give the nodes more memory (`memory_mib` in `nodes.json`, then rebuild). A `✗ requests are within 25 % of use` line names the container: change its request in the chart values (or, for the control plane Pods, in `talos/patches/controlplane.yaml`) to the p95 of its working set rounded up to 64 MiB. A component whose Pods cannot carry a request (the Longhorn instance manager, 320 MiB per node) is listed in `capacity/unrequested.tsv` with its measured use and the reason: the fit counts the allowance for every surviving node and the use check shows it as a ✓ with the reason, or a ✗ if it uses more than the allowance. Add a line there, never a request you cannot set.
 
 ## Add a node, remove a node, make a node bigger
 

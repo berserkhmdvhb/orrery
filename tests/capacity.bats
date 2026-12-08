@@ -44,14 +44,30 @@ cap() { STUB_CAPACITY_DIR="${BATS_TEST_DIRNAME}/fixtures/capacity/$1" run --sepa
   [[ "${stderr}" == *"✓ all requests fit with orrery-n1 down"* ]]
 }
 
-@test "a container that started under 15 minutes ago is left out of the use check (it is still filling its caches), and counted" {
+@test "a container with under 1 h of history is not judged (–), and is counted" {
   d="${BATS_TEST_TMPDIR}/fx"
   cp -r "${BATS_TEST_DIRNAME}/fixtures/capacity/off-use" "${d}"
-  # the sample is at 1765000000 s; heavy-1 started 600 s before it
-  printf 'container_start_time_seconds{container="heavy",namespace="app",pod="heavy-1"} 1.7649994e+09 1765000000000\n' >> "${d}/metrics-orrery-n1.txt"
+  # heavy-1 is 600 s old: its p95 says nothing yet
+  jq '(.data.result[] | select(.metric.pod == "heavy-1") | .value[1]) = "600"' "${d}/prom-age.json" > "${d}/a.json" && mv "${d}/a.json" "${d}/prom-age.json"
   STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
   [ "${status}" -eq 0 ]
-  [[ "${stderr}" == *"✓ requests are within 25 % of use (7 containers above 100 MiB checked, 1 started under 15 minutes ago left out)"* ]]
+  [[ "${stderr}" == *"✓ requests are within 25 % of use (7 containers with a p95 of 100 MiB or more checked, 1 with under 1 h of history not judged (–))"* ]]
+}
+
+@test "the use check judges the request against the p95 from Prometheus, not the sample of the moment" {
+  d="${BATS_TEST_TMPDIR}/fx"
+  cp -r "${BATS_TEST_DIRNAME}/fixtures/capacity/off-use" "${d}"
+  # the kubelet's sample of heavy-1 is 600 MiB, but its p95 over its life is 110 MiB: the request of 100 is right
+  jq '(.data.result[] | select(.metric.pod == "heavy-1") | .value[1]) = "115343360"' "${d}/prom-p95.json" > "${d}/a.json" && mv "${d}/a.json" "${d}/prom-p95.json"
+  STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
+  [ "${status}" -eq 0 ]
+}
+
+@test "without Prometheus the use check is skipped with a warning, and the fit still runs" {
+  STUB_NO_PROM=1 cap fits
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" == *"the use check is skipped"* ]]
+  [[ "${stderr}" == *"✓ all requests fit with orrery-n1 down"* ]]
 }
 
 @test "a Pod that is not running holds no room (Succeeded and Failed Pods are left out)" {
@@ -103,7 +119,7 @@ cap() { STUB_CAPACITY_DIR="${BATS_TEST_DIRNAME}/fixtures/capacity/$1" run --sepa
 @test "an allowed component that uses more than its allowance is a ✗" {
   d="${BATS_TEST_TMPDIR}/fx"
   cp -r "${BATS_TEST_DIRNAME}/fixtures/capacity/allowance" "${d}"
-  sed -i -E 's/(pod="instance-manager-1"\}) [^ ]+/\1 4.19e+08/' "${d}/metrics-orrery-n1.txt"
+  jq '(.data.result[] | select(.metric.pod == "instance-manager-1") | .value[1]) = "419430400"' "${d}/prom-p95.json" > "${d}/a.json" && mv "${d}/a.json" "${d}/prom-p95.json"
   STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
   [[ "${stderr}" == *"✗ instance-manager-1 instance-manager uses 400 MiB, over its allowance of 320 MiB per node"* ]]
 }
