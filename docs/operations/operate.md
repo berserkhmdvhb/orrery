@@ -308,6 +308,41 @@ Port-forward Grafana as in the section above and sign in as `admin` with the pas
 *Expected:* both clicks land on the other signal. If the button is missing, see
 [troubleshooting.md](troubleshooting.md#grafana-has-no-trace-in-tempo-button-or-the-logs-link-finds-nothing).
 
+## The lab CA and the Gateway: HTTPS on `*.orrery.test`
+
+`gitops-up` installs cert-manager and a lab CA (a self-signed ECDSA CA, 10 years, in the Secret `cert-manager/orrery-ca`), and the
+Gateway `gateway-system/orrery-gateway` on `10.231.0.210`: HTTPS on 443 for `*.orrery.test` (a certificate from the lab CA, 90 days,
+renewed 30 days before expiry) and HTTP on 80, which only redirects to https (301). Only the namespaces `app` and `gateway-system` may
+attach routes. The address is announced by the `orrery-l2` policy on the nodes' one NIC, which is on `orrery-net`'s bridge: nothing
+outside this computer sees it.
+
+The CA lives only in the cluster, so every install makes a new one. Export its public certificate after each `gitops-up`:
+
+```
+make ca-cert
+```
+
+*Expected:* `✓ wrote the CA certificate to ~/.local/state/orrery/orrery-ca.crt` (mode 644, the certificate only; the key stays in the
+cluster). Then curl through the Gateway. `--resolve` stands in for DNS (`*.orrery.test` has no DNS record):
+
+```
+curl --cacert ~/.local/state/orrery/orrery-ca.crt --resolve x.orrery.test:443:10.231.0.210 -sS -o /dev/null -w '%{http_code}\n' https://x.orrery.test/
+curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' --resolve x.orrery.test:80:10.231.0.210 http://x.orrery.test/
+```
+
+*Expected:* `404` (the Gateway answers over TLS that verifies, and no route matches) and `301 https://x.orrery.test:443/`.
+
+Look at the Gateway and the certificates:
+
+```
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n gateway-system get gateway,svc,certificate
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get certificate -A
+```
+
+*Expected:* the Gateway is `PROGRAMMED True` with address `10.231.0.210`; the Service `cilium-gateway-orrery-gateway` is a LoadBalancer with
+that external IP; both Certificates are `READY True`. The alert `CertificateExpiringSoon` fires when one expires in under 14 days or
+is not Ready for 15 minutes ([troubleshooting](troubleshooting.md#a-certificate-is-not-ready)).
+
 ## Test a LoadBalancer address and a Gateway
 
 Temporary objects in the namespace `lb-test`. The image is pinned by digest (the echo server from the Kubernetes

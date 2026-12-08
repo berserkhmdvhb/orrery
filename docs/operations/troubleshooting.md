@@ -1006,3 +1006,29 @@ warning). `tcp_log` exists only in the contrib distribution; the `k8s` distribut
 **Cause.** `validate` stats the checkpoint directory on the machine that runs it. On the node the hostPath (`DirectoryOrCreate`) creates it.
 
 **Fix.** `create_directory: true` on the `file_storage` extension (already set). Do not create the directory on your own machine.
+
+## A certificate is not Ready
+
+**Symptom.** The alert `CertificateExpiringSoon` fires, or `kubectl get certificate -A` shows `READY False`, or the Gateway's `https` listener has no certificate.
+
+**Check.**
+
+```
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get certificate,certificaterequest,clusterissuer -A
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n gateway-system describe certificate orrery-gateway-tls
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n cert-manager logs deploy/cert-manager --tail=30
+```
+
+**Cause and fix.**
+
+- The issuer `orrery-ca` is not Ready: its Secret `orrery-ca` does not exist yet (the CA Certificate is not Ready). Wait for the `gateway` Application's sync waves, or look at the controller's log.
+- The first apply of an Issuer was refused (`failed calling webhook`): the cert-manager webhook had no CA bundle yet. The `gateway` Application retries; a sync after a minute fixes it.
+- The CA was made again (a new install): a client that trusts the old file fails verification. Run `make ca-cert` again.
+
+## `gitops-down` fails: a webhook configuration remains
+
+**Symptom.** The final check prints `✗ webhook configurations remain: ...` (names containing `cert-manager` or `longhorn-webhook`).
+
+**Cause.** A chart's admission webhook outlived its Service, so every later create of the resources it covers is refused.
+
+**Fix.** Delete it by name after reading it: `kubectl --kubeconfig ~/.local/state/orrery/kubeconfig delete validatingwebhookconfiguration <name>` (or `mutatingwebhookconfiguration`). If the listing itself failed, the API server is unreachable: fix that first.
