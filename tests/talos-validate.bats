@@ -12,7 +12,7 @@
   inst="factory.talos.dev/installer/$(tr -d '[:space:]' < "${ROOT}/image/schematic.id"):$(tr -d '[:space:]' < "${ROOT}/image/talos-version")"
   cidr="$(tr -d '[:space:]' < "${ROOT}/pod-cidr")"
   sed -e "s#\${installer_image}#${inst}#" -e 's#${install_disk}#/dev/vda#' "${ROOT}/talos/patches/common.yaml" > "${d}/common.yaml"
-  sed -e "s#\${pod_cidr}#${cidr}#" "${ROOT}/talos/patches/controlplane.yaml" > "${d}/controlplane-patch.yaml"
+  sed -e "s#\${pod_cidr}#${cidr}#" -e "s#\${vip}#10.231.0.10#" "${ROOT}/talos/patches/controlplane.yaml" > "${d}/controlplane-patch.yaml"
   cp "${ROOT}/talos/patches/worker.yaml" "${d}/worker-patch.yaml"
   # Service logs (machine.logging has no v1.14 document) and kernel logs (KmsgLogConfig) go to the agent on the same node.
   cp "${ROOT}/talos/patches/logging.yaml" "${d}/logging.yaml"

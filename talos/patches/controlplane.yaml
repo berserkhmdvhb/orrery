@@ -35,3 +35,18 @@ apiVersion: v1alpha1
 kind: KubeSchedulerConfig
 extraArgs:
   bind-address: 0.0.0.0
+---
+# The shared VIP: the control planes elect its owner through etcd (Talos v1.14, Networking > Virtual (shared) IP, Layer2VIPConfig;
+# the older machine.network.interfaces[].vip is the legacy form). ens3 is the node's one NIC on orrery-net.
+apiVersion: v1alpha1
+kind: Layer2VIPConfig
+name: ${vip}
+link: ens3
+---
+# Every node is a control plane and also runs workloads: drop the NoSchedule taint (Talos v1.14, Deploy and manage workloads >
+# Enable workloads on your control plane nodes: the KubeNodeConfig document, replacing cluster.allowSchedulingOnControlPlanes).
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+taints:
+  node-role.kubernetes.io/control-plane:
+    $patch: delete

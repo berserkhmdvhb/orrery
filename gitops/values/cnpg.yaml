@@ -6,8 +6,8 @@
 image:
   repository: ghcr.io/cloudnative-pg/cloudnative-pg
   tag: 1.30.2@sha256:f96f6be3d81ec93819b443c665c575c609342fca840df90d4d87dae314a5b913
-# Two operator replicas (the chart starts the manager with --leader-elect, so one works and the other takes over), spread over the two
-# workers when the scheduler can (preferred, so an evicted replica can still land beside the other), with a PodDisruptionBudget of
+# Two operator replicas (the chart starts the manager with --leader-elect, so one works and the other takes over), spread over the
+# nodes when the scheduler can (preferred, so an evicted replica can still land beside the other), with a PodDisruptionBudget of
 # minAvailable 1 (gitops/cnpg-extra: the chart has none). After a switchover only a running operator can set the primary label on the
 # new primary's Pod, and a drain of the primary's node used to take the only operator with it (records/app-disruption.md, test C2).
 replicaCount: 2

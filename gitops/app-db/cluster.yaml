@@ -1,4 +1,4 @@
-# The template app's database. Two instances (one primary, one streaming replica), one per worker. The password comes from the
+# The template app's database. Two instances (one primary, one streaming replica), one per node. The password comes from the
 # Secret app-db-credentials, which `scripts/gitops.sh up` creates once (never in git); CloudNativePG then makes the Secrets app-db-app
 # (username, password, uri: what the app reads) and app-db-ca (ca.crt, for verify-full) and the Service app-db-rw.
 apiVersion: postgresql.cnpg.io/v1
@@ -16,7 +16,7 @@ spec:
   # CloudNativePG's webhook refuses a digest without a tag ("Can't use just the image sha as we can't detect upgrades", measured live).
   imageName: ghcr.io/cloudnative-pg/postgresql:16.16-202611300810-minimal-trixie@sha256:6b2642e8a327036affcd89b5844a774621131b346119634b777bc49dc329c716
   affinity:
-    # Required, not preferred: with both instances on one worker a node loss would take the database down.
+    # Required, not preferred: with both instances on one node a node loss would take the database down.
     podAntiAffinityType: required
     topologyKey: kubernetes.io/hostname
   storage:

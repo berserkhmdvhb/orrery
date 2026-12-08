@@ -8,6 +8,11 @@
 set -Eeuo pipefail
 
 ORRERY_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# The nodes file: ORRERY_NODES (make up NODES=<file>) or nodes.json. NODES_VAR hands a given file to tofu as -var nodes_file=<abs path>.
+[[ -z "${ORRERY_NODES:-}" || "${ORRERY_NODES}" == /* ]] || ORRERY_NODES="${PWD}/${ORRERY_NODES}"
+export NODES_FILE="${ORRERY_NODES:-${ORRERY_ROOT}/nodes.json}"
+# shellcheck disable=SC2034 # an array cannot be exported; machines.sh and cluster.sh read it
+if [[ -n "${ORRERY_NODES:-}" ]]; then NODES_VAR=(-var "nodes_file=${ORRERY_NODES}"); else NODES_VAR=(); fi
 # The pinned tools of `make tools` come first, unless PATH already holds them (the Makefile prepends them; the tests put stubs before).
 case ":${PATH}:" in *":${ORRERY_ROOT}/.tools/bin:"*) ;; *) PATH="${ORRERY_ROOT}/.tools/bin:${PATH}" ;; esac
 _ME="${ORRERY_SCRIPT:-$(basename "${BASH_SOURCE[${#BASH_SOURCE[@]} - 1]}")}"

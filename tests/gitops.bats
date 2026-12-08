@@ -367,13 +367,12 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "$(yq 'select(.metadata.name == "platform") | .spec.destinations[].namespace | select(. == "monitoring")' <<< "${out}")" = monitoring ]
 }
 
-@test "etcd is scraped by a static job at the control plane IP in nodes.json (Argo CD excludes Endpoints)" {
+@test "etcd is scraped by a static job at the control plane IPs in nodes.json (Argo CD excludes Endpoints)" {
   v="${ROOT}/gitops/values/monitoring.yaml"
-  cp_ip="$(yq -p json '.[] | select(.role == "controlplane") | .ip' "${ROOT}/nodes.json")"
+  cp_ips="$(python3 -I -c 'import json, sys; h = {x["name"]: x["ip"] for x in json.load(open(sys.argv[2]))}; print(json.dumps([h[k] + ":2381" for k, n in json.load(open(sys.argv[1])).items() if n["role"] == "controlplane"], separators=(",", ":")))' "${ROOT}/nodes.json" "${ROOT}/network/hosts.json")"
   [ "$(yq '.kubeEtcd.enabled' "${v}")" = false ]
   j='.prometheus.prometheusSpec.additionalScrapeConfigs[] | select(.job_name == "kube-etcd")'
-  [ "$(yq "${j} | .static_configs[0].targets | length" "${v}")" = 1 ]
-  [ "$(yq "${j} | .static_configs[0].targets[0]" "${v}")" = "${cp_ip}:2381" ]
+  [ "$(yq -o json -I0 "${j} | .static_configs[0].targets" "${v}")" = "${cp_ips}" ]
   [ "$(yq "${j} | .scheme" "${v}")" = http ]
 }
 
@@ -1010,12 +1009,12 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "$(yq '.spec.syncPolicy.managedNamespaceMetadata.labels["pod-security.kubernetes.io/enforce"]' "${a}")" = restricted ]
 }
 
-@test "kyverno: the admission controller has two replicas, a PDB of minAvailable 1 and preferred anti-affinity; the others one replica; ServiceMonitors, the webhook cleanup on, the other hook Jobs off, memory requests and limits and no CPU limit" {
+@test "kyverno: the admission controller has three replicas, a PDB of minAvailable 1 and preferred anti-affinity; the others one replica; ServiceMonitors, the webhook cleanup on, the other hook Jobs off, memory requests and limits and no CPU limit" {
   v="${ROOT}/gitops/values/kyverno.yaml"
   for c in admissionController backgroundController cleanupController reportsController; do
     [ "$(yq ".${c}.serviceMonitor.enabled" "${v}")" = true ]
   done
-  [ "$(yq '.admissionController.replicas' "${v}")" = 2 ]
+  [ "$(yq '.admissionController.replicas' "${v}")" = 3 ]
   [ "$(yq '.admissionController.podDisruptionBudget.enabled' "${v}")" = true ]
   [ "$(yq '.admissionController.podDisruptionBudget.minAvailable' "${v}")" = 1 ]
   [ "$(yq '.admissionController.antiAffinity.enabled' "${v}")" = true ]

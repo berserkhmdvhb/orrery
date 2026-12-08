@@ -5,6 +5,10 @@ SHELL := /bin/bash
 
 export PATH := $(CURDIR)/.tools/bin:$(PATH)
 export TF_PLUGIN_CACHE_DIR := $(CURDIR)/.tools/tf-plugin-cache
+# make up NODES=<file> (and machines-up, cluster-up, down and their parts) builds from another nodes file; unset, nodes.json.
+ifdef NODES
+export ORRERY_NODES := $(abspath $(NODES))
+endif
 
 .PHONY: help tools secrets actions scripts rules tofu check addons-verify addons-lock render-cilium render-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status ca-cert probe image machines-up machines-down cluster-up cluster-down up down stop start status
 

@@ -1,0 +1,4 @@
+{
+  "orrery-cp1": {"role": "controlplane", "vcpu": 4, "memory_mib": 6144, "disk_gib": 60, "data_disk_gib": 40},
+  "orrery-cp9": {"role": "controlplane", "vcpu": 4, "memory_mib": 6144, "disk_gib": 60, "data_disk_gib": 40}
+}

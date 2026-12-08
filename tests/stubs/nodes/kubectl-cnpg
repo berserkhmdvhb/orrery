@@ -1,0 +1,10 @@
+#!/bin/bash
+# kubectl-cnpg stub: records argv; promote moves the primary, destroy starts a rebuild.
+printf 'kubectl-cnpg %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+s="$BATS_TEST_TMPDIR/stubstate"
+mkdir -p "$s"
+case "$*" in
+  *" promote "*) printf '%s' "${!#}" > "$s/primary" ;;
+  *" destroy "*) printf '%s' "${!#}" > "$s/destroyed" ;;
+esac
+exit 0

@@ -5,28 +5,28 @@ variables {
   image_path       = "/nonexistent/test.qcow2"
 }
 
-run "three_nodes" {
+run "three_control_planes" {
   command = plan
 
   assert {
-    condition     = length(output.nodes) == 3
-    error_message = "expected 3 nodes"
+    condition     = length(output.nodes) == 3 && join(",", sort(keys(output.nodes))) == "orrery-cp1,orrery-cp2,orrery-cp3"
+    error_message = "expected the three nodes orrery-cp1, orrery-cp2 and orrery-cp3"
   }
   assert {
-    condition     = output.nodes["orrery-cp1"].ip == "10.231.0.11"
-    error_message = "cp1 ip"
+    condition     = alltrue([for n in output.nodes : n.role == "controlplane"])
+    error_message = "every node must be a controlplane"
   }
   assert {
-    condition     = output.nodes["orrery-w2"].mac == "52:54:00:0e:00:22"
-    error_message = "w2 mac"
+    condition     = output.nodes["orrery-cp1"].ip == "10.231.0.11" && output.nodes["orrery-cp2"].ip == "10.231.0.12" && output.nodes["orrery-cp3"].ip == "10.231.0.13"
+    error_message = "the node IPs must be .11, .12 and .13"
   }
   assert {
-    condition     = alltrue([for n in output.nodes : n.vcpu == 4 && n.disk_gib == 60])
-    error_message = "every node must be 4 vCPU, 60 GiB"
+    condition     = output.nodes["orrery-cp3"].mac == "52:54:00:0e:00:13"
+    error_message = "cp3 mac"
   }
   assert {
-    condition     = output.nodes["orrery-cp1"].memory_mib == 6144 && output.nodes["orrery-w1"].memory_mib == 8192 && output.nodes["orrery-w2"].memory_mib == 8192
-    error_message = "the control plane must be 6144 MiB and each worker 8192 MiB"
+    condition     = alltrue([for n in output.nodes : n.vcpu == 4 && n.memory_mib == 9216 && n.disk_gib == 60])
+    error_message = "every node must be 4 vCPU, 9216 MiB and 60 GiB"
   }
 }
 
@@ -60,7 +60,7 @@ run "system_uri" {
 run "rejects_ip_outside_cidr" {
   command = plan
   variables {
-    nodes_file = "tests/fixtures/bad-ip.json"
+    hosts_file = "tests/fixtures/hosts-bad-ip.json"
   }
   expect_failures = [terraform_data.node_checks]
 }
@@ -68,9 +68,50 @@ run "rejects_ip_outside_cidr" {
 run "rejects_duplicate_mac" {
   command = plan
   variables {
-    nodes_file = "tests/fixtures/dup-mac.json"
+    hosts_file = "tests/fixtures/hosts-dup-mac.json"
   }
   expect_failures = [terraform_data.node_checks]
+}
+
+run "rejects_a_node_missing_from_the_address_plan" {
+  command = plan
+  variables {
+    nodes_file = "tests/fixtures/nodes-unknown.json"
+  }
+  expect_failures = [terraform_data.node_checks]
+}
+
+run "network_hosts_are_the_address_plan_for_the_default_nodes_file" {
+  command = plan
+
+  assert {
+    condition     = jsonencode([for h in libvirt_network.net.ips[0].dhcp.hosts : { name = h.name, mac = h.mac, ip = h.ip }]) == jsonencode([for h in jsondecode(file("../network/hosts.json")) : { name = h.name, mac = h.mac, ip = h.ip }])
+    error_message = "the DHCP reservations must be exactly the entries of network/hosts.json, in order"
+  }
+}
+
+run "network_hosts_do_not_depend_on_the_nodes_file" {
+  command = plan
+  variables {
+    nodes_file = "tests/fixtures/nodes-main.json"
+  }
+
+  assert {
+    condition     = jsonencode([for h in libvirt_network.net.ips[0].dhcp.hosts : { name = h.name, mac = h.mac, ip = h.ip }]) == jsonencode([for h in jsondecode(file("../network/hosts.json")) : { name = h.name, mac = h.mac, ip = h.ip }])
+    error_message = "a different nodes file (three nodes, two of them workers) must give the same DHCP reservations: adding a node must never replace the network"
+  }
+}
+
+run "mac_and_ip_come_from_the_plan" {
+  command = plan
+  variables {
+    nodes_file = "tests/fixtures/nodes-main.json"
+  }
+
+  assert {
+    condition     = output.nodes["orrery-w2"].mac == "52:54:00:0e:00:22" && output.nodes["orrery-w2"].ip == "10.231.0.22" && output.nodes["orrery-cp1"].ip == "10.231.0.11"
+    error_message = "each node's MAC and IP must be looked up by name in network/hosts.json"
+  }
 }
 
 run "rejects_unprefixed_name" {
@@ -150,7 +191,7 @@ run "each_node_has_a_data_volume" {
     error_message = "the data volume must be the second disk, vdb on virtio, as a file disk"
   }
   assert {
-    condition     = contains(output.object_names, "orrery-w1-data") && output.nodes["orrery-w1"].data_disk_gib == 40
+    condition     = contains(output.object_names, "orrery-cp2-data") && output.nodes["orrery-cp2"].data_disk_gib == 40
     error_message = "data volumes must be in object_names so the prefix test covers them"
   }
 }

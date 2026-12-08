@@ -85,20 +85,20 @@ make tools
 **Symptom.** After `virsh shutdown`, a node of a configured cluster stays `running`. The old `make stop` forced all
 three nodes off after 60 s and took 3 min 18 s.
 
-**Check**, on `orrery-w2` only, with the cluster up and healthy:
+**Check**, on `orrery-cp3` only, with the cluster up and healthy:
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-time scripts/virt.sh shutdown orrery-w2
-scripts/virt.sh domstate orrery-w2
-scripts/virt.sh dumpxml orrery-w2 | grep -c "<acpi"
-sg libvirt -c "virsh -c qemu:///system screenshot orrery-w2 ${HOME}/.local/state/orrery/w2.png"
+time scripts/virt.sh shutdown orrery-cp3
+scripts/virt.sh domstate orrery-cp3
+scripts/virt.sh dumpxml orrery-cp3 | grep -c "<acpi"
+sg libvirt -c "virsh -c qemu:///system screenshot orrery-cp3 ${HOME}/.local/state/orrery/cp3.png"
 ```
 
-Then repeat with `scripts/virt.sh shutdown --mode=acpi orrery-w2` and with
-`.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n 10.231.0.22 -e 10.231.0.11 shutdown`.
-Start the node again with `scripts/virt.sh start orrery-w2` (after `scripts/virt.sh destroy orrery-w2` if it hangs),
-and wait for `talosctl health`. Open the screenshot: `xdg-open ~/.local/state/orrery/w2.png`.
+Then repeat with `scripts/virt.sh shutdown --mode=acpi orrery-cp3` and with
+`.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n 10.231.0.13 -e 10.231.0.11 shutdown`.
+Start the node again with `scripts/virt.sh start orrery-cp3` (after `scripts/virt.sh destroy orrery-cp3` if it hangs),
+and wait for `talosctl health`. Open the screenshot: `xdg-open ~/.local/state/orrery/cp3.png`.
 
 *Failure signs:* all three methods return in under a second (the agent path in about 10 s), `domstate` stays
 `running` for 5 minutes, `grep -c` prints `0`, and the console shows the whole Talos shutdown (`phase
@@ -111,7 +111,7 @@ power-off, needs ACPI in the guest, so the domain never ends. It was not a slow 
 
 **Fix.** `features = { acpi = true }` in `machines/main.tf` (a test covers it). Apply it as an in-place update; it
 takes effect at the next cold boot, so power the nodes off hard once (`scripts/virt.sh destroy orrery-...`) and
-`make start`. With ACPI on, the same three methods powered `orrery-w2` off within 10 s. Separately, `make stop` now
+`make start`. With ACPI on, the same three methods powered `orrery-cp3` off within 10 s. Separately, `make stop` now
 stops the workers first: stopped together, the workers cannot drain against the control plane going down, and the
 stop took 62 s instead of 27 to 59 s. In maintenance mode, with ACPI on, `make stop` took 4 s and forced nothing.
 
@@ -279,7 +279,7 @@ the request.
 
 ```
 .tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" get nodes
-.tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" get node orrery-w1 -o jsonpath='{range .status.conditions[?(@.type=="Ready")]}{.reason}: {.message}{"\n"}{end}'
+.tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" get node orrery-cp2 -o jsonpath='{range .status.conditions[?(@.type=="Ready")]}{.reason}: {.message}{"\n"}{end}'
 .tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" get pods -A
 ```
 
@@ -383,7 +383,7 @@ node's `host-netns` Pod, and watch the destination agent:
 ```
 .tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg monitor -t drop -t policy-verdict
 sysctl net.bridge.bridge-nf-call-iptables
-.tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" get node orrery-w1 -o jsonpath='{.spec.podCIDR}{"\n"}'
+.tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" get node orrery-cp2 -o jsonpath='{.spec.podCIDR}{"\n"}'
 ```
 
 *Expected when this is the cause:* the sender's `cilium-dbg monitor` shows the SYN leaving with
@@ -418,7 +418,7 @@ or no `u-longhorn` line at all) on a node.
 ```
 .tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n 10.231.0.21 get disks
 .tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n 10.231.0.21 get volumestatus u-longhorn -o yaml
-scripts/virt.sh dumpxml orrery-w1 | grep -A3 "dev='vdb'"
+scripts/virt.sh dumpxml orrery-cp2 | grep -A3 "dev='vdb'"
 ```
 
 *Expected when healthy:* `get disks` lists `vda` (the install disk) and `vdb` (43 GB); the volume is `ready` at
@@ -444,8 +444,7 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system get pod
 ```
 
 **Likely causes.** A node is off or NotReady (`kubectl get nodes`; `make start`), so one replica is on a node that is
-away; Longhorn rebuilds it when the node returns. With 2 replicas and only 2 schedulable workers, a lost worker leaves
-nowhere to rebuild: the volume stays `degraded` until that worker is back, by design. A disk is full or not schedulable
+away; Longhorn rebuilds it when the node returns. With 2 replicas, a lost node leaves a rebuild target only while a third node is schedulable; with two nodes left that is the case, with one it is not, and the volume stays `degraded` until a node is back, by design. A disk is full or not schedulable
 (next entry). The instance-manager Pod on a node is not Running.
 
 **Fix.** Bring the missing node back (`make start`, or rebuild it with the machines plan), then wait: the replica
@@ -520,7 +519,7 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig delete mutatingwebhookconf
 for r in $(kubectl --kubeconfig ~/.local/state/orrery/kubeconfig api-resources --namespaced --verbs=list -o name | grep '\.longhorn\.io$'); do kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system get "$r" -o jsonpath='{range .items[?(@.metadata.finalizers)]}{.kind}/{.metadata.name} {.metadata.finalizers}{"\n"}{end}'; done
 ```
 
-The first failed run showed `BackupTarget/default`, `EngineImage/ei-...` and `Node/orrery-w1`, `Node/orrery-w2`, each with
+The first failed run showed `BackupTarget/default`, `EngineImage/ei-...` and one `Node/<node>` per node, each with
 `["longhorn.io"]`. If the list shows another finalizer name, stop and find out what it is before going on.
 
 3. Remove `longhorn.io` from them, one command per kind (the first failed run: three kinds):
@@ -1097,7 +1096,7 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno logs deploy/kyv
 **Cause and fix.** The Service selects the Pod labelled `cnpg.io/instanceRole=primary`, and only the CloudNativePG operator sets that label, with a Pod update that Kyverno's mutating webhook `ivpol.mutate.kyverno.svc-fail` (failurePolicy Fail) sees. If the operator or Kyverno's admission controller was on the drained node, the label waits for them.
 
 - See a refused patch in the operator's log: `kubectl -n cnpg-system logs deploy/cnpg-cloudnative-pg | grep -E 'Setting primary label|while patching instance metadata'`. A line with `failed calling webhook "ivpol.mutate.kyverno.svc-fail"` and `no route to host` (or `connection refused`) is this case; the operator retries with backoff (up to about 40 s between attempts), so the label can come up to a minute after Kyverno is back.
-- Check Kyverno: `kubectl -n kyverno get pods -l app.kubernetes.io/component=admission-controller -o wide` must show two Pods Ready on two different nodes; `kubectl -n kyverno get pdb` shows `kyverno-admission-controller` with `ALLOWED DISRUPTIONS 1`. And the operator: `kubectl -n cnpg-system get pods -o wide` shows two Pods, `kubectl -n cnpg-system get pdb` one PodDisruptionBudget. One Pod only means a drain (or a failed image pull on the other worker) took the other: wait for it, or `kubectl -n kyverno describe pod`.
+- Check Kyverno: `kubectl -n kyverno get pods -l app.kubernetes.io/component=admission-controller -o wide` must show three Pods Ready on three different nodes; `kubectl -n kyverno get pdb` shows `kyverno-admission-controller` with `ALLOWED DISRUPTIONS 1`. And the operator: `kubectl -n cnpg-system get pods -o wide` shows two Pods, `kubectl -n cnpg-system get pdb` one PodDisruptionBudget. One Pod only means a drain (or a failed image pull on another node) took one: wait for it, or `kubectl -n kyverno describe pod`.
 - Names that do not resolve for a few seconds (`000` instead of `503`, `Temporary failure in name resolution`): CoreDNS has a PodDisruptionBudget (`kubectl -n kube-system get pdb coredns`), but both replicas can still sit on one node (open item: Talos does not let us spread them).
 
 ## gitops-down fails: `webhook configurations remain: kyverno-cleanup-validating-webhook-cfg kyverno-ttl-validating-webhook-cfg`
@@ -1107,3 +1106,27 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno logs deploy/kyv
 **Cause.** Kyverno's chart removes its webhook configurations in a pre-delete hook, but a controller that is still running can register them again afterwards (the cleanup controller owns these two). Once the namespace `kyverno` is gone their Service is gone too, and with `failurePolicy: Fail` an orphan would block the API calls it covers. The Kyverno uninstall documentation says to delete the leftover configurations after uninstalling ([Installation, Uninstalling Kyverno](https://kyverno.io/docs/installation/methods/#uninstalling-kyverno)); Kyverno labels all of its webhook configurations `webhook.kyverno.io/managed-by=kyverno` (confirmed live on 2026-12-08: all 10, the cleanup and ttl ones included, e.g. `kubectl get validatingwebhookconfigurations,mutatingwebhookconfigurations -l webhook.kyverno.io/managed-by=kyverno -o name`). The race did not recur in the clean rerun, so `down` printed no `⚠` line.
 
 **Fix.** `down` now deletes, after the namespaces and before its final check, every validating and mutating webhook configuration whose webhook Service namespace is one of the namespaces it just deleted, and prints `⚠ deleting the orphaned ... (created <timestamp>; ...)` for each: the timestamp shows the race. One whose Service namespace still exists is never touched. If a delete fails, the final check still fails. By hand, only on a cluster you are about to destroy: `kubectl get validatingwebhookconfigurations -l webhook.kyverno.io/managed-by=kyverno`, then `kubectl delete validatingwebhookconfiguration <name>`. `DRY_RUN=1` lists them without deleting.
+
+## `make up NODES=` is refused: the plan replaces `libvirt_network.net`
+
+**Symptom.** `machines.sh` prints `✗ the plan replaces or destroys libvirt_network.net while orrery-... run: stop the VMs first (make down)` and exits 1 before any apply.
+
+**Cause.** Something changed the network's DHCP reservations (the address plan `network/hosts.json`, the subnet, the bridge). libvirt replaces the network for any such change and the running VMs lose their bridge: the first grow attempt did this and the cluster went dark (`no route to host`, 329 failed seconds, [records/02-three-control-planes.md](../../records/02-three-control-planes.md)).
+
+**Fix.** Do not apply. If you meant to change the plan, `make down` first. If you only meant to add or remove a node, the nodes file must not change the plan: the reservations come from `network/hosts.json` alone, so look at what else differs (`git diff network/ machines/`).
+
+## `kubectl` through the VIP does not answer
+
+**Symptom.** `kubectl` against `https://10.231.0.10:6443` times out, while `https://10.231.0.11:6443` (a node's own address) answers.
+
+**Cause.** The VIP exists only while etcd and the API server are healthy: the control planes elect its owner through etcd (Talos docs, *Virtual (shared) IP*, *Caveats*). A failover after a crash takes up to a minute; after a graceful shutdown it is almost instant. `ens3` must exist on the node: the document names it.
+
+**Check.** `talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.12 -e 10.231.0.12 get addresses | grep 10.231.0.10` on each control plane shows the holder. `talosctl` always uses the node IPs (the talosconfig's endpoints), never the VIP: it must work when the VIP does not. An old kubeconfig can still point at one node; `make cluster-up` writes the VIP.
+
+## An etcd member is stuck after removing a node
+
+**Symptom.** `talosctl etcd members` lists a member of a node that is gone, or `nodes.sh remove` refuses with `the etcd member orrery-cpN is unhealthy`.
+
+**Cause.** The node was deleted or its VM removed without leaving etcd (`talosctl reset --graceful` is the step that does it), or the member's node is down.
+
+**Fix.** Bring the node back, or, if it is gone for good and two members hold the quorum, `talosctl etcd remove-member <ID>` through a healthy control plane. Never remove a member while the other two are not both healthy.

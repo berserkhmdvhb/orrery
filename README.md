@@ -19,7 +19,7 @@ libvirt, `talos/` for the cluster). Both read one node map and the pins in `imag
 - Always pass `--kubeconfig` and `--talosconfig`. Never use `~/.kube/config` or `~/.talos/config`.
 - The VMs' VNC consoles listen on 127.0.0.1 only; open one with `virt-viewer --connect qemu:///system orrery-cp1`.
 - No sudo, ever.
-- `make up` and `make start` refuse when free memory is below 4 GiB plus the node memory (6 GiB for the control plane, 8 GiB per worker; 26 GiB for all three; `ORRERY_MIN_FREE_GIB` overrides).
+- `make up` and `make start` refuse when free memory is below 4 GiB plus the node memory (9 GiB per node; 31 GiB for all three, 13 GiB for one more on a running cluster; `ORRERY_MIN_FREE_GIB` overrides).
 
 ## One-time setup (owner)
 
@@ -44,7 +44,7 @@ Keep a copy somewhere safe: without it the encrypted state cannot be read.
 | `make cluster-up` | `tofu apply` of the `talos/` root, then writes `talosconfig` and `kubeconfig` (mode 600) to `~/.local/state/orrery`; asks you to confirm |
 | `make cluster-down` | `tofu destroy` of the `talos/` root, then removes those two files; asks you to confirm |
 | `make up` / `make down` | `machines-up` then `cluster-up`, which waits until the API answers and all three nodes are Ready (`ORRERY_READY_TIMEOUT`, 300 s) / `cluster-down` then `machines-down` (`down` asks once; `ORRERY_YES=1` for an unattended run; tofu asks its own `yes`) |
-| `make stop` | Shuts the node VMs down, workers first; after `ORRERY_STOP_TIMEOUT` seconds per group (default 120) it asks before a forced power-off (`ORRERY_YES=1` for an unattended run) |
+| `make stop` | Shuts the node VMs down (workers first when a nodes file has any); after `ORRERY_STOP_TIMEOUT` seconds per group (default 120) it asks before a forced power-off (`ORRERY_YES=1` for an unattended run) |
 | `make start` | Starts the node VMs that are not running; runs the preflight first only if one needs starting |
 | `make status` | Lists the `orrery-` domains and any leftover network, pool or volume |
 | `make addons-lock`, `make addons-verify` | Append the sha256 of new chart archives to `addons/charts.lock`; check every chart reference against it (network) |

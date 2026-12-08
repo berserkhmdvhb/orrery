@@ -5,61 +5,82 @@ setup() {
   export ORRERY_MEMINFO="${BATS_TEST_TMPDIR}/meminfo"
   PRE="${BATS_TEST_DIRNAME}/../scripts/preflight.sh"
   : > "${BATS_TEST_TMPDIR}/calls"
-  meminfo 30
+  meminfo 31
 }
 
 meminfo() { printf 'MemTotal: 65000000 kB\nMemAvailable: %d kB\n' $(($1 * 1048576)) > "${ORRERY_MEMINFO}"; }
 
-@test "passes with 30 GiB available and no route in 10.231.0.0/16" {
+@test "passes with 31 GiB available and no route in 10.231.0.0/16" {
   STUB_ROUTES='default via 192.168.1.1 dev wlan0\n192.168.1.0/24 dev wlan0' run "${PRE}"
   [ "${status}" -eq 0 ]
 }
 
-@test "fails with 20 GiB available, naming MemAvailable and 26 GiB" {
+@test "fails with 20 GiB available, naming MemAvailable and 31 GiB (4 + 3 x 9)" {
   meminfo 20
   run "${PRE}"
   [ "${status}" -eq 1 ]
   [[ "${output}" == *MemAvailable* ]]
-  [[ "${output}" == *"26 GiB"* ]]
+  [[ "${output}" == *"31 GiB"* ]]
 }
 
-@test "one node to start needs only its memory plus 4 GiB: 12 GiB passes" {
-  meminfo 12
-  run "${PRE}" orrery-w1
+@test "one node to start needs only its memory plus 4 GiB: 13 GiB passes" {
+  meminfo 13
+  run "${PRE}" orrery-cp2
   [ "${status}" -eq 0 ]
 }
 
-@test "three nodes to start with 25 GiB refuses with the computed 26 GiB (4 + 6 + 8 + 8)" {
-  meminfo 25
-  run "${PRE}" orrery-cp1 orrery-w1 orrery-w2
+@test "three nodes to start with 30 GiB refuses with the computed 31 GiB (4 + 3 x 9)" {
+  meminfo 30
+  run "${PRE}" orrery-cp1 orrery-cp2 orrery-cp3
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"need at least 26 GiB"* ]]
+  [[ "${output}" == *"need at least 31 GiB"* ]]
 }
 
-@test "three nodes to start with 26 GiB passes the memory check" {
-  meminfo 26
-  run "${PRE}" orrery-cp1 orrery-w1 orrery-w2
-  [[ "${output}" == *"✓ MemAvailable is 26 GiB, at least 26 GiB"* ]]
+@test "three nodes to start with 31 GiB passes the memory check" {
+  meminfo 31
+  run "${PRE}" orrery-cp1 orrery-cp2 orrery-cp3
+  [[ "${output}" == *"✓ MemAvailable is 31 GiB, at least 31 GiB"* ]]
   [[ "${output}" != *"need at least"* ]]
 }
 
-@test "one worker with 11 GiB refuses with the computed 12 GiB" {
-  meminfo 11
-  run "${PRE}" orrery-w1
-  [ "${status}" -eq 1 ]
-  [[ "${output}" == *"need at least 12 GiB"* ]]
-}
-
-@test "the control plane with 9 GiB refuses with the computed 10 GiB" {
-  meminfo 9
+@test "one node with 12 GiB refuses with the computed 13 GiB" {
+  meminfo 12
   run "${PRE}" orrery-cp1
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"need at least 10 GiB"* ]]
+  [[ "${output}" == *"need at least 13 GiB"* ]]
+}
+
+@test "nothing running and no node named: the whole of nodes.json, 31 GiB" {
+  meminfo 30
+  run "${PRE}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"need at least 31 GiB"* ]]
+}
+
+@test "a nodes file of four with cp1, w1 and w2 running needs only the new node: 4 + 10 = 14 GiB" {
+  mkdir -p "${BATS_TEST_TMPDIR}/state"
+  for n in orrery-cp1 orrery-w1 orrery-w2; do echo running > "${BATS_TEST_TMPDIR}/state/${n}"; done
+  export ORRERY_NODES="${BATS_TEST_DIRNAME}/fixtures/nodes-grow.json"
+  meminfo 13
+  run "${PRE}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"need at least 14 GiB"* ]]
+  meminfo 14
+  run "${PRE}"
+  [[ "${output}" == *"✓ MemAvailable is 14 GiB, at least 14 GiB"* ]]
+}
+
+@test "everything in the file already running: the 4 GiB host floor only" {
+  mkdir -p "${BATS_TEST_TMPDIR}/state"
+  for n in orrery-cp1 orrery-cp2 orrery-cp3; do echo running > "${BATS_TEST_TMPDIR}/state/${n}"; done
+  meminfo 4
+  run "${PRE}"
+  [[ "${output}" == *"✓ MemAvailable is 4 GiB, at least 4 GiB"* ]]
 }
 
 @test "ORRERY_MIN_FREE_GIB overrides the computed floor" {
   meminfo 12
-  ORRERY_MIN_FREE_GIB=30 run "${PRE}" orrery-w1
+  ORRERY_MIN_FREE_GIB=30 run "${PRE}" orrery-cp1
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"need at least 30 GiB"* ]]
 }

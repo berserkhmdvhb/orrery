@@ -1,0 +1,11 @@
+#!/bin/bash
+# talosctl stub for tests/nodes.bats: records argv; `etcd members` lists the members, `etcd status` fails for STUB_ETCD_UNHEALTHY (an IP).
+printf 'talosctl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+case "$*" in
+  *" etcd members"*)
+    echo "NODE         ID                 HOSTNAME   PEER URLS   CLIENT URLS   LEARNER"
+    for m in ${STUB_ETCD_MEMBERS:-orrery-cp1 orrery-cp2 orrery-cp3}; do echo "10.231.0.11   abc$m   $m   https://x:2380   https://x:2379   false"; done ;;
+  *" etcd status"*)
+    case "$*" in *"--nodes ${STUB_ETCD_UNHEALTHY:-none} "*) echo "error: rpc error: connection refused" >&2; exit 1 ;; esac ;;
+esac
+exit 0

@@ -15,15 +15,19 @@ locals {
   pool_name   = "orrery-pool"
   pool_path   = "/var/lib/libvirt/images/orrery"
   base_name   = "orrery-talos-${trimspace(file("${path.module}/../image/schematic.id"))}-${trimspace(file("${path.module}/../image/talos-version"))}"
-  raw_nodes   = jsondecode(file(var.nodes_file))
-  node_macs   = [for n in local.raw_nodes : n.mac]
-  node_ips    = [for n in local.raw_nodes : n.ip]
-  node_names  = keys(local.raw_nodes)
+  # The address plan: the MAC and IP of every node slot, in one file, whatever nodes exist (network/hosts.json). The DHCP reservations
+  # below come from it alone: libvirt replaces the network on any change of its reservations, which cuts every running VM off.
+  hosts      = jsondecode(file(var.hosts_file))
+  host_by    = { for h in local.hosts : h.name => h }
+  host_macs  = [for h in local.hosts : h.mac]
+  host_ips   = [for h in local.hosts : h.ip]
+  raw_nodes  = jsondecode(file(var.nodes_file))
+  node_names = keys(local.raw_nodes)
   nodes = {
     for name, n in local.raw_nodes : name => {
       role          = n.role
-      ip            = n.ip
-      mac           = n.mac
+      ip            = try(local.host_by[name].ip, "")
+      mac           = try(local.host_by[name].mac, "")
       vcpu          = n.vcpu
       memory_mib    = n.memory_mib
       disk_gib      = n.disk_gib
@@ -39,20 +43,24 @@ resource "terraform_data" "node_checks" {
       error_message = "Every node name must start with orrery-."
     }
     precondition {
-      condition     = alltrue([for ip in local.node_ips : cidrcontains(local.node_subnet, ip)])
-      error_message = "Every node IP must be inside ${local.node_subnet}."
+      condition     = alltrue([for n in local.node_names : contains(keys(local.host_by), n)])
+      error_message = "Every node must have an entry in the address plan (${var.hosts_file}): missing ${jsonencode([for n in local.node_names : n if !contains(keys(local.host_by), n)])}."
+    }
+    precondition {
+      condition     = alltrue([for ip in local.host_ips : cidrcontains(local.node_subnet, ip)])
+      error_message = "Every IP of the address plan must be inside ${local.node_subnet}."
     }
     precondition {
       condition     = cidrcontains(local.network.cidr, local.pod_cidr) && !cidrcontains(local.node_subnet, local.pod_cidr)
       error_message = "The Pod CIDR (file pod-cidr) must be inside ${local.network.cidr} and outside ${local.node_subnet}."
     }
     precondition {
-      condition     = length(distinct(local.node_macs)) == length(local.node_macs)
-      error_message = "Node MAC addresses must be unique."
+      condition     = length(distinct(local.host_macs)) == length(local.host_macs)
+      error_message = "MAC addresses of the address plan must be unique."
     }
     precondition {
-      condition     = length(distinct(local.node_ips)) == length(local.node_ips)
-      error_message = "Node IPs must be unique."
+      condition     = length(distinct(local.host_ips)) == length(local.host_ips)
+      error_message = "IPs of the address plan must be unique."
     }
   }
 }
@@ -67,7 +75,7 @@ resource "libvirt_network" "net" {
     prefix  = 16
     dhcp = {
       ranges = [{ start = local.dhcp_start, end = local.dhcp_end }]
-      hosts  = [for name, n in local.nodes : { name = name, mac = n.mac, ip = n.ip }]
+      hosts  = [for h in local.hosts : { name = h.name, mac = h.mac, ip = h.ip }]
     }
   }]
 

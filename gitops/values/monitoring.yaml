@@ -24,7 +24,7 @@ prometheus:
       - job_name: kube-etcd
         scheme: http
         static_configs:
-          - targets: ["10.231.0.11:2381"]
+          - targets: ["10.231.0.11:2381", "10.231.0.12:2381", "10.231.0.13:2381"] # the three control planes (nodes.json)
     storageSpec:
       volumeClaimTemplate:
         spec:

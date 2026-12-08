@@ -102,7 +102,7 @@ render_checks() {
     [[ "${v}" == "$2" || ("$2" == nothing && -z "${v}") ]] || bad+=("$1: expected $2, found ${v:-nothing}")
   }
   local files=("$@") d
-  want "the Kyverno admission controller's replicas" 2 'select(.kind == "Deployment" and .metadata.name == "kyverno-admission-controller") | .spec.replicas'
+  want "the Kyverno admission controller's replicas" 3 'select(.kind == "Deployment" and .metadata.name == "kyverno-admission-controller") | .spec.replicas'
   want "the Kyverno admission controller's PodDisruptionBudget minAvailable" 1 'select(.kind == "PodDisruptionBudget" and .metadata.name == "kyverno-admission-controller") | .spec.minAvailable'
   for d in background cleanup reports; do
     want "the Kyverno ${d} controller's replicas" 1 "select(.kind == \"Deployment\" and .metadata.name == \"kyverno-${d}-controller\") | .spec.replicas"
@@ -138,7 +138,7 @@ render_checks() {
   # A recorded fact, not a rule: under Argo CD the release revision never moves, so the chart names the migration Job <release>-migrate-r1.
   want "the app's migration Job name (a recorded fact: it changes when the template release with migration.jobName: checksum is pinned, and then this check, gitops/values/app.yaml and docs/operations/operate.md change with it)" app-your-service-name-migrate-r1 "${app} | select(.kind == \"Job\") | .metadata.name"
   if [[ "${#bad[@]}" -eq 0 ]]; then
-    pass "rendered charts: Kyverno admission 2 replicas with a PDB, the other controllers 1, the operator 2 replicas, the coredns and operator PDBs, and the app: images by digest, 2 and 2 replicas, a PDB each, the route, the Job name"
+    pass "rendered charts: Kyverno admission 3 replicas with a PDB, the other controllers 1, the operator 2 replicas, the coredns and operator PDBs, and the app: images by digest, 2 and 2 replicas, a PDB each, the route, the Job name"
   else
     for d in "${bad[@]}"; do fail "rendered charts: ${d}"; done
   fi

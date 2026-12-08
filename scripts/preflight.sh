@@ -12,15 +12,17 @@ preflight.sh: is this machine ready to start the VMs? Memory, the network range 
 Usage: scripts/preflight.sh [-q] [NODE...]
        scripts/preflight.sh -h
 
-NODE names come from nodes.json; the memory floor is 4 GiB plus the memory_mib of the named nodes (all of nodes.json when none
-are named), rounded up to whole GiB. Each check prints a ✓ or ✗ line; the exit is 0, or 1 when any check failed.
+NODE names come from the nodes file; the memory floor is 4 GiB plus the memory_mib of the named nodes, rounded up to whole GiB.
+With no NODE named, those are the nodes of the file that are not already running orrery- VMs (nothing running: all of them; adding
+one node to a running cluster: that node). Each check prints a ✓ or ✗ line; the exit is 0, or 1 when any check failed.
 
 Environment:
   ORRERY_MIN_FREE_GIB  overrides the memory floor (a positive integer)
   ORRERY_MEMINFO       the meminfo file to read (tests; default /proc/meminfo)
+  ORRERY_NODES         the nodes file (make up NODES=<file>; default nodes.json)
 Examples:
   scripts/preflight.sh
-  scripts/preflight.sh orrery-w1
+  scripts/preflight.sh orrery-cp2
 EOS
   help_common
 }
@@ -32,17 +34,22 @@ banner "preflight" "memory, network range, libvirt access"
 if [ -n "${ORRERY_MIN_FREE_GIB:-}" ]; then
   min=${ORRERY_MIN_FREE_GIB}
 else
+  if [ $# -eq 0 ]; then
+    # Nothing named: the nodes of the file that are not running yet. A libvirt that does not answer counts as not running.
+    while IFS= read -r n; do
+      [ "$("${here}/virt.sh" domstate "${n}" 2>/dev/null || true)" = running ] || set -- "$@" "${n}"
+    done < <(python3 -I -c 'import json, sys; print(*json.load(open(sys.argv[1])), sep="\n")' "${NODES_FILE}")
+  fi
   min=$(python3 -I -c '
 import json, sys
 n = json.load(open(sys.argv[1]))
-names = sys.argv[2:] or list(n)
-mib = 4096 + sum(n[k]["memory_mib"] for k in names)
-print(-(-mib // 1024))' "${here}/../nodes.json" "$@") || min=22
+mib = 4096 + sum(n[k]["memory_mib"] for k in sys.argv[2:])
+print(-(-mib // 1024))' "${NODES_FILE}" "$@") || min=34
 fi
 
 case ${min} in '' | *[!0-9]* | 0)
   fail "ORRERY_MIN_FREE_GIB must be a positive integer, got '${min}'"
-  min=22
+  min=34
   ;;
 esac
 

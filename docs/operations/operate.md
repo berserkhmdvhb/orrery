@@ -12,15 +12,15 @@ cd ~/Documents/projects/k8s/repo/orrery
 make stop
 ```
 
-It stops the workers first, then the control plane. For each group it asks every running node to shut down
+It stops the workers first (a nodes file with workers), then the control planes: with three control planes the one group is every node. For each group it asks every running node to shut down
 through libvirt (the guest-agent path), in parallel, and waits up to `ORRERY_STOP_TIMEOUT` seconds (default
 120, per group). Any node still running after that is a forced power-off, and that asks first: it names the machines and says a forced
 power-off loses what the guests have not synced (etcd and Longhorn writes); type `yes`. With no terminal and no `ORRERY_YES=1` it refuses
 with exit 2 before any `destroy`, and the VMs stay as they are. A graceful stop never asks.
 
-*Expected:* `▶ .../scripts/virt.sh shutdown orrery-w1`, `Domain 'orrery-w1' is being shutdown`, `stop.sh: ✓ orrery-w1 is off`, and so on, ending
+*Expected:* `▶ .../scripts/virt.sh shutdown orrery-cp1`, `Domain 'orrery-cp1' is being shutdown`, `stop.sh: ✓ orrery-cp1 is off`, and so on, ending
 `✓ every node is off (63s)` (27 to 63 s for the whole cluster: workers about 10 s, control plane 16 to 50 s), with no `did not shut down` warning.
-Nodes already off print `stop.sh: ✓ orrery-w1 is already off`. Exit 1 if a node is still running.
+Nodes already off print `stop.sh: ✓ orrery-cp1 is already off`. Exit 1 if a node is still running.
 
 The facts behind it, measured on Talos v1.14.7:
 
@@ -57,13 +57,13 @@ never `~/.talos/config` or `~/.kube/config`:
 ```
 cd ~/Documents/projects/k8s/repo/orrery
 .tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" health
-.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n 10.231.0.22 -e 10.231.0.11 service
+.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n 10.231.0.13 -e 10.231.0.11 service
 .tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" get nodes -o wide
 ```
 
 *Expected:* `health` ends with `waiting for all k8s nodes to report schedulable: OK`; the `service` call lists
-the services of `orrery-w2` through the endpoint `orrery-cp1`; `get nodes` shows three `Ready` nodes. The talosconfig
-has endpoint `10.231.0.11` and node `10.231.0.11` set, so `-n` and `-e` are only needed for other nodes. Never `cat`
+the services of `orrery-cp3` through the endpoint `orrery-cp1`; `get nodes` shows three `Ready` nodes. The talosconfig
+has the three node IPs as endpoints (never the VIP `10.231.0.10`: `talosctl` must work when etcd or the API server do not) and node `10.231.0.11` set, so `-n` and `-e` are only needed for other nodes. Never `cat`
 either file: they are credentials. After `make stop` and `make start`, give the nodes about a minute before `health`.
 
 ## Cilium: status, Hubble, flows
@@ -123,11 +123,11 @@ Check on every node that the Longhorn disk is formatted and mounted (the volume 
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-for ip in 10.231.0.11 10.231.0.21 10.231.0.22; do
+for ip in 10.231.0.11 10.231.0.12 10.231.0.13; do
   .tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n "$ip" get volumestatus u-longhorn
 done
 scripts/virt.sh vol-list --pool=orrery-pool | grep -e '-data'
-.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n 10.231.0.21 get mountstatus u-longhorn
+.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n 10.231.0.12 get mountstatus u-longhorn
 .tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n 10.231.0.21 list -l /var/mnt/longhorn
 ```
 
@@ -173,7 +173,7 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system get vol
 ```
 
 *Expected:* every volume `healthy` (`attached` while a Pod uses it, `detached` otherwise), two replicas per volume on
-different nodes, and the worker nodes `Ready` with scheduling `true`. After `make stop` and `make start`, volumes pass
+different nodes, and the three nodes `Ready` with scheduling `true`. After `make stop` and `make start`, volumes pass
 through `unknown` or `degraded` for a short while and return to `healthy`. If one stays, see
 [troubleshooting](troubleshooting.md#a-longhorn-volume-is-degraded).
 
@@ -238,7 +238,7 @@ curl -s 127.0.0.1:3100/loki/api/v1/labels
 curl -s 127.0.0.1:3100/loki/api/v1/label/k8s_node_name/values
 ```
 
-*Expected:* the three nodes `orrery-cp1`, `orrery-w1`, `orrery-w2` with counts above 0; the labels list shows the five above (and `__stream_shard__`).
+*Expected:* the three nodes `orrery-cp1`, `orrery-cp2`, `orrery-cp3` with counts above 0; the labels list shows the five above (and `__stream_shard__`).
 
 ### Find the logs and Events of a deleted namespace
 
@@ -427,7 +427,7 @@ cd ~/Documents/projects/k8s/repo/orrery
 (
   umask 077
   mkdir -p -m 700 "${HOME}/.local/state/orrery/compare/a"
-  for n in cp1:11 w1:21 w2:22; do
+  for n in cp1:11 cp2:12 cp3:13; do
     .tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n "10.231.0.${n#*:}" -e 10.231.0.11 \
       get machineconfig -o yaml > "${HOME}/.local/state/orrery/compare/a/orrery-${n%:*}.yaml"
   done
@@ -534,7 +534,7 @@ repository and digest (with the reason) into `allowed`, run `make check`, and pu
 
 `gitops-up` creates the credentials once (never printed): the Secrets `app-db-credentials` (for the database's first user) and `app-secrets` (the
 same password, for the app), in namespace `app`. A second `gitops-up` keeps them; with only one of the two present it stops. Argo CD then
-installs the operator (`cnpg`, namespace `cnpg-system`) and the Cluster `app-db` (two instances, one per worker, 2Gi each on the StorageClass `longhorn-single`).
+installs the operator (`cnpg`, namespace `cnpg-system`) and the Cluster `app-db` (two instances, on two different nodes, 2Gi each on the StorageClass `longhorn-single`).
 CloudNativePG makes the Service `app-db-rw.app.svc:5432` and the Secrets `app-db-ca` and `app-db-server`; with our own credentials Secret it makes no `app-db-app`.
 
 ```
@@ -588,3 +588,30 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig uncordon <worker>
 ```
 
 CloudNativePG switches the primary over by itself when its node is cordoned. The backend, frontend and the standby database instance that were on the worker stay Pending until the uncordon (spread and required anti-affinity); then the standby rejoins as a replica. Expect failed seconds in the probe: see [records/app-disruption.md](../../records/app-disruption.md) for the first measurement.
+
+## Add a node, remove a node, make a node bigger
+
+The nodes file lists the nodes that exist (name, role, vCPU, memory, disks); the MAC and IP of every slot (three control planes and two workers) are in the address plan `network/hosts.json`, so a nodes file can add or drop a node without touching the network. A node whose name is not in the plan is refused with its name. See [records/02-three-control-planes.md](../../records/02-three-control-planes.md) for a run with every number.
+
+**Add a node.** Copy `nodes.json` to a file outside the repository, add the node, and build from it:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+free -g
+ORRERY_YES=1 bash -c 'yes yes | make up NODES=/path/to/nodes-with-the-new-one.json'
+.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n 10.231.0.11 -e 10.231.0.11 etcd members
+```
+
+*Expected:* the preflight counts only the nodes not yet running (4 GiB plus the new node's memory); the guard prints `✓ no network replace under running VMs`; the plan summary is `Plan: 3 to add, 0 to change, 0 to destroy.` (a disk, a data disk and a domain); `etcd members` lists the new control plane by its `orrery-` hostname; probe window 0 s. If the guard refuses, the plan would replace the network: stop and read it.
+
+**Remove a node.** First take it out of the cluster, then remove its VM:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+scripts/nodes.sh remove orrery-cp3
+ORRERY_YES=1 bash -c 'yes yes | make up NODES=/path/to/nodes-without-it.json'
+```
+
+`nodes.sh remove` refuses (✗, nothing changed) when the node is the last etcd member, another etcd member is unhealthy, or another Node is NotReady. It cordons, switches the database primary if the node holds it and destroys the node's instance (CloudNativePG rebuilds it on another node), evicts Longhorn's replicas and waits, drains, makes a control plane leave etcd (`talosctl reset --graceful`) and deletes the Node. A node holding the primary takes about five minutes and the probe shows a window of about 6 s.
+
+**Make a node bigger.** Change `memory_mib` in a copy of the nodes file and `make machines-up NODES=<file>`: libvirt changes the domain in place and the VM restarts (about 100 s for one node, a 4 s probe window with the other two holding quorum). Do one node at a time, and only when the other two are Ready.

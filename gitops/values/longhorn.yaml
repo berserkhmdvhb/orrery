@@ -1,9 +1,9 @@
 defaultSettings:
   # The Talos user volume `longhorn` is mounted here (talos/patches/common.yaml).
   defaultDataPath: /var/mnt/longhorn
-  # Two replicas: the two workers are the only schedulable nodes (the control plane is tainted).
+  # Two replicas, on any two of the three nodes (every node is a control plane that also runs workloads: talos/patches/controlplane.yaml).
   defaultReplicaCount: 2
-  # Draining a worker would block for ever on the Longhorn instance-manager's PodDisruptionBudget: the database volumes have one replica
+  # Draining a node would block for ever on the Longhorn instance-manager's PodDisruptionBudget: the database volumes have one replica
   # each (longhorn-single), and the default policy block-if-contains-last-replica refuses to evict while a node holds a last replica.
   # CloudNativePG keeps the data on the other instance, and an evicted instance's volume detaches, so its replica stops and comes back
   # with the node; the volumes with two replicas keep the other one. Seen live in records/app-disruption.md.

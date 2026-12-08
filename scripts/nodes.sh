@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# Take a node out of the cluster safely: cordon, move the database, empty Longhorn, drain, leave etcd, delete the Node.
+set -Eeuo pipefail
+# shellcheck source=lib/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+
+usage() {
+  cat <<'EOS'
+nodes.sh: take a node out of the running cluster (a lab script: it needs libvirt and declines to run in CI).
+
+Usage: scripts/nodes.sh [-q] remove NODE
+       scripts/nodes.sh -h
+
+remove NODE   NODE is an orrery- node of the cluster. In this order:
+                1. cordon;
+                2. if NODE holds the primary of the database app-db, kubectl cnpg promote the other instance, and wait for it;
+                3. if NODE holds a database instance, kubectl cnpg destroy it, so CloudNativePG rebuilds the instance on another
+                   node; wait until NODE holds none and the Cluster has 2 ready instances again;
+                4. Longhorn: allowScheduling false and evictionRequested true on NODE's node; wait until NODE holds no replica;
+                5. kubectl drain (daemonsets ignored, emptyDir deleted, 10 minutes);
+                6. if NODE is a control plane, talosctl reset --graceful on it, which leaves etcd;
+                7. kubectl delete node, and delete Longhorn's node.
+              It refuses (✗, exit 1, nothing changed) when NODE is not an orrery- node of the cluster, when NODE is the last etcd
+              member, when another etcd member is unhealthy, or when another Node is NotReady.
+              The VM stays: remove it with `make up NODES=<a nodes file without NODE>`.
+
+It asks you to type yes first (ORRERY_YES=1 answers). DRY_RUN=1 prints the commands that change something (the ▶ lines), runs none
+and does not wait. Reads still run. It uses ~/.local/state/orrery/kubeconfig and talosconfig.
+
+Environment:
+  ORRERY_YES=1        answer the confirmation
+  ORRERY_NODE_TIMEOUT seconds each wait (database, Longhorn) may take before it fails (default 600)
+  ORRERY_NODE_POLL    seconds between polls (default 5)
+Examples:
+  scripts/nodes.sh remove orrery-cp2
+  ORRERY_YES=1 scripts/nodes.sh remove orrery-cp3
+EOS
+  help_common
+}
+parse_args "$@"
+set -- "${ARGS[@]}"
+sub="${1:-}"
+case "${sub}" in
+  remove) [[ $# -eq 2 ]] || usage_error "remove takes one NODE" ;;
+  '') usage_error "a subcommand is required" ;;
+  *) usage_error "unknown subcommand: ${sub}" ;;
+esac
+node="$2"
+require_lab
+
+state_dir="${HOME}/.local/state/orrery"
+KC=(kubectl --kubeconfig "${state_dir}/kubeconfig")
+CNPG=(kubectl-cnpg --kubeconfig "${state_dir}/kubeconfig")
+TC=(talosctl --talosconfig "${state_dir}/talosconfig")
+timeout="${ORRERY_NODE_TIMEOUT:-600}"
+poll="${ORRERY_NODE_POLL:-5}"
+db=app-db
+db_ns=app
+lh=longhorn-system
+
+# decline TEXT: one ✗ line, the result line, exit 1: nothing has changed yet.
+decline() {
+  fail "$1"
+  summary
+}
+# wait_for DESCRIPTION CMD...: poll CMD until it succeeds, for at most ORRERY_NODE_TIMEOUT seconds.
+wait_for() {
+  local what="$1" deadline=$((SECONDS + timeout))
+  shift
+  dry && return 0
+  until "$@"; do
+    [[ "${SECONDS}" -lt "${deadline}" ]] || die "timed out after ${timeout}s waiting until ${what}"
+    sleep "${poll}"
+  done
+  ok "${what}"
+}
+
+banner "nodes remove" "${node}"
+[[ "${node}" == orrery-* ]] || decline "${node} is not an orrery- node"
+
+# The Nodes: "name ip Ready-status" per line, and which of them are control planes.
+table=$("${KC[@]}" get nodes -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.addresses[?(@.type=="InternalIP")].address}{" "}{range .status.conditions[?(@.type=="Ready")]}{.status}{end}{"\n"}{end}')
+cps=$("${KC[@]}" get nodes -l node-role.kubernetes.io/control-plane -o name | sed 's#^node/##')
+ip_of() { awk -v n="$1" '$1 == n {print $2}' <<<"${table}"; }
+[[ -n "$(ip_of "${node}")" ]] || decline "${node} is not a node of this cluster"
+while read -r n _ st; do
+  [[ "${n}" == "${node}" || "${st}" == True ]] || decline "the node ${n} is NotReady (is ${st:-unknown}); bring it back or remove it first"
+done <<<"${table}"
+is_cp=0
+grep -qx "${node}" <<<"${cps}" && is_cp=1
+
+# etcd: the members, read through a control plane other than NODE (NODE itself when it is the only one).
+via=$(grep -vx "${node}" <<<"${cps}" | head -n 1 || true)
+via_ip=$(ip_of "${via:-${node}}")
+members=$("${TC[@]}" --nodes "${via_ip}" --endpoints "${via_ip}" etcd members | grep -oE 'orrery-[A-Za-z0-9]+' | sort -u)
+others=$(grep -vx "${node}" <<<"${members}" || true)
+[[ "${is_cp}" -eq 0 || -n "${others}" ]] || decline "${node} is the last etcd member"
+for m in ${others}; do
+  m_ip=$(ip_of "${m}")
+  if [[ -z "${m_ip}" ]] || ! "${TC[@]}" --nodes "${m_ip}" --endpoints "${m_ip}" etcd status >/dev/null 2>&1; then
+    decline "the etcd member ${m} is unhealthy"
+  fi
+done
+ok "${node} may leave: every other node is Ready and every other etcd member answers"
+
+leaves=""
+[[ "${is_cp}" -eq 0 ]] || leaves="taken out of etcd, "
+confirm "This removes ${node} from the cluster: it is cordoned, its data moved off, drained, ${leaves}and deleted."
+
+step "cordon"
+run "${KC[@]}" cordon "${node}"
+
+# The database: app-db's instances and the primary (no Cluster: skip).
+pods=$("${KC[@]}" -n "${db_ns}" get pods -l "cnpg.io/cluster=${db}" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.nodeName}{"\n"}{end}' 2>/dev/null || true)
+inst=$(awk -v n="${node}" '$2 == n {print $1}' <<<"${pods}" | head -n 1)
+primary() { "${KC[@]}" -n "${db_ns}" get cluster.postgresql.cnpg.io "${db}" -o jsonpath='{.status.currentPrimary}'; }
+if [[ -n "${inst}" ]]; then
+  if [[ "$(primary)" == "${inst}" ]]; then
+    other=$(awk -v n="${node}" '$2 != n {print $1}' <<<"${pods}" | head -n 1)
+    [[ -n "${other}" ]] || die "${node} holds the primary ${inst} and no other instance exists to promote"
+    step "switch the primary of ${db} from ${inst} to ${other}"
+    run "${CNPG[@]}" -n "${db_ns}" promote "${db}" "${other}"
+    is_primary() { [[ "$(primary)" == "${other}" ]]; }
+    wait_for "${other} is the primary of ${db}" is_primary
+  fi
+  step "destroy the instance ${inst}: CloudNativePG rebuilds it on another node"
+  run "${CNPG[@]}" -n "${db_ns}" destroy "${db}" "${inst}"
+  db_rebuilt() {
+    "${KC[@]}" -n "${db_ns}" get pods -l "cnpg.io/cluster=${db}" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.nodeName}{"\n"}{end}' | awk -v n="${node}" '$2 == n {f = 1} END {exit f}' &&
+      [[ "$("${KC[@]}" -n "${db_ns}" get cluster.postgresql.cnpg.io "${db}" -o jsonpath='{.status.readyInstances}')" == 2 ]]
+  }
+  wait_for "${db} holds no instance on ${node} and has 2 ready instances" db_rebuilt
+else
+  ok "${node} holds no ${db} instance"
+fi
+
+# Longhorn: no new replicas on the node, and the ones it has rebuilt elsewhere.
+if "${KC[@]}" -n "${lh}" get nodes.longhorn.io "${node}" -o name >/dev/null 2>&1; then
+  step "Longhorn: evict the replicas of ${node}"
+  run "${KC[@]}" -n "${lh}" patch nodes.longhorn.io "${node}" --type merge -p '{"spec":{"allowScheduling":false,"evictionRequested":true}}'
+  lh_empty() { [[ -z "$("${KC[@]}" -n "${lh}" get replicas.longhorn.io -o jsonpath='{range .items[?(@.spec.nodeID=="'"${node}"'")]}{.metadata.name}{"\n"}{end}')" ]]; }
+  wait_for "Longhorn holds no replica on ${node}" lh_empty
+else
+  ok "${node} has no Longhorn node"
+fi
+
+step "drain"
+run "${KC[@]}" drain "${node}" --ignore-daemonsets --delete-emptydir-data --timeout=10m
+
+if [[ "${is_cp}" -eq 1 ]]; then
+  step "leave etcd"
+  n_ip=$(ip_of "${node}")
+  run "${TC[@]}" --nodes "${n_ip}" --endpoints "${n_ip}" reset --graceful
+fi
+
+step "delete the Node"
+run "${KC[@]}" delete node "${node}"
+run "${KC[@]}" -n "${lh}" delete nodes.longhorn.io "${node}" --ignore-not-found
+summary "${node} is removed from the cluster (its VM stays: make up NODES=<a file without it>)"
