@@ -1,0 +1,40 @@
+#!/bin/bash
+# kubectl stub for tests/nodes.bats: records argv, answers the reads scripts/nodes.sh makes from a model cluster.
+# The model: nodes cp1 (.11), cp2 (.12), cp3 (.13) and w1 (.21), all Ready, the first three control planes; a database app-db with
+# instances app-db-1 on cp1 and app-db-2 on cp2 (primary app-db-1), one Longhorn replica on every node. Overrides (env):
+#   STUB_NOT_READY=<node>  that node is NotReady     STUB_NO_NODES=1  there is no such node anywhere
+#   STUB_DB_PODS="inst:node ..."   STUB_DB_PRIMARY=<inst>   STUB_NO_DB=1  no app-db Cluster
+printf 'kubectl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+s="$BATS_TEST_TMPDIR/stubstate"
+mkdir -p "$s"
+case "$*" in
+  *"get nodes -l node-role.kubernetes.io/control-plane"*) printf 'node/orrery-cp1\nnode/orrery-cp2\nnode/orrery-cp3\n' ;;
+  *"get nodes -o jsonpath"*)
+    for r in "orrery-cp1 10.231.0.11" "orrery-cp2 10.231.0.12" "orrery-cp3 10.231.0.13" "orrery-w1 10.231.0.21"; do
+      set -- $r
+      st=True
+      [ "${STUB_NOT_READY:-}" != "$1" ] || st=False
+      echo "$1 $2 $st"
+    done ;;
+  *"get cluster.postgresql.cnpg.io"*)
+    [ -z "${STUB_NO_DB:-}" ] || { echo 'Error from server (NotFound): clusters.postgresql.cnpg.io "app-db" not found' >&2; exit 1; }
+    case "$*" in
+      *currentPrimary*) cat "$s/primary" 2>/dev/null || printf '%s' "${STUB_DB_PRIMARY:-app-db-1}" ;;
+      *readyInstances*)
+        if [ -f "$s/destroyed" ]; then
+          n=$(cat "$s/ready" 2>/dev/null || echo 0)
+          echo $((n + 1)) > "$s/ready"
+          [ "$n" -ge 1 ] && printf 2 || printf 1
+        else printf 2; fi ;;
+    esac ;;
+  *"get pods -l cnpg.io/cluster=app-db"*)
+    [ -z "${STUB_NO_DB:-}" ] || exit 0
+    for p in ${STUB_DB_PODS:-app-db-1:orrery-cp1 app-db-2:orrery-cp2}; do
+      [ "${p%%:*}" != "$(cat "$s/destroyed" 2>/dev/null)" ] || continue
+      echo "${p%%:*} ${p##*:}"
+    done ;;
+  *"patch nodes.longhorn.io"*) : > "$s/evicted" ;;
+  *"get replicas.longhorn.io"*)
+    [ -f "$s/evicted" ] || echo "pvc-1-r-1" ;;
+esac
+exit 0
