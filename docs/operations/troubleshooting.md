@@ -655,6 +655,9 @@ kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n argocd logs dep
 - `app is not allowed in project` or `destination ... not permitted`: a new Application needs its namespace or source
   added to the `platform` project in `gitops/apps/templates/projects.yaml`.
 - `(missing/missing)`: the Application does not exist yet, because the root has not synced; check the `root` line.
+- `app`, `app-db` and `root` `(Synced/Progressing)` on a fresh cluster: slow, not stuck. Every wave pulls its images, and the whole install takes about
+  730 s (measured 2026-12-08) against the default 600 s. Run `make gitops-up` again (it keeps the Secrets and answers in about 10 s once
+  everything is Healthy), or start with `GITOPS_TIMEOUT=1200 make gitops-up`.
 - `gitops-down`: a child Application waits on its finalizer while its resources delete. Look at its events; do not
   remove the finalizer by hand unless you have checked what it would leave behind.
 
