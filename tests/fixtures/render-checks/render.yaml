@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   name: kyverno-admission-controller
 spec:
-  replicas: 2
+  replicas: 3
 ---
 apiVersion: apps/v1
 kind: Deployment

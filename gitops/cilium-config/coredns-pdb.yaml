@@ -2,7 +2,7 @@
 # of the node that held both replicas evicted them together and the cluster had no DNS for 8 s (records/app-disruption.md, test C).
 # With minAvailable 1 a drain evicts one at a time. Kept in this directory because it is the Application that already deploys into
 # kube-system (project platform, which allows that namespace); it is not about Cilium.
-# Open item: spread the two replicas over the two workers. They can both run on one node, and then the PDB only slows the drain.
+# Open item: spread the two replicas over the nodes. They can both run on one node, and then the PDB only slows the drain.
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:

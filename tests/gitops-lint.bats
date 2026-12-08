@@ -128,14 +128,14 @@ rc_script() {
 @test "render_checks names each wrong thing: admission replicas, its PDB, another controller, the operator, a missing PDB, a label mismatch" {
   rc_script
   R="${BATS_TEST_TMPDIR}/render.yaml"
-  sed -i '0,/replicas: 2/s//replicas: 1/' "${R}"
+  sed -i '0,/replicas: 3/s//replicas: 1/' "${R}"
   sed -i 's/minAvailable: 1/minAvailable: 0/' "${R}"
   sed -i '/kyverno-cleanup-controller/{n;n;s/replicas: 1/replicas: 3/}' "${R}"
   sed -i 's/app.kubernetes.io\/instance: cnpg/app.kubernetes.io\/instance: other/' "${R}"
   sed -i '/name: coredns/,/^---$/d' "${BATS_TEST_TMPDIR}/pdbs.yaml"
   run "${BATS_TEST_TMPDIR}/r.sh" "${R}" "${BATS_TEST_TMPDIR}/pdbs.yaml"
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"the Kyverno admission controller's replicas: expected 2, found 1"* ]]
+  [[ "${output}" == *"the Kyverno admission controller's replicas: expected 3, found 1"* ]]
   [[ "${output}" == *"PodDisruptionBudget minAvailable: expected 1, found 0"* ]]
   [[ "${output}" == *"the Kyverno cleanup controller's replicas: expected 1, found 3"* ]]
   [[ "${output}" == *"the PodDisruptionBudget coredns: expected coredns, found nothing"* ]]
