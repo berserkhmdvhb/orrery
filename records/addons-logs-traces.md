@@ -30,7 +30,7 @@ What is installed, and why (the files):
 - `gitops/monitors/observability.yaml` (PodMonitors) and `observability-rules.yaml` (`LogPipelineSilent`, `LogExportFailing`).
 - `talos/patches/logging.yaml`, both roles: `machine.logging.destinations` `tcp://127.0.0.1:54170/` `json_lines`, and a `KmsgLogConfig`
   `tcp://127.0.0.1:54171/`.
-- Tooling: `scripts/check-rules.sh` (`make rules`, part of `make check`: promtool check and unit tests in `tests/rules/`), `scripts/check-render.sh`
+- Tooling: `scripts/check/rules.sh` (`make rules`, part of `make check`: promtool check and unit tests in `tests/rules/`), `scripts/check/render.sh`
   (part of `make gitops-lint`: each collector config validated with the pinned `otelcol-contrib` / `otelcol-k8s` 0.166.0, and every
   StatefulSet with volumes must have `whenDeleted: Delete`), pins for promtool and the two collector binaries in `tools/pins.tsv`.
 
