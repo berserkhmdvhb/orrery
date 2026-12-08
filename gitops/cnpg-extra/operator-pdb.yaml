@@ -1,0 +1,15 @@
+# The operator's PodDisruptionBudget. Chart 0.29.2 (cloudnative-pg) has no PDB value, so it is a third source of the cnpg Application
+# (the pattern of gitops/app-extra for the template app). With two replicas on two workers, minAvailable 1 keeps one operator running
+# through a drain: the operator sets the primary label on the new primary's Pod after a switchover, and without it app-db-rw has no
+# endpoint (records/app-disruption.md, test C2). The selector is the chart's own selectorLabels (name cloudnative-pg, instance = release).
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: cnpg-cloudnative-pg
+  namespace: cnpg-system
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cloudnative-pg
+      app.kubernetes.io/instance: cnpg

@@ -1169,11 +1169,26 @@ chart_render() {
   [[ "$(yq '.image.tag' "${v}")" == 1.30.2@sha256:* ]]
 }
 
-@test "cnpg: one operator replica with a memory request and limit and no CPU limit, a PodMonitor for it" {
+@test "cnpg: two operator replicas spread over the hostnames, a PDB of minAvailable 1 from gitops/cnpg-extra, a memory request and limit and no CPU limit, a PodMonitor" {
   v="${ROOT}/gitops/values/cnpg.yaml"
-  [ "$(yq '.replicaCount' "${v}")" = 1 ]
+  [ "$(yq '.replicaCount' "${v}")" = 2 ]
+  [ "$(yq '.topologySpreadConstraints[0].topologyKey + " " + .topologySpreadConstraints[0].whenUnsatisfiable' "${v}")" = "kubernetes.io/hostname ScheduleAnyway" ]
+  [ "$(yq '.spec.sources[] | select(.path) | .path' "${ROOT}/gitops/apps/templates/cnpg.yaml")" = gitops/cnpg-extra ]
+  f="${ROOT}/gitops/cnpg-extra/operator-pdb.yaml"
+  [ "$(yq '.kind + " " + .metadata.namespace + " " + .spec.minAvailable' "${f}")" = "PodDisruptionBudget cnpg-system 1" ]
   [ "$(yq '.resources.requests.memory != null and .resources.limits.memory != null and .resources.limits.cpu == null' "${v}")" = true ]
   [ "$(yq '.monitoring.podMonitorEnabled' "${v}")" = true ]
+}
+
+@test "the rendered cnpg chart: two operator replicas with leader election, spread on the hostname, and the PDB selector matches the Pods' labels" {
+  r="$(chart_render cnpg https://cloudnative-pg.github.io/charts cloudnative-pg 0.29.2 cnpg-system "${ROOT}/gitops/values/cnpg.yaml")"
+  [ "$(yq 'select(.kind == "Deployment") | .spec.replicas' <<< "${r}" | grep -v '^---$')" = 2 ]
+  [ "$(yq 'select(.kind == "Deployment") | .spec.template.spec.containers[0].args | contains(["--leader-elect"])' <<< "${r}" | grep -v '^---$')" = true ]
+  [ "$(yq 'select(.kind == "Deployment") | .spec.template.spec.topologySpreadConstraints[0].topologyKey' <<< "${r}" | grep -v '^---$')" = kubernetes.io/hostname ]
+  pods="$(yq 'select(.kind == "Deployment") | .spec.template.metadata.labels' <<< "${r}")"
+  sel="$(yq '.spec.selector.matchLabels' "${ROOT}/gitops/cnpg-extra/operator-pdb.yaml")"
+  [ "$(yq '.["app.kubernetes.io/name"]' <<< "${pods}")" = "$(yq '.["app.kubernetes.io/name"]' <<< "${sel}")" ]
+  [ "$(yq '.["app.kubernetes.io/instance"]' <<< "${pods}")" = "$(yq '.["app.kubernetes.io/instance"]' <<< "${sel}")" ]
 }
 
 @test "the platform project allows the CloudNativePG chart repository and the cnpg-system namespace" {
