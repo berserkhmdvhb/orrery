@@ -611,7 +611,7 @@ cd ~/Documents/projects/k8s/repo/orrery
 make capacity
 ```
 
-*Expected:* three `✓ all requests fit with orrery-cpN down` lines and `✓ requests are within 25 % of use`. A `✗ all requests fit` line means a node failure would leave Pods Pending: lower a request that is too high, or give the nodes more memory (`memory_mib` in `nodes.json`, then rebuild). A `✗ requests are within 25 % of use` line names the container: change its request in the chart values (or, for the control plane Pods, in `talos/patches/controlplane.yaml`) to the p95 of its working set rounded up to 64 MiB. It reads the use once, so read a ✗ twice before acting on it. A container with no request that its chart cannot set (the Longhorn instance manager) stays ✗: see the record.
+*Expected:* three `✓ all requests fit with orrery-cpN down` lines and `✓ requests are within 25 % of use`. A `✗ all requests fit` line means a node failure would leave Pods Pending: lower a request that is too high, or give the nodes more memory (`memory_mib` in `nodes.json`, then rebuild). A `✗ requests are within 25 % of use` line names the container: change its request in the chart values (or, for the control plane Pods, in `talos/patches/controlplane.yaml`) to the p95 of its working set rounded up to 64 MiB. It reads the use once, so read a ✗ twice before acting on it. A component whose Pods cannot carry a request (the Longhorn instance manager, 320 MiB per node) is listed in `capacity/unrequested.tsv` with its measured use and the reason: the fit counts the allowance for every surviving node and the use check shows it as a ✓ with the reason, or a ✗ if it uses more than the allowance. Add a line there, never a request you cannot set.
 
 ## Add a node, remove a node, make a node bigger
 

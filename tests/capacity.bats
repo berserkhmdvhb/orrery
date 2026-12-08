@@ -76,3 +76,34 @@ cap() { STUB_CAPACITY_DIR="${BATS_TEST_DIRNAME}/fixtures/capacity/$1" run --sepa
   grep -q '^capacity:' "${ROOT}/Makefile"
   grep -q 'scripts/capacity.sh' "${ROOT}/Makefile"
 }
+
+# The allowance file (capacity/unrequested.tsv): a component whose Pods cannot carry a memory request (Longhorn's instance manager) counts
+# per node in the one-node-down fit, and is a known ✓ in the use check instead of a ✗. Fixture "allowance": 3800 MiB Pods and an
+# instance manager (no request, uses 271 MiB) on every node: 15400 MiB needed without the allowance, 16040 with 2 x 320 on top.
+@test "the allowance is added per surviving node to the one-node-down fit: 15400 fits, 16040 does not" {
+  cap allowance
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"✗ all requests fit with orrery-n1 down: 16040 MiB of requests, 16000 MiB allocatable"* ]]
+}
+
+@test "an allowed component is a ✓ with its reason in the use check, not a ✗" {
+  cap allowance
+  [[ "${stderr}" == *"✓ instance-manager-1 instance-manager has no request and uses 271 MiB: allowed 320 MiB per node (Longhorn creates these Pods itself"* ]]
+  [[ "${stderr}" != *"✗ requests are within 25 %"* ]]
+}
+
+@test "without the allowance file the same cluster fits (15400) but the instance manager is a ✗ in the use check" {
+  : > "${BATS_TEST_TMPDIR}/none.tsv"
+  ORRERY_CAPACITY_UNREQUESTED="${BATS_TEST_TMPDIR}/none.tsv" cap allowance
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"✓ all requests fit with orrery-n1 down: 15400 MiB of requests"* ]]
+  [[ "${stderr}" == *"✗ requests are within 25 % of use: longhorn-system/instance-manager-1 instance-manager asks 0 MiB and uses 271 MiB"* ]]
+}
+
+@test "an allowed component that uses more than its allowance is a ✗" {
+  d="${BATS_TEST_TMPDIR}/fx"
+  cp -r "${BATS_TEST_DIRNAME}/fixtures/capacity/allowance" "${d}"
+  sed -i -E 's/(pod="instance-manager-1"\}) [^ ]+/\1 4.19e+08/' "${d}/metrics-orrery-n1.txt"
+  STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
+  [[ "${stderr}" == *"✗ instance-manager-1 instance-manager uses 400 MiB, over its allowance of 320 MiB per node"* ]]
+}
