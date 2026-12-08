@@ -927,8 +927,8 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   run "${GITOPS}" down
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"✓ no webhook configuration matching cert-manager|longhorn-webhook|kyverno|cnpg remains"* ]]
-  [ "$(calls | grep -c 'get validatingwebhookconfigurations')" -eq 1 ]
-  [ "$(calls | grep -c 'get mutatingwebhookconfigurations')" -eq 1 ]
+  [ "$(calls | grep -c 'get validatingwebhookconfigurations -o name')" -eq 1 ]
+  [ "$(calls | grep -c 'get mutatingwebhookconfigurations -o name')" -eq 1 ]
 }
 
 @test "down fails, naming it, when a cert-manager webhook configuration remains" {
@@ -950,6 +950,35 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "${status}" -ne 0 ]
   [[ "${output}" != *"✓ no webhook configuration"* ]]
   [[ "${output}" == *"cannot list"* ]]
+}
+
+@test "down deletes an orphaned webhook configuration (its Service namespace was deleted), with a warning line naming it and its creation time" {
+  STUB_WH_ROWS='kyverno-ttl-validating-webhook-cfg\t2026-12-08T09:50:00Z\tkyverno ' run "${GITOPS}" down
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"⚠ deleting the orphaned validatingwebhookconfiguration kyverno-ttl-validating-webhook-cfg (created 2026-12-08T09:50:00Z"* ]]
+  calls | grep -q 'delete validatingwebhookconfiguration kyverno-ttl-validating-webhook-cfg --ignore-not-found'
+  [[ "${output}" == *"✓ no webhook configuration"* ]]
+}
+
+@test "down keeps a webhook configuration whose Service namespace still exists" {
+  STUB_WH_ROWS='kyverno-live-validating-webhook-cfg\t2026-12-08T09:50:00Z\tkube-system ' run "${GITOPS}" down
+  [[ "${output}" != *"⚠"* ]]
+  [ "$(calls | grep -c 'delete validatingwebhookconfiguration')" -eq 0 ]
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗"*kyverno-live-validating-webhook-cfg* ]]
+}
+
+@test "down fails its final check when the delete of an orphan fails" {
+  STUB_WH_DELETE_FAILS=1 STUB_WH_ROWS='kyverno-ttl-validating-webhook-cfg\t2026-12-08T09:50:00Z\tkyverno ' run "${GITOPS}" down
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"could not delete kyverno-ttl-validating-webhook-cfg"* ]]
+  [[ "${output}" == *"✗ webhook configurations remain"*kyverno-ttl-validating-webhook-cfg* ]]
+}
+
+@test "down under DRY_RUN lists the orphans and deletes nothing" {
+  DRY_RUN=1 STUB_WH_ROWS='kyverno-ttl-validating-webhook-cfg\t2026-12-08T09:50:00Z\tkyverno ' run "${GITOPS}" down
+  [[ "${output}" == *"⚠ DRY_RUN: would delete the orphaned validatingwebhookconfiguration kyverno-ttl-validating-webhook-cfg"* ]]
+  [ "$(calls | grep -c 'delete validatingwebhookconfiguration')" -eq 0 ]
 }
 
 # --- Task 3: Kyverno and the image policy ---
