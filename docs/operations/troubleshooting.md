@@ -1130,3 +1130,31 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno logs deploy/kyv
 **Cause.** The node was deleted or its VM removed without leaving etcd (`talosctl reset --graceful` is the step that does it), or the member's node is down.
 
 **Fix.** Bring the node back, or, if it is gone for good and two members hold the quorum, `talosctl etcd remove-member <ID>` through a healthy control plane. Never remove a member while the other two are not both healthy.
+
+## A node reboot causes a long outage
+
+**Symptom.** After a reboot (or a Talos upgrade) of the node that held the database primary, `make probe` shows ✗ for 60 to 100 seconds, not the 5 to 10 seconds of a switchover. A bare `talosctl reboot` is the usual cause: nothing is drained first. `make reboot NODE=` and `make upgrade-talos` drain first (0 s of failures on a node without the primary, at most 10 s with it).
+
+**Check.** `.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n <ip> get kubeletspec -o yaml | grep -A12 shutdownGracePeriod`: `shutdownGracePeriod` and `shutdownGracePeriodCriticalPods` must be `0s` and four `shutdownGracePeriodByPodPriority` tiers must be listed (0:20, 1000000000:10, 2000000000:5, 2000001000:10). During a reboot, the old primary Pod must be `Succeeded` or `Failed` before the node goes down: `kubectl -n app get pods -w`.
+
+**Cause.** The kubelet stops Pods in groups. With the old pair (30 s, critical 10 s) Longhorn's instance manager stopped together with the database, the database's volume returned I/O errors or stalled, the primary never terminated, and the node powered off with it Running and Ready: the replica waited for the old primary's lease. The tiers in `talos/patches/kubelet.yaml` stop Longhorn after its consumers (`tests/shutdown-budget.bats` keeps the order). Other causes seen: both CoreDNS Pods on the rebooted node (`kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide`; the alert `CoreDNSReplicasColocated` says so after 10 minutes; fix `kubectl -n kube-system rollout restart deployment/coredns`), and the node freezing (next entry).
+
+**Fix.** Use `make reboot NODE=<node>`. If the tiers are missing, `make up` applies `talos/patches/kubelet.yaml`. Full chain: [records/03-upgrades.md](../../records/03-upgrades.md).
+
+## A node freezes under memory pressure
+
+**Symptom.** A node stops answering for minutes (`kubectl get nodes` shows NotReady, every Pod on it fails its probes, `talosctl` times out), then recovers by itself, often after a Pod is OOM-killed (an Argo CD controller restart is typical).
+
+**Check.** `make capacity`: a ✗ on "all requests fit" or a node near 100 % of its allocatable by requests. The pressure on the node: `.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n <ip> read /proc/pressure/memory` (`full avg10` above 0.10 for more than 10 s is a squeeze; the lab's normal is 0.00) and `read /proc/meminfo | grep -E 'MemAvailable|MemFree'`.
+
+**Cause.** Memory requests that understate use (the Cilium agent asked for 0 and used 1.6 GiB; kube-apiserver asked for 512Mi and used 1.7 GiB) let the scheduler pack a node to its limit; when the page cache that holds the running binaries is squeezed, the kernel's reclaim burned about 2 of 4 cores and starved containerd, the kubelet and the Pods. Evidence: `.superpowers/sdd/2026-12-08-orrery-step-6-plan/task-2-debug-results-2.md` to `-4.md`.
+
+**Fix.** Keep requests at the p95 of the working set (the rule and the table are in [records/03-upgrades.md](../../records/03-upgrades.md)), the reserves in `talos/patches/kubelet.yaml` (`kubeReserved`, `systemReserved`), and run `make capacity` after any change. A component that cannot carry a request goes in `capacity/unrequested.tsv`. Eviction thresholds are Task 9's.
+
+## A node runs an older Talos than the pin
+
+**Symptom.** `make up` ends with `✗ <node> runs Talos vX, older than the pin vY (...): make upgrade-talos VERSION=vY`.
+
+**Cause.** The pinned image (`image/talos-version`) is used when a node is created; a later change of the pin does not touch a running node (`machines/main.tf` ignores it on purpose, so `make up` never replaces a disk). Nodes built with `UPGRADE_START=1` start one patch behind on purpose.
+
+**Fix.** `make upgrade-talos VERSION=<the pin>`: one node at a time, drained, the app serving. Read the version of every node: `.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n 10.231.0.11,10.231.0.12,10.231.0.13 version | grep -E 'Tag|NODE'`.

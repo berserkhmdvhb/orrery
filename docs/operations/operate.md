@@ -589,6 +589,31 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig uncordon <worker>
 
 CloudNativePG switches the primary over by itself when its node is cordoned. The backend, frontend and the standby database instance that were on the worker stay Pending until the uncordon (spread and required anti-affinity); then the standby rejoins as a replica. Expect failed seconds in the probe: see [records/app-disruption.md](../../records/app-disruption.md) for the first measurement.
 
+## Upgrade Talos
+
+Rolls every node to a new Talos version, one at a time, drained, with the app serving. Before it touches anything it refuses (✗, nothing changed) when a node is NotReady, an etcd member is unhealthy, an Argo CD Application is not Healthy, or VERSION is a downgrade or more than one minor ahead. Run `make capacity` first: a ✗ there means a drained node would leave Pods Pending.
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+make probe DURATION=1200 &              # in a second terminal: the app's view, five requests a second
+make upgrade-talos VERSION=v1.14.7
+```
+
+For each node, in the order of the address plan: drain, wait until the database primary has left it, `talosctl upgrade --wait` to the installer image of the same schematic (`image/schematic.id`), wait for Ready, etcd healthy and the new version, uncordon. A node already at VERSION is skipped, so a re-run after a failure resumes; an error that names a node left cordoned is cleared by re-running, or `kubectl uncordon NODE`.
+
+*Expected:* ends `✓ every node runs Talos v1.14.7`. The probe shows at most 10 seconds of ✗ for the node that held the primary and none for the others. After it, bring the pin in line (`image/talos-version`), so `make up` does not report the nodes as older than the pin (see [troubleshooting](troubleshooting.md#a-node-runs-an-older-talos-than-the-pin)). To start a lab one patch behind on purpose (to practise this), `make up UPGRADE_START=1` builds from `image/upgrade-start/`.
+
+## Upgrade Kubernetes
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+make upgrade-k8s VERSION=v1.36.7
+```
+
+It prints the plan (`talosctl upgrade-k8s --dry-run`), asks, then upgrades the control plane components, the kubelets and the bootstrap manifests. The API stays up (three control planes behind the VIP); the app sees no failed request. One minor at a time. It skips a cluster already at VERSION. The same command (`talosctl upgrade-k8s --from V --to V`) is how a changed Cilium manifest reaches a running cluster: see [build.md](build.md#6-the-network-cilium-comes-with-make-up).
+
+*Expected:* ends `✓ every node runs Kubernetes v1.36.7`, the probe 0 s of ✗.
+
 ## Reboot a node
 
 Reboot a node only this way. It drains the node, waits until the database primary has left it (CloudNativePG switches over), reboots it, waits until it is Ready and etcd is healthy, and uncordons it. The same pre-checks as a Talos upgrade apply: it refuses (✗, nothing changed) when a node is NotReady, an etcd member is unhealthy or an Application is not Healthy.
