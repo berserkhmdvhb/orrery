@@ -78,6 +78,18 @@ on_tty() { script -qec "$(printf '%q ' "$@")" /dev/null; }
   [[ "${output}" != *$'\033'* ]]
 }
 
+@test "the pinned tools come first on PATH when the PATH lacks .tools/bin" {
+  mk 'echo "${PATH%%:*}"'
+  run env PATH="/usr/bin:/bin" "$T"
+  [ "$output" = "${ROOT}/.tools/bin" ]
+}
+
+@test "PATH is left alone when it already holds .tools/bin" {
+  mk 'echo "${PATH%%:*}"'
+  run env PATH="/first:${ROOT}/.tools/bin:/usr/bin" "$T"
+  [ "$output" = "/first" ]
+}
+
 @test "info, ok, warn and err go to stderr with the script's name" {
   mk 'info a; ok b; warn c; err d'
   run --separate-stderr "${T}"
