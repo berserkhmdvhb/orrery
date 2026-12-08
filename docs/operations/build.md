@@ -267,6 +267,19 @@ git diff --stat talos/manifests/cilium.yaml
 make render-check addons-verify
 ```
 
+A cluster that Talos built from the inline manifest has no Helm release, so `helm upgrade` has nothing to upgrade. The path that works is
+`talosctl upgrade-k8s` at the Kubernetes version the cluster already runs: it syncs the bootstrap manifests (Cilium included) by server-side
+apply, and `--dry-run` first shows the diff. `make upgrade-k8s` skips a cluster already at VERSION, so call it directly:
+
+```
+.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n 10.231.0.11 -e 10.231.0.11 \
+  upgrade-k8s --from v1.36.7 --to v1.36.7 --dry-run
+```
+
+*Expected:* only the Cilium objects you changed show a diff (`< unchanged` for the rest). Run it again without `--dry-run`: the Cilium
+DaemonSet rolls (`rollOutCiliumPods`), a few seconds of network blip per node, no reboot. Seen live on 2026-12-08 for the memory requests
+(records/03-upgrades.md).
+
 *Expected:* `✓ wrote talos/manifests/cilium.yaml (9s)`, then `✓ talos/manifests/cilium.yaml is up to date`
 and one `✓ <chart> <version> matches the lock` per chart, ending `✓ 8 checks passed (7s)`. These need the network, so CI runs them (job `Add-ons`), not
 `make check`.

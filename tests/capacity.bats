@@ -44,6 +44,16 @@ cap() { STUB_CAPACITY_DIR="${BATS_TEST_DIRNAME}/fixtures/capacity/$1" run --sepa
   [[ "${stderr}" == *"✓ all requests fit with orrery-n1 down"* ]]
 }
 
+@test "a container that started under 15 minutes ago is left out of the use check (it is still filling its caches), and counted" {
+  d="${BATS_TEST_TMPDIR}/fx"
+  cp -r "${BATS_TEST_DIRNAME}/fixtures/capacity/off-use" "${d}"
+  # the sample is at 1765000000 s; heavy-1 started 600 s before it
+  printf 'container_start_time_seconds{container="heavy",namespace="app",pod="heavy-1"} 1.7649994e+09 1765000000000\n' >> "${d}/metrics-orrery-n1.txt"
+  STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" == *"✓ requests are within 25 % of use (7 containers above 100 MiB checked, 1 started under 15 minutes ago left out)"* ]]
+}
+
 @test "a Pod that is not running holds no room (Succeeded and Failed Pods are left out)" {
   d="${BATS_TEST_TMPDIR}/fx"
   cp -r "${BATS_TEST_DIRNAME}/fixtures/capacity/nofit" "${d}"

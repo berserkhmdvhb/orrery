@@ -18,8 +18,8 @@ set its containers use. Then two checks:
   1. "all requests fit with NODE down", for each node in turn: the requests of every Pod on the other nodes, plus the Pods of NODE that can
      move (not DaemonSet or static Pods: those stay with their node), must not exceed the other nodes' allocatable. Memory and CPU, summed
      (it does not pack Pods: a Pod larger than any one node's room would still fail to schedule).
-  2. "requests are within 25 % of use", for each container that uses at least 100 MiB: its request must be within 25 % of its working set
-     now. A request equal to the limit is skipped (it is the out-of-memory line, not an estimate of use). One reading, so a container that
+  2. "requests are within 25 % of use", for each container that uses at least 100 MiB and started more than 15 minutes ago (a restarted
+     Cilium agent or API server is still filling its caches): its request must be within 25 % of its working set now. A request equal to the limit is skipped (it is the out-of-memory line, not an estimate of use). One reading, so a container that
      is quiet at this moment can show; read it twice before changing a request.
 
 Pods that are not Running or Pending hold no room and are left out. An init container counts only when it is larger than all the
@@ -70,16 +70,20 @@ jq -r "${JQLIB}"'
   .items[] | select(.spec.nodeName != null and (.status.phase == "Running" or .status.phase == "Pending"))
   | .metadata as $m | .spec.containers[]
   | [$m.namespace, $m.name, .name, mib(.resources.requests.memory), mib(.resources.limits.memory)] | @tsv' "${work}/pods.json" >"${work}/containers.tsv"
-# namespace, pod, container, working set MiB, and the node
+# namespace, pod, container, working set MiB, the node, and the container's age in seconds
 : >"${work}/use.tsv"
 while IFS=$'\t' read -r n _ _; do
   "${KC[@]}" get --raw "/api/v1/nodes/${n}/proxy/metrics/resource" >"${work}/metrics-${n}.txt" || die "cannot read the kubelet metrics of ${n}"
-  awk -v node="${n}" '/^container_memory_working_set_bytes\{/ {
-      c = $0; sub(/.*container="/, "", c); sub(/".*/, "", c)
-      ns = $0; sub(/.*namespace="/, "", ns); sub(/".*/, "", ns)
-      p = $0; sub(/.*pod="/, "", p); sub(/".*/, "", p)
-      v = $0; sub(/^[^ ]* /, "", v); sub(/ .*/, "", v)
-      printf "%s\t%s\t%s\t%.1f\t%s\n", ns, p, c, v / 1048576, node }' "${work}/metrics-${n}.txt" >>"${work}/use.tsv"
+  # The age of a container is read from container_start_time_seconds against the time of the sample (the last field of its line, in ms).
+  awk -v node="${n}" '
+    function key(l,   c, ns, p) {
+      c = l; sub(/.*container="/, "", c); sub(/".*/, "", c)
+      ns = l; sub(/.*namespace="/, "", ns); sub(/".*/, "", ns)
+      p = l; sub(/.*pod="/, "", p); sub(/".*/, "", p)
+      return ns "\t" p "\t" c }
+    /^container_memory_working_set_bytes\{/ { k = key($0); ws[k] = $(NF - 1) / 1048576; at[k] = $NF / 1000 }
+    /^container_start_time_seconds\{/ { start[key($0)] = $(NF - 1) }
+    END { for (k in ws) printf "%s\t%.1f\t%s\t%d\n", k, ws[k], node, (k in start) ? at[k] - start[k] : 999999 }' "${work}/metrics-${n}.txt" >>"${work}/use.tsv"
 done <"${work}/nodes.tsv"
 
 # One awk pass: the table, then a line per check (OK/BAD) for the shell to turn into ✓ and ✗.
@@ -108,16 +112,17 @@ done <"${work}/out.tsv"
 awk -F'\t' '
   FNR == NR { req[$1 "/" $2 "/" $3] = $4; lim[$1 "/" $2 "/" $3] = $5; next }
   { k = $1 "/" $2 "/" $3; if (!(k in req) || $4 < 100) next
+    if ($6 < 900) { young++; next }
     seen++
     if (lim[k] > 0 && lim[k] == req[k]) next
     d = req[k] - $4; if (d < 0) d = -d
     if (d > 0.25 * $4) printf "BAD\t%s/%s %s asks %.0f MiB and uses %.0f MiB\n", $1, $2, $3, req[k], $4 }
-  END { printf "SEEN\t%d\n", seen }' "${work}/containers.tsv" "${work}/use.tsv" >"${work}/off.tsv"
+  END { printf "SEEN\t%d containers above 100 MiB checked, %d started under 15 minutes ago left out\n", seen, young }' "${work}/containers.tsv" "${work}/use.tsv" >"${work}/off.tsv"
 bad=0
 while IFS=$'\t' read -r kind text; do
   case "${kind}" in
     BAD) fail "requests are within 25 % of use: ${text}" && bad=1 ;;
-    SEEN) [[ "${bad}" == 1 ]] || pass "requests are within 25 % of use (${text} containers above 100 MiB checked)" ;;
+    SEEN) [[ "${bad}" == 1 ]] || pass "requests are within 25 % of use (${text})" ;;
   esac
 done <"${work}/off.tsv"
 summary
