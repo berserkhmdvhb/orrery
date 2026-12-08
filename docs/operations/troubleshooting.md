@@ -1078,6 +1078,17 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno logs deploy/kyv
 - Many 429 answers under a fast loop are the app's rate limiter, not a fault.
 - The migration Job disappears after 24 h and Argo CD recreates it, running the migration again: expected until the template release with `migration.ttlSecondsAfterFinished` and `migration.jobName: checksum`.
 
+## The probe shows ✗, or a drain blocks
+
+**Symptom.** `make probe DURATION=N` prints `✗ HH:MM:SS 3/5 (503 ×3)` or `000`, or `kubectl drain` repeats `Cannot evict pod ... would violate the pod's disruption budget`.
+
+**Cause and fix.**
+
+- `000 ×N` is a timeout or no connection: the Gateway's address (`PROBE_ADDR`), the CA (`make ca-cert`, a new one after every `gitops-up`), or a Pod of the Gateway moving. `429 ×N` is the app's rate limiter: the probe's five requests a second stay under it, so look for another client.
+- `503 ×3` out of five (the `/api/v1/health` requests) means the backend reports the database unreachable: `kubectl -n app logs deploy/app-your-service-name-backend | grep Readiness`, `kubectl cnpg status app-db -n app`. After a switchover the first measurement saw 503 for 88 s although the new primary served after 4 s ([records/app-disruption.md](../../records/app-disruption.md)).
+- A drain blocked on `app/app-db-N` waits for the switchover: CloudNativePG starts it when the node is cordoned; if it does not, `kubectl cnpg promote app-db <other instance> -n app`.
+- A drain blocked on `longhorn-system/instance-manager-...` is Longhorn's `node-drain-policy` (`block-if-contains-last-replica`: the database volumes have one replica each). `gitops/values/longhorn.yaml` sets `allow-if-replica-is-stopped`; `kubectl -n longhorn-system get settings.longhorn.io node-drain-policy -o jsonpath='{.value}'` shows what the cluster has (a default setting applies on the first install only).
+
 ## gitops-down fails: `webhook configurations remain: kyverno-cleanup-validating-webhook-cfg kyverno-ttl-validating-webhook-cfg`
 
 **Symptom.** `make gitops-down` deletes everything and then ends with `✗ webhook configurations remain: validatingwebhookconfiguration.admissionregistration.k8s.io/kyverno-cleanup-validating-webhook-cfg validatingwebhookconfiguration.admissionregistration.k8s.io/kyverno-ttl-validating-webhook-cfg` and exit 1 (seen once, 2026-12-08, with the app running).

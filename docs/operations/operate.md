@@ -575,3 +575,16 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n app logs deploy/app-you
 The line is JSON with a `trace_id`. In Grafana (port-forward of section "Monitoring" in [end-to-end.md](end-to-end.md)), Loki: `{k8s_namespace_name="app"} |= "<request id>"`; Tempo: search by that trace ID. Metrics: the target `app-your-service-name-backend` on the Prometheus targets page.
 
 **Upgrade.** Change the pin `targetRevision` in `gitops/apps/templates/app.yaml` and the digests in `gitops/values/app.yaml` (both images and the chart are signed: `make addons-lock`, `make addons-verify`), commit and push; Argo CD syncs. Do not do this yet: the migration Job is named by the release revision, which is always 1 under Argo CD, so a second release collides with the kept Job. Wait for the template release with `migration.jobName: checksum` and `migration.ttlSecondsAfterFinished`, and set `checksum` and `null` in `gitops/values/app.yaml` with the pin.
+
+### The request probe, and draining a worker safely
+
+`make probe DURATION=300` sends five requests a second through the Gateway (alternating `/api/v1/health` and `/`) and prints one line per second, `✓ HH:MM:SS 5/5` or `✗ HH:MM:SS 3/5 (503 ×1, 000 ×1)`, then a result line with the totals, the count per code and the longest run of failed seconds (the window). It exits 1 on any failure and changes nothing in the cluster. It needs `make ca-cert` first. `PROBE_HOST`, `PROBE_ADDR` and `PROBE_CACERT` override its defaults.
+
+To drain a worker with the probe running (the worker that holds the database primary is in `kubectl cnpg status app-db -n app`):
+
+```
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig drain <worker> --ignore-daemonsets --delete-emptydir-data --timeout=10m
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig uncordon <worker>
+```
+
+CloudNativePG switches the primary over by itself when its node is cordoned. The backend, frontend and the standby database instance that were on the worker stay Pending until the uncordon (spread and required anti-affinity); then the standby rejoins as a replica. Expect failed seconds in the probe: see [records/app-disruption.md](../../records/app-disruption.md) for the first measurement.

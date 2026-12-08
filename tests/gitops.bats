@@ -267,6 +267,10 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   done
 }
 
+@test "longhorn lets a worker drain while a database volume's only replica is on it" {
+  [ "$(yq '.defaultSettings.nodeDrainPolicy' "${ROOT}/gitops/values/longhorn.yaml")" = allow-if-replica-is-stopped ]
+}
+
 @test "longhorn application pins replicas and data path" {
   v="${ROOT}/gitops/values/longhorn.yaml"
   a="${ROOT}/gitops/apps/templates/longhorn.yaml"

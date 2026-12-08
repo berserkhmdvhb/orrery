@@ -1,0 +1,203 @@
+# The app under a worker drain: a request probe, the network policies and the memory
+
+## Goal
+
+Prove what a user sees while a worker is drained and the database switches over, with a probe that sends five requests a second through the Gateway and counts every failure. Then check the two network-policy promises (the database is closed to other namespaces, the backend has no egress to the internet) and measure the memory of every container in `app`, `cnpg-system` and `kyverno` under that load.
+
+This record is the first run (2026-12-08, the branch before the Longhorn change). It found two things the plan did not expect: the drain blocks on Longhorn's instance-manager PodDisruptionBudget, and the app's `/api/v1/health` stayed 503 for 88 s after the database had switched over in 4 s. Both are in *What happened*.
+
+## Commands
+
+From the repository root, in zsh, with the cluster up (`make up`, `GITOPS_REVISION=main make gitops-up`):
+
+```
+export PATH="${PWD}/.tools/bin:${PATH}"
+export KUBECONFIG=~/.local/state/orrery/kubeconfig
+make ca-cert                                              # the lab CA the probe trusts
+kubectl cnpg status app-db -n app                         # who is the primary, and on which worker
+make probe DURATION=300 > /tmp/probe.out &                # the probe: 5 requests a second for 300 s, one line per second
+sleep 30
+kubectl drain orrery-w2 --ignore-daemonsets --delete-emptydir-data --timeout=10m   # w2 held the primary app-db-1
+kubectl uncordon orrery-w2                                # after the drain finished or timed out
+```
+
+What each step does in the cluster: the probe resolves `app.orrery.test` to the Gateway's address and alternates `/api/v1/health` (the backend, which reads the database) and `/` (the frontend). `kubectl drain` cordons the worker and evicts its Pods through the Eviction API, which the PodDisruptionBudgets can refuse. CloudNativePG sees its primary on an unschedulable node and switches over to the other instance.
+
+Network policies (a throwaway Pod in `default`, and the backend itself):
+
+```
+kubectl -n default run np-db --rm -i --restart=Never --image=docker.io/library/busybox:1.37 --command -- sh -c 'nc -z -w 5 app-db-rw.app.svc 5432; echo "nc exit $?"'
+kubectl -n default run np-ctl --rm -i --restart=Never --image=docker.io/library/busybox:1.37 --command -- sh -c 'wget -q -T 8 -O /dev/null https://example.com; echo "wget exit $?"'
+kubectl -n app exec deploy/app-your-service-name-backend -- python3 -c "
+import urllib.request
+try:
+    urllib.request.urlopen('https://example.com', timeout=8); print('reached')
+except Exception as e: print('refused:', type(e).__name__, e)"
+```
+
+Memory: every 15 s, `kubectl get --raw /api/v1/nodes/<node>/proxy/metrics/cadvisor`, the lines `container_memory_working_set_bytes` of the namespaces `app`, `cnpg-system` and `kyverno` (the cluster has no metrics-server), and the maximum per container.
+
+## Expected
+
+The probe's lines (times are the local clock of the run; the clock of the cluster's events is one hour behind, UTC):
+
+```
+✓ 12:03:48 5/5
+✓ 12:03:49 5/5
+✓ 12:03:50 5/5
+✗ 12:03:51 0/5 (000 ×5)
+✗ 12:03:52 2/5 (000 ×3)
+✗ 12:03:53 3/5 (000 ×2)
+✗ 12:03:54 2/5 (000 ×3)
+✓ 12:03:55 5/5
+✓ 12:03:56 5/5
+✗ 12:03:57 2/5 (503 ×3)
+✗ 12:03:58 2/5 (503 ×3)
+✗ 12:03:59 2/5 (503 ×3)
+✗ 12:04:00 2/5 (503 ×3)
+✗ 12:04:01 2/5 (503 ×3)
+✗ 12:04:02 2/5 (503 ×3)
+✗ 12:04:03 2/5 (503 ×3)
+✗ 12:04:04 2/5 (503 ×3)
+✗ 12:04:05 2/5 (503 ×3)
+✗ 12:04:06 2/5 (503 ×3)
+✗ 12:04:07 2/5 (503 ×3)
+✗ 12:04:08 2/5 (503 ×3)
+✗ 12:04:09 2/5 (503 ×3)
+✗ 12:04:10 2/5 (503 ×3)
+✗ 12:04:11 2/5 (503 ×3)
+✗ 12:04:12 2/5 (503 ×3)
+✗ 12:04:13 2/5 (503 ×3)
+✗ 12:04:14 2/5 (503 ×3)
+✗ 12:04:15 2/5 (503 ×3)
+✗ 12:04:16 2/5 (503 ×3)
+✗ 12:04:17 2/5 (503 ×3)
+✗ 12:04:18 2/5 (503 ×3)
+✗ 12:04:19 2/5 (503 ×3)
+✗ 12:04:20 2/5 (503 ×3)
+✗ 12:04:21 2/5 (503 ×3)
+✗ 12:04:22 2/5 (503 ×3)
+✗ 12:04:23 2/5 (503 ×3)
+✗ 12:04:24 2/5 (503 ×3)
+✗ 12:04:25 2/5 (503 ×3)
+✗ 12:04:26 2/5 (503 ×3)
+✗ 12:04:27 2/5 (503 ×3)
+✗ 12:04:28 2/5 (503 ×3)
+✗ 12:04:29 2/5 (503 ×3)
+✗ 12:04:30 2/5 (503 ×3)
+✗ 12:04:31 2/5 (503 ×3)
+✗ 12:04:32 2/5 (503 ×3)
+✗ 12:04:33 2/5 (503 ×3)
+✗ 12:04:34 2/5 (503 ×3)
+✗ 12:04:35 2/5 (503 ×3)
+✗ 12:04:36 2/5 (503 ×3)
+✗ 12:04:37 2/5 (503 ×3)
+✗ 12:04:38 2/5 (503 ×3)
+✗ 12:04:39 2/5 (503 ×3)
+✗ 12:04:40 2/5 (503 ×3)
+✗ 12:04:41 2/5 (503 ×3)
+✗ 12:04:42 2/5 (503 ×3)
+✗ 12:04:43 2/5 (503 ×3)
+✗ 12:04:44 2/5 (503 ×3)
+✗ 12:04:45 2/5 (503 ×3)
+✗ 12:04:46 2/5 (503 ×3)
+✗ 12:04:47 2/5 (503 ×3)
+✗ 12:04:48 2/5 (503 ×3)
+✗ 12:04:49 2/5 (503 ×3)
+✗ 12:04:50 2/5 (503 ×3)
+✗ 12:04:51 2/5 (503 ×3)
+✗ 12:04:52 2/5 (503 ×3)
+✗ 12:04:53 2/5 (503 ×3)
+✗ 12:04:54 2/5 (503 ×3)
+✗ 12:04:55 2/5 (503 ×3)
+✗ 12:04:56 2/5 (503 ×3)
+✗ 12:04:57 2/5 (503 ×3)
+✗ 12:04:58 2/5 (503 ×3)
+✗ 12:04:59 2/5 (503 ×3)
+✗ 12:05:00 2/5 (503 ×3)
+✗ 12:05:01 2/5 (503 ×3)
+✗ 12:05:02 2/5 (503 ×3)
+✗ 12:05:03 2/5 (503 ×3)
+✗ 12:05:04 2/5 (503 ×3)
+✗ 12:05:05 2/5 (503 ×3)
+✗ 12:05:06 2/5 (503 ×3)
+✗ 12:05:07 2/5 (503 ×3)
+✗ 12:05:08 2/5 (503 ×3)
+✗ 12:05:09 2/5 (503 ×3)
+✗ 12:05:10 2/5 (503 ×3)
+✗ 12:05:11 2/5 (503 ×3)
+✗ 12:05:12 2/5 (503 ×3)
+✗ 12:05:13 2/5 (503 ×3)
+✗ 12:05:14 2/5 (503 ×3)
+✗ 12:05:15 2/5 (503 ×3)
+✗ 12:05:16 2/5 (503 ×3)
+✗ 12:05:17 2/5 (503 ×3)
+✗ 12:05:18 2/5 (503 ×3)
+✗ 12:05:19 2/5 (503 ×3)
+✗ 12:05:20 2/5 (503 ×3)
+✗ 12:05:21 2/5 (503 ×3)
+✗ 12:05:22 2/5 (503 ×3)
+✗ 12:05:23 2/5 (503 ×3)
+✗ 12:05:24 4/5 (503 ×1)
+✓ 12:05:25 5/5
+✓ 12:05:26 5/5
+✓ 12:05:27 5/5
+```
+
+The whole run: 1500 requests, 275 failed (`000` x13, `200` x1225, `503` x262), and `✗ ... longest failed run 88 s; first failed 12:03:51, last failed 12:05:24`. Everything before 12:03:51 and after 12:05:24 is ✓ 5/5.
+
+The timeline (cluster time shown as local, +1 h from the events):
+
+| Time | What |
+|---|---|
+| 12:03:50 | `kubectl drain orrery-w2` starts; the primary `app-db-1` is on w2 |
+| 12:03:51 | the backend and frontend on w2 are stopped (`Killing`); their replacements stay Pending (spread constraints, w2 is cordoned); the probe sees `000` for 4 s (12:03:51 to 12:03:54) |
+| 12:03:57 | CloudNativePG: `SwitchingOver: Current primary is running on unschedulable node orrery-w2, switching over from app-db-1 to app-db-2` |
+| 12:04:01 | `app-db-2` is the primary (promotion time 11:04:01 UTC): 4 s after the switchover began |
+| 12:03:57 to 12:05:24 | the probe's `/api/v1/health` answers 503 every time (3 of the 5 requests a second; `/` is 200), the backend logs `Readiness check failed (database_unreachable)` |
+| 12:05:24 | the 503s stop; `app-db-1`, which restarted as a standby, had been Running on w2 until 12:05:28 when it was evicted |
+| 12:05:30 | `app-db-1` Pending (its required anti-affinity forbids w1); Cluster status `Waiting for the instances to become active` |
+| 12:03:50 to 12:08:00 | the drain keeps printing `Cannot evict pod ... longhorn-system/instance-manager-f1a73dea...: ... would violate the pod's disruption budget`; the `kubectl drain` was cut by `timeout 250` at 12:08:00 |
+| 12:08:05 | `kubectl uncordon orrery-w2` |
+| 12:08:06 to 12:08:19 | `app-db-1` Init then Running on w2, as a standby (`streaming`, async); the backend and frontend replacements run on w2; the Cluster is `healthy` |
+
+The PodDisruptionBudgets held: `app-db-primary` (minAvailable 1) refused to evict `app-db-1` until the switchover, the backend and frontend (minAvailable 1 of 2) kept one Pod each on w1 throughout (`kubectl -n app get pdb` showed ALLOWED DISRUPTIONS 0 once the other Pod was Pending).
+
+Network policies:
+
+- from `default`, `nc -z -w 5 app-db-rw.app.svc 5432` exits 1 (refused or timed out): closed;
+- from `default`, `wget https://example.com` exits 0 (the control: the Pod can reach the internet);
+- from the backend, `urllib` to `https://example.com`: `refused: URLError <urlopen error [Errno 101] Network is unreachable>`.
+
+Memory: the peak working set per container over the run (Mi), and the requests they gave (before and after the retune of this task):
+
+| Container | Peak | Request before | Request after |
+|---|---|---|---|
+| backend | 121 | 160 | 160 |
+| frontend | 171 | 384 | 384 (kept: earlier runs peaked at 243 and 271 under 60 requests a second, and one sample here is not enough to lower it) |
+| app-db-1 postgres (standby) | 70 | 256 | 256 (the limit is the OOM line and `shared_buffers` is not yet full) |
+| app-db-2 postgres (primary) | 96 | 256 | 256 |
+| cnpg operator | 62 | 72 | 80 |
+| kyverno admission | 120 | 96 | 152 |
+| kyverno background | 68 | 40 | 88 (limit 192) |
+| kyverno cleanup | 81 | 80 | 104 |
+| kyverno reports | 98 | 68 | 128 (limit 256) |
+
+Node working sets read after the drain (the memory the kubelet reports, against the node's capacity): `orrery-cp1` 2963 of 5908 Mi (50 %), `orrery-w1` 4724 of 7924 Mi (60 %), `orrery-w2` 3743 of 7924 Mi (47 %). Every node is under 80 %. The memory requests on `orrery-w1` are 71 % of its allocatable memory, before the retune.
+
+## What happened
+
+- **The drain did not finish.** CloudNativePG reacted to the cordon with a switchover as its documentation says, and the app's PodDisruptionBudgets held. But the Longhorn instance-manager's PodDisruptionBudget (`kubectl -n longhorn-system get pdb`) refused the eviction for the rest of the run: the database volumes have one replica each (`longhorn-single`), and Longhorn's `node-drain-policy` is `block-if-contains-last-replica`. The fix of this task is `defaultSettings.nodeDrainPolicy: allow-if-replica-is-stopped` in `gitops/values/longhorn.yaml`: CloudNativePG keeps the data on the other instance, the evicted instance's volume detaches so its replica stops, and it returns with the node. This run did not have it; it is the reason to rerun after the change is on `main`.
+- **The window was 88 s, not 4 s.** The switchover itself took 4 s (12:03:57 to 12:04:01), as in the earlier measurement. But `/api/v1/health` stayed 503 (`database_unreachable`) until 12:05:24, 83 s after the new primary was serving and while the Service `app-db-rw` already pointed at it. The `000` for 4 s at the start (12:03:51 to 12:03:54) is another failure, before the switchover began: the Pods of w2 were stopped at that moment. Under the rule of this task (at most 10 consecutive failed seconds, none outside the window) this is a finding. The cause is not established. What the evidence shows: the backend that stayed (on w1) reported the database unreachable the whole time, while the Service `app-db-rw` already had the new primary as its only endpoint; the 503s ended at 12:05:24, four seconds before `app-db-1` (the old primary, restarted by CloudNativePG as a standby on the cordoned worker) was evicted at 12:05:28. A connection pool still holding connections to the old primary is the leading explanation; it is not tested.
+- The evicted Pods went to w1 or stayed Pending: the monitoring, cert-manager, Kyverno, Cilium operator and Longhorn Deployments moved to w1 (w1 working set 4724 Mi); the backend, the frontend and `app-db-1` waited Pending (topology spread and required anti-affinity) until the uncordon, as expected.
+- The first run of the memory sampler showed Kyverno's four controllers above their requests (admission 120 Mi against 96 Mi, background 68 Mi against 40 Mi); the retune raises them. The cnpg operator stays well under its limit.
+
+## Time taken
+
+- `make up` 133 s, `gitops-up` 535 s, the probe and the drain 300 s, the teardown (`gitops-down` and `down`) about 4 min.
+
+## What to remember
+
+- A worker drain on this platform needs three things to agree: the app's PodDisruptionBudgets (they hold), CloudNativePG's switchover (it works within 4 s), and Longhorn's drain policy (it must be `allow-if-replica-is-stopped` because the volumes have one replica).
+- The database switching over is not the same as the app recovering: measure with a probe through the Gateway, not with `kubectl cnpg status`.
+- `make probe DURATION=300` prints one line per real second; its result line gives the longest failed run, the window.

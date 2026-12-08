@@ -22,6 +22,7 @@ A record is one exercise, written as course material for a learner who has never
 | [addons-monitoring.md](addons-monitoring.md) | step 4: kube-prometheus-stack through Argo CD |
 | [addons-logs-traces.md](addons-logs-traces.md) | step 4: the OpenTelemetry Collector, Loki and Tempo |
 | [addons-cloudnative-pg.md](addons-cloudnative-pg.md) | step 5: CloudNativePG and the template app's database |
+| [app-disruption.md](app-disruption.md) | step 5: a request probe, the app under a worker drain, the network policies, the memory |
 
 The runbook that ties them together is [end-to-end.md](../docs/operations/end-to-end.md); `tests/docs.bats` checks that every record
 has the sections above.

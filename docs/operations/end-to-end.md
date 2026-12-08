@@ -265,6 +265,8 @@ curl --cacert ~/.local/state/orrery/orrery-ca.crt --resolve app.orrery.test:443:
 
 *Expected:* `app` Synced and Healthy, the Job `app-your-service-name-migrate-r1` Complete, and `{"status":"ok"}`. Create and read an item (the smoke flow), then find its request in Loki and its trace in Tempo ([operate.md](operate.md#the-app)). The upgrade to a newer template release is not run yet: it waits for the template release with `migration.jobName: checksum` and `migration.ttlSecondsAfterFinished` (orrery then sets `checksum` and `null`).
 
+The probe: `make probe DURATION=30` prints thirty `✓ HH:MM:SS 5/5` lines and `✓ 150 requests, 0 failed`. To prove the app under a worker drain, run it for 300 s and drain the worker that holds the database primary ([operate.md](operate.md#the-request-probe-and-draining-a-worker-safely), measured in [records/app-disruption.md](../../records/app-disruption.md)).
+
 ## 6. Day to day
 
 ```

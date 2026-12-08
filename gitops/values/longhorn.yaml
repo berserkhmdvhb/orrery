@@ -3,6 +3,11 @@ defaultSettings:
   defaultDataPath: /var/mnt/longhorn
   # Two replicas: the two workers are the only schedulable nodes (the control plane is tainted).
   defaultReplicaCount: 2
+  # Draining a worker would block for ever on the Longhorn instance-manager's PodDisruptionBudget: the database volumes have one replica
+  # each (longhorn-single), and the default policy block-if-contains-last-replica refuses to evict while a node holds a last replica.
+  # CloudNativePG keeps the data on the other instance, and an evicted instance's volume detaches, so its replica stops and comes back
+  # with the node; the volumes with two replicas keep the other one. Seen live in records/app-disruption.md.
+  nodeDrainPolicy: allow-if-replica-is-stopped
   # Memory requests and limits for the CSI sidecars (the chart has no other knob for them): request = max working set over
   # 30 minutes of the real run (Prometheus) + 25 %, limit = 2x request. A change restarts them, which is harmless on an idle cluster.
   systemManagedCSIComponentsResourceLimits: |
