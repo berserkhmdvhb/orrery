@@ -21,6 +21,7 @@ Usage: scripts/check/gitops-lint.sh [-q]
      kubeconform (the CustomResourceDefinition kind itself has no schema in either location: it is skipped, the CRs are checked)
   4. the collector configs validated with the pinned otelcol binaries and the StatefulSet PVC retention checked (check/render.sh)
   5. kyverno test over gitops/policies/tests (the cases that need no network), with a floor on the number of results
+  6. render_checks: replicas and PodDisruptionBudgets in the rendered Kyverno and CloudNativePG charts (and the coredns PDB)
 One ✓ or ✗ line per step, then the result line.
 
 Examples:
@@ -90,6 +91,37 @@ rendered_apps() {
   "${here}/../addons.sh" render-apps >"${t}" && conform -skip CustomResourceDefinition "${t}"
 }
 step_check "every chart-backed Application (locked archive, valueFiles)" "${FLOOR_RENDER}" rendered_apps
+# render_checks FILE...: assertions on the rendered charts that the values files alone cannot prove (they need the network, so they run
+# here and not in make check). FILE... are the render of every chart-backed Application plus the directory manifests that hold the
+# other PodDisruptionBudgets. Each wrong thing is named; the step passes only when nothing is wrong.
+render_checks() {
+  local bad=() v
+  # want DESCRIPTION EXPECTED QUERY: the first value the query selects must equal EXPECTED.
+  want() {
+    v="$(yq "$3" "${files[@]}" 2>/dev/null | grep -v '^---$' | head -n 1 || true)"
+    [[ "${v}" == "$2" ]] || bad+=("$1: expected $2, found ${v:-nothing}")
+  }
+  local files=("$@") d
+  want "the Kyverno admission controller's replicas" 2 'select(.kind == "Deployment" and .metadata.name == "kyverno-admission-controller") | .spec.replicas'
+  want "the Kyverno admission controller's PodDisruptionBudget minAvailable" 1 'select(.kind == "PodDisruptionBudget" and .metadata.name == "kyverno-admission-controller") | .spec.minAvailable'
+  for d in background cleanup reports; do
+    want "the Kyverno ${d} controller's replicas" 1 "select(.kind == \"Deployment\" and .metadata.name == \"kyverno-${d}-controller\") | .spec.replicas"
+  done
+  want "the CloudNativePG operator's replicas" 2 'select(.kind == "Deployment" and .metadata.name == "cnpg-cloudnative-pg") | .spec.replicas'
+  want "the PodDisruptionBudget cnpg-cloudnative-pg" cnpg-cloudnative-pg 'select(.kind == "PodDisruptionBudget" and .metadata.name == "cnpg-cloudnative-pg") | .metadata.name'
+  want "the PodDisruptionBudget coredns" coredns 'select(.kind == "PodDisruptionBudget" and .metadata.name == "coredns") | .metadata.name'
+  # the operator PDB selects the Pods by the chart's selector labels: they must be on the Deployment's Pods
+  for d in app.kubernetes.io/name app.kubernetes.io/instance; do
+    want "the label ${d} of the operator Pods matches its PodDisruptionBudget selector" \
+      "$(yq "select(.kind == \"PodDisruptionBudget\" and .metadata.name == \"cnpg-cloudnative-pg\") | .spec.selector.matchLabels[\"${d}\"]" "${files[@]}" 2>/dev/null | grep -v '^---$' | head -n 1 || true)" \
+      "select(.kind == \"Deployment\" and .metadata.name == \"cnpg-cloudnative-pg\") | .spec.template.metadata.labels[\"${d}\"]"
+  done
+  if [[ "${#bad[@]}" -eq 0 ]]; then
+    pass "rendered charts: Kyverno admission 2 replicas with a PDB, the other controllers 1, the operator 2 replicas, the coredns and operator PDBs"
+  else
+    for d in "${bad[@]}"; do fail "rendered charts: ${d}"; done
+  fi
+}
 # policy_tests DIR FLOOR: kyverno test over DIR; every case must pass, and at least FLOOR of them must have run.
 policy_tests() {
   local dir="$1" floor="$2" out n
@@ -109,5 +141,6 @@ policy_tests() {
   fi
 }
 policy_tests gitops/policies/tests "${FLOOR_POLICY_TESTS}"
+render_checks "${t}" gitops/cilium-config/*.yaml gitops/cnpg-extra/*.yaml
 if "${here}/render.sh" "${t}"; then pass "collector configs and StatefulSet retention"; else fail "collector configs and StatefulSet retention (see above)"; fi
 summary

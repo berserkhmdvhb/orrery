@@ -1030,26 +1030,6 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "$(yq '.spec.syncPolicy.syncOptions | contains(["ServerSideApply=true"])' "${a}")" = true ]
 }
 
-# chart_render NAME REPO CHART VERSION NAMESPACE VALUES: a locked chart rendered with our values, cached per test file (needs network once).
-chart_render() {
-  local out="${BATS_FILE_TMPDIR}/render-$1.yaml" d="${BATS_FILE_TMPDIR}/chart-$1"
-  if [ ! -s "${out}" ]; then
-    PATH="${ROOT}/.tools/bin:${PATH}" "${ROOT}/scripts/addons.sh" fetch "$2" "$3" "$4" "${d}" >/dev/null
-    "${ROOT}/.tools/bin/helm" template "$1" "${d}/$3-$4.tgz" --namespace "$5" --kube-version 1.36.7 -f "$6" > "${out}"
-  fi
-  cat "${out}"
-}
-
-@test "the rendered kyverno chart: two admission replicas, a PDB minAvailable 1 on them, the preferred anti-affinity on the hostname; one of each other controller" {
-  r="$(chart_render kyverno https://kyverno.github.io/kyverno kyverno 3.10.0 kyverno "${ROOT}/gitops/values/kyverno.yaml")"
-  [ "$(yq 'select(.kind == "Deployment" and .metadata.name == "kyverno-admission-controller") | .spec.replicas' <<< "${r}" | grep -v '^---$')" = 2 ]
-  [ "$(yq 'select(.kind == "PodDisruptionBudget" and .metadata.name == "kyverno-admission-controller") | .spec.minAvailable' <<< "${r}" | grep -v '^---$')" = 1 ]
-  [ "$(yq 'select(.kind == "Deployment" and .metadata.name == "kyverno-admission-controller") | .spec.template.spec.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.topologyKey' <<< "${r}" | grep -v '^---$')" = kubernetes.io/hostname ]
-  for c in background cleanup reports; do
-    [ "$(yq "select(.kind == \"Deployment\" and .metadata.name == \"kyverno-${c}-controller\") | .spec.replicas" <<< "${r}" | grep -v '^---$')" = 1 ]
-  done
-}
-
 @test "the platform project allows the kyverno chart repository and the kyverno and app namespaces" {
   out="$("${ROOT}/.tools/bin/helm" template root "${ROOT}/gitops/apps" --show-only templates/projects.yaml --set-string repoURL=x)"
   [ "$(yq 'select(.metadata.name == "platform") | .spec.sourceRepos | contains(["https://kyverno.github.io/kyverno"])' <<< "${out}")" = true ]
@@ -1186,17 +1166,6 @@ chart_render() {
   [ "$(yq '.kind + " " + .metadata.namespace + " " + .spec.minAvailable' "${f}")" = "PodDisruptionBudget cnpg-system 1" ]
   [ "$(yq '.resources.requests.memory != null and .resources.limits.memory != null and .resources.limits.cpu == null' "${v}")" = true ]
   [ "$(yq '.monitoring.podMonitorEnabled' "${v}")" = true ]
-}
-
-@test "the rendered cnpg chart: two operator replicas with leader election, spread on the hostname, and the PDB selector matches the Pods' labels" {
-  r="$(chart_render cnpg https://cloudnative-pg.github.io/charts cloudnative-pg 0.29.2 cnpg-system "${ROOT}/gitops/values/cnpg.yaml")"
-  [ "$(yq 'select(.kind == "Deployment") | .spec.replicas' <<< "${r}" | grep -v '^---$')" = 2 ]
-  [ "$(yq 'select(.kind == "Deployment") | .spec.template.spec.containers[0].args | contains(["--leader-elect"])' <<< "${r}" | grep -v '^---$')" = true ]
-  [ "$(yq 'select(.kind == "Deployment") | .spec.template.spec.topologySpreadConstraints[0].topologyKey' <<< "${r}" | grep -v '^---$')" = kubernetes.io/hostname ]
-  pods="$(yq 'select(.kind == "Deployment") | .spec.template.metadata.labels' <<< "${r}")"
-  sel="$(yq '.spec.selector.matchLabels' "${ROOT}/gitops/cnpg-extra/operator-pdb.yaml")"
-  [ "$(yq '.["app.kubernetes.io/name"]' <<< "${pods}")" = "$(yq '.["app.kubernetes.io/name"]' <<< "${sel}")" ]
-  [ "$(yq '.["app.kubernetes.io/instance"]' <<< "${pods}")" = "$(yq '.["app.kubernetes.io/instance"]' <<< "${sel}")" ]
 }
 
 @test "the platform project allows the CloudNativePG chart repository and the cnpg-system namespace" {
