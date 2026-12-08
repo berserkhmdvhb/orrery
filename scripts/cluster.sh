@@ -14,7 +14,7 @@ Usage: scripts/cluster.sh [-q] up | down
 
 Subcommands:
   up     `tofu apply` of talos/ (tofu asks its own confirmation), then write ~/.local/state/orrery/talosconfig and kubeconfig
-         through a file, mode 600, never to the terminal
+         through a file, mode 600, never to the terminal; then wait until /readyz answers and every node of nodes.json is Ready
   down   ask to confirm, then `tofu destroy` of talos/ and remove those two files
 
 DRY_RUN=1 prints the commands (the ▶ lines) and runs none of them; no file is written. `down` asks you to type yes
@@ -22,6 +22,7 @@ DRY_RUN=1 prints the commands (the ▶ lines) and runs none of them; no file is 
 
 Environment:
   ORRERY_YES=1  answer the confirmation of `down`
+  ORRERY_READY_TIMEOUT  seconds `up` waits for the API and the nodes (default 300)
 Examples:
   make cluster-up
   ORRERY_YES=1 make cluster-down
@@ -40,6 +41,35 @@ esac
 require_lab
 
 state_dir="${HOME}/.local/state/orrery"
+
+# wait_ready: the API answers /readyz and every node in nodes.json is registered and Ready, all within ORRERY_READY_TIMEOUT.
+# On a timeout: the node list and a short talosctl health summary, then die.
+wait_ready() {
+  local timeout="${ORRERY_READY_TIMEOUT:-300}" poll="${ORRERY_READY_POLL:-5}" want cp have=0 left
+  local deadline=$((SECONDS + timeout))
+  local kc=(kubectl --kubeconfig "${state_dir}/kubeconfig")
+  want=$(python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))))' "${here}/../nodes.json")
+  cp=$(python3 -I -c 'import json,sys; print(next(n["ip"] for n in json.load(open(sys.argv[1])).values() if n["role"] == "controlplane"))' "${here}/../nodes.json")
+  step "waiting for the API and ${want} Ready nodes (up to ${timeout}s)"
+  not_ready() {
+    err "$1"
+    "${kc[@]}" get nodes >&2 || true
+    err "talosctl health, last lines:"
+    talosctl --talosconfig "${state_dir}/talosconfig" --nodes "${cp}" --endpoints "${cp}" health --wait-timeout 10s 2>&1 | tail -n 5 >&2 || true
+    exit 1
+  }
+  until "${kc[@]}" get --raw /readyz >/dev/null 2>&1; do
+    [[ "${SECONDS}" -lt "${deadline}" ]] || not_ready "the API server did not answer /readyz within ${timeout}s"
+    sleep "${poll}"
+  done
+  until have=$("${kc[@]}" get nodes -o name 2>/dev/null | wc -l) && [[ "${have}" -ge "${want}" ]]; do
+    [[ "${SECONDS}" -lt "${deadline}" ]] || not_ready "only ${have} of ${want} nodes registered within ${timeout}s"
+    sleep "${poll}"
+  done
+  left=$((deadline - SECONDS))
+  [[ "${left}" -ge 1 ]] || left=1
+  "${kc[@]}" wait --for=condition=Ready node --all --timeout="${left}s" >&2 || not_ready "nodes not Ready within ${timeout}s"
+}
 if [[ "${sub}" == up ]]; then
   banner "cluster up" "tofu apply of the Talos cluster, then the client files"
   step "tofu apply (talos)"
@@ -54,6 +84,7 @@ if [[ "${sub}" == up ]]; then
   done
   run chmod 600 "${state_dir}/talosconfig" "${state_dir}/kubeconfig"
   ok "wrote ${state_dir}/talosconfig and ${state_dir}/kubeconfig (mode 600)"
+  if ! dry; then wait_ready; fi
   summary "the cluster is up"
 else
   banner "cluster down" "tofu destroy of the Talos cluster state"

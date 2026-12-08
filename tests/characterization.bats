@@ -46,6 +46,7 @@ setup() {
 # norm: the machine-specific parts of a log become placeholders, and the base64 secrets of the fixtures are not kept.
 norm() {
   sed -e "s#${BATS_TEST_TMPDIR}#<TMP>#g" -e "s#${REPO}#<REPO>#g" -e 's#tmp\.[A-Za-z0-9]\{6,\}#tmp.X#g' \
+    -e 's#^\(kubectl .* wait --for=condition=Ready node --all --timeout=\)[0-9]\+s$#\1<N>s#' \
     -e 's#^\(  \(sshPrivateKey\|admin-password\): \).*#\1<redacted>#'
 }
 
@@ -135,4 +136,11 @@ down_path() { "${REPO}/scripts/down.sh"; }
   run down_path
   [ "${status}" -eq 0 ]
   golden down-path.calls < "${BATS_TEST_TMPDIR}/calls"
+}
+
+@test "cluster up: tofu apply, then the two client files" {
+  mkdir -p "${HOME}/.local/state/orrery"
+  run "${REPO}/scripts/cluster.sh" up
+  [ "${status}" -eq 0 ]
+  golden cluster-up.calls < "${BATS_TEST_TMPDIR}/calls"
 }

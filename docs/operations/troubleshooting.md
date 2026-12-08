@@ -572,22 +572,28 @@ finalizer the manifest does not list.
 `gitops/apps/templates/longhorn.yaml` does. Any add-on with a Helm `pre-delete` hook needs the same. After fixing the
 file, push and wait for root to sync (`make gitops-status`).
 
-## `make up` returns before the API answers
+## `make up` stops with "did not answer /readyz" or "not Ready"
 
-**Symptom.** Straight after `make up`, `make gitops-up` or `kubectl` says `connection refused` on `10.231.0.11:6443`.
+**Symptom.** `make up` (or `make cluster-up`) ends with `the API server did not answer /readyz within 300s`,
+`only N of 3 nodes registered` or `nodes not Ready`, followed by the node list and the last lines of `talosctl health`.
+(Before the fix, `make up` printed `✓ the cluster is up` about 85 s before the API answered, and `kubectl` said
+`connection refused` on `10.231.0.11:6443`.)
 
 **Check.**
 
 ```
 kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get --raw /readyz
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get nodes
+talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.11 -e 10.231.0.11 health --wait-timeout 10s
 ```
 
-**Cause.** `make up` finishes when the Talos configuration is applied; the control plane needs some seconds more
-(about 90 s measured until three nodes were Ready).
+**Cause.** The Talos configuration is applied before the control plane is ready; a normal boot takes about 130 s from
+`tofu apply (talos)` to three Ready nodes. A timeout means a node did not boot or cannot reach the others.
 
-**Fix.** Wait and repeat the check. `make gitops-up` now polls `/readyz` for `GITOPS_TIMEOUT` seconds and fails with
-`the API server did not answer /readyz` only after that; it was verified: `gitops-up` right after a 21 s `make up`
-succeeded.
+**Fix.** `make cluster-up` waits for `/readyz`, then for every node of `nodes.json` to be registered and Ready, up to
+`ORRERY_READY_TIMEOUT` seconds (default 300). A `✓ the cluster is up` therefore means usable. On a slow host, raise the
+timeout and run `make cluster-up` again (tofu has nothing to change; only the wait repeats). If `talosctl health` names a
+node, see "a node's logs are missing" in `debug.md` and the VM console (`virsh console`).
 
 ## `kubectl apply` of a Pod fails: `serviceaccount "default" not found`
 

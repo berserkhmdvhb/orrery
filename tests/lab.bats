@@ -67,6 +67,49 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [[ "${output}" == *"mode 600"* ]]
 }
 
+@test "cluster.sh up: waits for /readyz, then for every node, before the check mark" {
+  run "${ROOT}/scripts/cluster.sh" up
+  [ "${status}" -eq 0 ]
+  [ "$(calls | grep -n 'get --raw /readyz' | head -1 | cut -d: -f1)" -gt "$(calls | grep -n 'output -raw kubeconfig' | cut -d: -f1)" ]
+  [ "$(calls | grep -n 'get nodes -o name' | head -1 | cut -d: -f1)" -gt "$(calls | grep -n 'get --raw /readyz' | head -1 | cut -d: -f1)" ]
+  calls | grep -q 'wait --for=condition=Ready node --all --timeout='
+  [[ "${output}" == *"✓ the cluster is up ("*"s)"* ]]
+}
+
+@test "cluster.sh up: the kubectl wait timeout is whole seconds, at least 1 and at most ORRERY_READY_TIMEOUT" {
+  ORRERY_READY_TIMEOUT=7 STUB_NODES_SLEEP=2 run "${ROOT}/scripts/cluster.sh" up
+  [ "${status}" -eq 0 ]
+  t=$(calls | sed -n 's/.* wait --for=condition=Ready node --all --timeout=\([0-9]*\)s$/\1/p')
+  [[ "${t}" =~ ^[0-9]+$ ]]
+  [ "${t}" -ge 1 ]
+  [ "${t}" -le 7 ]
+}
+
+@test "cluster.sh up: an API that never answers dies at ORRERY_READY_TIMEOUT, with no check mark" {
+  ORRERY_READY_TIMEOUT=1 ORRERY_READY_POLL=0 STUB_API_DOWN=1 STUB_HEALTH_FAILS=1 run "${ROOT}/scripts/cluster.sh" up
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"/readyz"*"within 1s"* ]]
+  [[ "${output}" != *"the cluster is up"* ]]
+  calls | grep -q 'talosctl .*health --wait-timeout 10s'
+  [[ "${output}" == *"context deadline exceeded"* ]]
+}
+
+@test "cluster.sh up: a node that never turns Ready dies with the node list and the health summary" {
+  ORRERY_READY_TIMEOUT=1 ORRERY_READY_POLL=0 STUB_NODES_NOT_READY=1 STUB_HEALTH_FAILS=1 run "${ROOT}/scripts/cluster.sh" up
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"not Ready"*"within 1s"* ]]
+  [[ "${output}" == *"orrery-cp1 NotReady"* ]]
+  [[ "${output}" == *"context deadline exceeded"* ]]
+  [[ "${output}" != *"the cluster is up"* ]]
+}
+
+@test "cluster.sh up: fewer nodes registered than nodes.json lists is a timeout, not a pass" {
+  ORRERY_READY_TIMEOUT=1 ORRERY_READY_POLL=0 STUB_NODE_COUNT=2 run "${ROOT}/scripts/cluster.sh" up
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"2 of 3 nodes"* ]]
+  [[ "${output}" != *"the cluster is up"* ]]
+}
+
 @test "cluster.sh up under DRY_RUN=1 writes no client file" {
   DRY_RUN=1 run "${ROOT}/scripts/cluster.sh" up
   [ "${status}" -eq 0 ]
