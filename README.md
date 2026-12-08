@@ -51,11 +51,21 @@ Keep a copy somewhere safe: without it the encrypted state cannot be read.
 | `make render-cilium`, `make render-check` | Re-render `talos/manifests/cilium.yaml`; fail when it is stale (network) |
 | `make gitops-lint` | `kubeconform -strict` over the rendered charts and manifests, the collector configs and the StatefulSet retention (network) |
 | `make gitops-keygen` | Writes the read-only Argo CD deploy key pair to `~/.config/orrery` (never overwrites) |
-| `make gitops-up` | Installs Argo CD and the root Application, then waits until every Application is Synced and Healthy |
+| `make gitops-up` | Creates the database credentials once, installs Argo CD and the root Application, then waits until every Application is Synced and Healthy (`GITOPS_TIMEOUT`, 600 s; a fresh cluster needs about 730 s, so use 1200) |
 | `make gitops-status` | Lists the Argo CD Applications |
-| `make gitops-down` | Asks you to confirm, then removes the Applications, Argo CD, their namespaces and CRDs |
+| `make gitops-down` | Asks you to confirm, then removes the Applications, Argo CD, their namespaces, CRDs and webhook configurations |
+| `make ca-cert` | Writes the lab CA certificate to `~/.local/state/orrery/orrery-ca.crt`, for `curl --cacert` against `https://app.orrery.test` |
+| `make probe DURATION=30` | Sends five requests a second through the Gateway and prints one line per second; exits 1 on any failure |
 | `make secrets`, `actions`, `scripts`, `rules`, `tofu` | The individual gates |
 
 CI runs the same through `make tools check`. Pins are in `tools/pins.tsv`; `image/talos-version` and
 `image/kubernetes-version` are checked against the `talosctl` and `kubectl` pins. Kubernetes is v1.36.7:
 the newest minor that both Talos v1.14 and Cilium 1.20 list as supported (see `docs/operations/setup.md`).
+
+## What changed in step 5
+
+The template app now runs on the lab: its chart (4.5.2) is the Application `app`, behind a Gateway at `https://app.orrery.test`, with its
+database in CloudNativePG (`app-db`, two instances), cert-manager for the lab CA, and Kyverno allowing only signed or allowlisted images in
+`app`. `make gitops-up` makes the database credentials once; `make probe` measures the app, and a worker drain proves it
+([records/app-disruption.md](records/app-disruption.md)). `make gitops-up` installs 17 Applications; a rebuild from a fresh clone takes
+about 960 s ([timings](docs/operations/end-to-end.md#timings)).
