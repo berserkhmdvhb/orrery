@@ -132,6 +132,15 @@ writes() { calls | grep -E ' (drain|uncordon|upgrade|upgrade-k8s|promote|label) 
   [ "$(calls | grep -c ' promote ')" -le 2 ]
 }
 
+@test "talos waits for the L2 lease to have a new holder: it is free for one read after the label, and the drain follows only then" {
+  run "${UPGRADE}" talos v1.14.7
+  [ "${status}" -eq 0 ]
+  l=$(calls | grep -n ' label node orrery-cp1 orrery.lab/maintenance=true' | head -n 1 | cut -d: -f1)
+  d=$(calls | grep -n ' drain orrery-cp1 ' | cut -d: -f1)
+  [ "$(calls | sed -n "${l},${d}p" | grep -c 'get leases')" -ge 2 ]
+  [[ "${output}" == *"another node holds"* ]]
+}
+
 @test "talos stops before the drain, naming the cause, when the L2 lease does not move; the label is named as left" {
   STUB_L2_STUCK=1 ORRERY_L2_TIMEOUT=1 run "${UPGRADE}" talos v1.14.7
   [ "${status}" -eq 1 ]

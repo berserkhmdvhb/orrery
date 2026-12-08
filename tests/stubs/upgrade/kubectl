@@ -10,12 +10,15 @@ mkdir -p "$s"
 case "$*" in
   *"get leases"*)
     # one Cilium L2 announcement lease; STUB_L2_HOLDER (default orrery-cp1) holds it, STUB_NO_L2=1: none exists
-    [ -n "${STUB_NO_L2:-}" ] || printf 'cilium-l2announce-gateway-system.cilium-gateway-orrery-gateway %s\n' "$(cat "$s/l2" 2>/dev/null || echo "${STUB_L2_HOLDER:-orrery-cp1}")" ;;
+    # a label on the holder frees the lease for one read (as Cilium does, 2026-12-09 live run), then the next node holds it
+    [ -n "${STUB_NO_L2:-}" ] || { h=$(cat "$s/l2" 2>/dev/null || echo "${STUB_L2_HOLDER:-orrery-cp1}")
+      if [ "$h" = FREE ]; then h=""; cat "$s/l2next" > "$s/l2"; fi
+      printf 'cilium-l2announce-gateway-system.cilium-gateway-orrery-gateway %s\n' "$h"; } ;;
   *" label node "*)
     # labelling the holder with orrery.lab/maintenance moves the lease to the next node (unless STUB_L2_STUCK=1: it never moves)
     n="$*"; n="${n#*label node }"; n="${n%% *}"
     h=$(cat "$s/l2" 2>/dev/null || echo "${STUB_L2_HOLDER:-orrery-cp1}")
-    case "$*" in *"maintenance="*) [ -n "${STUB_L2_STUCK:-}" ] || [ "$h" != "$n" ] || { [ "$n" = orrery-cp2 ] && echo orrery-cp3 || echo orrery-cp2; } > "$s/l2" ;; esac ;;
+    case "$*" in *"maintenance="*) [ -n "${STUB_L2_STUCK:-}" ] || [ "$h" != "$n" ] || { [ "$n" = orrery-cp2 ] && echo orrery-cp3 || echo orrery-cp2; } > "$s/l2next" && echo FREE > "$s/l2" ;; esac ;;
   *"get pod app-db-"*podIP*) n="$*"; n="${n#*get pod }"; n="${n%% *}"; echo "10.0.0.${n##*-}" ;;
   *"get endpointslices"*) p=$(cat "$s/primary" 2>/dev/null || echo "${STUB_DB_PRIMARY:-app-db-1}"); echo "10.0.0.${p##*-} true" ;;
   *"get nodes -l node-role.kubernetes.io/control-plane"*) printf 'node/orrery-cp1\nnode/orrery-cp2\nnode/orrery-cp3\n' ;;

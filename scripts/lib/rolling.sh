@@ -83,12 +83,13 @@ l2_leases() { "${KC[@]}" -n kube-system get leases -o jsonpath='{range .items[*]
 # l2_handoff NODE: label NODE and wait (at most ORRERY_L2_TIMEOUT seconds, default 30) until every L2 lease it held has another holder.
 l2_handoff() {
   local node="$1" held deadline=$((SECONDS + ${ORRERY_L2_TIMEOUT:-30}))
+  # The leases NODE holds are read before the label: Cilium frees a lease the moment its holder stops matching the policy (2026-12-09 live
+  # run: within 0.1 s), and another node takes it about 3 s later. Read after the label, a freed lease would look as if NODE held none.
+  held=$(l2_leases | awk -v n="${node}" '$2 == n {print $1}')
   step "${node}: label it ${maint_label} so another node announces the Gateway's address"
   labeled="${node}"
   run "${KC[@]}" label node "${node}" "${maint_label}=true" --overwrite
   dry && return 0
-  held=$(l2_leases | awk -v n="${node}" '$2 == n {print $1}')
-  # (the label was set first: a lease taken between the read and the label is caught by the wait below)
   l2_moved() { ! l2_leases | awk -v n="${node}" 'NF < 2 || $2 == n {f = 1} END {exit !f}'; }
   [[ -n "${held}" ]] || {
     ok "${node} holds no L2 announcement lease"
@@ -96,7 +97,7 @@ l2_handoff() {
   }
   until l2_moved; do
     [[ "${SECONDS}" -lt "${deadline}" ]] || die "the L2 lease ${held} is still held by ${node} ${ORRERY_L2_TIMEOUT:-30}s after labelling it ${maint_label}: the policy gitops/cilium-config/l2-policy.yaml must exclude that label, and Cilium must give the lease up"
-    sleep "${poll}"
+    sleep "$((poll > 1 ? 1 : poll))"
   done
   ok "another node holds ${held}"
 }
