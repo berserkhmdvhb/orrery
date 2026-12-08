@@ -12,8 +12,9 @@ spec:
   instances: 2
   # PostgreSQL 16.16, the "minimal" image (PostgreSQL and the instance manager only; nothing here needs the extra tools of
   # "standard"), Debian trixie, the build of 2026-11-30 (the newest one at least 7 days old on 2026-12-08), by digest of the multi-arch index.
-  # The image policy of the namespace app allowlists exactly this string. Signature verified with cosign.
-  imageName: ghcr.io/cloudnative-pg/postgresql@sha256:6b2642e8a327036affcd89b5844a774621131b346119634b777bc49dc329c716
+  # The image policy of the namespace app allowlists exactly this string (tag included). Signature verified with cosign.
+  # CloudNativePG's webhook refuses a digest without a tag ("Can't use just the image sha as we can't detect upgrades", measured live).
+  imageName: ghcr.io/cloudnative-pg/postgresql:16.16-202611300810-minimal-trixie@sha256:6b2642e8a327036affcd89b5844a774621131b346119634b777bc49dc329c716
   affinity:
     # Required, not preferred: with both instances on one worker a node loss would take the database down.
     podAntiAffinityType: required

@@ -53,7 +53,7 @@ spec:
       expression: images.containers + images.initContainers + images.ephemeralContainers
     # The third-party images that must run in `app`, and why. CloudNativePG's PostgreSQL image and the operator image it injects into
     # its instance Pods (the database is in `app` because the app must read CloudNativePG's Secrets, and a Pod cannot read Secrets
-    # across namespaces). The operator image is spelled repository:tag@digest in its Pods (the chart builds repository:tag, and the tag
+    # across namespaces). The operator and PostgreSQL images are spelled repository:tag@digest in their Pods (the chart builds repository:tag, and the tag
     # carries the digest), so its entry's repository includes the tag: an entry is compared as the Pod spells it.
     - name: allowed
       expression: >-
@@ -61,7 +61,7 @@ spec:
         {'repository': 'postgres',
         'digest': 'sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d',
         'reason': 'the template chart 4.5.2 postgresql.clientImage: the wait-for-db init container of the migration'},
-        {'repository': 'ghcr.io/cloudnative-pg/postgresql',
+        {'repository': 'ghcr.io/cloudnative-pg/postgresql:16.16-202611300810-minimal-trixie',
         'digest': 'sha256:6b2642e8a327036affcd89b5844a774621131b346119634b777bc49dc329c716',
         'reason': 'the PostgreSQL 16.16 minimal image of the Cluster app-db (cosign-verified, build of 2026-11-30)'},
         {'repository': 'ghcr.io/cloudnative-pg/cloudnative-pg:1.30.2',

@@ -1034,7 +1034,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "$(grep -o "'repository'" <<< "${e}" | wc -l)" = 3 ]
   [ "$(grep -o "'reason'" <<< "${e}" | wc -l)" = 3 ]
   [[ "${e}" == *"'repository': 'postgres'"* && "${e}" == *"'digest': 'sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d'"* ]]
-  [[ "${e}" == *"'repository': 'ghcr.io/cloudnative-pg/postgresql'"* && "${e}" == *"'digest': 'sha256:6b2642e8a327036affcd89b5844a774621131b346119634b777bc49dc329c716'"* ]]
+  [[ "${e}" == *"'repository': 'ghcr.io/cloudnative-pg/postgresql:16.16-202611300810-minimal-trixie'"* && "${e}" == *"'digest': 'sha256:6b2642e8a327036affcd89b5844a774621131b346119634b777bc49dc329c716'"* ]]
   # The operator Pod spells its image repository:tag@digest, and the allowlist compares the string as spelled.
   [[ "${e}" == *"'repository': 'ghcr.io/cloudnative-pg/cloudnative-pg:1.30.2'"* && "${e}" == *"'digest': 'sha256:f96f6be3d81ec93819b443c665c575c609342fca840df90d4d87dae314a5b913'"* ]]
 }
@@ -1148,7 +1148,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "$(yq '.apiVersion + " " + .kind + " " + .metadata.name + " " + .metadata.namespace' "${f}")" = "postgresql.cnpg.io/v1 Cluster app-db app" ]
   [ "$(yq '.spec.instances' "${f}")" = 2 ]
   [ "$(yq '.spec.affinity.podAntiAffinityType + " " + .spec.affinity.topologyKey' "${f}")" = "required kubernetes.io/hostname" ]
-  [[ "$(yq '.spec.imageName' "${f}")" == ghcr.io/cloudnative-pg/postgresql@sha256:6b2642e8a327036affcd89b5844a774621131b346119634b777bc49dc329c716 ]]
+  [[ "$(yq '.spec.imageName' "${f}")" == ghcr.io/cloudnative-pg/postgresql:16.16-202611300810-minimal-trixie@sha256:6b2642e8a327036affcd89b5844a774621131b346119634b777bc49dc329c716 ]]
   [ "$(yq '.spec.storage.size + " " + .spec.storage.storageClass' "${f}")" = "2Gi longhorn-single" ]
   [ "$(yq '.spec.bootstrap.initdb.database + " " + .spec.bootstrap.initdb.owner + " " + .spec.bootstrap.initdb.secret.name' "${f}")" = "service_template app app-db-credentials" ]
   [ "$(yq '.spec.resources.requests.memory == .spec.resources.limits.memory' "${f}")" = true ]
