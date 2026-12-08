@@ -607,11 +607,24 @@ there is no `prometheus-...-0` Pod; `kubectl -n monitoring get prometheus` shows
 **Check.** `kubectl -n monitoring get prometheus -o jsonpath='{.items[0].status.conditions}'` says `storage class "longhorn" does not exist`; the operator's log
 (`kubectl -n monitoring logs deploy/monitoring-kube-prometheus-operator`) has the same `sync ... failed` line. `kubectl get sc` now lists `longhorn`.
 
-**Cause.** The operator synced the Prometheus object before Longhorn had created its StorageClass, and it does not retry once the class appears. Seen once, on the first
-`make up` and `make gitops-up` after a clean `make down` (2026-12-08); it is a race, not a change in the scripts.
+**Cause.** Argo CD's `argoproj.io_Application` health check was missing. Without it every Application counts as Healthy the moment it exists, so root's
+sync waves only ordered the creation of the Applications, not their start: `monitoring` synced while Longhorn was still installing, the operator synced the Prometheus
+object before the `longhorn` StorageClass existed, and it does not retry once the class appears. Argo CD 3 dropped that check from its defaults.
 
-**Fix.** `kubectl -n monitoring rollout restart deploy/monitoring-kube-prometheus-operator`; the StatefulSet is created within a minute and the Application turns Healthy. Then `make gitops-up` again
+**Fix (in the repository since `fix/wave-health`).** `gitops/values/argocd.yaml` sets `configs.cm."resource.customizations.health.argoproj.io_Application"` (the Lua from the Argo CD
+documentation), and every Application has an `argocd.argoproj.io/sync-wave` annotation: `longhorn` -1, the rest 0, `monitors` 1. Root now waits for each wave to be Healthy before it creates the next.
+`scripts/check/render.sh` fails when the rendered `argocd-cm` lacks the check. Measured on a fresh cluster: `longhorn` Healthy at 01:14:34, the wave-0 Applications created at 01:14:34 and 01:14:35, `monitors` created at 01:17:49 as `loki`, the last of wave 0, turned Healthy.
+
+**On an older revision (workaround).** `kubectl -n monitoring rollout restart deploy/monitoring-kube-prometheus-operator`; the StatefulSet is created within a minute and the Application turns Healthy. Then `make gitops-up` again
 (it is idempotent) ends with `✓ every Application is Synced and Healthy`.
+
+## `make gitops-lint` passes but says `0 resource found`
+
+**Symptom.** Every `✓` line of `make gitops-lint` ends `Summary: 0 resource found in 0 file - Valid: 0, Invalid: 0, Errors: 0, Skipped: 0`, and nothing is validated.
+
+**Cause.** kubeconform reads only files ending `.yaml`, `.yml` or `.json`. A temp file made with a bare `mktemp` has no suffix, so kubeconform ignores it and exits 0. (Feeding it a large render on stdin is no fix: measured on the same render, stdin gave `Errors: 1` and a file path gave `Errors: 0`.)
+
+**Fix.** The script's temp files are `mktemp --suffix=.yaml`, and `step_check` fails when kubeconform found fewer resources than the step's floor or prints no summary. The floors are `FLOOR_APPS=11`, `FLOOR_DIRS=12` and `FLOOR_RENDER=258` in `scripts/check/gitops-lint.sh`. After a deliberate change in the number of resources, read the real counts from the `✓` lines of `make gitops-lint` and set the floors to them.
 
 ## `make gitops-up` times out, or `gitops-down` leaves Applications
 

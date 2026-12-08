@@ -479,7 +479,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [[ "$(calls)" != *"delete customresourcedefinition"* ]]
 }
 
-@test "down deletes only the longhorn CRDs, after the namespace" {
+@test "down deletes the CRDs of longhorn.io and monitoring.coreos.com only, after the namespaces" {
   run "${GITOPS}" down
   [ "${status}" -eq 0 ]
   ns=$(calls | grep -n 'delete namespace longhorn-system' | head -1 | cut -d: -f1)
@@ -487,7 +487,57 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ -n "${ns}" ] && [ -n "${crd}" ] && [ "${ns}" -lt "${crd}" ]
   line="$(calls | grep 'delete customresourcedefinition')"
   [[ "${line}" == *volumes.longhorn.io* && "${line}" == *nodes.longhorn.io* ]]
+  [[ "${line}" == *prometheuses.monitoring.coreos.com* && "${line}" == *servicemonitors.monitoring.coreos.com* ]]
   [[ "${line}" != *argoproj.io* ]]
+}
+
+@test "down ends with a check that no CRD of the owned groups remains" {
+  run "${GITOPS}" down
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓ no CRD of longhorn.io, monitoring.coreos.com or argoproj.io remains"* ]]
+}
+
+@test "down fails, naming what is left, when a CRD of an owned group remains" {
+  STUB_CRD_REMAIN=1 run "${GITOPS}" down
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗"*volumes.longhorn.io* ]]
+  [[ "${output}" == *prometheuses.monitoring.coreos.com* ]]
+}
+
+@test "down never says no CRD remains when the final listing fails" {
+  STUB_CRD_FINAL_FAILS=1 run "${GITOPS}" down
+  [ "${status}" -ne 0 ]
+  [[ "${output}" != *"✓ no CRD"* ]]
+  [[ "${output}" == *"✗"* || "${output}" == *"cannot list"* ]]
+}
+
+@test "the final check names every group it checked, Argo CD's own included" {
+  run "${GITOPS}" down
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓ no CRD of longhorn.io, monitoring.coreos.com or argoproj.io remains"* ]]
+  STUB_CRD_REMAIN=1 run "${GITOPS}" down
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *applications.argoproj.io* ]]
+}
+
+@test "argocd-cm restores the health check of the Application kind (Argo CD docs, health.md: Argocd App)" {
+  lua="$(yq '.configs.cm["resource.customizations.health.argoproj.io_Application"]' "${ROOT}/gitops/values/argocd.yaml")"
+  [[ "${lua}" == *"hs.status = obj.status.health.status"* ]]
+  [[ "${lua}" == *"return hs"* ]]
+}
+
+@test "every Application has an explicit sync wave, and each is the wave its dependencies need" {
+  declare -A want=([longhorn]=-1 [argocd]=0 [cilium-config]=0 [monitoring]=0 [loki]=0 [tempo]=0 [otel-agent]=0 [otel-cluster]=0 [monitors]=1)
+  n=0
+  for f in "${ROOT}"/gitops/apps/templates/*.yaml; do
+    [ "$(yq '.kind' "${f}" | head -1)" = Application ] || continue
+    name="$(yq '.metadata.name' "${f}")"
+    wave="$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${f}")"
+    [ "${wave}" != null ] || { echo "${name} has no sync wave"; return 1; }
+    [ "${wave}" = "${want[${name}]:-unlisted}" ] || { echo "${name}: wave ${wave}, expected ${want[${name}]:-unlisted}"; return 1; }
+    n=$((n + 1))
+  done
+  [ "${n}" -eq "${#want[@]}" ]
 }
 
 @test "up waits for the API server and fails with a clear message after the timeout" {

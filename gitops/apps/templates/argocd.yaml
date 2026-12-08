@@ -7,6 +7,9 @@ kind: Application
 metadata:
   name: argocd
   namespace: argocd
+  annotations:
+    # Sync wave 0: needs nothing: it is already installed by gitops.sh up and only adopts itself.
+    argocd.argoproj.io/sync-wave: "0"
 spec:
   project: platform
   sources:

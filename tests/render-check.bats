@@ -104,3 +104,49 @@ EOS
   run "${ROOT}/scripts/check/render.sh" "${R}"
   [ "${status}" -eq 0 ]
 }
+
+@test "check-render requires the Application health check in argocd-cm when the render has one" {
+  cat > "${R}" <<'EOS'
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-cm
+data:
+  timeout.reconciliation: 60s
+EOS
+  run "${ROOT}/scripts/check/render.sh" "${R}"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *argocd-cm* && "${output}" == *argoproj.io_Application* ]]
+}
+
+@test "check-render accepts an argocd-cm with the Application health check" {
+  cat > "${R}" <<'EOS'
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-cm
+data:
+  resource.customizations.health.argoproj.io_Application: |
+    hs = {}
+    hs.status = "Progressing"
+    if obj.status ~= nil then
+      if obj.status.health ~= nil then
+        hs.status = obj.status.health.status
+      end
+    end
+    return hs
+EOS
+  run "${ROOT}/scripts/check/render.sh" "${R}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓ argocd-cm"* ]]
+}
+
+@test "gitops-lint's kubeconform call is pinned to the cluster's Kubernetes version and caches the schemas" {
+  f="${ROOT}/scripts/check/gitops-lint.sh"
+  body="$(sed -n '/^conform() {/,/^}/p' "${f}")"
+  [[ "${body}" == *"-kubernetes-version"* ]]
+  [[ "${body}" == *"-cache"* && "${body}" == *".tools/kubeconform-cache"* ]]
+  grep -q 'image/kubernetes-version' "${f}"
+  # a render is given as a file, never on stdin
+  run ! grep -qE 'conform .* -( |$)|conform -( |$)' "${f}"
+}

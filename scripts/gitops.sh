@@ -62,6 +62,12 @@ ARGO_APP="${ROOT}/gitops/apps/templates/argocd.yaml"
 VALUES="${ROOT}/gitops/values/argocd.yaml"
 # Namespaces that `down` removes at the end; later add-ons append theirs.
 NAMESPACES=(argocd longhorn-system monitoring)
+# The CRD groups `up` installs through the add-ons (Longhorn, kube-prometheus-stack): `down` removes them, last.
+CRD_GROUPS=(longhorn.io monitoring.coreos.com)
+CRD_RE='\.(longhorn\.io|monitoring\.coreos\.com)$'
+# The final check also covers Argo CD's own CRDs: the render delete removes them, and it must have.
+CHECK_GROUPS=(longhorn.io monitoring.coreos.com argoproj.io)
+CHECK_RE='\.(longhorn\.io|monitoring\.coreos\.com|argoproj\.io)$'
 
 KC=(kubectl --kubeconfig "${KUBECONFIG_FILE}")
 # k: a read. kc: a call that changes something: printed (▶) and run; under DRY_RUN a piped manifest is drained and nothing runs.
@@ -320,12 +326,23 @@ cmd_down() {
   for n in "${NAMESPACES[@]}"; do
     kc delete namespace "${n}" --ignore-not-found --timeout="${TIMEOUT}s" || ns_stuck "${n}"
   done
-  # The chart keeps its CRDs (helm.sh/resource-policy: keep) and the uninstall Job leaves them; they go last, and only these.
-  local crds all
-  all="$(k get crd -o name)" || die "cannot list the CRDs; the *.longhorn.io CRDs may remain"
-  mapfile -t crds < <(grep -E '\.longhorn\.io$' <<<"${all}" || true)
+  # The charts keep their CRDs (helm.sh/resource-policy: keep, which Argo CD maps to Delete=false) and Longhorn's uninstall Job
+  # leaves them; they go last, and only those of the groups gitops-up installs (Argo CD's own go with the render delete).
+  local crds all left
+  all="$(k get crd -o name)" || die "cannot list the CRDs; the CRDs of ${CRD_GROUPS[*]} may remain"
+  mapfile -t crds < <(grep -E "${CRD_RE}" <<<"${all}" || true)
   if [[ "${#crds[@]}" -gt 0 ]]; then kc delete "${crds[@]}" --ignore-not-found --timeout="${TIMEOUT}s"; fi
-  summary "Argo CD, the add-ons and the Longhorn CRDs are gone"
+  if ! dry; then
+    # List first: a failed listing must not read as "nothing left".
+    all="$(k get crd -o name)" || die "cannot list the CRDs for the final check; the CRDs of ${CRD_GROUPS[*]} may remain"
+    left="$(grep -E "${CHECK_RE}" <<<"${all}" || true)"
+    if [[ -n "${left}" ]]; then
+      fail "CRDs remain: ${left//$'\n'/ }"
+    else
+      pass "no CRD of ${CHECK_GROUPS[0]}, ${CHECK_GROUPS[1]} or ${CHECK_GROUPS[2]} remains"
+    fi
+  fi
+  summary "Argo CD, the add-ons and their CRDs are gone"
 }
 
 # ns_stuck NAMESPACE: print why a namespace does not finish deleting (names only, never Secret data), then die.

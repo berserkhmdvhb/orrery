@@ -52,11 +52,11 @@ runbooks then show only what is specific to a step.
 |---|---|
 | `make down` | once, for the cluster state and the machines (`down.sh` then answers the two it calls) |
 | `make machines-down`, `make cluster-down` | each on its own |
-| `make gitops-down` | deleting every Application and the Longhorn volumes |
+| `make gitops-down` | deleting every Application and the Longhorn volumes; it then removes every `longhorn.io` and `monitoring.coreos.com` CRD and checks that none of those two groups or `argoproj.io` is left |
 | `make stop` | only when a graceful shutdown timed out: it names the machines still running and says a forced power-off loses what the guests have not synced (etcd and Longhorn writes). Once per group (workers, then the control plane). A graceful stop never asks. |
 
 With no terminal and no `ORRERY_YES=1` it refuses with exit 2 and changes nothing. Unattended: `ORRERY_YES=1 make gitops-down`.
-`tofu` asks its own `yes` for apply and destroy (there is no `-auto-approve`); `ORRERY_YES` does not answer that one.
+`ORRERY_YES=1` answers orrery's own confirmations only. `tofu` asks its own `yes` for apply and destroy (there is no `-auto-approve`, so you read the plan before you approve it); `ORRERY_YES` does not answer that one: type `yes` after reading the plan. An unattended run (an agent, a script) feeds it on stdin: `ORRERY_YES=1 bash -c 'yes yes | make up'` (plain `yes` prints `y`, which tofu refuses).
 
 ## PATH
 

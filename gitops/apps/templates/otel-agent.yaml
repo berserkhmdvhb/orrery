@@ -1,12 +1,15 @@
 # The OpenTelemetry Collector as a node agent (DaemonSet; values in gitops/values/otel-agent.yaml): Pod logs from /var/log/pods,
 # Talos service and kernel logs on 127.0.0.1, an OTLP receiver for apps. Logs go to Loki, traces to Tempo.
 # The namespace (monitoring) is made and labelled privileged by the monitoring Application: the agent needs hostNetwork and hostPath.
-# No volumes: it sits at the default sync wave, so root deletes it before Longhorn (wave -1).
+# No volumes: it sits at wave 0, so root deletes it before Longhorn (wave -1).
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: otel-agent
   namespace: argocd
+  annotations:
+    # Sync wave 0: needs the monitoring namespace (made and labelled by gitops.sh up); sends to Loki and Tempo, which its exporters retry until they are up.
+    argocd.argoproj.io/sync-wave: "0"
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:
