@@ -212,11 +212,57 @@ The webhook `ivpol.mutate.kyverno.svc-fail` belongs to the ImageValidatingPolicy
 
 Two more observations. (1) Test C (drain of the node that did not hold the operator or Kyverno): window 10 s, the `000`s were CoreDNS: both replicas were on the drained node, there was no PodDisruptionBudget, and the drain evicted both together, so for 8 s no name resolved (the backend's health check resolves `app-db-rw.app.svc`, so it timed out instead of answering 503). (2) In test C2 the Gateway answered nothing for 9 s from 0.2 s after the cordon, on both paths; the L2 lease did not move and the cause was not found (open item).
 
-**The fixes** (each its own commit): two Kyverno admission replicas with a PodDisruptionBudget of `minAvailable 1` and the chart's preferred anti-affinity (the background, cleanup and reports controllers stay at one: none is in a request path); two CloudNativePG operator replicas (leader election is the chart's default), spread over the hostnames, with a PodDisruptionBudget from `gitops/cnpg-extra` (the chart has none); a CoreDNS PodDisruptionBudget (`gitops/cilium-config/coredns-pdb.yaml`; the open item is to spread CoreDNS over the nodes, which Talos does not let us configure); and an egress policy for `orrery.io/db-client` Pods (DNS and 5432), because the chart's default-deny had blocked them. The final run with these fixes is recorded below once it is done.
+**The fixes** (each its own commit): two Kyverno admission replicas with a PodDisruptionBudget of `minAvailable 1` and the chart's preferred anti-affinity (the background, cleanup and reports controllers stay at one: none is in a request path); two CloudNativePG operator replicas (leader election is the chart's default), spread over the hostnames, with a PodDisruptionBudget from `gitops/cnpg-extra` (the chart has none); a CoreDNS PodDisruptionBudget (`gitops/cilium-config/coredns-pdb.yaml`; the open item is to spread CoreDNS over the nodes, which Talos does not let us configure); and an egress policy for `orrery.io/db-client` Pods (DNS and 5432), because the chart's default-deny had blocked them. The final run with these fixes is the next section.
+
+### The final run, with the fixes (2026-12-08, `GITOPS_REVISION=feat/probe`)
+
+Fresh `make up` (133 s) and `gitops-up` (506 s), every Application Synced and Healthy. Placement before the drain (the preferred spread worked): Kyverno admission `...-8zzjt` on w2 and `...-slmmq` on w1; operator `...-p28rh` on w2 and `...-mj4zp` on w1; the database primary `app-db-1` on **w2**, replica on w1; backends and frontends one each per worker; both CoreDNS Pods on w2 (Talos gives no spread knob: the open item). The L2 lease was held by w1. The primary's worker therefore held one of each pair, and both CoreDNS replicas.
+
+The drain of w2 (`kubectl drain orrery-w2 --ignore-daemonsets --delete-emptydir-data --timeout=10m`, started 12:49:10.4) finished in 40 s with rc 0 (Longhorn's `allow-if-replica-is-stopped` took effect); uncordon 12:49:52.2. The probe (every second, UTC) around the switchover:
+
+```
+✓ 12:49:07 5/5
+✓ 12:49:08 5/5
+✓ 12:49:09 5/5
+✓ 12:49:10 5/5
+✗ 12:49:11 3/5 (503 ×2)
+✗ 12:49:12 1/5 (000 ×2, 503 ×2)
+✗ 12:49:13 0/5 (000 ×5)
+✗ 12:49:14 0/5 (000 ×5)
+✗ 12:49:15 0/5 (000 ×4, 503 ×1)
+✗ 12:49:16 2/5 (503 ×3)
+✗ 12:49:17 2/5 (503 ×3)
+✗ 12:49:18 4/5 (000 ×1)
+✗ 12:49:19 4/5 (000 ×1)
+✓ 12:49:20 5/5
+✓ 12:49:21 5/5
+✓ 12:49:22 5/5
+✓ 12:49:23 5/5
+```
+
+Whole probe run (it was cut at 12:51:58 by my driver, 2 min after the uncordon): 214 seconds, **9 failed seconds, all consecutive (12:49:11 to 12:49:19)**: pass (at most 10). Every other second was 5/5.
+
+What the window was made of (UTC):
+
+| Time | What |
+|---|---|
+| 12:49:10.46 | operator (leader, on w2): `Primary is running on an unschedulable node, will try switching over`; 10.78 `Setting primary label to unhealthy in the old primary`; the PDB `app-db-primary` refuses `app-db-1` once at 10.23 and lets it go once relabelled |
+| 12:49:11.2 / 13.7 | Kyverno admission `...-8zzjt` and the operator `...-p28rh` are evicted from w2; **the other replica of each stayed up** |
+| 12:49:11.5 | `app-db-rw` has no endpoint; the client's first `ConnectionRefused` at 11.8 (no `gaierror`: CoreDNS stayed up, because its PDB made the drain evict one replica at a time, 12:49:10.4 then 18.7, after the replacement was Started at 14.4) |
+| 12:49:15.5 | the operator on w1 acquires the leader lease (`LeaderElection`), 1.8 s after the old leader stopped |
+| 12:49:17.7 | the new primary `app-db-2` is promoted; 17.68 `Setting replica label`, **17.81 `Setting primary label` (the label patch, no webhook error)**; the rw EndpointSlice has the new primary at 18.68; the client's first answer from it at 18.84 |
+| 12:49:18 to 19 | the last two failed seconds: one `000` each (the Gateway, see below), health 200 again from 12:49:19 |
+| 12:49:23.1 | `app-db-1` (old primary) evicted; 12:50:18 back as a replica and Ready after the uncordon |
+
+The label patch was done 0.1 s after the promotion, with Kyverno's webhook answered by the surviving admission controller: the 85 s of run 1 and C2 are gone. The remaining window is the database switchover itself (demotion 12:49:10.5 to promotion 12:49:17.7, 7.2 s) plus the Gateway second.
+
+**The Gateway silence, again.** Probe seconds 12:49:12 to 12:49:15 show `000` x2, x5, x5 and x4 (all paths, curl timeouts), 12:49:18 and 19 one each; the body loops saw one `000` (12:49:12.5, `/`). This time the L2 lease holder (w1) was **not** the drained node and held it before, during and after (`fast-l2lease.txt`), so the lease holder is not the cause. Sampled every 0.3 to 0.5 s and unchanged through the window: the Gateway Service (`10.231.0.210`, LoadBalancer), its EndpointSlice, the `CiliumEnvoyConfig` `cilium-gateway-orrery-gateway` (`resourceVersion` 6925 throughout, so the listener configuration was not rewritten); the `cilium-envoy` log of the lease node has no line between 12:46:52 and the end; no Cilium drop except the router solicitation. What did happen on that node: its Cilium agent logged about 30 lines a second between 12:49:10 and 12:49:17, mostly new endpoints (it received the Pods evicted from w2; one `warn` about a CEP revision conflict at 12:49:21) and one of the two `cilium-operator` replicas (w2) was evicted, its replacement on `orrery-cp1` Ready at 12:49:21.9. The cause is not found; the evidence points to load or endpoint churn on the node that carries the VIP and receives the evicted Pods rather than to any object that changed.
+
+Memory after the run (kubelet working set at the node root, and the sum of memory requests, with the two Kyverno and two operator replicas): `orrery-cp1` 3127 of 5908 Mi (53 %), requests 23 %; `orrery-w1` 4561 of 7924 Mi (58 %), requests 5702 Mi = 76 % of allocatable; `orrery-w2` 2545 Mi (32 %), requests 17 %. Every node is under 80 % for both. `orrery-w1` holds nearly everything after the drain, so its 76 % requests is the figure to watch: one more 80 Mi replica there would not fit under 80 %.
 
 ## Time taken
 
-- `make up` 133 s, `gitops-up` 535 s, the probe and the drain 300 s, the teardown (`gitops-down` and `down`) about 4 min.
+- First run: `make up` 133 s, `gitops-up` 535 s, the probe and the drain 300 s, the teardown (`gitops-down` and `down`) about 4 min. Final run: `make up` 133 s, `gitops-up` 506 s, the drain 40 s, the probe window 9 s.
 
 ## What to remember
 
