@@ -30,9 +30,21 @@ case "$*" in
     pem='-----BEGIN CERTIFICATE-----\nTUlJQmZha2VjZXJ0aWZpY2F0ZQ==\n-----END CERTIFICATE-----\n'
     [ -z "${STUB_CA_WITH_KEY:-}" ] || pem="${pem}-----BEGIN PRIVATE KEY-----\nZmFrZQ==\n-----END PRIVATE KEY-----\n"
     printf %b "${pem}" | base64 -w0 ;;
+  *"get validatingwebhookconfigurations -o jsonpath"*)
+    # Rows "name<TAB>creationTimestamp<TAB>service namespaces" (printf %b), validating only. STUB_WH_LIST_FAILS fails the listing.
+    [ -z "${STUB_WH_LIST_FAILS:-}" ] || { echo "stub: the server is unreachable" >&2; exit 1; }
+    [ -z "${STUB_WH_ROWS:-}" ] || printf '%b\n' "${STUB_WH_ROWS}" ;;
+  *"get mutatingwebhookconfigurations -o jsonpath"*) : ;;
+  *"delete validatingwebhookconfiguration "*)
+    [ -z "${STUB_WH_DELETE_FAILS:-}" ] || { echo "stub: forbidden" >&2; exit 1; }
+    : > "$BATS_TEST_TMPDIR/wh-deleted" ;;
   *"get validatingwebhookconfigurations -o name"* | *"get mutatingwebhookconfigurations -o name"*)
     # Webhook configurations: STUB_WEBHOOK_REMAIN leaves cert-manager's after the CRD deletes, STUB_WEBHOOK_LIST_FAILS fails the listing.
     [ -z "${STUB_WEBHOOK_LIST_FAILS:-}" ] || { echo "stub: the server is unreachable" >&2; exit 1; }
+    # The rows of STUB_WH_ROWS are still listed until a delete of a validating configuration succeeded.
+    if [ -n "${STUB_WH_ROWS:-}" ] && [ ! -f "$BATS_TEST_TMPDIR/wh-deleted" ]; then
+      case "$*" in *validating*) printf '%b\n' "${STUB_WH_ROWS}" | cut -f1 | sed 's|^|validatingwebhookconfiguration.admissionregistration.k8s.io/|' ;; esac
+    fi
     if [ -n "${STUB_WEBHOOK_REMAIN:-}" ]; then
       case "$*" in
         *validating*) echo validatingwebhookconfiguration.admissionregistration.k8s.io/"${STUB_WEBHOOK_REMAIN}" ;;
@@ -82,7 +94,8 @@ gateway Synced Healthy
 kyverno Synced Healthy
 policies Synced Healthy
 cnpg Synced Healthy
-app-db Synced Healthy}"
+app-db Synced Healthy
+app Synced Healthy}"
     fi ;;
 esac
 exit 0

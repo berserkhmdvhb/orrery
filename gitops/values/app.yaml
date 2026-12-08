@@ -1,0 +1,118 @@
+# The template app (chart your-service-name 4.5.2), read after the chart's own values.production.yaml: only the lab's differences
+# from production are here, each with its reason. Production's shape is kept: 2 replicas, PodDisruptionBudgets, verify-full, no
+# anonymous-by-default image tags, default-deny NetworkPolicies.
+
+# The chart's own pull secret (registry-credentials) does not exist here: the images are in a public registry.
+global:
+  imagePullSecrets: []
+
+# The signed images of the template's release, by digest (the policy app-images verifies the signature at admission, and refuses a
+# tag). The repository and registry replace production's placeholders. waf stays at production's placeholder: the WAF is off here.
+images:
+  backend:
+    registry: ghcr.io
+    repository: lodestar-platform/fullstack_template/backend
+    digest: sha256:ee72e2e70bcba86ff35bbed97953459df3891ce11bbe3d06f30321ac4737ddc3
+  frontend:
+    registry: ghcr.io
+    repository: lodestar-platform/fullstack_template/frontend
+    digest: sha256:64cdf0ea9ee4b747553cebaec1e6335c410b4cb214e18ebb40bdf91ce247660a
+
+config:
+  # The lab has no identity provider and is reachable only from the host through the Gateway, so no authentication; production
+  # refuses AUTH_MODE=none unless ALLOW_ANONYMOUS is true. The OIDC placeholders of production are cleared.
+  AUTH_MODE: none
+  ALLOW_ANONYMOUS: "true"
+  OIDC_ISSUER: ""
+  OIDC_AUDIENCE: ""
+  # Production's WARNING hides the request lines the checks read (logs in Loki, the trace_id of a request): INFO shows them.
+  LOG_LEVEL: INFO
+  # Production's value, kept: the Cluster's server certificate is signed by app-db-ca and names app-db-rw.app.svc.
+  DB_SSLMODE: verify-full
+
+# The credentials come from the Secret scripts/gitops.sh up makes (DB_USER, DB_PASSWORD, STATS_PASS; the same password as the
+# database's own Secret). There is no External Secrets Operator here, so production's ExternalSecret is off.
+secrets:
+  existingSecret: app-secrets
+  externalSecret:
+    enabled: false
+
+# The CloudNativePG Cluster app-db (gitops/app-db): the read-write Service, the database and the owner the Cluster creates.
+externalDatabase:
+  enabled: true
+  host: app-db-rw.app.svc
+  name: service_template
+  user: app
+  # The chart requires a CIDR for its egress rule. 192.0.2.1/32 (TEST-NET-1) matches nothing: Cilium's CIDR rules do not match Pod
+  # IPs, so the real allow is by Pod selector (extraEgress below).
+  egressCIDR: 192.0.2.1/32
+database:
+  tls:
+    # CloudNativePG's CA (ca.crt in app-db-ca), mounted by the chart as DB_SSLROOTCERT.
+    caSecret: {name: app-db-ca, key: ca.crt}
+
+# The backend and the migration reach the database Pods by selector (see egressCIDR). The traces' egress is a CiliumNetworkPolicy
+# in gitops/app-extra (the node agent is on the host network, which a Pod selector cannot name).
+backend:
+  networkPolicy:
+    extraEgress:
+      - to:
+          - podSelector:
+              matchLabels: {cnpg.io/cluster: app-db}
+        ports: [{protocol: TCP, port: 5432}]
+networkPolicy:
+  migrationExtraEgress:
+    - to:
+        - podSelector:
+            matchLabels: {cnpg.io/cluster: app-db}
+      ports: [{protocol: TCP, port: 5432}]
+  # Prometheus (kube-prometheus-stack, namespace monitoring) scrapes the backend's metrics port.
+  monitoringNamespaceSelector: {kubernetes.io/metadata.name: monitoring}
+  monitoringPodSelector: {app.kubernetes.io/name: prometheus}
+
+# The Gateway of the lab (gitops/gateway), its https section; the HTTPRoute is the chart's. *.orrery.test is the Gateway's certificate.
+edge:
+  mode: gateway
+  gateway:
+    parentRefs:
+      - {name: orrery-gateway, namespace: gateway-system, sectionName: https}
+  hosts:
+    root: app.orrery.test
+
+# Production's HorizontalPodAutoscalers are off: three small workers have no room to scale, and replicas then apply (2 each, as in
+# production's minimum). The PodDisruptionBudgets (minAvailable 1) stay as the chart has them.
+hpa:
+  backend: {enabled: false}
+  frontend: {enabled: false}
+replicas:
+  backend: 2
+  frontend: 2
+
+monitoring:
+  serviceMonitor: true
+  # The release label of the Prometheus of step 4 (it selects every ServiceMonitor, so the label is for form).
+  prometheusRelease: monitoring
+
+# Traces to the node agent (Service otel-agent, internalTrafficPolicy Local, gitops/values/otel-agent.yaml): the chart cannot pass the
+# node IP (HOST_IP) to the backend, so the agent is reached through its Service on the same node.
+observability:
+  tracing:
+    enabled: true
+    endpoint: http://otel-agent.monitoring.svc:4318
+    sampleRatio: 1
+
+# Requests, from two live runs (2 minutes of requests as fast as curl goes, about 60 per second, with the rate limiter answering 429 to
+# part of them): maximum working sets 111Mi (backend) and 271Mi (frontend), peak CPU 70m and 90m; the wait-for-db container 3Mi. The
+# chart renders the memory limit equal to the request (no CPU limit), so the request is the OOM line: the backend gets 160Mi (about
+# +45 %), the frontend 384Mi (about +40 %: its Node.js heap grows with uptime, and 320Mi left 18 % over the second run's peak). The
+# production defaults (1Gi each) are sized for real traffic. The migration container finished before Prometheus scraped it (the 55 s Job
+# is mostly wait-for-db): 256Mi is kept, and the Job completed under it.
+resources:
+  backend:
+    requests: {cpu: 100m, memory: 160Mi}
+  frontend:
+    requests: {cpu: 100m, memory: 384Mi}
+  waitForDb:
+    requests: {cpu: 25m, memory: 32Mi}
+  migration:
+    requests: {cpu: 50m, memory: 256Mi}

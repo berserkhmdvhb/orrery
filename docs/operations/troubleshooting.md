@@ -1063,3 +1063,25 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno logs deploy/kyv
 - The status goes through the API server's pod proxy to port 8000, which is not a Pod: the CiliumNetworkPolicy `app-db-apiserver` must allow `kube-apiserver` to port 8000. `kubectl -n app get ciliumnetworkpolicy`.
 - A client Pod cannot connect (`timeout expired`): the NetworkPolicy `app-db` admits only Pods labelled `orrery.io/db-client: "true"` (and the template's backend and migration) in `app`.
 - `gitops-up` says `only app-secrets exists` (or `app-db-credentials`): one of the pair was deleted. Delete the other too (`kubectl -n app delete secret ...`, only on a database you can lose, because the password in the volume stays the old one), then run it again.
+
+## The app is not Healthy, answers 503, or the Gateway cannot reach it
+
+**Symptom.** `app` is Progressing; `/api/v1/health` answers 503 (`database_unreachable` or `schema_missing` at the start is normal for a minute: the database and the migration come first); `curl` through the Gateway times out; the migration Job does not complete.
+
+**Cause and fix.**
+
+- `kubectl -n app get pods,jobs`, then `kubectl -n app logs job/app-your-service-name-migrate-r1 -c wait-for-db` (and `-c migrate`): the Job waits for the database. `kubectl cnpg status app-db -n app --kubeconfig ~/.local/state/orrery/kubeconfig` must be healthy.
+- A Pod missing with `denied the request` in `kubectl -n app get events`: Kyverno refused an image (see the entry on the policy `app-images`); only the images by digest of the allowlist run in `app`.
+- `certificate verify failed` or `hostname ... doesn't match` in the backend log: `DB_SSLMODE: verify-full` reads the CA from `app-db-ca`; the host must be one of the server certificate's names (`app-db-rw.app.svc`). Do not weaken `DB_SSLMODE`.
+- A timeout through the Gateway while the Pods are Ready: the CiliumNetworkPolicy `app-from-gateway` must exist (`kubectl -n app get ciliumnetworkpolicy`); the Gateway's Envoy is the reserved identity `ingress`, which the chart's NetworkPolicies cannot select. `make ca-cert`, and the name and address in `--resolve`, are the other usual causes.
+- No traces in Tempo: `app-backend-to-otlp` allows the entity `host` on 4318, and the Service `otel-agent` in `monitoring` must exist (`service.enabled` in `gitops/values/otel-agent.yaml`).
+- Many 429 answers under a fast loop are the app's rate limiter, not a fault.
+- The migration Job disappears after 24 h and Argo CD recreates it, running the migration again: expected until the template release with `migration.ttlSecondsAfterFinished` and `migration.jobName: checksum`.
+
+## gitops-down fails: `webhook configurations remain: kyverno-cleanup-validating-webhook-cfg kyverno-ttl-validating-webhook-cfg`
+
+**Symptom.** `make gitops-down` deletes everything and then ends with `✗ webhook configurations remain: validatingwebhookconfiguration.admissionregistration.k8s.io/kyverno-cleanup-validating-webhook-cfg validatingwebhookconfiguration.admissionregistration.k8s.io/kyverno-ttl-validating-webhook-cfg` and exit 1 (seen once, 2026-12-08, with the app running).
+
+**Cause.** Kyverno's chart removes its webhook configurations in a pre-delete hook, but a controller that is still running can register them again afterwards (the cleanup controller owns these two). Once the namespace `kyverno` is gone their Service is gone too, and with `failurePolicy: Fail` an orphan would block the API calls it covers. The Kyverno uninstall documentation says to delete the leftover configurations after uninstalling ([Installation, Uninstalling Kyverno](https://kyverno.io/docs/installation/methods/#uninstalling-kyverno)); Kyverno labels all of its webhook configurations `webhook.kyverno.io/managed-by=kyverno` (confirmed live on 2026-12-08: all 10, the cleanup and ttl ones included, e.g. `kubectl get validatingwebhookconfigurations,mutatingwebhookconfigurations -l webhook.kyverno.io/managed-by=kyverno -o name`). The race did not recur in the clean rerun, so `down` printed no `⚠` line.
+
+**Fix.** `down` now deletes, after the namespaces and before its final check, every validating and mutating webhook configuration whose webhook Service namespace is one of the namespaces it just deleted, and prints `⚠ deleting the orphaned ... (created <timestamp>; ...)` for each: the timestamp shows the race. One whose Service namespace still exists is never touched. If a delete fails, the final check still fails. By hand, only on a cluster you are about to destroy: `kubectl get validatingwebhookconfigurations -l webhook.kyverno.io/managed-by=kyverno`, then `kubectl delete validatingwebhookconfiguration <name>`. `DRY_RUN=1` lists them without deleting.

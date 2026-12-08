@@ -1,0 +1,37 @@
+# What the template chart's NetworkPolicies cannot say on Cilium (they stay as they are; Cilium unions the allowed traffic of every
+# policy that selects a Pod, so these two only add).
+# app-from-gateway: Cilium's Envoy (the Gateway) reaches the Pods as the reserved identity "ingress", which a NetworkPolicy cannot
+# select: the chart's own ingress rule (a namespace selector for the Gateway's namespace) never matches it.
+# app-backend-to-otlp: the backend sends traces to the node agent's OTLP/HTTP receiver (Service otel-agent in monitoring, which keeps
+# traffic on the node: internalTrafficPolicy Local). The agent runs on the host network, and a Pod's policy names that as the entity
+# "host", not as a Pod. The database flows are in the chart's own policy (gitops/values/app.yaml, extraEgress), by Pod selector.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: app-from-gateway
+  namespace: app
+spec:
+  endpointSelector:
+    matchExpressions:
+      - {key: app.kubernetes.io/component, operator: In, values: [backend, frontend]}
+  ingress:
+    - fromEntities: [ingress]
+      toPorts:
+        - ports:
+            - {port: "3000", protocol: TCP}
+            - {port: "8000", protocol: TCP}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: app-backend-to-otlp
+  namespace: app
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/component: backend
+  egress:
+    - toEntities: [host]
+      toPorts:
+        - ports:
+            - {port: "4318", protocol: TCP}

@@ -1,0 +1,47 @@
+# The template app (values in gitops/values/app.yaml on top of the chart's own values.production.yaml), from the template's signed OCI
+# chart. Wave 3: it needs the Gateway (wave 1), the policy app-images (wave 1) and the database app-db (wave 2).
+# Three sources: the chart; this repository (ref: values, for the value file); gitops/app-extra, the Cilium policies the chart's own
+# NetworkPolicies cannot express (a third source rather than its own Application: same project, same wave, one sync, one health).
+# The namespace app exists already (policies makes it, restricted), so no CreateNamespace. Project apps: this workload may change
+# only the namespace app. The chart is an OCI chart (no scheme in an Argo CD OCI source); the first valueFile is inside the chart.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: app
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: apps
+  sources:
+    - repoURL: ghcr.io/lodestar-platform/fullstack_template/charts
+      chart: your-service-name
+      targetRevision: 4.5.2
+      helm:
+        releaseName: app
+        valueFiles:
+          - values.production.yaml
+          - $values/gitops/values/app.yaml
+    - repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
+      targetRevision: "{{ .Values.targetRevision }}"
+      ref: values
+    - repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
+      targetRevision: "{{ .Values.targetRevision }}"
+      path: gitops/app-extra
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: app
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

@@ -393,12 +393,13 @@ cmd_down() {
   fi
   kc -n "${NS}" delete application argocd --ignore-not-found
   # The projects outlive the Applications (Delete=false): root is in platform, and needs it to finish deleting.
-  kc -n "${NS}" delete appproject platform default --ignore-not-found
+  kc -n "${NS}" delete appproject platform default apps --ignore-not-found
   argocd_render | kc delete --ignore-not-found -f -
   local n
   for n in "${NAMESPACES[@]}"; do
     kc delete namespace "${n}" --ignore-not-found --timeout="${TIMEOUT}s" || ns_stuck "${n}"
   done
+  orphan_webhooks
   # The charts keep their CRDs (helm.sh/resource-policy: keep, which Argo CD maps to Delete=false) and Longhorn's uninstall Job
   # leaves them; they go last, and only those of the groups gitops-up installs (Argo CD's own go with the render delete).
   local crds all left groups
@@ -427,6 +428,34 @@ cmd_down() {
     fi
   fi
   summary "Argo CD, the add-ons and their CRDs are gone"
+}
+
+# orphan_webhooks: a webhook configuration whose Service was in a namespace this command just deleted is orphaned, and with failurePolicy
+# Fail it would block the API. A controller still running can register its configurations again after the chart's pre-delete hook
+# removed them (seen live: kyverno-cleanup-validating-webhook-cfg and kyverno-ttl-validating-webhook-cfg); Kyverno's uninstall page
+# says to delete the leftovers (https://kyverno.io/docs/installation/methods/#uninstalling-kyverno). Each is named with its creation time
+# (the race shows in the output). One whose Service namespace still exists is never touched. A failed delete is only a warning here:
+# the final check lists what is left and fails. Under DRY_RUN nothing is deleted.
+orphan_webhooks() {
+  local kind out name ts nss ns hit
+  for kind in validatingwebhookconfiguration mutatingwebhookconfiguration; do
+    out="$(k get "${kind}s" -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.metadata.creationTimestamp}{"\t"}{range .webhooks[*]}{.clientConfig.service.namespace}{" "}{end}{"\n"}{end}')" ||
+      die "cannot list the ${kind}s to look for orphans; those whose Service is in ${NAMESPACES[*]} may remain"
+    while IFS=$'\t' read -r name ts nss; do
+      [[ -n "${name}" ]] || continue
+      hit=""
+      for ns in ${nss}; do
+        if [[ " ${NAMESPACES[*]} " == *" ${ns} "* ]]; then hit="${ns}"; fi
+      done
+      [[ -n "${hit}" ]] || continue
+      if dry; then
+        info "⚠ DRY_RUN: would delete the orphaned ${kind} ${name} (created ${ts}; its Service namespace ${hit} is deleted)"
+      else
+        info "⚠ deleting the orphaned ${kind} ${name} (created ${ts}; its Service namespace ${hit} is deleted)"
+        kc delete "${kind}" "${name}" --ignore-not-found || warn "could not delete ${name}; the final check will fail on it"
+      fi
+    done <<<"${out}"
+  done
 }
 
 # ns_stuck NAMESPACE: print why a namespace does not finish deleting (names only, never Secret data), then die.
