@@ -25,3 +25,18 @@ cpmem() { yq "select(.kind == \"$1\") | .resources.requests.memory" "${ROOT}/tal
 @test "the control plane documents keep Talos's default CPU request (only memory is set)" {
   [ "$(yq 'select(.kind == "KubeAPIServerConfig") | .resources.requests.cpu' "${ROOT}/talos/patches/controlplane.yaml")" = null ]
 }
+
+# The rendered Cilium (talos/manifests/cilium.yaml, from addons/cilium/values.yaml): the chart sets no resources for the agent and the
+# operator. No limit on either: an OOM kill of the agent takes the node's networking down with it, and its BPF maps are charged to its
+# cgroup (the chart's own commented example for the agent suggests 4Gi; values.yaml `resources`, Cilium 1.20.5).
+ciliumres() { yq "select(.kind == \"$1\" and .metadata.name == \"$2\") | .spec.template.spec.containers[] | select(.name == \"$3\") | .resources$4" "${ROOT}/talos/manifests/cilium.yaml"; }
+
+@test "the Cilium agent requests 1664Mi (p95 1636Mi) and has no limit" {
+  [ "$(ciliumres DaemonSet cilium cilium-agent .requests.memory)" = 1664Mi ]
+  [ "$(ciliumres DaemonSet cilium cilium-agent .limits)" = null ]
+}
+
+@test "the Cilium operator requests 192Mi (p95 171Mi) and has no limit" {
+  [ "$(ciliumres Deployment cilium-operator cilium-operator .requests.memory)" = 192Mi ]
+  [ "$(ciliumres Deployment cilium-operator cilium-operator .limits)" = null ]
+}

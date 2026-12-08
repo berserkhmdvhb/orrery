@@ -21695,6 +21695,9 @@ spec:
             exec:
               command:
               - /cni-uninstall.sh
+        resources:
+          requests:
+            memory: 1664Mi
         ports:
         - name: health
           containerPort: 9879
@@ -22362,6 +22365,9 @@ spec:
           mountPath: /tmp/cilium/config-map
           readOnly: true
         
+        resources:
+          requests:
+            memory: 192Mi
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:

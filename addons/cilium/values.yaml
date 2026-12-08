@@ -80,6 +80,19 @@ cilium:
   operator:
     prometheus:
       enabled: true # operator metrics on port 9963
+    # Memory request that matches use (see the block at the end of this file): p95 171Mi, rounded up to 64 MiB.
+    resources:
+      requests:
+        memory: 192Mi
 
   # BIG TCP stays off (virtio NICs are not supported).
   rollOutCiliumPods: true
+
+  # --- Memory requests that match use (records/03-upgrades.md, "Requests match reality"; tests/resource-requests.bats) ---
+  # The chart sets none (`resources: {}`; its commented example for the agent is requests 512Mi, limit 4Gi). The agent's working set is
+  # 1.6 GiB on every node (its BPF maps are charged to its cgroup): p95 1636Mi over the lab's history, rounded up to 64 MiB. No limit:
+  # an OOM kill of the agent takes the node's networking with it. CPU is left to the chart.
+  resources:
+    requests:
+      memory: 1664Mi
+  # The operator's own request is under `operator:` above (p95 171Mi, rounded up to 64 MiB).
