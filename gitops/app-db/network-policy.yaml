@@ -6,6 +6,9 @@
 # in the CiliumNetworkPolicy below: a plain NetworkPolicy cannot select the API server reliably (its address is a node address or the
 # Service ClusterIP, depending on the datapath), and Cilium names it as the entity kube-apiserver.
 # Cilium unions the allowed traffic of every policy that selects a Pod, so the two objects together are the egress list.
+# The same CiliumNetworkPolicy lets the API server reach port 8000 only: `kubectl cnpg status` reads each instance's status through the
+# API server's pod proxy, whose traffic comes from the control plane's host network, not from a Pod (measured live: without this rule
+# the status shows ServiceUnavailable for both instances, while replication itself works).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -81,5 +84,10 @@ spec:
   endpointSelector:
     matchLabels:
       cnpg.io/cluster: app-db
+  ingress:
+    - fromEntities: [kube-apiserver]
+      toPorts:
+        - ports:
+            - {port: "8000", protocol: TCP}
   egress:
     - toEntities: [kube-apiserver]

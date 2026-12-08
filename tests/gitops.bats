@@ -1189,6 +1189,9 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "$(yq '.apiVersion' <<< "${c}")" = cilium.io/v2 ]
   [ "$(yq '.spec.endpointSelector.matchLabels["cnpg.io/cluster"]' <<< "${c}")" = app-db ]
   [ "$(yq '.spec.egress[0].toEntities | join(",")' <<< "${c}")" = kube-apiserver ]
+  # kubectl cnpg status goes through the API server's pod proxy: port 8000 only, from that entity.
+  [ "$(yq '.spec.ingress[0].fromEntities | join(",")' <<< "${c}")" = kube-apiserver ]
+  [ "$(yq '[.spec.ingress[].toPorts[].ports[].port] | join(",")' <<< "${c}")" = 8000 ]
 }
 
 @test "up creates the database Secrets once: both from the same values, basic-auth for the Cluster, never printed or in argv" {
