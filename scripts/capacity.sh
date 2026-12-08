@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# What the nodes can hold: allocatable, the summed requests and the real use per node; whether every request still fits with any one node
+# down; and whether each big container's request is close to what it uses. Read-only. Why: records/03-upgrades.md, "Requests match reality".
+set -Eeuo pipefail
+# shellcheck source=lib/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+
+usage() {
+  cat <<'EOS'
+capacity.sh: what the nodes can hold, from the live cluster. Read-only (three kubectl gets and one kubelet metrics read per node).
+
+Usage: scripts/capacity.sh [-q]
+       scripts/capacity.sh -h
+
+Prints, per node, the allocatable memory and CPU, the summed requests of its Pods (static and DaemonSet Pods included) and the working
+set its containers use. Then two checks:
+
+  1. "all requests fit with NODE down", for each node in turn: the requests of every Pod on the other nodes, plus the Pods of NODE that can
+     move (not DaemonSet or static Pods: those stay with their node), must not exceed the other nodes' allocatable. Memory and CPU, summed
+     (it does not pack Pods: a Pod larger than any one node's room would still fail to schedule).
+  2. "requests are within 25 % of use", for each container that uses at least 100 MiB: its request must be within 25 % of its working set
+     now. A request equal to the limit is skipped (it is the out-of-memory line, not an estimate of use). One reading, so a container that
+     is quiet at this moment can show; read it twice before changing a request.
+
+Pods that are not Running or Pending hold no room and are left out. An init container counts only when it is larger than all the
+containers together (the Kubernetes rule for a Pod's effective request).
+Examples:
+  make capacity
+  scripts/capacity.sh -q
+EOS
+  help_common
+}
+parse_args "$@"
+[ ${#ARGS[@]} -eq 0 ] || usage_error "no arguments expected, got: ${ARGS[*]}"
+require_lab cluster
+need_cmd jq
+
+state_dir="${HOME}/.local/state/orrery"
+KC=(kubectl --kubeconfig "${state_dir}/kubeconfig")
+work="$(mktemp -d)"
+cleanup_add "${work}"
+
+banner "capacity" "allocatable, requests and use per node, and the room with one node down"
+
+# Kubernetes quantities in MiB (memory) and millicores (CPU).
+read -r -d '' JQLIB <<'EOJ' || true
+def q($s): ($s | tostring) as $t | ($t | capture("^(?<n>[0-9.]+(e[+-]?[0-9]+)?)(?<u>[A-Za-z]*)$")) as $c
+  | ($c.n | tonumber) * ({"": 1, "Ki": 1024, "Mi": 1048576, "Gi": 1073741824, "Ti": 1099511775232, "k": 1000, "K": 1000, "M": 1000000, "G": 1000000000, "m": 0.001}[$c.u]);
+def mib($s): if $s == null then 0 else q($s) / 1048576 end;
+def mcpu($s): if $s == null then 0 else q($s) * 1000 end;
+EOJ
+
+"${KC[@]}" get nodes -o json >"${work}/nodes.json" || die "cannot read the nodes (is the cluster up? make cluster-up)"
+"${KC[@]}" get pods -A -o json >"${work}/pods.json" || die "cannot read the Pods"
+jq -r "${JQLIB}"' .items[] | [.metadata.name, mib(.status.allocatable.memory), mcpu(.status.allocatable.cpu)] | @tsv' "${work}/nodes.json" >"${work}/nodes.tsv"
+# node, class (static: held by the kubelet; daemon: one per node; moves: the rest), request memory MiB, request CPU m: a Pod's
+# effective request is the larger of the sum of its containers and its largest init container.
+jq -r "${JQLIB}"'
+  .items[] | select(.spec.nodeName != null and (.status.phase == "Running" or .status.phase == "Pending"))
+  | (.spec.containers | map(mib(.resources.requests.memory)) | add // 0) as $cm
+  | (.spec.containers | map(mcpu(.resources.requests.cpu)) | add // 0) as $cc
+  | ((.spec.initContainers // []) | map(mib(.resources.requests.memory)) | max // 0) as $im
+  | ((.spec.initContainers // []) | map(mcpu(.resources.requests.cpu)) | max // 0) as $ic
+  | [.spec.nodeName,
+     (if (.metadata.annotations["kubernetes.io/config.mirror"] != null) or any(.metadata.ownerReferences[]?; .kind == "Node") then "static"
+      elif any(.metadata.ownerReferences[]?; .kind == "DaemonSet") then "daemon" else "moves" end),
+     ([$cm, $im] | max), ([$cc, $ic] | max)] | @tsv' "${work}/pods.json" >"${work}/pods.tsv"
+# namespace, pod, container, request MiB, limit MiB (0: none)
+jq -r "${JQLIB}"'
+  .items[] | select(.spec.nodeName != null and (.status.phase == "Running" or .status.phase == "Pending"))
+  | .metadata as $m | .spec.containers[]
+  | [$m.namespace, $m.name, .name, mib(.resources.requests.memory), mib(.resources.limits.memory)] | @tsv' "${work}/pods.json" >"${work}/containers.tsv"
+# namespace, pod, container, working set MiB, and the node
+: >"${work}/use.tsv"
+while IFS=$'\t' read -r n _ _; do
+  "${KC[@]}" get --raw "/api/v1/nodes/${n}/proxy/metrics/resource" >"${work}/metrics-${n}.txt" || die "cannot read the kubelet metrics of ${n}"
+  awk -v node="${n}" '/^container_memory_working_set_bytes\{/ {
+      c = $0; sub(/.*container="/, "", c); sub(/".*/, "", c)
+      ns = $0; sub(/.*namespace="/, "", ns); sub(/".*/, "", ns)
+      p = $0; sub(/.*pod="/, "", p); sub(/".*/, "", p)
+      v = $0; sub(/^[^ ]* /, "", v); sub(/ .*/, "", v)
+      printf "%s\t%s\t%s\t%.1f\t%s\n", ns, p, c, v / 1048576, node }' "${work}/metrics-${n}.txt" >>"${work}/use.tsv"
+done <"${work}/nodes.tsv"
+
+# One awk pass: the table, then a line per check (OK/BAD) for the shell to turn into ✓ and ✗.
+awk -F'\t' '
+  FILENAME ~ /nodes.tsv$/ { order[++nn] = $1; am[$1] = $2; ac[$1] = $3; at += $2; atc += $3; next }
+  FILENAME ~ /pods.tsv$/ { rm[$1] += $3; rc[$1] += $4; tm += $3; tc += $4; if ($2 != "moves") { sm[$1] += $3; sc[$1] += $4 } next }
+  FILENAME ~ /use.tsv$/ { um[$5] += $4; next }
+  END {
+    printf "TABLE\tnode\tallocatable MiB\trequests MiB\tuse MiB\tCPU requests m / allocatable m\n"
+    for (i = 1; i <= nn; i++) { n = order[i]
+      printf "TABLE\t%s\t%.0f\t%.0f (%.0f %%)\t%.0f\t%.0f / %.0f\n", n, am[n], rm[n], 100 * rm[n] / am[n], um[n], rc[n], ac[n] }
+    for (i = 1; i <= nn; i++) { n = order[i]
+      need = tm - sm[n]; avail = at - am[n]; needc = tc - sc[n]; availc = atc - ac[n]
+      printf "%s\t%s\t%.0f\t%.0f\t%.0f\t%.0f\n", (need <= avail && needc <= availc) ? "FITS" : "NOFIT", n, need, avail, needc, availc }
+  }' "${work}/nodes.tsv" "${work}/pods.tsv" "${work}/use.tsv" >"${work}/out.tsv"
+
+while IFS=$'\t' read -r kind a b c d e; do
+  case "${kind}" in
+    TABLE) [[ "${QUIET}" == 1 ]] || printf '%-12s %16s %20s %10s %30s\n' "${a}" "${b}" "${c}" "${d}" "${e}" >&2 ;;
+    FITS) pass "all requests fit with ${a} down: ${b} MiB of requests, ${c} MiB allocatable on the other nodes (CPU ${d} m of ${e} m)" ;;
+    NOFIT) fail "all requests fit with ${a} down: ${b} MiB of requests, ${c} MiB allocatable on the other nodes (CPU ${d} m of ${e} m)" ;;
+  esac
+done <"${work}/out.tsv"
+
+# Each container that uses 100 MiB or more: request within 25 % of use, unless the request is the limit.
+awk -F'\t' '
+  FNR == NR { req[$1 "/" $2 "/" $3] = $4; lim[$1 "/" $2 "/" $3] = $5; next }
+  { k = $1 "/" $2 "/" $3; if (!(k in req) || $4 < 100) next
+    seen++
+    if (lim[k] > 0 && lim[k] == req[k]) next
+    d = req[k] - $4; if (d < 0) d = -d
+    if (d > 0.25 * $4) printf "BAD\t%s/%s %s asks %.0f MiB and uses %.0f MiB\n", $1, $2, $3, req[k], $4 }
+  END { printf "SEEN\t%d\n", seen }' "${work}/containers.tsv" "${work}/use.tsv" >"${work}/off.tsv"
+bad=0
+while IFS=$'\t' read -r kind text; do
+  case "${kind}" in
+    BAD) fail "requests are within 25 % of use: ${text}" && bad=1 ;;
+    SEEN) [[ "${bad}" == 1 ]] || pass "requests are within 25 % of use (${text} containers above 100 MiB checked)" ;;
+  esac
+done <"${work}/off.tsv"
+summary

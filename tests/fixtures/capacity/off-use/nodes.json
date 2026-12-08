@@ -1,0 +1,37 @@
+{
+ "items": [
+  {
+   "metadata": {
+    "name": "orrery-n1"
+   },
+   "status": {
+    "allocatable": {
+     "memory": "8192000Ki",
+     "cpu": "4"
+    }
+   }
+  },
+  {
+   "metadata": {
+    "name": "orrery-n2"
+   },
+   "status": {
+    "allocatable": {
+     "memory": "8192000Ki",
+     "cpu": "4"
+    }
+   }
+  },
+  {
+   "metadata": {
+    "name": "orrery-n3"
+   },
+   "status": {
+    "allocatable": {
+     "memory": "8192000Ki",
+     "cpu": "4"
+    }
+   }
+  }
+ ]
+}

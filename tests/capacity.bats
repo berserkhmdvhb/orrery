@@ -1,0 +1,68 @@
+#!/usr/bin/env bats
+# shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
+
+# scripts/capacity.sh (make capacity): a read-only look at what the nodes can hold. Fixtures in tests/fixtures/capacity/<case>: three nodes of
+# 8000 MiB, answered through the kubectl stub (STUB_CAPACITY_DIR). Why it exists: records/03-upgrades.md, "Requests match reality".
+
+bats_require_minimum_version 1.5.0
+
+setup() {
+  ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
+  CAP="${ROOT}/scripts/capacity.sh"
+  export PATH="${BATS_TEST_DIRNAME}/stubs:${PATH}"
+  unset CI GITHUB_ACTIONS DRY_RUN NO_COLOR
+  export HOME="${BATS_TEST_TMPDIR}/home"
+  mkdir -p "${HOME}/.local/state/orrery"
+  : > "${BATS_TEST_TMPDIR}/calls"
+}
+
+cap() { STUB_CAPACITY_DIR="${BATS_TEST_DIRNAME}/fixtures/capacity/$1" run --separate-stderr "${CAP}" "${@:2}"; }
+
+@test "requests that fit with any one node down: a ✓ for each node, a table of allocatable, requests and use, exit 0" {
+  cap fits
+  [ "${status}" -eq 0 ]
+  for n in n1 n2 n3; do [[ "${stderr}" == *"✓ all requests fit with orrery-${n} down"* ]]; done
+  # n1: apiserver 1000 + cilium 1000 + web 1000 = 3000 MiB requested, 8000 allocatable, working set 3 x 950
+  [[ "${stderr}" == *"orrery-n1"*"8000"*"3000"*"2850"* ]]
+  [[ "${stderr}" == *"✓ requests are within 25 % of use"* ]]
+}
+
+@test "with orrery-n1 down the others hold their own Pods plus the Pods of n1 that can move; DaemonSet and static Pods stay with their node" {
+  cap nofit
+  [ "${status}" -eq 1 ]
+  # n2 + n3 hold 8000 each; n1's big Pod (6000) moves, its static and DaemonSet Pods (2000) do not: 22000 against 16000
+  [[ "${stderr}" == *"✗ all requests fit with orrery-n1 down: 22000 MiB of requests, 16000 MiB allocatable on the other nodes"* ]]
+  [[ "${stderr}" == *"✗ all requests fit with orrery-n3 down"* ]]
+}
+
+@test "a request far from use is named with its Pod, request and use; a Pod under 100 MiB and a request equal to the limit are not" {
+  cap off-use
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"✗ requests are within 25 % of use: app/heavy-1 heavy asks 100 MiB and uses 600 MiB"* ]]
+  [[ "${stderr}" != *"tiny"* ]]
+  [[ "${stderr}" != *"pinned"* ]]
+  [[ "${stderr}" == *"✓ all requests fit with orrery-n1 down"* ]]
+}
+
+@test "a Pod that is not running holds no room (Succeeded and Failed Pods are left out)" {
+  d="${BATS_TEST_TMPDIR}/fx"
+  cp -r "${BATS_TEST_DIRNAME}/fixtures/capacity/nofit" "${d}"
+  yq -i '(.items[] | select(.metadata.name | test("^big-"))) .status.phase = "Succeeded"' "${d}/pods.json"
+  STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
+  [ "${status}" -eq 0 ]
+}
+
+@test "-h prints the usage and exits 0; an unknown option exits 2; CI refuses" {
+  run --separate-stderr "${CAP}" -h
+  [ "${status}" -eq 0 ]
+  [[ "${output}${stderr}" == *"Usage: scripts/capacity.sh"* ]]
+  run --separate-stderr "${CAP}" --nope
+  [ "${status}" -eq 2 ]
+  CI=true run --separate-stderr "${CAP}"
+  [ "${status}" -eq 2 ]
+}
+
+@test "the Makefile has a capacity target that runs the script" {
+  grep -q '^capacity:' "${ROOT}/Makefile"
+  grep -q 'scripts/capacity.sh' "${ROOT}/Makefile"
+}

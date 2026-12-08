@@ -602,6 +602,17 @@ make reboot NODE=orrery-cp1
 
 A bare `talosctl reboot` is not a planned reboot: nothing is drained and the primary is still on the node. It is the drill for an unplanned reboot (a power cut), nothing more.
 
+## Capacity: do the requests fit with one node down
+
+Read-only. Run it after any change of a request or a limit, and before a planned reboot or upgrade. It prints, per node, the allocatable memory, the summed requests of its Pods and the working set its containers really use, then two checks: every request still fits on the other two nodes with any one node down (DaemonSet and static Pods stay with their node), and every container that uses 100 MiB or more asks for within 25 % of that.
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+make capacity
+```
+
+*Expected:* three `✓ all requests fit with orrery-cpN down` lines and `✓ requests are within 25 % of use`. A `✗ all requests fit` line means a node failure would leave Pods Pending: lower a request that is too high, or give the nodes more memory (`memory_mib` in `nodes.json`, then rebuild). A `✗ requests are within 25 % of use` line names the container: change its request in the chart values (or, for the control plane Pods, in `talos/patches/controlplane.yaml`) to the p95 of its working set rounded up to 64 MiB. It reads the use once, so read a ✗ twice before acting on it. A container with no request that its chart cannot set (the Longhorn instance manager) stays ✗: see the record.
+
 ## Add a node, remove a node, make a node bigger
 
 The nodes file lists the nodes that exist (name, role, vCPU, memory, disks); the MAC and IP of every slot (three control planes and two workers) are in the address plan `network/hosts.json`, so a nodes file can add or drop a node without touching the network. A node whose name is not in the plan is refused with its name. See [records/02-three-control-planes.md](../../records/02-three-control-planes.md) for a run with every number.
