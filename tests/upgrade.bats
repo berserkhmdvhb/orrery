@@ -141,6 +141,12 @@ writes() { calls | grep -E ' (drain|uncordon|upgrade|upgrade-k8s|promote|label) 
   [[ "${output}" == *"another node holds"* ]]
 }
 
+@test "talos waits only on the L2 leases the node held: a second lease nobody holds does not time the handoff out" {
+  STUB_L2_EXTRA=1 ORRERY_L2_TIMEOUT=10 run "${UPGRADE}" talos v1.14.7
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"another node holds"* ]]
+}
+
 @test "talos stops before the drain, naming the cause, when the L2 lease does not move; the label is named as left" {
   STUB_L2_STUCK=1 ORRERY_L2_TIMEOUT=1 run "${UPGRADE}" talos v1.14.7
   [ "${status}" -eq 1 ]

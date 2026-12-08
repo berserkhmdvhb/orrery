@@ -90,7 +90,8 @@ l2_handoff() {
   labeled="${node}"
   run "${KC[@]}" label node "${node}" "${maint_label}=true" --overwrite
   dry && return 0
-  l2_moved() { ! l2_leases | awk -v n="${node}" 'NF < 2 || $2 == n {f = 1} END {exit !f}'; }
+  # moved: every lease NODE held has a holder, and it is not NODE (a lease it did not hold, such as another Service's, is not waited on)
+  l2_moved() { ! l2_leases | awk -v n="${node}" -v held="${held}" 'BEGIN {split(held, h, "\n"); for (i in h) mine[h[i]] = 1} ($1 in mine) && (NF < 2 || $2 == n) {f = 1} END {exit !f}'; }
   [[ -n "${held}" ]] || {
     ok "${node} holds no L2 announcement lease"
     return 0

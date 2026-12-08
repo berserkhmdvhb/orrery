@@ -13,7 +13,9 @@ case "$*" in
     # a label on the holder frees the lease for one read (as Cilium does, 2026-12-09 live run), then the next node holds it
     [ -n "${STUB_NO_L2:-}" ] || { h=$(cat "$s/l2" 2>/dev/null || echo "${STUB_L2_HOLDER:-orrery-cp1}")
       if [ "$h" = FREE ]; then h=""; cat "$s/l2next" > "$s/l2"; fi
-      printf 'cilium-l2announce-gateway-system.cilium-gateway-orrery-gateway %s\n' "$h"; } ;;
+      printf 'cilium-l2announce-gateway-system.cilium-gateway-orrery-gateway %s\n' "$h"
+      # STUB_L2_EXTRA=1: a second L2 lease nobody holds (a Service with no announcer), which no handoff waits for
+      [ -z "${STUB_L2_EXTRA:-}" ] || printf 'cilium-l2announce-other-svc \n'; } ;;
   *" label node "*)
     # labelling the holder with orrery.lab/maintenance moves the lease to the next node (unless STUB_L2_STUCK=1: it never moves)
     n="$*"; n="${n#*label node }"; n="${n%% *}"
