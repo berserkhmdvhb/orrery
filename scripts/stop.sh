@@ -20,11 +20,12 @@ Usage: scripts/stop.sh [-q]
 
 Graceful shutdown (the libvirt guest-agent path), then a forced power-off after the timeout. Workers first: stopped together,
 they cannot drain against a control plane that is going down. Within a group the shutdown calls run in parallel and the group's
-deadline starts before them. It does not ask for confirmation: a power-off loses nothing the cluster does not recover.
+deadline starts before them. A graceful stop needs no confirmation; a forced power-off asks you to type yes first (it can lose unsynced etcd and Longhorn writes).
 
 Environment:
   ORRERY_STOP_TIMEOUT  seconds per group before the forced power-off (default 120)
   ORRERY_STOP_POLL     seconds between state checks (default 2)
+  ORRERY_YES=1         answer the confirmation of a forced power-off
 Examples:
   make stop
   ORRERY_STOP_TIMEOUT=60 scripts/stop.sh
@@ -61,12 +62,19 @@ stop_group() {
       ok "${n} is already off"
     fi
   done
+  local stuck=()
   for n in "${running[@]}"; do
     while [ "$(state "${n}")" = running ] && [ "${SECONDS}" -lt "${deadline}" ]; do sleep "${poll}"; done
     if [ "$(state "${n}")" = running ]; then
       warn "${n} did not shut down in ${timeout}s; forcing power off (the node did not respond to a graceful shutdown)"
-      run "${here}/virt.sh" destroy "${n}"
+      stuck+=("${n}")
     fi
+  done
+  if [ "${#stuck[@]}" -gt 0 ]; then
+    confirm "A forced power-off of ${stuck[*]} loses what the guests have not synced to disk (etcd and Longhorn writes)."
+    for n in "${stuck[@]}"; do run "${here}/virt.sh" destroy "${n}"; done
+  fi
+  for n in "${running[@]}"; do
     if [ "$(state "${n}")" = running ]; then
       rc=1
       err "${n} is still running"

@@ -37,7 +37,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 
 @test "stop: ignored shutdown is followed by a warning and destroy of each node" {
   nodes_are running
-  run "${STOP}"
+  ORRERY_YES=1 run "${STOP}"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"did not shut down in 1s; forcing power off"* ]]
   [[ "${output}" != *"maintenance"* ]]
@@ -48,7 +48,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 @test "stop: slow shutdown calls run in parallel and do not delay the deadline" {
   nodes_are running
   start=${SECONDS}
-  STUB_SHUTDOWN_SLEEP=3 run "${STOP}"
+  ORRERY_YES=1 STUB_SHUTDOWN_SLEEP=3 run "${STOP}"
   [ "${status}" -eq 0 ]
   [ $((SECONDS - start)) -lt 6 ]
   [ "$(calls | grep -c destroy)" -eq 3 ]
