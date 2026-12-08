@@ -104,14 +104,14 @@ locked_sha() { # URL NAME VERSION: the sha256 in the lock, empty when there is n
 # Our own template's chart is signed keyless by its release workflow: check the signature of the pulled digest on every verify.
 TEMPLATE_CHARTS="oci://ghcr.io/lodestar-platform/fullstack_template/charts"
 verify_signature() { # URL NAME VERSION: cosign verify of the digest helm pulled
-  local ref
+  local ref err
   ref="${1#oci://}/$2@$(tr -d '[:space:]' <"${TMP}/$2-$3/digest")"
-  if cosign verify "${ref}" \
+  if err=$(cosign verify "${ref}" \
     --certificate-identity-regexp '^https://github.com/lodestar-platform/fullstack_template/\.github/workflows/reusable-(build|chart-release)\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$' \
-    --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null 2>&1; then
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com 2>&1 >/dev/null); then
     pass "$2 $3 signature verifies (${ref##*@})"
   else
-    fail "$2 $3 cosign verify failed for ${ref}"
+    fail "$2 $3 cosign verify failed for ${ref}: $(tail -n 1 <<<"${err}")"
   fi
 }
 

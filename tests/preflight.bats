@@ -39,7 +39,8 @@ meminfo() { printf 'MemTotal: 65000000 kB\nMemAvailable: %d kB\n' $(($1 * 104857
 @test "three nodes to start with 26 GiB passes the memory check" {
   meminfo 26
   run "${PRE}" orrery-cp1 orrery-w1 orrery-w2
-  [[ "${output}" == *"at least 26 GiB"* ]]
+  [[ "${output}" == *"✓ MemAvailable is 26 GiB, at least 26 GiB"* ]]
+  [[ "${output}" != *"need at least"* ]]
 }
 
 @test "one worker with 11 GiB refuses with the computed 12 GiB" {

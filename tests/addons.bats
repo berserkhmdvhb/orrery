@@ -1,6 +1,8 @@
 #!/usr/bin/env bats
 # shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
 
+bats_require_minimum_version 1.5.0
+
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   export ADDONS_ROOT="${BATS_TEST_TMPDIR}/repo"
@@ -306,11 +308,13 @@ template_fixture() { # a gitops app that uses the template chart, locked
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"✗"* ]]
   [[ "${output}" == *your-service-name* ]]
+  [[ "${output}" == *"no matching signatures"* ]]
 }
 
 @test "verify does not run cosign for third-party charts" {
   printf 'https://helm.example.test cilium 1.2.3 %s\n' "${SUM}" > "${LOCK}"
   run "${ROOT}/scripts/addons.sh" verify
   [ "${status}" -eq 0 ]
-  run ! grep -q '^cosign' "${BATS_TEST_TMPDIR}/calls"
+  run grep -q '^cosign' "${BATS_TEST_TMPDIR}/calls"
+  [ "${status}" -ne 0 ]
 }
