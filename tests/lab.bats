@@ -76,6 +76,15 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [[ "${output}" == *"✓ the cluster is up ("*"s)"* ]]
 }
 
+@test "cluster.sh up: the kubectl wait timeout is whole seconds, at least 1 and at most ORRERY_READY_TIMEOUT" {
+  ORRERY_READY_TIMEOUT=7 STUB_NODES_SLEEP=2 run "${ROOT}/scripts/cluster.sh" up
+  [ "${status}" -eq 0 ]
+  t=$(calls | sed -n 's/.* wait --for=condition=Ready node --all --timeout=\([0-9]*\)s$/\1/p')
+  [[ "${t}" =~ ^[0-9]+$ ]]
+  [ "${t}" -ge 1 ]
+  [ "${t}" -le 7 ]
+}
+
 @test "cluster.sh up: an API that never answers dies at ORRERY_READY_TIMEOUT, with no check mark" {
   ORRERY_READY_TIMEOUT=1 ORRERY_READY_POLL=0 STUB_API_DOWN=1 STUB_HEALTH_FAILS=1 run "${ROOT}/scripts/cluster.sh" up
   [ "${status}" -ne 0 ]
