@@ -23,7 +23,7 @@ setup() {
 calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 
 @test "machines.sh up: preflight, then the image, then tofu apply with the image path" {
-  run "${ROOT}/scripts/machines.sh" up
+  ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" up
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"▶"* ]]
   [ "$(calls | grep -n '^preflight' | cut -d: -f1)" -lt "$(calls | grep -n '^image$' | cut -d: -f1)" ]
@@ -141,9 +141,11 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 # make up NODES=<file>: the Makefile exports ORRERY_NODES (absolute); every tofu apply and destroy then gets -var nodes_file=<file>.
 @test "ORRERY_NODES: machines up and down, cluster up and down pass -var nodes_file= to tofu; unset, they pass none" {
   f="${ROOT}/tests/fixtures/nodes-grow.json"
-  ORRERY_NODES="${f}" run "${ROOT}/scripts/machines.sh" up
+  ORRERY_YES=1 ORRERY_NODES="${f}" run "${ROOT}/scripts/machines.sh" up
   [ "${status}" -eq 0 ]
-  calls | grep -qF "machines apply -var nodes_file=${f}"
+  calls | grep -qF "machines plan -input=false -out="
+  calls | grep -qF -- "-var nodes_file=${f}"
+  calls | grep -q 'machines apply .*/plan$'
   ORRERY_NODES="${f}" ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" down
   calls | grep -qF "machines destroy -var nodes_file=${f}"
   ORRERY_NODES="${f}" STUB_NODE_COUNT=4 run "${ROOT}/scripts/cluster.sh" up
@@ -152,7 +154,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   ORRERY_NODES="${f}" ORRERY_YES=1 run "${ROOT}/scripts/cluster.sh" down
   calls | grep -qF "talos destroy -var nodes_file=${f}"
   : > "${BATS_TEST_TMPDIR}/calls"
-  run "${ROOT}/scripts/machines.sh" up
+  ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" up
   [[ "$(calls)" != *nodes_file* ]]
 }
 
@@ -177,13 +179,13 @@ ADD='{"resource_changes":[{"address":"libvirt_domain.node[\"orrery-cp2\"]","type
 }
 
 @test "machines.sh up allows a network replace when no orrery- VM runs" {
-  STUB_PLAN_JSON="${REPLACE}" run "${ROOT}/scripts/machines.sh" up
+  ORRERY_YES=1 STUB_PLAN_JSON="${REPLACE}" run "${ROOT}/scripts/machines.sh" up
   [ "${status}" -eq 0 ]
   calls | grep -q 'machines apply'
 }
 
 @test "machines.sh up allows adding a domain to running VMs" {
-  STUB_LIST="${RUNNING}" STUB_PLAN_JSON="${ADD}" run "${ROOT}/scripts/machines.sh" up
+  ORRERY_YES=1 STUB_LIST="${RUNNING}" STUB_PLAN_JSON="${ADD}" run "${ROOT}/scripts/machines.sh" up
   [ "${status}" -eq 0 ]
   calls | grep -q 'machines apply'
 }
@@ -200,4 +202,21 @@ ADD='{"resource_changes":[{"address":"libvirt_domain.node[\"orrery-cp2\"]","type
   STUB_LIST="${RUNNING}" ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" down
   [ "${status}" -eq 0 ]
   calls | grep -q 'machines destroy'
+}
+
+@test "machines.sh up: after the guard it prints the plan summary, confirms, and applies exactly the guarded plan file" {
+  STUB_PLAN_JSON='{"resource_changes":[{"address":"libvirt_domain.node[\"orrery-cp2\"]","type":"libvirt_domain","change":{"actions":["create"]}},{"address":"libvirt_volume.base","type":"libvirt_volume","change":{"actions":["update"]}}]}' ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" up
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"Plan: 1 to add, 1 to change, 0 to destroy."* ]]
+  [[ "${output}" == *"ORRERY_YES=1: confirmed: apply this plan to the machines?"* ]]
+  plan=$(calls | grep -o 'machines plan .*-out=[^ ]*' | sed 's/.*-out=//')
+  calls | grep -qF "machines apply ${plan}"
+  [ "$(calls | grep -c 'machines apply')" -eq 1 ]
+  [ ! -e "${plan}" ]
+}
+
+@test "machines.sh up: the confirmation declined (no terminal, no ORRERY_YES) applies nothing" {
+  run "${ROOT}/scripts/machines.sh" up < /dev/null
+  [ "${status}" -eq 2 ]
+  [[ "$(calls)" != *"machines apply"* ]]
 }

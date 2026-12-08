@@ -34,9 +34,10 @@ them. A download that does not match an existing pin for the same name prints `s
 make machines-up
 ```
 
-It runs the pre-flight, then the image step, then `tofu apply`. OpenTofu shows the plan and asks you to type
-`yes` after you have read the plan. `ORRERY_YES=1` does not answer that: it is for orrery's own confirmations. An unattended run (an agent,
-a script) feeds the approval on stdin: `ORRERY_YES=1 bash -c 'yes yes | make up'`.
+It runs the pre-flight, then the image step, then the guard (the plan must not replace the network under running VMs), the plan's
+summary line and orrery's own "apply this plan to the machines?" confirmation (`ORRERY_YES=1` answers it), then `tofu apply` of exactly that plan.
+The Talos step that follows shows its plan and stops at tofu's own prompt: read it, then type `yes`; `ORRERY_YES=1` does not answer that one. An unattended run (an agent,
+a script) feeds that approval on stdin: `ORRERY_YES=1 bash -c 'yes yes | make up'`.
 
 *Expected:* `══ machines up ══`, the `══ preflight ══` block (`✓ MemAvailable is 46 GiB, at least 26 GiB`, `✓ 10.231.0.0/16 is routed by nothing but orrery-br0`,
 `✓ libvirt answers at qemu:///system`, `✓ 3 checks passed`), the image step, then `▶ .../scripts/tofu.sh machines apply`, `Plan: 13 to add, 0 to change, 0 to destroy.`, and

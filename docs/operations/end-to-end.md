@@ -13,7 +13,7 @@ Times are wall-clock. Every time below is from the timed rebuild of this runbook
 `~/.config/orrery` files in place, tofu's approval fed on stdin; nodes of 4 vCPU, 10 GiB each (three control plane nodes that also run workloads), 60 GiB system and 40 GiB data disks);
 expect the same within about 20 %. The summary table is at the end.
 
-**OpenTofu's approval.** `make up`, `make down` and their parts show a plan and stop at tofu's own prompt: read the plan, then
+**OpenTofu's approval.** `make up` asks orrery's own confirmation for the machines plan (the guard has read it; `ORRERY_YES=1` answers), and `make up`'s Talos step, `make down` and their parts show a plan and stop at tofu's own prompt: read the plan, then
 type `yes`. `ORRERY_YES=1` answers only orrery's own confirmations. An unattended run feeds the approval on stdin:
 `ORRERY_YES=1 bash -c 'yes yes | make up'` (plain `yes` prints `y`, which tofu refuses).
 

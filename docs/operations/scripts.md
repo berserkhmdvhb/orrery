@@ -57,7 +57,7 @@ runbooks then show only what is specific to a step.
 | `make stop` | only when a graceful shutdown timed out: it names the machines still running and says a forced power-off loses what the guests have not synced (etcd and Longhorn writes). Once per group (workers, then the control plane). A graceful stop never asks. |
 
 With no terminal and no `ORRERY_YES=1` it refuses with exit 2 and changes nothing. Unattended: `ORRERY_YES=1 make gitops-down`.
-`ORRERY_YES=1` answers orrery's own confirmations only. `tofu` asks its own `yes` for apply and destroy (there is no `-auto-approve`, so you read the plan before you approve it); `ORRERY_YES` does not answer that one: type `yes` after reading the plan. An unattended run (an agent, a script) feeds it on stdin: `ORRERY_YES=1 bash -c 'yes yes | make up'` (plain `yes` prints `y`, which tofu refuses).
+`ORRERY_YES=1` answers orrery's own confirmations only (the machines plan of `make up` is one of them: the guard reads the plan, then orrery asks, then applies that plan file). `tofu` asks its own `yes` for the other applies and destroys (there is no `-auto-approve`, so you read the plan before you approve it); `ORRERY_YES` does not answer that one: type `yes` after reading the plan. An unattended run (an agent, a script) feeds it on stdin: `ORRERY_YES=1 bash -c 'yes yes | make up'` (plain `yes` prints `y`, which tofu refuses).
 
 ## PATH
 
