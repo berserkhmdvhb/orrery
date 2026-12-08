@@ -101,13 +101,16 @@ observability:
     endpoint: http://otel-agent.monitoring.svc:4318
     sampleRatio: 1
 
-# Requests: the chart's defaults (1Gi memory each, sized for production) do not fit three small workers. These are placeholders to be
-# replaced by the working sets measured in the live run (Phase 2); the memory limit is rendered equal to the request, no CPU limit.
+# Requests, from the live run (2 minutes of requests as fast as curl goes, about 60 per second, with the rate limiter answering 429 to part
+# of them): maximum working sets 111Mi (backend) and 243Mi (frontend), peak CPU 70m and 90m; the wait-for-db container 3Mi. Memory
+# request = that + about 30 %, rounded; the chart renders the memory limit equal to the request (no CPU limit). The production defaults
+# (1Gi each) are sized for real traffic. The migration container finished before Prometheus scraped it (the 55 s Job is mostly wait-for-db):
+# 256Mi is kept, and the Job completed under it.
 resources:
   backend:
-    requests: {cpu: 100m, memory: 256Mi}
+    requests: {cpu: 100m, memory: 160Mi}
   frontend:
-    requests: {cpu: 50m, memory: 256Mi}
+    requests: {cpu: 100m, memory: 320Mi}
   waitForDb:
     requests: {cpu: 25m, memory: 32Mi}
   migration:
