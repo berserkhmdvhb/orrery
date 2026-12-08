@@ -152,3 +152,77 @@ writes() { calls | grep -E ' (drain|uncordon|upgrade|upgrade-k8s) '; }
   [ -z "$(calls | grep '^kubectl ' | grep -v -- '--kubeconfig' || true)" ]
   [ -z "$(calls | grep '^talosctl ' | grep -v -- '--talosconfig' || true)" ]
 }
+
+@test "talos skips a node already at VERSION, and resumes with the others" {
+  STUB_TALOS_AT="10.231.0.11=v1.14.7" run "${UPGRADE}" talos v1.14.7
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓ orrery-cp1 is already at v1.14.7"* ]]
+  [ "$(writes | grep -c ' upgrade ')" -eq 2 ]
+  [[ "$(writes)" != *"drain orrery-cp1"* && "$(writes)" != *"--nodes 10.231.0.11 "*upgrade* ]]
+}
+
+@test "talos with every node already at VERSION changes nothing and says so" {
+  STUB_TALOS_FROM=v1.14.7 run "${UPGRADE}" talos v1.14.7
+  [ "${status}" -eq 0 ]
+  [ -z "$(writes)" ]
+  [[ "${output}" == *"already at v1.14.7"* ]]
+}
+
+@test "talos refuses a downgrade, naming the node, and changes nothing" {
+  STUB_TALOS_AT="10.231.0.12=v1.14.8" run "${UPGRADE}" talos v1.14.7
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ orrery-cp2 runs v1.14.8: v1.14.7 would be a downgrade"* ]]
+  [ -z "$(writes)" ]
+  STUB_TALOS_FROM=v1.15.0 run "${UPGRADE}" talos v1.14.7
+  [ "${status}" -eq 1 ]
+  [ -z "$(writes)" ]
+}
+
+@test "talos refuses a jump of more than one minor, naming the node, and changes nothing" {
+  STUB_TALOS_AT="10.231.0.13=v1.12.5" run "${UPGRADE}" talos v1.14.7
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ orrery-cp3 runs v1.12.5: v1.14.7 is more than one minor ahead"* ]]
+  [ -z "$(writes)" ]
+}
+
+@test "talos allows the next minor and a patch" {
+  STUB_TALOS_FROM=v1.13.13 run "${UPGRADE}" talos v1.14.7
+  [ "${status}" -eq 0 ]
+  STUB_TALOS_FROM=v1.14.6 run "${UPGRADE}" talos v1.14.7
+  [ "${status}" -eq 0 ]
+}
+
+@test "kubernetes refuses a downgrade and a skipped minor, naming the node, and changes nothing" {
+  STUB_K8S_FROM=v1.37.0 run "${UPGRADE}" kubernetes v1.36.7
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ orrery-cp1 runs Kubernetes v1.37.0: v1.36.7 would be a downgrade"* ]]
+  [ -z "$(writes)" ]
+  STUB_K8S_FROM=v1.34.9 run "${UPGRADE}" kubernetes v1.36.7
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ orrery-cp1 runs Kubernetes v1.34.9: v1.36.7 skips a minor"* ]]
+  [ -z "$(writes)" ]
+}
+
+@test "kubernetes with every Node already at VERSION changes nothing and says so" {
+  STUB_K8S_FROM=v1.36.7 run "${UPGRADE}" kubernetes v1.36.7
+  [ "${status}" -eq 0 ]
+  [ -z "$(writes)" ]
+  [[ "${output}" == *"already at Kubernetes v1.36.7"* ]]
+}
+
+@test "a failure after a drain names the node left cordoned and the two ways out" {
+  STUB_NO_UPGRADE=1 run "${UPGRADE}" talos v1.14.7
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"orrery-cp1 is left cordoned"* && "${output}" == *"Re-run scripts/upgrade.sh talos v1.14.7"* && "${output}" == *"kubectl --kubeconfig"*"uncordon orrery-cp1"* ]]
+  STUB_UPGRADE_FAILS=1 run "${UPGRADE}" talos v1.14.7
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"orrery-cp1 is left cordoned"* ]]
+}
+
+@test "a clean run, and a refusal before any drain, print no cordon warning" {
+  run "${UPGRADE}" talos v1.14.7
+  [[ "${output}" != *"left cordoned"* ]]
+  STUB_NOT_READY=orrery-cp2 run "${UPGRADE}" talos v1.14.7
+  [[ "${output}" != *"left cordoned"* ]]
+}
