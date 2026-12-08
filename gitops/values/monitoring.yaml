@@ -34,13 +34,14 @@ prometheus:
           resources:
             requests:
               storage: 5Gi
-    # Upstream sizing guidance: about 1 GiB per few hundred thousand series; this cluster has far fewer.
+    # Upstream sizing guidance: about 1 GiB per few hundred thousand series; this cluster has far fewer. Measured (records/03-upgrades.md, "Requests match reality"):
+    # working set p95 881Mi, peak 932Mi (92 % of the old 1Gi limit): request = p95 rounded up to 64 MiB, limit = peak x 1.5.
     resources:
       requests:
         cpu: 100m
-        memory: 600Mi
+        memory: 896Mi
       limits:
-        memory: 1Gi
+        memory: 1400Mi
 
 alertmanager:
   # No receiver yet (decision 6): alerts are read in the UIs. Every alert, Watchdog included, goes to "null".
@@ -69,13 +70,14 @@ grafana:
   persistence:
     enabled: false
   # 256Mi (the chart's example) was OOM-killed in the real run while Grafana 13 started; request = max working set over 10 minutes (391 MiB) + 25 %; the limit is re-tuned from
-  # measured working sets afterwards.
+  # measured working sets afterwards. Peak 563Mi over the lab's history (records/03-upgrades.md, "Requests match reality"): limit = peak x 1.5; the
+  # request (p95 453Mi) is within the rule's 25 % and stays.
   resources:
     requests:
       cpu: 50m
       memory: 490Mi
     limits:
-      memory: 768Mi
+      memory: 848Mi
   # Loki and Tempo (step 4 Task 6c), linked both ways. Grafana expands a dollar sign variable in provisioning files, so a literal
   # value reference is written with two dollar signs.
   # - a trace_id on a log record (Loki keeps it as structured metadata, OTLP) opens the trace in Tempo;

@@ -57,12 +57,14 @@ ports:
   metrics:
     enabled: true
 
+# Measured (records/03-upgrades.md, "Requests match reality"): working set p95 219Mi, peak 225Mi (88 % of the old 256Mi limit): request = p95 rounded up to 64 MiB
+# (45 % under use before), limit = peak x 1.5.
 resources:
   requests:
     cpu: 10m
-    memory: 120Mi
-  limits:
     memory: 256Mi
+  limits:
+    memory: 344Mi
 
 config:
   receivers:

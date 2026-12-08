@@ -40,3 +40,20 @@ ciliumres() { yq "select(.kind == \"$1\" and .metadata.name == \"$2\") | .spec.t
   [ "$(ciliumres Deployment cilium-operator cilium-operator .requests.memory)" = 192Mi ]
   [ "$(ciliumres Deployment cilium-operator cilium-operator .limits)" = null ]
 }
+
+# Longhorn's CSI sidecars (gitops/values/longhorn.yaml, a JSON setting): five ran at 82-100 % of their limit. Their requests are within the
+# rule and stay; the limit becomes max(peak x 1.5, the old limit), rounded up to 8 MiB.
+csi() { yq ".defaultSettings.systemManagedCSIComponentsResourceLimits | from_json | .[\"$1\"].limits.memory" "${ROOT}/gitops/values/longhorn.yaml"; }
+
+@test "the CSI sidecars near their limit have limit = peak x 1.5: attacher 88Mi, provisioner 128Mi, resizer 120Mi, snapshotter 120Mi, registrar 24Mi" {
+  [ "$(csi csi-attacher)" = 88Mi ]
+  [ "$(csi csi-provisioner)" = 128Mi ]
+  [ "$(csi csi-resizer)" = 120Mi ]
+  [ "$(csi csi-snapshotter)" = 120Mi ]
+  [ "$(csi node-driver-registrar)" = 24Mi ]
+}
+
+@test "the two sidecars well under their limit keep it (the plugin 68Mi, the liveness probe 42Mi): a limit is never lowered" {
+  [ "$(csi longhorn-csi-plugin)" = 68Mi ]
+  [ "$(csi longhorn-liveness-probe)" = 42Mi ]
+}

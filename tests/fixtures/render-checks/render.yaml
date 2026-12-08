@@ -113,3 +113,89 @@ spec:
       initContainers:
         - name: wait-for-db
           image: postgres@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+---
+apiVersion: monitoring.coreos.com/v1
+kind: Prometheus
+metadata:
+  name: monitoring-kube-prometheus-prometheus
+spec:
+  resources:
+    requests:
+      memory: 896Mi
+    limits:
+      memory: 1400Mi
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: argocd-application-controller
+spec:
+  template:
+    spec:
+      containers:
+        - name: application-controller
+          resources:
+            requests:
+              memory: 450Mi
+            limits:
+              memory: 1528Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: monitoring-grafana
+spec:
+  template:
+    spec:
+      containers:
+        - name: grafana
+          resources:
+            requests:
+              memory: 490Mi
+            limits:
+              memory: 848Mi
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: otel-agent-agent
+spec:
+  template:
+    spec:
+      containers:
+        - name: opentelemetry-collector
+          resources:
+            requests:
+              memory: 448Mi
+            limits:
+              memory: 704Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: otel-cluster
+spec:
+  template:
+    spec:
+      containers:
+        - name: opentelemetry-collector
+          resources:
+            requests:
+              memory: 256Mi
+            limits:
+              memory: 344Mi
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: loki
+spec:
+  template:
+    spec:
+      containers:
+        - name: loki
+          resources:
+            requests:
+              memory: 448Mi
+            limits:
+              memory: 600Mi

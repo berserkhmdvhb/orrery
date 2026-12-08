@@ -824,7 +824,9 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 
 @test "argo cd's application controller survives the first sync of every add-on: limit of at least 1Gi" {
   l="$(yq '.controller.resources.limits.memory' "${ROOT}/gitops/values/argocd.yaml")"
-  [[ "${l}" == *Gi && "${l%Gi}" -ge 1 ]]
+  # in MiB: 1Gi was the floor; the limit is now 1528Mi (reboot test G2: a working set of 1015Mi under DNS retries)
+  if [[ "${l}" == *Gi ]]; then l=$((${l%Gi} * 1024)); else l="${l%Mi}"; fi
+  [ "${l}" -ge 1024 ]
 }
 
 @test "the agent's memory fits its measured working set (up to 223Mi with file cache)" {

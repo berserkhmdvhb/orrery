@@ -102,12 +102,14 @@ clusterRole:
       resources: [pods]
       verbs: [get, list, watch]
 
+# Measured (records/03-upgrades.md, "Requests match reality"): working set p95 448Mi, peak 467Mi (91 % of the old 512Mi limit): request = p95 rounded up to 64 MiB,
+# limit = peak x 1.5.
 resources:
   requests:
     cpu: 25m
-    memory: 280Mi
+    memory: 448Mi
   limits:
-    memory: 512Mi
+    memory: 704Mi
 
 config:
   extensions:
