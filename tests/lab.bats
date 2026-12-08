@@ -161,3 +161,43 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"only 3 of 4 nodes registered"* ]]
 }
+
+# The guard of machines-up: a plan that replaces or destroys the libvirt network while an orrery- VM runs cuts every VM off (the
+# first grow attempt: records/02-three-control-planes.md), so it refuses before apply.
+RUNNING=$' Id   Name         State\n------------------------------\n 7    orrery-cp1   running\n'
+REPLACE='{"resource_changes":[{"address":"libvirt_network.net","type":"libvirt_network","change":{"actions":["delete","create"]}}]}'
+ADD='{"resource_changes":[{"address":"libvirt_domain.node[\"orrery-cp2\"]","type":"libvirt_domain","change":{"actions":["create"]}},{"address":"libvirt_network.net","type":"libvirt_network","change":{"actions":["no-op"]}}]}'
+
+@test "machines.sh up refuses a plan that replaces the network while an orrery- VM runs, naming the resource, and never applies" {
+  STUB_LIST="${RUNNING}" STUB_PLAN_JSON="${REPLACE}" run "${ROOT}/scripts/machines.sh" up
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗"*"libvirt_network.net"*"stop the VMs first (make down)"* ]]
+  [[ "${output}" == *orrery-cp1* ]]
+  [[ "$(calls)" != *"machines apply"* ]]
+}
+
+@test "machines.sh up allows a network replace when no orrery- VM runs" {
+  STUB_PLAN_JSON="${REPLACE}" run "${ROOT}/scripts/machines.sh" up
+  [ "${status}" -eq 0 ]
+  calls | grep -q 'machines apply'
+}
+
+@test "machines.sh up allows adding a domain to running VMs" {
+  STUB_LIST="${RUNNING}" STUB_PLAN_JSON="${ADD}" run "${ROOT}/scripts/machines.sh" up
+  [ "${status}" -eq 0 ]
+  calls | grep -q 'machines apply'
+}
+
+@test "machines.sh up refuses a destroy of the network too, and a plan it cannot read" {
+  STUB_LIST="${RUNNING}" STUB_PLAN_JSON='{"resource_changes":[{"address":"libvirt_network.net","type":"libvirt_network","change":{"actions":["delete"]}}]}' run "${ROOT}/scripts/machines.sh" up
+  [ "${status}" -eq 1 ]
+  STUB_LIST="${RUNNING}" STUB_PLAN_JSON='not json' run "${ROOT}/scripts/machines.sh" up
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"could not read the plan"* ]]
+}
+
+@test "machines.sh down is not guarded: it destroys with VMs running" {
+  STUB_LIST="${RUNNING}" ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" down
+  [ "${status}" -eq 0 ]
+  calls | grep -q 'machines destroy'
+}

@@ -13,7 +13,8 @@ Usage: scripts/machines.sh [-q] up | down
        scripts/machines.sh -h
 
 Subcommands:
-  up     the preflight, then the Talos image (cached, pinned by sha256), then `tofu apply` of machines/ (tofu asks its own
+  up     the preflight, then the Talos image (cached, pinned by sha256), then a guard (the plan must not replace or destroy the
+         network while an orrery- VM runs: it refuses, naming the resource), then `tofu apply` of machines/ (tofu asks its own
          confirmation: there is no -auto-approve)
   down   ask to confirm, then `tofu destroy` of machines/ (image_path is only read when creating the base volume, so destroy
          gets a placeholder and downloads nothing)
@@ -41,6 +42,7 @@ case "${sub}" in
   *) usage_error "unknown subcommand: ${sub}" ;;
 esac
 require_lab
+need_cmd python3
 
 if [[ "${sub}" == up ]]; then
   banner "machines up" "preflight, image, tofu apply"
@@ -49,8 +51,29 @@ if [[ "${sub}" == up ]]; then
   step "image"
   img="$(run "${ORRERY_IMAGE:-${here}/image.sh}")"
   : "${img:=<image path>}"
-  step "tofu apply (machines)"
   export TF_VAR_image_path="${img}"
+  if ! dry; then
+    step "guard: the plan must not replace the network under running VMs"
+    plan_dir=$(mktemp -d)
+    cleanup_add "${plan_dir}"
+    "${here}/tofu.sh" machines plan -input=false -out="${plan_dir}/plan" "${NODES_VAR[@]}" >&2
+    "${here}/tofu.sh" machines show -json "${plan_dir}/plan" >"${plan_dir}/plan.json"
+    running=$("${here}/virt.sh" list | awk '$2 ~ /^orrery-/ && $3 == "running" {print $2}' | paste -sd' ')
+    if ! verdict=$(python3 -I -c '
+import json, sys
+try:
+    changes = json.load(open(sys.argv[1]))["resource_changes"]
+except Exception:
+    print("could not read the plan"); sys.exit(2)
+bad = [c["address"] for c in changes if c.get("type") == "libvirt_network" and "delete" in c["change"]["actions"]]
+print(" ".join(bad)); sys.exit(1 if bad and sys.argv[2] else 0)' "${plan_dir}/plan.json" "${running}"); then
+      if [[ "${verdict}" == "could not read the plan" ]]; then die "guard: could not read the plan (tofu show -json)"; fi
+      fail "the plan replaces or destroys ${verdict} while ${running} run: stop the VMs first (make down)"
+      summary
+    fi
+    ok "no network replace under running VMs"
+  fi
+  step "tofu apply (machines)"
   run "${here}/tofu.sh" machines apply "${NODES_VAR[@]}"
   summary "the machines are up"
 else
