@@ -1,0 +1,15 @@
+kubectl --kubeconfig <TMP>/kubeconfig get --raw /readyz
+helm pull argo-cd --repo https://argoproj.github.io/argo-helm --version 10.20.2 --destination <TMP>/tmp/tmp.X/argo-cd-10.20.2
+kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --field-manager=orrery-gitops -f -
+helm template argocd <TMP>/tmp/tmp.X/argo-cd-10.20.2.tgz --namespace argocd --kube-version v1.36.7 -f <TMP>/repo/gitops/values/argocd.yaml
+kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --field-manager=argocd-controller -f -
+kubectl --kubeconfig <TMP>/kubeconfig wait --for=condition=Established --timeout=1s crd/applications.argoproj.io
+kubectl --kubeconfig <TMP>/kubeconfig -n argocd rollout status statefulset/argocd-application-controller --timeout=1s
+kubectl --kubeconfig <TMP>/kubeconfig -n argocd rollout status deployment --timeout=1s argocd-server argocd-repo-server
+kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --field-manager=orrery-gitops -f -
+kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --field-manager=orrery-gitops -f -
+kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --field-manager=orrery-gitops -f -
+helm template root <TMP>/repo/gitops/apps --show-only templates/projects.yaml --set-string repoURL=git@github.com:someone/thing.git --set-string targetRevision=main
+kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --force-conflicts --field-manager=orrery-gitops -f -
+kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --field-manager=orrery-gitops -f -
+kubectl --kubeconfig <TMP>/kubeconfig -n argocd get applications -o jsonpath={range .items[*]}{.metadata.name} {.status.sync.status} {.status.health.status}{"\n"}{end}

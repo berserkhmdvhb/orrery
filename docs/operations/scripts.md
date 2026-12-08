@@ -1,0 +1,144 @@
+# The scripts: one library, one convention
+
+Every script under `scripts/` sources `scripts/lib/common.sh` and behaves the same way. Read this page once; the
+runbooks then show only what is specific to a step.
+
+## Layout
+
+| Directory | What | Runs in CI |
+|---|---|---|
+| `scripts/lib/` | `common.sh`, the library. Source it; run directly it only says so. | n/a |
+| `scripts/check/` | The check scripts: `tools`, `versions`, `rules`, `render`, `actions`, `scripts`, `tofu`, `gitops-lint`. CI calls them only through the same `make` targets you run locally, so the two cannot drift. They never call `require_lab`. | yes |
+| `scripts/` (lab) | `machines`, `cluster`, `down`, `stop`, `start`, `status`, `gitops`. They need libvirt and the VMs (gitops: the cluster). They call `require_lab`, which exits 2 under `CI` or `GITHUB_ACTIONS=true`, and when `qemu:///system` is not reachable. | never |
+| `scripts/` (helpers) | `addons` (verify and render-check run in CI), `image`, `preflight`, `tofu`, `virt`. Called by the others. | partly |
+
+`make` targets are one line each: `make help` lists them.
+
+## What every script does
+
+- **`-h` / `--help`** prints the description, usage, subcommands and options, the environment, examples and the exit codes, and exits 0.
+  An unknown option or subcommand prints the usage to stderr and exits 2.
+- **A banner, steps, a result line.** Presentation goes to stderr, so a script's stdout stays data (`image.sh` prints only the image path).
+  The result line is `✓ 3 checks passed (0s)`, `✗ 1 of 3 checks failed (0s)`, or `✓ <what was done> (12s)`. A script that dies
+  still ends with `✗ <name> failed (exit N, Ns)`. Silence is never success: a check prints one `✓` or `✗` line for each thing it compared.
+- **`-q`** keeps only the failures and the result line.
+- **Commands that change something are printed first**, with `▶`, quoted so you can paste them:
+  `▶ kubectl --kubeconfig /home/you/.local/state/orrery/kubeconfig delete namespace monitoring --ignore-not-found --timeout=600s`.
+  Secrets never travel in argv (they go by stdin or the environment), so every printed line is safe to share.
+- **Strict mode** (`set -Eeuo pipefail`) and an ERR trap that prints the file, the line and the failed command.
+- **Colour** only on a terminal, never with `NO_COLOR` or `TERM=dumb`. Under `GITHUB_ACTIONS=true` a banner opens a `::group::`,
+  the summary closes it, and errors are `::error::` lines.
+
+## Environment and exit codes
+
+| Variable | Effect |
+|---|---|
+| `DRY_RUN=1` | Print each command that would change something (the `▶` lines) and run none of them. **Reads still run** (kubectl get, `helm pull`, the preflight's checks are read-only): a dry run needs the cluster for `gitops`, and `gitops up` and `down` do not wait. `cluster.sh up` writes no file. |
+| `ORRERY_YES=1` | Answers `confirm` for an unattended run. |
+| `NO_COLOR=1` | No colour. |
+
+| Exit | Meaning |
+|---|---|
+| 0 | success |
+| 1 | the operation or a check failed; also, you typed something other than `yes` at a confirmation |
+| 2 | misuse (unknown option or subcommand); a lab script refused (CI, no libvirt); `confirm` with no terminal and no `ORRERY_YES` |
+| 127 | a required tool is missing (`make tools`) |
+
+## Confirmations
+
+`confirm` asks you to type `yes`. These ask, and nothing else does:
+
+| Command | Asks about |
+|---|---|
+| `make down` | once, for the cluster state and the machines (`down.sh` then answers the two it calls) |
+| `make machines-down`, `make cluster-down` | each on its own |
+| `make gitops-down` | deleting every Application and the Longhorn volumes |
+| `make stop` | only when a graceful shutdown timed out: it names the machines still running and says a forced power-off loses what the guests have not synced (etcd and Longhorn writes). Once per group (workers, then the control plane). A graceful stop never asks. |
+
+With no terminal and no `ORRERY_YES=1` it refuses with exit 2 and changes nothing. Unattended: `ORRERY_YES=1 make gitops-down`.
+`tofu` asks its own `yes` for apply and destroy (there is no `-auto-approve`); `ORRERY_YES` does not answer that one.
+
+## PATH
+
+`common.sh` puts `<repo>/.tools/bin` first on `PATH` unless it is already there (the Makefile puts it first too). So
+`scripts/status.sh --check`, run directly, uses the pinned `kubectl`, `tofu` and the rest, not a system copy. Run `make tools` once.
+
+## The library
+
+| Function | What it does |
+|---|---|
+| `info`, `ok`, `warn`, `err` | One line to stderr with the script's name. |
+| `die MSG [CODE]` | `err`, then exit (1; 2 for misuse; 127 for a missing tool). |
+| `banner TITLE [SUB]`, `step TEXT` | Headings. |
+| `run CMD...` | Print `▶ CMD...`, then run it; under `DRY_RUN=1` only print. `dry` is true under `DRY_RUN=1`. |
+| `need_cmd NAME...` | A missing tool exits 127 with `run make tools`. |
+| `need_file PATH [MODE [HINT]]` | The file exists and, if given, has that mode. |
+| `confirm PROMPT` | Type `yes`; `ORRERY_YES=1` answers; no terminal and no `ORRERY_YES`: exit 2; any other answer: exit 1. |
+| `require_lab [cluster]` | Refuse (exit 2) under CI or when libvirt is not reachable; `cluster` skips the libvirt check. |
+| `cleanup_add PATH...` | An EXIT trap removes each path, whatever the exit. |
+| `pass TEXT`, `fail TEXT`, `summary [TEXT]` | The `✓`/`✗` lines, and the result line with the time taken (exit 1 if any `fail`). |
+| `parse_args "$@"` | The leading `-h` and `-q`; other leading options go to the script's `script_opt`; the rest is in `ARGS`. |
+| `with_libvirt_group CMD...` | Run directly in the libvirt group, else through `sg libvirt -c`. |
+| `data_script` | For scripts whose stdout is data or that run in loops (`virt.sh`): no banner, no result line. |
+
+## Tests
+
+`make scripts` runs shellcheck (`.shellcheckrc`: `external-sources`, `require-variable-braces`, `check-unassigned-uppercase`) over `scripts/**/*.sh`
+and `tests/*.bats`, `shfmt -d -i 2 -ci` over the scripts, `bats tests/` and `scripts/check/versions.sh`. `tests/characterization.bats`
+compares the stub call log of `gitops up/down`, `stop`, `start` and `down` with `tests/golden/`: a refactor may change how a script talks to you,
+not which commands it runs. Change a golden file only in a commit of its own, with the reason in the message.
+
+## What the output looks like
+
+From a real run (2026-12-08; paths shortened). `make status` on a clean host:
+
+```
+══ status ══
+orrery- domains and leftovers in libvirt
+✓ no orrery- domains
+✓ no orrery- leftovers
+✓ 2 checks passed (0s)
+```
+
+`make stop`:
+
+```
+══ stop ══
+node VMs, workers first
+▶ .../scripts/virt.sh shutdown orrery-w1
+▶ .../scripts/virt.sh shutdown orrery-w2
+Domain 'orrery-w2' is being shutdown
+stop.sh: ✓ orrery-w1 is off
+stop.sh: ✓ orrery-w2 is off
+▶ .../scripts/virt.sh shutdown orrery-cp1
+stop.sh: ✓ orrery-cp1 is off
+✓ every node is off (63s)
+```
+
+`make gitops-down` with no terminal and no `ORRERY_YES` (exit 2, nothing changed; the ten Applications were still there):
+
+```
+══ gitops down ══
+Argo CD, the add-ons and the Longhorn volumes
+gitops.sh: This deletes every Application, the Longhorn volumes (their data) and the namespaces argocd longhorn-system monitoring. Refusing without a terminal: set ORRERY_YES=1 to confirm unattended.
+✗ gitops.sh failed (exit 2, 0s)
+```
+
+`ORRERY_YES=1 make down`:
+
+```
+══ down ══
+down.sh: ORRERY_YES=1: confirmed: This destroys the Talos cluster state and the libvirt machines (the VMs, their disks and the network).
+══ cluster down ══
+▶ .../scripts/tofu.sh talos destroy
+Destroy complete! Resources: 6 destroyed.
+▶ rm -f ~/.local/state/orrery/talosconfig ~/.local/state/orrery/kubeconfig
+✓ the cluster state is destroyed (2s)
+══ machines down ══
+▶ .../scripts/tofu.sh machines destroy
+Destroy complete! Resources: 13 destroyed.
+✓ the machines are destroyed (6s)
+✓ the lab is down (8s)
+```
+
+`-h` exits 0 and an unknown option exits 2 on every script under `scripts/` and `scripts/check/` (and on `lib/common.sh`, which says it is a library).

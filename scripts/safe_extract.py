@@ -7,7 +7,7 @@ Tar archives use tarfile's "data" filter (PEP 706), which refuses absolute names
 hardlinks pointing outside dest, and device or special files, and strips setuid/setgid bits.
 After extraction it re-checks, as a second layer, that every symlink resolves inside dest and that
 no regular file shares an inode with a path outside dest.
-Exits non-zero on any problem. Needs Python 3.12 or newer (tools.sh picks the interpreter).
+Exits non-zero on any problem. Needs Python 3.12 or newer (scripts/check/tools.sh picks the interpreter).
 """
 
 from __future__ import annotations

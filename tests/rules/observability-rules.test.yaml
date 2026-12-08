@@ -1,4 +1,4 @@
-# promtool unit tests for gitops/monitors/observability-rules.yaml (run by scripts/check-rules.sh, so by make check).
+# promtool unit tests for gitops/monitors/observability-rules.yaml (run by scripts/check/rules.sh, so by make check).
 rule_files:
   - observability-rules.yaml
 evaluation_interval: 1m

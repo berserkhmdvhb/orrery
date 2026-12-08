@@ -1,32 +1,60 @@
 #!/usr/bin/env bash
 # Chart lock for the add-ons: addons/charts.lock pins each chart archive by sha256.
 #
-# Usage: scripts/addons.sh verify          every reference has a lock line whose sha256 matches the pulled archive
-#        scripts/addons.sh lock            pull each reference that has no lock line and append its line (never rewrites one)
-#        scripts/addons.sh fetch URL CHART VERSION DIR
-#                                  pull one chart archive, check it against the lock, copy it to DIR and print its path
-#                                  (exit 1 on a missing lock line or a sha256 mismatch); used by gitops.sh
-#        scripts/addons.sh render-apps     helm template of every chart-backed Application in the rendered gitops/apps chart, on stdout:
-#                                          the locked archive, the Application's release name, namespace and valueFiles (a $values/
-#                                          prefix means this repository); exit 1 on any failure (used by make gitops-lint)
-#        scripts/addons.sh render-cilium   write talos/manifests/cilium.yaml: the Gateway API CRDs, then helm template of
-#                                          addons/cilium (chart and CRD file checked against the lock first)
-#        scripts/addons.sh render-check    exit 1 with a diff summary when the committed render is stale
 #
 # An OCI chart is a repo URL starting oci://; an Argo CD OCI source has no scheme (registry/path) and is read as oci://.
 # Lock line: <repo-url> <chart> <version> <sha256>, one per line, sorted; '#' comments are kept.
 # Chart references: addons/cilium/Chart.yaml (dependencies) and gitops/apps/*.yaml and gitops/apps/templates/*.yaml
 # (spec.source, or any entry of spec.sources, with a chart).
 # A release file (the Gateway API CRDs, version in addons/gateway-api/version) is locked as <file-url> gateway-api <version> <sha256>.
-# Env override (used by the tests): ADDONS_ROOT.
 set -Eeuo pipefail
+# shellcheck source=lib/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 
-ROOT="${ADDONS_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
-LOCK="$ROOT/addons/charts.lock"
+usage() {
+  cat <<'EOS'
+addons.sh: the chart lock for the add-ons: addons/charts.lock pins each chart archive by sha256.
+
+Usage: scripts/addons.sh [-q] SUBCOMMAND
+       scripts/addons.sh -h
+
+Subcommands:
+  verify         every reference has a lock line whose sha256 matches the pulled archive (needs network; CI runs it)
+  lock           pull each reference that has no lock line and append its line (never rewrites one)
+  fetch URL CHART VERSION DIR
+                 pull one chart archive, check it against the lock, copy it to DIR and print its path on stdout
+                 (exit 1 on a missing lock line or a sha256 mismatch); used by gitops.sh
+  render-apps    helm template of every chart-backed Application in the rendered gitops/apps chart, on stdout: the locked
+                 archive, the Application's release name, namespace and valueFiles (a $values/ prefix means this repository);
+                 exit 1 on any failure (used by make gitops-lint)
+  render-cilium  write talos/manifests/cilium.yaml: the Gateway API CRDs, then helm template of addons/cilium (chart and CRD
+                 file checked against the lock first)
+  render-check   exit 1 with a diff summary when the committed render is stale (needs network; CI runs it)
+
+An OCI chart is a repo URL starting oci://; an Argo CD OCI source has no scheme (registry/path) and is read as oci://.
+Lock line: <repo-url> <chart> <version> <sha256>, one per line, sorted; '#' comments are kept. fetch and render-apps print data
+on stdout, so they print no banner and no result line.
+
+Environment:
+  ADDONS_ROOT  the repository root (tests; default: this repository)
+Examples:
+  make addons-verify
+  scripts/addons.sh lock
+  DRY_RUN=1 scripts/addons.sh render-cilium
+EOS
+  help_common
+}
+parse_args "$@"
+set -- "${ARGS[@]}"
+
+ROOT="${ADDONS_ROOT:-${ORRERY_ROOT}}"
+LOCK="${ROOT}/addons/charts.lock"
 TMP=""
-
-die() { echo "addons: $*" >&2; exit 1; }
-trap 'rm -rf "${TMP:-}"' EXIT
+# tmp: a fresh temp directory in $TMP, removed at exit.
+tmp() {
+  TMP="$(mktemp -d)"
+  cleanup_add "${TMP}"
+}
 
 gateway_url() { echo "https://github.com/kubernetes-sigs/gateway-api/releases/download/$1/standard-install.yaml"; }
 
@@ -34,18 +62,18 @@ gateway_url() { echo "https://github.com/kubernetes-sigs/gateway-api/releases/do
 refs() {
   local f
   {
-    f="$ROOT/addons/cilium/Chart.yaml"
-    if [[ -f "$f" ]]; then
-      yq '.dependencies[]? | .repository + " " + .name + " " + .version' "$f"
+    f="${ROOT}/addons/cilium/Chart.yaml"
+    if [[ -f "${f}" ]]; then
+      yq '.dependencies[]? | .repository + " " + .name + " " + .version' "${f}"
     fi
-    f="$ROOT/addons/gateway-api/version"
-    if [[ -f "$f" ]]; then
-      echo "$(gateway_url "$(tr -d '[:space:]' < "$f")") gateway-api $(tr -d '[:space:]' < "$f")"
+    f="${ROOT}/addons/gateway-api/version"
+    if [[ -f "${f}" ]]; then
+      echo "$(gateway_url "$(tr -d '[:space:]' <"${f}")") gateway-api $(tr -d '[:space:]' <"${f}")"
     fi
     shopt -s nullglob
-    for f in "$ROOT"/gitops/apps/*.yaml "$ROOT"/gitops/apps/templates/*.yaml; do
+    for f in "${ROOT}"/gitops/apps/*.yaml "${ROOT}"/gitops/apps/templates/*.yaml; do
       yq '(select(.spec.source.chart) | .spec.source | .repoURL + " " + .chart + " " + .targetRevision),
-          (.spec.sources[]? | select(.chart) | .repoURL + " " + .chart + " " + .targetRevision)' "$f"
+          (.spec.sources[]? | select(.chart) | .repoURL + " " + .chart + " " + .targetRevision)' "${f}"
     done
   } | sed -E 's#^([^:/ ]+/)#oci://\1#' | sort -u
 }
@@ -54,146 +82,181 @@ refs() {
 # chart archive (NAME-VERSION.tgz); a release-file URL (the Gateway API CRDs) means a downloaded NAME-VERSION.yaml.
 fetch_sha() {
   local url="$1" name="$2" ver="$3" dir
-  dir="$TMP/$name-$ver"
-  mkdir -p "$dir"
-  case "$url" in
+  dir="${TMP}/${name}-${ver}"
+  mkdir -p "${dir}"
+  case "${url}" in
     https://*/releases/download/*)
-      curl --fail --silent --show-error --location --retry 5 --retry-all-errors -o "$dir/$name-$ver.yaml" "$url"
-      sha256sum "$dir/$name-$ver.yaml" | cut -d' ' -f1
-      return ;;
-    oci://*) helm pull "${url%/}/$name" --version "$ver" --destination "$dir" >/dev/null ;;
-    *) helm pull "$name" --repo "$url" --version "$ver" --destination "$dir" >/dev/null ;;
+      curl --fail --silent --show-error --location --retry 5 --retry-all-errors -o "${dir}/${name}-${ver}.yaml" "${url}"
+      sha256sum "${dir}/${name}-${ver}.yaml" | cut -d' ' -f1
+      return
+      ;;
+    oci://*) helm pull "${url%/}/${name}" --version "${ver}" --destination "${dir}" >/dev/null ;;
+    *) helm pull "${name}" --repo "${url}" --version "${ver}" --destination "${dir}" >/dev/null ;;
   esac
-  sha256sum "$dir/$name-$ver.tgz" | cut -d' ' -f1
+  sha256sum "${dir}/${name}-${ver}.tgz" | cut -d' ' -f1
 }
 
 locked_sha() { # URL NAME VERSION: the sha256 in the lock, empty when there is no line
-  [[ -f "$LOCK" ]] || return 0
-  awk -v k="$1 $2 $3" '!/^#/ && NF==4 && $1" "$2" "$3==k {print $4; exit}' "$LOCK"
+  [[ -f "${LOCK}" ]] || return 0
+  awk -v k="$1 $2 $3" '!/^#/ && NF==4 && $1" "$2" "$3==k {print $4; exit}' "${LOCK}"
 }
 
 cmd_verify() {
-  local list url name ver want got rc=0
+  local list url name ver want got
+  banner "addons verify" "each chart reference against addons/charts.lock"
   list="$(refs)"
-  if [[ -z "$list" ]]; then echo "addons: no chart references"; return 0; fi
-  TMP="$(mktemp -d)"
+  if [[ -z "${list}" ]]; then
+    info "no chart references"
+    summary "no chart references"
+    return 0
+  fi
+  tmp
   while read -r url name ver; do
-    want="$(locked_sha "$url" "$name" "$ver")"
-    if [[ -z "$want" ]]; then
-      echo "addons: $name $ver has no line in addons/charts.lock" >&2; rc=1; continue
+    want="$(locked_sha "${url}" "${name}" "${ver}")"
+    if [[ -z "${want}" ]]; then
+      fail "${name} ${ver} has no line in addons/charts.lock"
+      continue
     fi
-    got="$(fetch_sha "$url" "$name" "$ver")"
-    if [[ "$got" != "$want" ]]; then
-      echo "addons: $name $ver sha256 differs from the lock (lock $want, pulled $got)" >&2; rc=1
+    got="$(fetch_sha "${url}" "${name}" "${ver}")"
+    if [[ "${got}" != "${want}" ]]; then
+      fail "${name} ${ver} sha256 differs from the lock (lock ${want}, pulled ${got})"
+    else
+      pass "${name} ${ver} matches the lock"
     fi
-  done <<< "$list"
-  [[ "$rc" -eq 0 ]] && echo "addons: all chart references match the lock"
-  return "$rc"
+  done <<<"${list}"
+  summary
 }
 
 cmd_lock() {
   local list url name ver new=""
+  banner "addons lock" "append a lock line for each reference that has none"
   list="$(refs)"
-  if [[ -z "$list" ]]; then echo "addons: no chart references"; return 0; fi
-  TMP="$(mktemp -d)"
+  if [[ -z "${list}" ]]; then
+    info "no chart references"
+    summary "no chart references"
+    return 0
+  fi
+  tmp
   while read -r url name ver; do
-    [[ -z "$(locked_sha "$url" "$name" "$ver")" ]] || continue
-    new+="$url $name $ver $(fetch_sha "$url" "$name" "$ver")"$'\n'
-    echo "addons: locked $name $ver"
-  done <<< "$list"
-  [[ -n "$new" ]] || { echo "addons: lock is up to date"; return 0; }
-  mkdir -p "$(dirname "$LOCK")"
-  touch "$LOCK"
-  { grep '^#' "$LOCK" || true; { grep -v '^#' "$LOCK" || true; printf '%s' "$new"; } | sed '/^$/d' | sort -u; } > "$TMP/lock"
-  cp "$TMP/lock" "$LOCK"
+    [[ -z "$(locked_sha "${url}" "${name}" "${ver}")" ]] || continue
+    new+="${url} ${name} ${ver} $(fetch_sha "${url}" "${name}" "${ver}")"$'\n'
+    ok "locked ${name} ${ver}"
+  done <<<"${list}"
+  [[ -n "${new}" ]] || {
+    summary "lock is up to date"
+    return 0
+  }
+  dry || mkdir -p "$(dirname "${LOCK}")"
+  dry || touch "${LOCK}"
+  {
+    grep '^#' "${LOCK}" || true
+    {
+      grep -v '^#' "${LOCK}" || true
+      printf '%s' "${new}"
+    } | sed '/^$/d' | sort -u
+  } >"${TMP}/lock"
+  run cp "${TMP}/lock" "${LOCK}"
+  summary "lock updated"
 }
 
 # fetch_locked URL NAME VERSION: fetch an artifact and insist that its sha256 is the locked one.
 fetch_locked() {
   local want got
   want="$(locked_sha "$1" "$2" "$3")"
-  [[ -n "$want" ]] || die "$2 $3 has no line in addons/charts.lock (run: scripts/addons.sh lock)"
+  [[ -n "${want}" ]] || die "$2 $3 has no line in addons/charts.lock (run: scripts/addons.sh lock)"
   got="$(fetch_sha "$1" "$2" "$3")"
-  [[ "$got" == "$want" ]] || die "$2 $3 sha256 differs from the lock (lock $want, fetched $got)"
+  [[ "${got}" == "${want}" ]] || die "$2 $3 sha256 differs from the lock (lock ${want}, fetched ${got})"
 }
 
 cmd_fetch() {
   local url="${1:?url}" name="${2:?chart}" ver="${3:?version}" dir="${4:?dir}"
-  TMP="$(mktemp -d)"
-  fetch_locked "$url" "$name" "$ver"
-  mkdir -p "$dir"
-  cp "$TMP/$name-$ver/$name-$ver.tgz" "$dir/"
-  echo "$dir/$name-$ver.tgz"
+  tmp
+  fetch_locked "${url}" "${name}" "${ver}"
+  mkdir -p "${dir}"
+  cp "${TMP}/${name}-${ver}/${name}-${ver}.tgz" "${dir}/"
+  echo "${dir}/${name}-${ver}.tgz"
 }
 
 # render_apps: one render per Application source with a chart, read from the rendered apps chart, never from a second list.
 cmd_render_apps() {
   local apps kv i n url chart ver rel ns f
   local -a vals
-  TMP="$(mktemp -d)"
-  apps="$TMP/apps.yaml"
-  helm template apps "$ROOT/gitops/apps" --set repoURL=https://example.invalid/repo.git > "$apps"
-  kv="$(tr -d '[:space:]' < "$ROOT/image/kubernetes-version")"
+  tmp
+  apps="${TMP}/apps.yaml"
+  helm template apps "${ROOT}/gitops/apps" --set repoURL=https://example.invalid/repo.git >"${apps}"
+  kv="$(tr -d '[:space:]' <"${ROOT}/image/kubernetes-version")"
   # shellcheck disable=SC2016
   while IFS=$'\t' read -r n i url chart ver rel ns; do
-    fetch_locked "$url" "$chart" "$ver"
+    fetch_locked "${url}" "${chart}" "${ver}"
     vals=()
-    while read -r f; do [[ -z "$f" ]] || vals+=(-f "$ROOT/${f#\$values/}"); done < <(N="$n" I="$i" yq 'select(.kind == "Application" and .metadata.name == strenv(N)) | (.spec.sources // [.spec.source])[env(I)].helm.valueFiles[]?' "$apps")
+    while read -r f; do [[ -z "${f}" ]] || vals+=(-f "${ROOT}/${f#\$values/}"); done < <(N="${n}" I="${i}" yq 'select(.kind == "Application" and .metadata.name == strenv(N)) | (.spec.sources // [.spec.source])[env(I)].helm.valueFiles[]?' "${apps}")
     echo "---"
-    helm template "$rel" "$TMP/$chart-$ver/$chart-$ver.tgz" --namespace "$ns" --kube-version "$kv" --include-crds "${vals[@]}" \
-      || die "helm template of $n ($chart $ver) failed"
-  done < <(yq 'select(.kind == "Application") | .metadata.name as $n | .spec.destination.namespace as $ns | (.spec.sources // [.spec.source]) | to_entries | .[] | select(.value.chart) | [$n, .key, .value.repoURL, .value.chart, .value.targetRevision, (.value.helm.releaseName // $n), $ns] | @tsv' "$apps" | grep -v -e '^---$' -e '^$')
+    helm template "${rel}" "${TMP}/${chart}-${ver}/${chart}-${ver}.tgz" --namespace "${ns}" --kube-version "${kv}" --include-crds "${vals[@]}" ||
+      die "helm template of ${n} (${chart} ${ver}) failed"
+  done < <(yq 'select(.kind == "Application") | .metadata.name as $n | .spec.destination.namespace as $ns | (.spec.sources // [.spec.source]) | to_entries | .[] | select(.value.chart) | [$n, .key, .value.repoURL, .value.chart, .value.targetRevision, (.value.helm.releaseName // $n), $ns] | @tsv' "${apps}" | grep -v -e '^---$' -e '^$')
 }
 
 # render_to OUT: the Gateway API CRDs, then Cilium rendered from the wrapper chart with the pinned helm.
 render_to() {
   local out="$1" cu cn cv gv w kv
-  cv="$(yq '.dependencies[] | select(.name == "cilium") | .version' "$ROOT/addons/cilium/Chart.yaml")"
-  cu="$(yq '.dependencies[] | select(.name == "cilium") | .repository' "$ROOT/addons/cilium/Chart.yaml")"
+  cv="$(yq '.dependencies[] | select(.name == "cilium") | .version' "${ROOT}/addons/cilium/Chart.yaml")"
+  cu="$(yq '.dependencies[] | select(.name == "cilium") | .repository' "${ROOT}/addons/cilium/Chart.yaml")"
   cn=cilium
-  gv="$(tr -d '[:space:]' < "$ROOT/addons/gateway-api/version")"
-  kv="$(tr -d '[:space:]' < "$ROOT/image/kubernetes-version")"
-  fetch_locked "$cu" "$cn" "$cv"
-  fetch_locked "$(gateway_url "$gv")" gateway-api "$gv"
-  w="$TMP/wrapper"
-  mkdir -p "$w/charts"
-  cp "$ROOT/addons/cilium/Chart.yaml" "$ROOT/addons/cilium/values.yaml" "$w/"
-  cp "$TMP/$cn-$cv/$cn-$cv.tgz" "$w/charts/"
+  gv="$(tr -d '[:space:]' <"${ROOT}/addons/gateway-api/version")"
+  kv="$(tr -d '[:space:]' <"${ROOT}/image/kubernetes-version")"
+  fetch_locked "${cu}" "${cn}" "${cv}"
+  fetch_locked "$(gateway_url "${gv}")" gateway-api "${gv}"
+  w="${TMP}/wrapper"
+  mkdir -p "${w}/charts"
+  cp "${ROOT}/addons/cilium/Chart.yaml" "${ROOT}/addons/cilium/values.yaml" "${w}/"
+  cp "${TMP}/${cn}-${cv}/${cn}-${cv}.tgz" "${w}/charts/"
   {
-    echo "# Generated by scripts/addons.sh render-cilium: Gateway API $gv CRDs, then Cilium $cv. Do not edit."
-    cat "$TMP/gateway-api-$gv/gateway-api-$gv.yaml"
+    echo "# Generated by scripts/addons.sh render-cilium: Gateway API ${gv} CRDs, then Cilium ${cv}. Do not edit."
+    cat "${TMP}/gateway-api-${gv}/gateway-api-${gv}.yaml"
     echo "---"
-    helm template cilium "$w" --namespace kube-system --kube-version "$kv"
-  } > "$out"
+    helm template cilium "${w}" --namespace kube-system --kube-version "${kv}"
+  } >"${out}"
 }
 
 cmd_render_cilium() {
-  TMP="$(mktemp -d)"
-  render_to "$TMP/render.yaml"
-  mkdir -p "$ROOT/talos/manifests"
-  cp "$TMP/render.yaml" "$ROOT/talos/manifests/cilium.yaml"
-  echo "addons: wrote talos/manifests/cilium.yaml"
+  banner "addons render-cilium" "talos/manifests/cilium.yaml"
+  tmp
+  render_to "${TMP}/render.yaml"
+  dry || mkdir -p "${ROOT}/talos/manifests"
+  run cp "${TMP}/render.yaml" "${ROOT}/talos/manifests/cilium.yaml"
+  summary "wrote talos/manifests/cilium.yaml"
 }
 
 cmd_render_check() {
-  local committed="$ROOT/talos/manifests/cilium.yaml"
-  [[ -f "$committed" ]] || die "talos/manifests/cilium.yaml is missing (run: scripts/addons.sh render-cilium)"
-  TMP="$(mktemp -d)"
-  render_to "$TMP/render.yaml"
-  if ! diff -u "$committed" "$TMP/render.yaml" > "$TMP/diff"; then
-    echo "addons: talos/manifests/cilium.yaml is stale: $(grep -c '^+[^+]' "$TMP/diff") lines added, $(grep -c '^-[^-]' "$TMP/diff") removed; run: scripts/addons.sh render-cilium" >&2
-    head -n 40 "$TMP/diff" >&2
-    return 1
+  local committed="${ROOT}/talos/manifests/cilium.yaml"
+  banner "addons render-check" "talos/manifests/cilium.yaml against a fresh render"
+  [[ -f "${committed}" ]] || die "talos/manifests/cilium.yaml is missing (run: scripts/addons.sh render-cilium)"
+  tmp
+  render_to "${TMP}/render.yaml"
+  if ! diff -u "${committed}" "${TMP}/render.yaml" >"${TMP}/diff"; then
+    fail "talos/manifests/cilium.yaml is stale: $(grep -c '^+[^+]' "${TMP}/diff") lines added, $(grep -c '^-[^-]' "${TMP}/diff") removed; run: scripts/addons.sh render-cilium"
+    head -n 40 "${TMP}/diff" >&2
+  else
+    pass "talos/manifests/cilium.yaml is up to date"
   fi
-  echo "addons: talos/manifests/cilium.yaml is up to date"
+  summary
 }
 
-case "${1:-}" in
+sub="${1:-}"
+case "${sub}" in
   verify) cmd_verify ;;
   lock) cmd_lock ;;
-  fetch) shift; cmd_fetch "$@" ;;
-  render-apps) cmd_render_apps ;;
+  fetch)
+    data_script
+    shift
+    cmd_fetch "$@"
+    ;;
+  render-apps)
+    data_script
+    cmd_render_apps
+    ;;
   render-cilium) cmd_render_cilium ;;
   render-check) cmd_render_check ;;
-  *) die "usage: addons.sh verify | lock | fetch | render-apps | render-cilium | render-check" ;;
+  '') usage_error "a subcommand is required" ;;
+  *) usage_error "unknown subcommand: ${sub}" ;;
 esac

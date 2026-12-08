@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Stop every node in nodes.json, workers first and then the control plane: graceful shutdown (the libvirt
 # guest-agent path), then a forced power-off after the timeout.
 # Why workers first: stopped together, the workers cannot drain against a control plane that is going down,
@@ -6,45 +6,89 @@
 # maintenance mode also shuts down gracefully (4 s for all three, through ACPI).
 # Within a group the shutdown calls run in parallel and the group's deadline starts before them, so a slow
 # call (a node with no guest agent) cannot delay it.
-# ORRERY_STOP_TIMEOUT (seconds per group, default 120), ORRERY_STOP_POLL (seconds, default 2).
-set -euo pipefail
+set -Eeuo pipefail
+# shellcheck source=lib/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
+usage() {
+  cat <<'EOS'
+stop.sh: stop every node VM, workers first and then the control plane (a lab script: it needs libvirt and refuses to run in CI).
+
+Usage: scripts/stop.sh [-q]
+       scripts/stop.sh -h
+
+Graceful shutdown (the libvirt guest-agent path), then a forced power-off after the timeout. Workers first: stopped together,
+they cannot drain against a control plane that is going down. Within a group the shutdown calls run in parallel and the group's
+deadline starts before them. A graceful stop needs no confirmation; a forced power-off asks you to type yes first (it can lose unsynced etcd and Longhorn writes).
+
+Environment:
+  ORRERY_STOP_TIMEOUT  seconds per group before the forced power-off (default 120)
+  ORRERY_STOP_POLL     seconds between state checks (default 2)
+  ORRERY_YES=1         answer the confirmation of a forced power-off
+Examples:
+  make stop
+  ORRERY_STOP_TIMEOUT=60 scripts/stop.sh
+EOS
+  help_common
+}
+parse_args "$@"
+[ ${#ARGS[@]} -eq 0 ] || usage_error "no arguments expected, got: ${ARGS[*]}"
+require_lab
+need_cmd python3
+
 timeout=${ORRERY_STOP_TIMEOUT:-120}
 poll=${ORRERY_STOP_POLL:-2}
-case $timeout in '' | *[!0-9]* | 0) printf 'stop: ORRERY_STOP_TIMEOUT must be a positive integer, got %q\n' "$timeout" >&2; exit 1 ;; esac
+case ${timeout} in '' | *[!0-9]* | 0) die "ORRERY_STOP_TIMEOUT must be a positive integer, got $(printf '%q' "${timeout}")" ;; esac
 
-state() { "$here/virt.sh" domstate "$1"; }
+banner "stop" "node VMs, workers first"
+state() { "${here}/virt.sh" domstate "$1"; }
 # One group per line: control plane names are printed last.
 groups=$(python3 -I -c '
 import json, sys
 n = json.load(open(sys.argv[1]))
 print(*[k for k, v in n.items() if v["role"] != "controlplane"])
-print(*[k for k, v in n.items() if v["role"] == "controlplane"])' "$here/../nodes.json")
+print(*[k for k, v in n.items() if v["role"] == "controlplane"])' "${here}/../nodes.json")
 
 rc=0
+stopped=0
 stop_group() {
   local n running=() deadline=$((SECONDS + timeout))
   for n in "$@"; do
-    if [ "$(state "$n")" = running ]; then
-      "$here/virt.sh" shutdown "$n" || true &
-      running+=("$n")
+    if [ "$(state "${n}")" = running ]; then
+      run "${here}/virt.sh" shutdown "${n}" || true &
+      running+=("${n}")
     else
-      printf 'stop: %s is already off\n' "$n"
+      ok "${n} is already off"
     fi
   done
+  local stuck=()
   for n in "${running[@]}"; do
-    while [ "$(state "$n")" = running ] && [ "$SECONDS" -lt "$deadline" ]; do sleep "$poll"; done
-    if [ "$(state "$n")" = running ]; then
-      printf '%s did not shut down in %ss; forcing power off (the node did not respond to a graceful shutdown)\n' "$n" "$timeout" >&2
-      "$here/virt.sh" destroy "$n"
+    while [ "$(state "${n}")" = running ] && [ "${SECONDS}" -lt "${deadline}" ]; do sleep "${poll}"; done
+    if [ "$(state "${n}")" = running ]; then
+      warn "${n} did not shut down in ${timeout}s; forcing power off (the node did not respond to a graceful shutdown)"
+      stuck+=("${n}")
     fi
-    if [ "$(state "$n")" = running ]; then rc=1; else printf 'stop: %s is off\n' "$n"; fi
+  done
+  if [ "${#stuck[@]}" -gt 0 ]; then
+    confirm "A forced power-off of ${stuck[*]} loses what the guests have not synced to disk (etcd and Longhorn writes)."
+    for n in "${stuck[@]}"; do run "${here}/virt.sh" destroy "${n}"; done
+  fi
+  for n in "${running[@]}"; do
+    if [ "$(state "${n}")" = running ]; then
+      rc=1
+      err "${n} is still running"
+    else
+      ok "${n} is off"
+      stopped=$((stopped + 1))
+    fi
   done
 }
 
 while IFS= read -r line; do
   # shellcheck disable=SC2086 # the names have no spaces
-  [ -z "$line" ] || stop_group $line
-done <<< "$groups"
+  [ -z "${line}" ] || stop_group ${line}
+done <<<"${groups}"
 wait
-exit $rc
+[ "${rc}" -eq 0 ] || exit "${rc}"
+summary "every node is off"

@@ -1,18 +1,51 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Start the nodes in nodes.json that are not running. The preflight runs only if one needs starting, and sizes memory for those nodes.
-set -euo pipefail
+set -Eeuo pipefail
+# shellcheck source=lib/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-nodes=$(python3 -I -c 'import json,sys; print(*json.load(open(sys.argv[1])))' "$here/../nodes.json")
+
+usage() {
+  cat <<'EOS'
+start.sh: start the node VMs that are not running (a lab script: it needs libvirt and refuses to run in CI).
+
+Usage: scripts/start.sh [-q]
+       scripts/start.sh -h
+
+Reads the nodes from nodes.json. A node already running is left alone. If any node needs starting, the preflight runs first,
+sized for those nodes, and a failing preflight stops the start with its exit code. Then each node is started.
+
+Environment:
+  ORRERY_PREFLIGHT  the preflight script (default: scripts/preflight.sh; the tests set a stub)
+Examples:
+  make start
+  DRY_RUN=1 scripts/start.sh
+EOS
+  help_common
+}
+parse_args "$@"
+[ ${#ARGS[@]} -eq 0 ] || usage_error "no arguments expected, got: ${ARGS[*]}"
+require_lab
+need_cmd python3
+
+banner "start" "node VMs"
+nodes=$(python3 -I -c 'import json,sys; print(*json.load(open(sys.argv[1])))' "${here}/../nodes.json")
 
 todo=()
-for n in $nodes; do
-  if [ "$("$here/virt.sh" domstate "$n")" = running ]; then
-    printf 'start: %s is already running\n' "$n"
+for n in ${nodes}; do
+  if [ "$("${here}/virt.sh" domstate "${n}")" = running ]; then
+    ok "${n} is already running"
   else
-    todo+=("$n")
+    todo+=("${n}")
   fi
 done
-[ "${#todo[@]}" -gt 0 ] || exit 0
+[ "${#todo[@]}" -gt 0 ] || {
+  summary "every node is running"
+  exit 0
+}
 
-"${ORRERY_PREFLIGHT:-$here/preflight.sh}" "${todo[@]}" || exit $?
-for n in "${todo[@]}"; do "$here/virt.sh" start "$n"; done
+step "preflight for ${todo[*]}"
+"${ORRERY_PREFLIGHT:-${here}/preflight.sh}" "${todo[@]}" || exit $?
+step "starting ${todo[*]}"
+for n in "${todo[@]}"; do run "${here}/virt.sh" start "${n}"; done
+summary "started ${#todo[@]} node(s)"

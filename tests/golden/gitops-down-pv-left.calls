@@ -1,0 +1,8 @@
+helm pull argo-cd --repo https://argoproj.github.io/argo-helm --version 10.20.2 --destination <TMP>/tmp/tmp.X/argo-cd-10.20.2
+kubectl --kubeconfig <TMP>/kubeconfig get crd settings.longhorn.io --ignore-not-found -o name
+kubectl --kubeconfig <TMP>/kubeconfig -n longhorn-system get settings.longhorn.io deleting-confirmation-flag --ignore-not-found -o name
+kubectl --kubeconfig <TMP>/kubeconfig -n argocd get application longhorn --ignore-not-found -o jsonpath={.metadata.finalizers}
+kubectl --kubeconfig <TMP>/kubeconfig -n longhorn-system patch settings.longhorn.io deleting-confirmation-flag --type=merge -p {"value":"true"}
+kubectl --kubeconfig <TMP>/kubeconfig -n argocd delete application root --ignore-not-found --cascade=foreground --timeout=1s
+kubectl --kubeconfig <TMP>/kubeconfig -n argocd get applications -o jsonpath={range .items[*]}{.metadata.name} {.status.sync.status} {.status.health.status}{"\n"}{end}
+kubectl --kubeconfig <TMP>/kubeconfig get pv -o jsonpath={range .items[?(@.spec.csi.driver=="driver.longhorn.io")]}{.metadata.name} claim={.spec.claimRef.namespace}/{.spec.claimRef.name} phase={.status.phase} finalizers={.metadata.finalizers}{"\n"}{end}

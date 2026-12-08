@@ -1,4 +1,4 @@
-# Pinned dev toolchain, read by scripts/tools.sh (make tools).
+# Pinned dev toolchain, read by scripts/check/tools.sh (make tools).
 # Columns (tab-separated): name  version  platform  url  sha256
 # Rule: a pin is the newest stable release published at least 7 days before 2026-12-06. The sha256 comes
 # from the vendor's checksum file: tofu (tofu_<v>_SHA256SUMS), talosctl (sha256sum.txt of the Talos
@@ -12,6 +12,8 @@
 # release; v3.16.0 of 2026-11-05 is the newest stable one that old: v3.13.6 of 2026-12-03 is too new).
 # Collector binaries (otelcol-contrib, otelcol-k8s) for `validate` in make gitops-lint: the exact version of the images in
 # gitops/values/otel-*.yaml (the charts' appVersion), release v0.166.0 of 2026-11-24 of opentelemetry-collector-releases (its .tar.gz.sha256 files).
+# Task 6b pin (published at least 7 days before 2026-12-07): shfmt v3.14.1 of 2026-09-06 is the newest stable one that old (v3.15.0 of
+# 2026-12-01 is too new); the bare binary, its sha256 the GitHub release-asset digest (the release has no checksum file).
 # Rows with url uv:<pkg> are Python tools installed from hash-pinned tools/requirements/<name>.txt.
 tofu	1.13.10	linux-amd64	https://github.com/opentofu/opentofu/releases/download/v1.13.10/tofu_1.13.10_linux_amd64.tar.gz	f606b6117ee03177374806d56d580bde7b512aff69f86d2b9f3148dced4ca375
 talosctl	v1.14.7	linux-amd64	https://github.com/siderolabs/talos/releases/download/v1.14.7/talosctl-linux-amd64	823deb86e20d79f08d000b266e63e4bffc772ee80364ce405bad5659bcacfb18
@@ -29,3 +31,4 @@ kubeconform	v0.8.0	linux-amd64	https://github.com/yannh/kubeconform/releases/dow
 promtool	3.16.0	linux-amd64	https://github.com/prometheus/prometheus/releases/download/v3.16.0/prometheus-3.16.0.linux-amd64.tar.gz	68727009472a2c02e1ff7f062fd5b3e637285bffc8fc2d340c76fb449d6e0f34
 otelcol-contrib	0.166.0	linux-amd64	https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v0.166.0/otelcol-contrib_0.166.0_linux_amd64.tar.gz	928cb39c115d428c53211818b7e33cd8b26810b8896dc74e0bd13b8d1457c391
 otelcol-k8s	0.166.0	linux-amd64	https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v0.166.0/otelcol-k8s_0.166.0_linux_amd64.tar.gz	e07a857b3e6db1d08c909741e28db7f2e3e0657736e30c67e31432d8d535f508
+shfmt	v3.14.1	linux-amd64	https://github.com/mvdan/sh/releases/download/v3.14.1/shfmt_v3.14.1_linux_amd64	76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf

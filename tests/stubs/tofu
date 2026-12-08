@@ -3,3 +3,4 @@
 printf 'tofu %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
 [ "${TF_VAR_state_passphrase:-}" != "fixture-pass" ] || printf 'passphrase-in-env\n' >> "$BATS_TEST_TMPDIR/calls"
 printf "umask %s\n" "$(umask)" >> "$BATS_TEST_TMPDIR/calls"
+[ -z "${TF_VAR_image_path:-}" ] || printf "image_path=%s\n" "$TF_VAR_image_path" >> "$BATS_TEST_TMPDIR/calls"

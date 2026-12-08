@@ -1,8 +1,11 @@
 #!/bin/bash
 # kubectl stub: records argv (calls) and any stdin read by `-f -` (stdin); answers `get applications`.
+# stdin is read to the end before anything is logged, so a producer upstream of `-f -` always logs first (no race).
+in=""
+case " $* " in *" -f - "*) in=$(cat) ;; esac
 printf 'kubectl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
 case " $* " in
-  *" -f - "*) { echo "--- kubectl $*"; cat; } >> "$BATS_TEST_TMPDIR/stdin" ;;
+  *" -f - "*) { echo "--- kubectl $*"; printf '%s\n' "$in"; } >> "$BATS_TEST_TMPDIR/stdin" ;;
 esac
 case "$*" in
   *"get crd settings.longhorn.io"*|*"get settings.longhorn.io"*)

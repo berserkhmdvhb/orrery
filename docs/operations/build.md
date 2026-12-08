@@ -20,10 +20,10 @@ It asks the Talos Image Factory for the schematic (`image/schematic.yaml`), then
 
 *Expected:* the last line on stdout is the image path, for example
 `~/.cache/orrery/talos-<schematic-id>-v1.14.7-metal-amd64.qcow2`. Notices go to stderr:
-`image: downloading ...` the first time, `image: reusing cached ...` afterwards.
+`==> downloading ...` the first time, `image.sh: reusing cached ...` afterwards, then `✓ image ready: ... (0s)`.
 
-If you change the Talos version or the schematic, `make image` prints `image: schematic ID changed from X
-to Y` and `image: pin changed from <old name> to <new name>`, then rewrites both pin files. Review and commit
+If you change the Talos version or the schematic, `make image` prints `image.sh: schematic ID changed from X
+to Y` and `image.sh: pin changed from <old name> to <new name>`, then rewrites both pin files. Review and commit
 them. A download that does not match an existing pin for the same name prints `sha256 mismatch` and exits 1.
 
 ## 2. The quick way
@@ -35,8 +35,10 @@ make machines-up
 It runs the pre-flight, then the image step, then `tofu apply`. OpenTofu shows the plan and asks you to type
 `yes`.
 
-*Expected:* `Plan: 13 to add, 0 to change, 0 to destroy.`, then after `yes`, `Apply complete! Resources: 13
-added`.
+*Expected:* `══ machines up ══`, the `══ preflight ══` block (`✓ MemAvailable is 46 GiB, at least 22 GiB`, `✓ 10.231.0.0/16 is routed by nothing but orrery-br0`,
+`✓ libvirt answers at qemu:///system`, `✓ 3 checks passed`), the image step, then `▶ .../scripts/tofu.sh machines apply`, `Plan: 13 to add, 0 to change, 0 to destroy.`, and
+after `yes`, `Apply complete! Resources: 13 added` and `✓ the machines are up (6s)`. `make cluster-up` ends with `▶ chmod 600 ...talosconfig ...kubeconfig`,
+`cluster.sh: ✓ wrote ...talosconfig and ...kubeconfig (mode 600)` and `✓ the cluster is up (15s)`. Add `DRY_RUN=1` to see the `▶` lines without running them.
 
 ## 3. The careful way, with a saved plan
 
@@ -261,8 +263,8 @@ git diff --stat talos/manifests/cilium.yaml
 make render-check addons-verify
 ```
 
-*Expected:* `addons: wrote talos/manifests/cilium.yaml`, then `addons: talos/manifests/cilium.yaml is up to date`
-and `addons: all chart references match the lock`. These need the network, so CI runs them (job `Add-ons`), not
+*Expected:* `✓ wrote talos/manifests/cilium.yaml (9s)`, then `✓ talos/manifests/cilium.yaml is up to date`
+and one `✓ <chart> <version> matches the lock` per chart, ending `✓ 8 checks passed (7s)`. These need the network, so CI runs them (job `Add-ons`), not
 `make check`.
 
 To build a cluster **without** a network, for the by-hand lesson in
@@ -309,7 +311,9 @@ AppProjects `platform` and `default` (`gitops/apps/templates/projects.yaml`: `pl
 repository and the Argo CD chart repository, into the listed namespaces; `default` allows nothing); applies the root Application; waits up to `GITOPS_TIMEOUT` seconds (default 600) until every
 Application is Synced and Healthy, and names any that is not.
 
-*Expected:* `gitops: every Application is Synced and Healthy`; `make gitops-status` lists `root`, `argocd`,
+*Expected:* `gitops.sh: ✓ every Application is Synced and Healthy`, then `✓ Argo CD is up and every Application is Synced and Healthy (8s)`, with a `▶ kubectl ... apply --server-side ...` line for each
+command that changed the cluster (the repository Secret goes in by stdin, so no key is in a printed line); on a first build allow the whole 600 s, see
+[troubleshooting](troubleshooting.md#monitoring-stays-degraded-storage-class-longhorn-does-not-exist); `make gitops-status` lists `root`, `argocd`,
 `cilium-config`, `longhorn`, `monitoring` and `monitors`. There is no Helm release: `helm list -A` shows nothing for Argo CD, because Argo CD owns its
 own objects after the first sync, and a `helm upgrade` would fight it.
 

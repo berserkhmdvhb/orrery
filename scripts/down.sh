@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Tear the lab down: the cluster state, then the machines. Asks once.
+set -Eeuo pipefail
+# shellcheck source=lib/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
+usage() {
+  cat <<'EOS'
+down.sh: tear the lab down: `cluster.sh down`, then `machines.sh down` (a lab script: it needs libvirt and refuses to run in CI).
+
+Usage: scripts/down.sh [-q]
+       scripts/down.sh -h
+
+Asks you to type yes once (ORRERY_YES=1 answers for an unattended run), then runs both. It does not remove what gitops-up put
+in the cluster: run `make gitops-down` first so the Longhorn volumes are deleted in order. tofu asks its own confirmation too.
+DRY_RUN=1 prints the commands (the ▶ lines) of both and runs none of them.
+
+Environment:
+  ORRERY_YES=1  answer the confirmation
+Examples:
+  make down
+  ORRERY_YES=1 make down
+EOS
+  help_common
+}
+parse_args "$@"
+[[ ${#ARGS[@]} -eq 0 ]] || usage_error "no arguments expected, got: ${ARGS[*]}"
+require_lab
+
+banner "down" "the Talos cluster state, then the libvirt machines"
+confirm "This destroys the Talos cluster state and the libvirt machines (the VMs, their disks and the network)."
+export ORRERY_YES=1 # asked once, here
+"${here}/cluster.sh" down
+"${here}/machines.sh" down
+summary "the lab is down"
