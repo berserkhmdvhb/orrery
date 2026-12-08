@@ -29,6 +29,11 @@ admissionController:
     - maxSkew: 1
       topologyKey: kubernetes.io/hostname
       whenUnsatisfiable: DoNotSchedule
+      # Only the Pods of the same ReplicaSet count (the Deployment controller sets pod-template-hash; beta and on by default since Kubernetes
+      # 1.27, so in 1.35 and 1.36). A spread is checked only when a Pod is scheduled, so without this key the old ReplicaSet's Pods skew where
+      # the new ones land: the sync at fefa201 ended cp1, cp1, cp3 and a restart cp1, cp1, cp2 (records/03-upgrades.md).
+      matchLabelKeys:
+        - pod-template-hash
       labelSelector:
         matchLabels:
           app.kubernetes.io/component: admission-controller

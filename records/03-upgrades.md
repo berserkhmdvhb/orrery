@@ -74,7 +74,9 @@ S5 and S6 are the baseline for an undrained reboot of any control plane (probe w
 
 ### The Kyverno spread after the sync
 
-`gitops-up` at fefa201 synced every Application (82 s). The rolling update left the three admission Pods on cp1, cp1 and cp3 (2/1/0 with cp2 empty): the scheduler checks the spread only when it places a Pod, and the old ReplicaSet's Pods still counted while the new ones were placed. One `kubectl -n kyverno rollout restart deployment/kyverno-admission-controller` gave cp1, cp1 and cp2 (2/1/0 again), so the remedy did not work. The constraint has no `matchLabelKeys: [pod-template-hash]`, which would stop the old ReplicaSet's Pods from counting during a rollout.
+`gitops-up` at fefa201 synced every Application (82 s). The rolling update left the three admission Pods on cp1, cp1 and cp3 (2/1/0 with cp2 empty): the scheduler checks the spread only when it places a Pod, and the old ReplicaSet's Pods still counted while the new ones were placed. One `kubectl -n kyverno rollout restart deployment/kyverno-admission-controller` gave cp1, cp1 and cp2 (2/1/0 again), so the remedy did not work. The constraint had no `matchLabelKeys`, so the old ReplicaSet's Pods counted. The fix is `matchLabelKeys: [pod-template-hash]` on the constraint: the kube-apiserver merges the key and its value from the new Pod into the `labelSelector` at Pod creation, so only the Pods of the same ReplicaSet are counted (kubernetes.io/docs/concepts/scheduling-eviction/topology-spread-constraints/, "matchLabelKeys", which names `pod-template-hash` for this case). The feature gate `MatchLabelKeysInPodTopologySpread` is beta and on by default since Kubernetes 1.27, and `MatchLabelKeysInPodTopologySpreadSelectorMerge` is beta and on by default since 1.34 (kubernetes.io/docs/reference/command-line-tools-reference/feature-gates/), so both 1.35 and 1.36 have it. `render_checks` asserts it, and the values test too.
+
+The rule: every hard spread on a Deployment carries `matchLabelKeys: [pod-template-hash]` (Task 5's CoreDNS spread will).
 
 ### Observing can break the shutdown
 

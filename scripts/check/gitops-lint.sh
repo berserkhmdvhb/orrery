@@ -107,6 +107,10 @@ render_checks() {
   # A hard spread, one admission Pod per node: in the capture S5 (records/03-upgrades.md) two of the three sat on the rebooted node, so two
   # of the three kyverno-svc endpoints went stale and the fail-closed webhook (ivpol.validate.kyverno.svc-fail) timed out for 10 s.
   want "the Kyverno admission controller's topology spread" 1/kubernetes.io/hostname/DoNotSchedule 'select(.kind == "Deployment" and .metadata.name == "kyverno-admission-controller") | .spec.template.spec.topologySpreadConstraints[0] | .maxSkew + "/" + .topologyKey + "/" + .whenUnsatisfiable'
+  # matchLabelKeys: [pod-template-hash]: a spread is checked only when a Pod is scheduled, and without the key the old ReplicaSet's Pods count
+  # and skew where the new ones land (the sync at fefa201 ended cp1, cp1, cp3, and a restart cp1, cp1, cp2; records/03-upgrades.md).
+  # Every hard spread on a Deployment carries it.
+  want "the Kyverno admission controller's spread counts only the Pods of one ReplicaSet (matchLabelKeys)" pod-template-hash 'select(.kind == "Deployment" and .metadata.name == "kyverno-admission-controller") | .spec.template.spec.topologySpreadConstraints[0].matchLabelKeys[0] // "none"'
   want "the Kyverno admission controller's spread selects its own Pods" admission-controller 'select(.kind == "Deployment" and .metadata.name == "kyverno-admission-controller") | .spec.template.spec.topologySpreadConstraints[0].labelSelector.matchLabels["app.kubernetes.io/component"]'
   for d in background cleanup reports; do
     want "the Kyverno ${d} controller's replicas" 1 "select(.kind == \"Deployment\" and .metadata.name == \"kyverno-${d}-controller\") | .spec.replicas"

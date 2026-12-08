@@ -1021,6 +1021,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "$(yq '.admissionController.podDisruptionBudget.minAvailable' "${v}")" = 1 ]
   [ "$(yq '.admissionController.topologySpreadConstraints[0] | .maxSkew + "/" + .topologyKey + "/" + .whenUnsatisfiable' "${v}")" = 1/kubernetes.io/hostname/DoNotSchedule ]
   [ "$(yq '.admissionController.topologySpreadConstraints[0].labelSelector.matchLabels["app.kubernetes.io/component"]' "${v}")" = admission-controller ]
+  [ "$(yq '.admissionController.topologySpreadConstraints[0].matchLabelKeys[0]' "${v}")" = pod-template-hash ]
   [ "$(yq '.admissionController.antiAffinity.enabled' "${v}")" = false ]
   for c in backgroundController cleanupController reportsController; do
     [ "$(yq ".${c}.replicas" "${v}")" = 1 ]

@@ -130,6 +130,7 @@ rc_script() {
   R="${BATS_TEST_TMPDIR}/render.yaml"
   sed -i '0,/replicas: 3/s//replicas: 1/' "${R}"
   sed -i 's/whenUnsatisfiable: DoNotSchedule/whenUnsatisfiable: ScheduleAnyway/' "${R}"
+  sed -i '/matchLabelKeys:/,+1d' "${R}"
   sed -i 's/minAvailable: 1/minAvailable: 0/' "${R}"
   sed -i '/kyverno-cleanup-controller/{n;n;s/replicas: 1/replicas: 3/}' "${R}"
   sed -i 's/app.kubernetes.io\/instance: cnpg/app.kubernetes.io\/instance: other/' "${R}"
@@ -138,6 +139,7 @@ rc_script() {
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"the Kyverno admission controller's replicas: expected 3, found 1"* ]]
   [[ "${output}" == *"the Kyverno admission controller's topology spread: expected 1/kubernetes.io/hostname/DoNotSchedule, found 1/kubernetes.io/hostname/ScheduleAnyway"* ]]
+  [[ "${output}" == *"(matchLabelKeys): expected pod-template-hash, found none"* ]]
   [[ "${output}" == *"PodDisruptionBudget minAvailable: expected 1, found 0"* ]]
   [[ "${output}" == *"the Kyverno cleanup controller's replicas: expected 1, found 3"* ]]
   [[ "${output}" == *"the PodDisruptionBudget coredns: expected coredns, found nothing"* ]]
