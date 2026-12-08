@@ -28,11 +28,12 @@ persistence:
   # The same two replicas for volumes made by that class.
   defaultClassReplicaCount: 2
 longhornManager:
-  # Request = measured working set (96 MiB over 30 minutes of the real run, volumes in use) + 25 %. No limit on purpose: an OOM kill of longhorn-manager
-  # disrupts every volume on its node.
+  # No limit on purpose: an OOM kill of longhorn-manager disrupts every volume on its node. The request was the working set of the first
+  # real run (96 MiB over 30 minutes) + 25 %; over the lab's whole history it is p95 214Mi (`make capacity`: 179-250Mi against 120Mi), so
+  # now p95 rounded up to 64 MiB (records/03-upgrades.md, "Requests match reality").
   resources:
     requests:
-      memory: 120Mi
+      memory: 256Mi
 longhornGlobalManager:
   # Measured 23 MiB (max over 30 minutes of the real run) + 25 %.
   resources:
