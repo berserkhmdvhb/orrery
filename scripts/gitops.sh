@@ -72,8 +72,8 @@ CHECK_GROUPS=(longhorn.io monitoring.coreos.com cert-manager.io acme.cert-manage
 CHECK_RE='\.(longhorn\.io|monitoring\.coreos\.com|cert-manager\.io|kyverno\.io|wgpolicyk8s\.io|argoproj\.io)$'
 # The names of the add-ons' admission webhook configurations: the final check fails on any that remains (a webhook left behind
 # without its Service refuses every later create of the resources it covers). Read from the live cluster (Task 2): cert-manager-webhook
-# (validating and mutating), longhorn-webhook-validator and longhorn-webhook-mutator; Kyverno's (kyverno-resource-validating-webhook-cfg and the like) are named by
-# the chart and listed live in Phase 2 of Task 3. Later add-ons extend it.
+# (validating and mutating), longhorn-webhook-validator and longhorn-webhook-mutator; and Kyverno's seven validating and three mutating
+# configurations, all named kyverno-*-webhook-cfg (listed live, Task 3). Later add-ons extend it.
 WEBHOOK_RE='cert-manager|longhorn-webhook|kyverno'
 
 KC=(kubectl --kubeconfig "${KUBECONFIG_FILE}")

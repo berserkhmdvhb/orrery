@@ -1027,8 +1027,28 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n cert-manager logs deplo
 
 ## `gitops-down` fails: a webhook configuration remains
 
-**Symptom.** The final check prints `✗ webhook configurations remain: ...` (names containing `cert-manager` or `longhorn-webhook`).
+**Symptom.** The final check prints `✗ webhook configurations remain: ...` (names containing `cert-manager`, `longhorn-webhook` or `kyverno`).
 
 **Cause.** A chart's admission webhook outlived its Service, so every later create of the resources it covers is refused.
 
 **Fix.** Delete it by name after reading it: `kubectl --kubeconfig ~/.local/state/orrery/kubeconfig delete validatingwebhookconfiguration <name>` (or `mutatingwebhookconfiguration`). If the listing itself failed, the API server is unreachable: fix that first.
+
+## An app Pod is refused
+
+**Symptom.** Creating a Pod (or a Deployment's Pods, or `kubectl debug`) in the namespace `app` fails with `admission webhook "ivpol.validate.kyverno.svc-fail" denied the request: Policy app-images failed: ...`. For a Deployment the message is in the ReplicaSet's events.
+
+**Check.** Read the message after `Policy app-images`: it is one of the two rules' messages, or an error from the mutating step.
+
+```
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n app describe replicaset <name>
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get imagevalidatingpolicies
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno logs deploy/kyverno-admission-controller --tail=50
+```
+
+**Cause and fix.**
+
+- `an image outside ghcr.io/lodestar-platform/fullstack_template/ must be in the allowlist ...`: the wrong repository, or the right repository at another digest. Pin the image by digest, and add repository and digest to `allowed` in `gitops/policies/app-images.yaml` if it must run in `app`. The allowlist matches the image string exactly, as `repository@digest`.
+- `... must be referenced by digest and carry a valid keyless signature ...` followed by `verification details`: a template image. `no matching CertificateIdentity found, ... got "<the signer>"` is a signature from the wrong workflow or tag (only `reusable-build.yml` on a `vX.Y.Z` tag passes); `no signatures found` or a missing attestation means the image is unsigned; no `@sha256:` means the tag was not rewritten (is the policy `mutateDigest` on?).
+- `Policy app-images error: failed to update digest: ... MANIFEST_UNKNOWN`: from the mutating step: the tag does not exist in the registry.
+- A registry or TUF error (timeouts, `dial tcp`) in the message: Kyverno cannot reach ghcr.io or the Sigstore TUF mirror from the cluster. A Rekor outage is not one of them for bundle-signed images (the proof is in the bundle).
+- `failed calling webhook` on every Pod in `app`: the Kyverno admission controller is down and the policy has `failurePolicy: Fail`. Only `app` is affected. `kubectl -n kyverno get pods`, then its logs.
