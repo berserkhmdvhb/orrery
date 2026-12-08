@@ -1,0 +1,46 @@
+#!/bin/bash
+# kubectl stub for tests/upgrade.bats: records argv, answers the reads scripts/upgrade.sh makes from a model cluster.
+# The model: three control planes cp1 (.11), cp2 (.12), cp3 (.13), all Ready, kubelets at v1.35.11 until a real upgrade-k8s; three
+# Argo CD Applications, all Healthy; a database app-db with app-db-1 on cp1 (primary) and app-db-2 on cp2: a drain of the primary's node
+# switches the primary over, seen from the second read after it. Overrides (env):
+#   STUB_NOT_READY=<node>   STUB_APP_UNHEALTHY=<application>   STUB_NO_DB=1  no app-db Cluster
+printf 'kubectl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+s="$BATS_TEST_TMPDIR/stubstate"
+mkdir -p "$s"
+case "$*" in
+  *"get nodes -l node-role.kubernetes.io/control-plane"*) printf 'node/orrery-cp1\nnode/orrery-cp2\nnode/orrery-cp3\n' ;;
+  *"get nodes -o jsonpath"*)
+    kv=$(cat "$s/k8s" 2>/dev/null || echo v1.35.11)
+    for r in "orrery-cp1 10.231.0.11" "orrery-cp2 10.231.0.12" "orrery-cp3 10.231.0.13"; do
+      set -- $r
+      st=True
+      [ "${STUB_NOT_READY:-}" != "$1" ] || st=False
+      echo "$1 $2 $st $kv"
+    done ;;
+  *"get applications"*)
+    for a in root cilium longhorn; do
+      h=Healthy
+      [ "${STUB_APP_UNHEALTHY:-}" != "$a" ] || h=Progressing
+      echo "$a $h"
+    done ;;
+  *"get cluster.postgresql.cnpg.io"*)
+    [ -z "${STUB_NO_DB:-}" ] || { echo 'Error from server (NotFound): clusters.postgresql.cnpg.io "app-db" not found' >&2; exit 1; }
+    p=$(cat "$s/primary" 2>/dev/null || echo app-db-1)
+    if [ -f "$s/flip" ]; then
+      n=$(cat "$s/reads" 2>/dev/null || echo 0)
+      echo $((n + 1)) > "$s/reads"
+      [ "$n" -lt 1 ] || { p=$(cat "$s/flip"); echo "$p" > "$s/primary"; rm -f "$s/flip" "$s/reads"; }
+    fi
+    printf '%s' "$p" ;;
+  *"get pods -l cnpg.io/cluster=app-db"*)
+    [ -z "${STUB_NO_DB:-}" ] || exit 0
+    printf 'app-db-1 orrery-cp1\napp-db-2 orrery-cp2\n' ;;
+  *" drain "*)
+    # the primary's node is drained: CloudNativePG switches the primary over, seen from the second read on
+    p=$(cat "$s/primary" 2>/dev/null || echo app-db-1)
+    case "$p:$*" in
+      app-db-1:*" drain orrery-cp1 "*) echo app-db-2 > "$s/flip" ;;
+      app-db-2:*" drain orrery-cp2 "*) echo app-db-1 > "$s/flip" ;;
+    esac ;;
+esac
+exit 0

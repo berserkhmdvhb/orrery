@@ -1,0 +1,28 @@
+#!/bin/bash
+# talosctl stub for tests/upgrade.bats: records argv. `etcd members` lists the three members, `etcd status` fails for STUB_ETCD_UNHEALTHY
+# (an IP). `version` shows the node's Talos tag: STUB_TALOS_FROM (v1.13.13) until `upgrade` runs on it, then the tag of its --image
+# (unless STUB_NO_UPGRADE=1). A real `upgrade-k8s` (no --dry-run) makes the kubelets report v<--to>.
+printf 'talosctl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+s="$BATS_TEST_TMPDIR/stubstate"
+mkdir -p "$s"
+args=("$@")
+arg() { # FLAG: the word after FLAG
+  local i
+  for i in "${!args[@]}"; do [ "${args[$i]}" != "$1" ] || { echo "${args[$((i + 1))]}"; return; }; done
+}
+case "$*" in
+  *" etcd members"*)
+    echo "NODE         ID                 HOSTNAME   PEER URLS   CLIENT URLS   LEARNER"
+    for m in orrery-cp1 orrery-cp2 orrery-cp3; do echo "10.231.0.11   abc$m   $m   https://x:2380   https://x:2379   false"; done ;;
+  *" etcd status"*)
+    case "$*" in *"--nodes ${STUB_ETCD_UNHEALTHY:-none} "*) echo "error: rpc error: connection refused" >&2; exit 1 ;; esac ;;
+  *" version"*)
+    ip=$(arg --nodes)
+    printf 'Client:\n\tTag:         v1.14.7\n\tGo version:  go1.26\nServer:\n\tNODE:        %s\n\tTag:         %s\n' "$ip" "$(cat "$s/tag-$ip" 2>/dev/null || echo "${STUB_TALOS_FROM:-v1.13.13}")" ;;
+  *" upgrade-k8s "*)
+    case "$*" in *" --dry-run"*) ;; *) echo "v$(arg --to)" > "$s/k8s" ;; esac ;;
+  *" upgrade "*)
+    image=$(arg --image)
+    [ -n "${STUB_NO_UPGRADE:-}" ] || echo "${image##*:}" > "$s/tag-$(arg --nodes)" ;;
+esac
+exit 0

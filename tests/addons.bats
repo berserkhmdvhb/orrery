@@ -318,3 +318,10 @@ template_fixture() { # a gitops app that uses the template chart, locked
   run grep -q '^cosign' "${BATS_TEST_TMPDIR}/calls"
   [ "${status}" -ne 0 ]
 }
+
+@test "Hubble Relay is enabled in the values and rendered in the Cilium manifest, with no new exposed Service" {
+  [ "$(yq '.cilium.hubble.relay.enabled' "${VALUES}")" = true ]
+  [ "$(yq -N 'select(.kind == "Deployment" and .metadata.name == "hubble-relay") | .metadata.name' "${RENDER}")" = hubble-relay ]
+  [ "$(yq -N 'select(.kind == "Service" and .metadata.name == "hubble-relay") | .spec.type' "${RENDER}")" = ClusterIP ]
+  [ -z "$(yq -N 'select(.kind == "Service" and (.spec.type == "LoadBalancer" or .spec.type == "NodePort")) | .metadata.name' "${RENDER}")" ]
+}
