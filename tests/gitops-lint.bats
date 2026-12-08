@@ -66,3 +66,43 @@ step_check "odd" 1 odd'
   grep -q '^FLOOR_DIRS=' "${F}"
   grep -q '^FLOOR_RENDER=' "${F}"
 }
+
+# policy_tests DIR FLOOR: the kyverno test step of gitops-lint.sh.
+policy_script() {
+  {
+    printf '#!/bin/bash\nsource "%s/scripts/lib/common.sh"\n' "${ROOT}"
+    sed -n '/^policy_tests() {/,/^}/p' "${F}"
+    printf '%s\nsummary\n' "$1"
+  } >"${BATS_TEST_TMPDIR}/p.sh"
+  chmod +x "${BATS_TEST_TMPDIR}/p.sh"
+}
+
+@test "a failing kyverno test case fails the gitops-lint step, naming the test output" {
+  mkdir -p "${BATS_TEST_TMPDIR}/t"
+  cp "${ROOT}"/gitops/policies/tests/*.yaml "${BATS_TEST_TMPDIR}/t/"
+  cp "${ROOT}/gitops/policies/app-images.yaml" "${BATS_TEST_TMPDIR}/"
+  # busybox in app is refused: expecting a pass must fail the suite
+  sed -i '0,/result: fail/s//result: pass/' "${BATS_TEST_TMPDIR}/t/kyverno-test.yaml"
+  policy_script "policy_tests '${BATS_TEST_TMPDIR}/t' 1"
+  run "${BATS_TEST_TMPDIR}/p.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗"* ]]
+  [[ "${output}" != *"✓"* ]]
+}
+
+@test "the kyverno test step passes on the real suite, with the count in the line, and fails below its floor" {
+  policy_script "policy_tests '${ROOT}/gitops/policies/tests' 4"
+  run "${BATS_TEST_TMPDIR}/p.sh"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓"*"4 kyverno tests passed"* ]]
+  policy_script "policy_tests '${ROOT}/gitops/policies/tests' 99"
+  run "${BATS_TEST_TMPDIR}/p.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗"*4*99* ]]
+}
+
+@test "gitops-lint runs the kyverno test step on gitops/policies/tests, with a floor variable, and lints the policy files" {
+  grep -q '^FLOOR_POLICY_TESTS=' "${F}"
+  grep -q 'policy_tests gitops/policies/tests "${FLOOR_POLICY_TESTS}"' "${F}"
+  grep -q 'gitops/policies/\*.yaml' "${F}"
+}

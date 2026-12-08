@@ -494,7 +494,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 @test "down ends with a check that no CRD of the owned groups remains" {
   run "${GITOPS}" down
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"✓ no CRD of longhorn.io, monitoring.coreos.com, cert-manager.io, acme.cert-manager.io or argoproj.io remains"* ]]
+  [[ "${output}" == *"✓ no CRD of longhorn.io, monitoring.coreos.com, cert-manager.io, acme.cert-manager.io, kyverno.io, policies.kyverno.io, reports.kyverno.io, wgpolicyk8s.io or argoproj.io remains"* ]]
 }
 
 @test "down fails, naming what is left, when a CRD of an owned group remains" {
@@ -514,7 +514,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 @test "the final check names every group it checked, Argo CD's own included" {
   run "${GITOPS}" down
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"✓ no CRD of longhorn.io, monitoring.coreos.com, cert-manager.io, acme.cert-manager.io or argoproj.io remains"* ]]
+  [[ "${output}" == *"✓ no CRD of longhorn.io, monitoring.coreos.com, cert-manager.io, acme.cert-manager.io, kyverno.io, policies.kyverno.io, reports.kyverno.io, wgpolicyk8s.io or argoproj.io remains"* ]]
   STUB_CRD_REMAIN=1 run "${GITOPS}" down
   [ "${status}" -eq 1 ]
   [[ "${output}" == *applications.argoproj.io* ]]
@@ -527,7 +527,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 }
 
 @test "every Application has an explicit sync wave, and each is the wave its dependencies need" {
-  declare -A want=([longhorn]=-1 [argocd]=0 [cilium-config]=0 [monitoring]=0 [loki]=0 [tempo]=0 [otel-agent]=0 [otel-cluster]=0 [monitors]=1 [cert-manager]=0 [gateway]=1)
+  declare -A want=([longhorn]=-1 [argocd]=0 [cilium-config]=0 [monitoring]=0 [loki]=0 [tempo]=0 [otel-agent]=0 [otel-cluster]=0 [monitors]=1 [cert-manager]=0 [gateway]=1 [kyverno]=0 [policies]=1)
   n=0
   for f in "${ROOT}"/gitops/apps/templates/*.yaml; do
     [ "$(yq '.kind' "${f}" | head -1)" = Application ] || continue
@@ -926,7 +926,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 @test "down ends with a check that no cert-manager webhook configuration remains, from one listing of each kind" {
   run "${GITOPS}" down
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"✓ no webhook configuration matching cert-manager|longhorn-webhook remains"* ]]
+  [[ "${output}" == *"✓ no webhook configuration matching cert-manager|longhorn-webhook|kyverno remains"* ]]
   [ "$(calls | grep -c 'get validatingwebhookconfigurations')" -eq 1 ]
   [ "$(calls | grep -c 'get mutatingwebhookconfigurations')" -eq 1 ]
 }
@@ -942,7 +942,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   STUB_WEBHOOK_REMAIN=longhorn-webhook-validator run "${GITOPS}" down
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"✗"*longhorn-webhook-validator* ]]
-  grep -q "^WEBHOOK_RE='cert-manager|longhorn-webhook'$" "${ROOT}/scripts/gitops.sh"
+  grep -q "^WEBHOOK_RE='cert-manager|longhorn-webhook|kyverno'$" "${ROOT}/scripts/gitops.sh"
 }
 
 @test "down never says no webhook configuration remains when the listing fails" {
@@ -950,4 +950,134 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "${status}" -ne 0 ]
   [[ "${output}" != *"✓ no webhook configuration"* ]]
   [[ "${output}" == *"cannot list"* ]]
+}
+
+# --- Task 3: Kyverno and the image policy ---
+
+@test "kyverno is wave 0 from its chart, with the three finalizers (its webhook cleanup is a pre-delete hook) and the namespace kyverno" {
+  a="${ROOT}/gitops/apps/templates/kyverno.yaml"
+  [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${a}")" = 0 ]
+  [ "$(yq '.spec.sources[] | select(.chart) | .chart + " " + .repoURL + " " + .targetRevision' "${a}")" = "kyverno https://kyverno.github.io/kyverno 3.10.0" ]
+  [ "$(yq '.spec.destination.namespace' "${a}")" = kyverno ]
+  [ "$(yq '.metadata.finalizers | join(",")' "${a}")" = "resources-finalizer.argocd.argoproj.io,pre-delete-finalizer.argocd.argoproj.io,pre-delete-finalizer.argocd.argoproj.io/cleanup" ]
+  [ "$(yq '.spec.syncPolicy.syncOptions | contains(["ServerSideApply=true", "CreateNamespace=true", "SkipDryRunOnMissingResource=true"])' "${a}")" = true ]
+}
+
+@test "kyverno's namespace is restricted: its pods and hook Jobs set a non-root user, no capabilities and a seccomp profile" {
+  a="${ROOT}/gitops/apps/templates/kyverno.yaml"
+  [ "$(yq '.spec.syncPolicy.managedNamespaceMetadata.labels["pod-security.kubernetes.io/enforce"]' "${a}")" = restricted ]
+}
+
+@test "kyverno: one replica of each controller, ServiceMonitors, the webhook cleanup on, the other hook Jobs off, memory requests and limits and no CPU limit" {
+  v="${ROOT}/gitops/values/kyverno.yaml"
+  for c in admissionController backgroundController cleanupController reportsController; do
+    [ "$(yq ".${c}.replicas" "${v}")" = 1 ]
+    [ "$(yq ".${c}.serviceMonitor.enabled" "${v}")" = true ]
+  done
+  [ "$(yq '.webhooksCleanup.enabled' "${v}")" != false ]
+  [ "$(yq '.crds.migration.enabled' "${v}")" = false ]
+  [ "$(yq '.upgrade.legacyPolicyCheck.enabled' "${v}")" = false ]
+  for c in .admissionController.container.resources .backgroundController.resources .cleanupController.resources .reportsController.resources; do
+    [ "$(yq "${c}.requests.memory" "${v}")" != null ]
+    [ "$(yq "${c}.limits.memory" "${v}")" != null ]
+    [ "$(yq "${c}.limits.cpu" "${v}")" = null ]
+  done
+}
+
+@test "policies is wave 1, a directory app of gitops/policies" {
+  a="${ROOT}/gitops/apps/templates/policies.yaml"
+  [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${a}")" = 1 ]
+  [ "$(yq '.spec.source.path' "${a}")" = gitops/policies ]
+  [ "$(yq '.spec.syncPolicy.syncOptions | contains(["ServerSideApply=true"])' "${a}")" = true ]
+}
+
+@test "the platform project allows the kyverno chart repository and the kyverno and app namespaces" {
+  out="$("${ROOT}/.tools/bin/helm" template root "${ROOT}/gitops/apps" --show-only templates/projects.yaml --set-string repoURL=x)"
+  [ "$(yq 'select(.metadata.name == "platform") | .spec.sourceRepos | contains(["https://kyverno.github.io/kyverno"])' <<< "${out}")" = true ]
+  for n in kyverno app; do
+    [ "$(yq "select(.metadata.name == \"platform\") | .spec.destinations[].namespace | select(. == \"${n}\")" <<< "${out}")" = "${n}" ]
+  done
+}
+
+@test "namespace app: restricted on enforce, audit and warn, created before the policies" {
+  f="${ROOT}/gitops/policies/namespace-app.yaml"
+  [ "$(yq '.metadata.name' "${f}")" = app ]
+  for m in enforce audit warn; do
+    [ "$(yq ".metadata.labels[\"pod-security.kubernetes.io/${m}\"]" "${f}")" = restricted ]
+  done
+  w() { yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "$1"; }
+  [ "$(w "${f}")" -lt "$(w "${ROOT}/gitops/policies/app-images.yaml")" ]
+}
+
+@test "the policy app-images: an ImageValidatingPolicy at v1, failure policy Fail, Deny, covering namespace app only" {
+  f="${ROOT}/gitops/policies/app-images.yaml"
+  [ "$(yq '.apiVersion + " " + .kind + " " + .metadata.name' "${f}")" = "policies.kyverno.io/v1 ImageValidatingPolicy app-images" ]
+  [ "$(yq '.spec.failurePolicy' "${f}")" = Fail ]
+  [ "$(yq '.spec.validationActions | join(",")' "${f}")" = Deny ]
+  [ "$(yq '.spec.matchConstraints.namespaceSelector.matchLabels["kubernetes.io/metadata.name"]' "${f}")" = app ]
+  [ "$(yq '.spec.matchConstraints.resourceRules[0].resources | join(",")' "${f}")" = pods ]
+  [ "$(yq '.spec.validations | length' "${f}")" = 2 ]
+  [ "$(yq '.spec.validationConfigurations.mutateDigest' "${f}")" = true ]
+}
+
+@test "the policy verifies keyless against the public Rekor, for reusable-build.yml tags only, from GitHub Actions" {
+  f="${ROOT}/gitops/policies/app-images.yaml"
+  [ "$(yq '.spec.attestors[0].cosign.keyless.identities[0].issuer' "${f}")" = https://token.actions.githubusercontent.com ]
+  [ "$(yq '.spec.attestors[0].cosign.keyless.identities[0].subjectRegExp' "${f}")" = '^https://github\.com/lodestar-platform/fullstack_template/\.github/workflows/reusable-build\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$' ]
+  [ "$(yq '.spec.attestors[0].cosign.ctlog.url' "${f}")" = https://rekor.sigstore.dev ]
+  [ "$(yq '.spec.variables[] | select(.name == "template") | .expression' "${f}")" = "'ghcr.io/lodestar-platform/fullstack_template/'" ]
+}
+
+@test "the allowlist: the chart's database client image by repository and digest, each entry with a reason, and nothing else yet" {
+  f="${ROOT}/gitops/policies/app-images.yaml"
+  e="$(yq '.spec.variables[] | select(.name == "allowed") | .expression' "${f}")"
+  [ "$(grep -c "'repository'" <<< "${e}")" = 1 ]
+  [ "$(grep -c "'reason'" <<< "${e}")" = 1 ]
+  [[ "${e}" == *"'repository': 'postgres'"* && "${e}" == *"'digest': 'sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d'"* ]]
+}
+
+@test "the policy covers init and ephemeral containers, not only containers" {
+  f="${ROOT}/gitops/policies/app-images.yaml"
+  e="$(yq '.spec.variables[] | select(.name == "all") | .expression' "${f}")"
+  [[ "${e}" == *images.containers* && "${e}" == *images.initContainers* && "${e}" == *images.ephemeralContainers* ]]
+}
+
+@test "the kyverno test suite passes, with the results the suite expects" {
+  run "${ROOT}/.tools/bin/kyverno" test "${ROOT}/gitops/policies/tests"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"4 tests passed and 0 tests failed"* ]]
+}
+
+@test "a Pod in default is not covered: the policy has nothing to say, and without its namespace selector it would refuse it" {
+  p="${ROOT}/gitops/policies"
+  run "${ROOT}/.tools/bin/kyverno" apply "${p}/app-images.yaml" --resource "${p}/tests/default-pod.yaml"
+  [[ "${output}" == *"pass: 0, fail: 0, warn: 0, error: 0, skip: 0"* ]]
+  yq 'del(.spec.matchConstraints.namespaceSelector)' "${p}/app-images.yaml" > "${BATS_TEST_TMPDIR}/open.yaml"
+  run "${ROOT}/.tools/bin/kyverno" apply "${BATS_TEST_TMPDIR}/open.yaml" --resource "${p}/tests/default-pod.yaml"
+  [[ "${output}" == *"fail: 1"* ]]
+}
+
+@test "down removes the kyverno and app namespaces, app first, and sweeps the kyverno CRD groups" {
+  run "${GITOPS}" down
+  [ "${status}" -eq 0 ]
+  a=$(calls | grep -n 'delete namespace app ' | head -1 | cut -d: -f1)
+  k=$(calls | grep -n 'delete namespace kyverno ' | head -1 | cut -d: -f1)
+  [ -n "${a}" ] && [ -n "${k}" ] && [ "${a}" -lt "${k}" ]
+  line="$(calls | grep 'delete customresourcedefinition')"
+  for c in clusterpolicies.kyverno.io imagevalidatingpolicies.policies.kyverno.io clusterephemeralreports.reports.kyverno.io policyreports.wgpolicyk8s.io; do
+    [[ "${line}" == *"${c}"* ]]
+  done
+}
+
+@test "down fails, naming it, when a kyverno webhook configuration remains" {
+  STUB_WEBHOOK_REMAIN=kyverno-resource-validating-webhook-cfg run "${GITOPS}" down
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗"*kyverno-resource-validating-webhook-cfg* ]]
+  grep -q "^WEBHOOK_RE='cert-manager|longhorn-webhook|kyverno'$" "${ROOT}/scripts/gitops.sh"
+}
+
+@test "down fails when a CRD of a kyverno group remains" {
+  STUB_CRD_REMAIN=1 run "${GITOPS}" down
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *clusterpolicies.kyverno.io* ]]
 }
