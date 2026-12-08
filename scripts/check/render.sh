@@ -20,6 +20,7 @@ Usage: scripts/check/render.sh [-q] [FILE]
   1. Every OpenTelemetry Collector workload has its config validated with `otelcol-contrib validate` or `otelcol-k8s validate`,
      the release binary of the same version as the image (tools/pins.tsv).
   2. Every StatefulSet with volumeClaimTemplates has persistentVolumeClaimRetentionPolicy.whenDeleted: Delete.
+  3. When the render has Argo CD's argocd-cm, it has the health check of the Application kind (without it root's sync waves do not wait for Healthy).
 One ✓ or ✗ line per workload checked, then the result line. Exit 1 naming every failure.
 
 Examples:
@@ -56,6 +57,13 @@ config_of() { # workload file -> the relay config of the ConfigMap its volumes n
 for f in "${WORK}"/d/*.yml; do
   kind="$(yq '.kind' "${f}")"
   name="$(yq '.metadata.name' "${f}")"
+  if [[ "${kind}" == ConfigMap && "${name}" == argocd-cm ]]; then
+    if [[ "$(yq '.data["resource.customizations.health.argoproj.io_Application"]' "${f}")" == *"obj.status.health.status"* ]]; then
+      pass "argocd-cm has the Application health check (root's sync waves wait for Healthy)"
+    else
+      fail "argocd-cm has no resource.customizations.health.argoproj.io_Application returning obj.status.health.status: root's sync waves would order creation only, not readiness"
+    fi
+  fi
   if [[ "${kind}" == StatefulSet && "$(yq '.spec.volumeClaimTemplates | length' "${f}")" -gt 0 &&
   "$(yq '.spec.persistentVolumeClaimRetentionPolicy.whenDeleted' "${f}")" != Delete ]]; then
     fail "StatefulSet ${name}: persistentVolumeClaimRetentionPolicy.whenDeleted is not Delete (its volumes would outlive it)"

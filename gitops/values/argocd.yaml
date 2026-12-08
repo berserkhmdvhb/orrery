@@ -10,6 +10,24 @@ configs:
   cm:
     # poll Git every 60 s: the lab has no webhook
     timeout.reconciliation: 60s
+    # The health check of the Application kind, restored. Argo CD removed it in 1.8, so without it root's sync waves order only
+    # the creation of the child Applications, not their readiness: the wave-0 Applications started before Longhorn (wave -1) was
+    # Healthy, and the Prometheus operator reconciled before the StorageClass existed (Task 6b real run, 2026-12-08).
+    # Verbatim from docs/operator-manual/health.md, "Argocd App", Argo CD v3.6.3 ("you might need to restore it if you are using
+    # app-of-apps pattern and orchestrating synchronization using sync waves").
+    resource.customizations.health.argoproj.io_Application: |
+      hs = {}
+      hs.status = "Progressing"
+      hs.message = ""
+      if obj.status ~= nil then
+        if obj.status.health ~= nil then
+          hs.status = obj.status.health.status
+          if obj.status.health.message ~= nil then
+            hs.message = obj.status.health.message
+          end
+        end
+      end
+      return hs
 
 # No SSO is configured, so Dex would only use memory.
 dex:
