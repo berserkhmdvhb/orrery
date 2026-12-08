@@ -15,13 +15,16 @@ volumes or LoadBalancer addresses):
 make gitops-down
 ```
 
+It asks you to type `yes` first (it deletes every Application and the Longhorn volumes, data included). With no terminal it refuses with exit 2
+and changes nothing; unattended, run `ORRERY_YES=1 make gitops-down`. See [the scripts page](scripts.md#confirmations).
+
 First, if Longhorn is installed, it sets Longhorn's `deleting-confirmation-flag` setting to `true`: Longhorn's uninstall
 Job refuses to run unless it is, and the volumes' data is gone after it. When the setting does not exist (Longhorn was
 never installed) it prints `longhorn is not installed` and goes on; any other failure stops it. Delete your own PVCs
 and test Pods before this step. Before it changes anything it checks that the `longhorn` Application carries Argo CD's pre-delete finalizers (otherwise Longhorn's uninstall hook would be skipped): if not, it stops and says so. Then it deletes the root Application with cascade (Argo CD runs Longhorn's uninstall Job first, about 70 s), waits until the child Applications are gone (the `argocd`
 Application has no finalizer, so Argo CD does not delete itself), deletes that Application and then the AppProjects
 (they outlive the root: it is in `platform`), removes Argo CD
-(`helm template | kubectl delete`) and the namespaces `argocd`, `longhorn-system` and `monitoring` (each delete is bounded by `GITOPS_TIMEOUT`; on a timeout it prints the namespace conditions and the objects holding finalizers, and stops), then the `*.longhorn.io` CRDs, which the chart keeps and nothing else removes. *Expected (about 2 minutes):* it prints `namespace "longhorn-system" deleted`, then one line per deleted `*.longhorn.io` CRD, and
+(`helm template | kubectl delete`) and the namespaces `argocd`, `longhorn-system` and `monitoring` (each delete is bounded by `GITOPS_TIMEOUT`; on a timeout it prints the namespace conditions and the objects holding finalizers, and stops), then the `*.longhorn.io` CRDs, which the chart keeps and nothing else removes. *Expected (about 2 minutes):* it prints a `▶ kubectl ... delete namespace ...` line and then `namespace "longhorn-system" deleted`, then one line per deleted `*.longhorn.io` CRD, and
 `kubectl get ns` has none of the three. Monitoring goes with the root Application (its Prometheus volume is deleted with it; its data is not kept). The order matters: Longhorn is sync wave -1, so Argo CD deletes every other Application first, and Longhorn's uninstall Job starts only after that; Prometheus's StatefulSet deletes its PVC. After root is gone, `down` lists any Longhorn PV left and stops ([troubleshooting](troubleshooting.md#a-longhorn-pv-remains-after-root-is-deleted)). If it names Applications that stay, see
 [troubleshooting](troubleshooting.md#make-gitops-up-times-out-or-gitops-down-leaves-applications).
 The Grafana password file stays: `~/.config/orrery/grafana-admin-password` is outside the cluster, and the next `make gitops-up` uses
@@ -37,12 +40,13 @@ rm ~/.config/orrery/grafana-admin-password
 make down
 ```
 
-It runs `make cluster-down` (destroys the talos state and removes `talosconfig` and `kubeconfig` from
-`~/.local/state/orrery`), then `make machines-down`. Each asks you to type `yes`. *Expected:* `Plan: 0 to
+It asks you to type `yes` once (`ORRERY_YES=1 make down` answers it for an unattended run; with no terminal and no `ORRERY_YES` it refuses with
+exit 2), then runs `cluster.sh down` (destroys the talos state and removes `talosconfig` and `kubeconfig` from
+`~/.local/state/orrery`) and `machines.sh down`. OpenTofu then asks its own `yes` for each (`ORRERY_YES` does not answer that one). *Expected:* `Plan: 0 to
 add, 0 to change, 6 to destroy.` then `Destroy complete! Resources: 6 destroyed.` for the talos root, then the
 machines output below. The talos destroy only forgets the cluster in the state: it does not wipe the nodes (the
 VMs go next). Run `make cluster-down` alone to forget the cluster but keep the VMs, and `make machines-down`
-alone for a build that has no talos state.
+alone for a build that has no talos state; each asks you to type `yes` on its own.
 
 Machines only:
 
@@ -111,7 +115,7 @@ scripts/tofu.sh talos state list | wc -l
 ls -l ~/.local/state/orrery
 ```
 
-*Expected:* the three greps print nothing; `scripts/status.sh --check` (the same script as `make status`) prints `no orrery- domains` and `no orrery- leftovers` and exits 0. It lists any leftover `orrery-` domain, network, pool or volume (the `-data` volumes included: it asks `orrery-pool` directly, and a missing pool is the clean case) and exits 1; delete a leftover volume with `scripts/virt.sh vol-delete --pool=orrery-pool <name>`; `ip` fails with `Device "orrery-br0" does not exist.`; `default` is as before (normally `active`, autostart `yes`); `state list` prints `0`; and the
+*Expected:* the three greps print nothing; `scripts/status.sh --check` (the same script as `make status`) prints the two `✓` lines and exits 0 (`✓ no orrery- domains`, `✓ no orrery- leftovers`, `✓ 2 checks passed`; run directly it uses the pinned tools too, see [the scripts page](scripts.md#path)). It lists any leftover `orrery-` domain, network, pool or volume (the `-data` volumes included: it asks `orrery-pool` directly, and a missing pool is the clean case) and exits 1; delete a leftover volume with `scripts/virt.sh vol-delete --pool=orrery-pool <name>`; `ip` fails with `Device "orrery-br0" does not exist.`; `default` is as before (normally `active`, autostart `yes`); `state list` prints `0`; and the
 directory has no `talosconfig`, `kubeconfig` or `*.tfplan`.
 
 ## Clean up

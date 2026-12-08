@@ -12,11 +12,13 @@ make stop
 
 It stops the workers first, then the control plane. For each group it asks every running node to shut down
 through libvirt (the guest-agent path), in parallel, and waits up to `ORRERY_STOP_TIMEOUT` seconds (default
-120, per group). Any node still running is powered off hard, with a warning.
+120, per group). Any node still running after that is a forced power-off, and that asks first: it names the machines and says a forced
+power-off loses what the guests have not synced (etcd and Longhorn writes); type `yes`. With no terminal and no `ORRERY_YES=1` it refuses
+with exit 2 before any `destroy`, and the VMs stay as they are. A graceful stop never asks.
 
-*Expected:* `Domain 'orrery-w1' is being shutdown`, `stop: orrery-w1 is off`, and so on, in 27 to 59 s for the
-whole cluster (measured: workers about 10 s, control plane 16 to 50 s), with no `did not shut down` warning.
-Nodes already off print `stop: ... is already off`. Exit 1 if a node is still running.
+*Expected:* `▶ .../scripts/virt.sh shutdown orrery-w1`, `Domain 'orrery-w1' is being shutdown`, `stop.sh: ✓ orrery-w1 is off`, and so on, ending
+`✓ every node is off (63s)` (27 to 63 s for the whole cluster: workers about 10 s, control plane 16 to 50 s), with no `did not shut down` warning.
+Nodes already off print `stop.sh: ✓ orrery-w1 is already off`. Exit 1 if a node is still running.
 
 The facts behind it, measured on Talos v1.14.7:
 
@@ -29,7 +31,7 @@ The facts behind it, measured on Talos v1.14.7:
 - A node in Talos maintenance mode (no config yet, no guest agent) also shuts down gracefully once the domain
   has ACPI: all three stopped in 4 s, through the ACPI power button. No forced power-off was needed.
 
-For a faster forced stop: `ORRERY_STOP_TIMEOUT=10 make stop`. After `make start`, `talosctl health` passed within
+For a faster forced stop: `ORRERY_YES=1 ORRERY_STOP_TIMEOUT=10 make stop`. After `make start`, `talosctl health` passed within
 about a minute, and all three nodes were `Ready`.
 
 ## Start the nodes
@@ -40,8 +42,9 @@ make start
 
 It starts only the nodes that are not running, and runs the pre-flight only if one needs starting.
 
-*Expected:* `start: <node> is already running` for running nodes. Otherwise the pre-flight passes silently and
-the other nodes start. If everything runs already, it exits 0 with no pre-flight. Allow about 10 s before
+*Expected:* `start.sh: ✓ <node> is already running` for running nodes. Otherwise the pre-flight prints its three `✓` lines (`✓ 3 checks passed`) and
+each node that is off starts (`▶ .../scripts/virt.sh start orrery-cp1`, `Domain 'orrery-cp1' started`), ending `✓ started 3 node(s) (2s)`. If everything runs already, it ends
+`✓ every node is running` with no pre-flight. Allow about 10 s before
 `talosctl` answers.
 
 ## talosctl and kubectl

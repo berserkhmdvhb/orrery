@@ -319,7 +319,7 @@ fields next to the documents: v1.14 rejects the mix.
 
 ## `render-check` says the Cilium render is stale, or the GatewayClass is missing
 
-**Symptom.** CI job `Add-ons` fails with `addons: talos/manifests/cilium.yaml is stale: N lines added, M removed`; or a
+**Symptom.** CI job `Add-ons` fails with `✗ talos/manifests/cilium.yaml is stale: N lines added, M removed`; or a
 cluster built from the render has no `GatewayClass` named `cilium`.
 
 **Check.**
@@ -599,9 +599,23 @@ succeeded.
 **Fix.** Wait a few seconds (or `kubectl -n <namespace> get serviceaccount default`) and apply again.
 
 
+## `monitoring` stays Degraded: storage class "longhorn" does not exist
+
+**Symptom.** `make gitops-up` ends `gitops.sh: not Synced and Healthy after 600s:` with `monitoring (Synced/Degraded)` and everything else Healthy. In `monitoring`
+there is no `prometheus-...-0` Pod; `kubectl -n monitoring get prometheus` shows `RECONCILED False`.
+
+**Check.** `kubectl -n monitoring get prometheus -o jsonpath='{.items[0].status.conditions}'` says `storage class "longhorn" does not exist`; the operator's log
+(`kubectl -n monitoring logs deploy/monitoring-kube-prometheus-operator`) has the same `sync ... failed` line. `kubectl get sc` now lists `longhorn`.
+
+**Cause.** The operator synced the Prometheus object before Longhorn had created its StorageClass, and it does not retry once the class appears. Seen once, on the first
+`make up` and `make gitops-up` after a clean `make down` (2026-12-08); it is a race, not a change in the scripts.
+
+**Fix.** `kubectl -n monitoring rollout restart deploy/monitoring-kube-prometheus-operator`; the StatefulSet is created within a minute and the Application turns Healthy. Then `make gitops-up` again
+(it is idempotent) ends with `✓ every Application is Synced and Healthy`.
+
 ## `make gitops-up` times out, or `gitops-down` leaves Applications
 
-**Symptom.** `gitops: not Synced and Healthy after 600s:` followed by lines like `cilium-config (OutOfSync/Missing)`, or
+**Symptom.** `gitops.sh: not Synced and Healthy after 600s:` followed by lines like `cilium-config (OutOfSync/Missing)`, or
 `gitops-down` prints `Applications still there`.
 
 **Check.**
@@ -845,7 +859,7 @@ conflicts.
 
 ## `make gitops-down` hangs: the `root` Application is stuck deleting
 
-**Symptom.** `gitops: Applications still there after 600s: root`, and `make gitops-status` shows `root` with `Unknown` / `Unknown`.
+**Symptom.** `gitops.sh: Applications still there after 600s: root`, and `make gitops-status` shows `root` with `Unknown` / `Unknown`.
 
 **Evidence.**
 
