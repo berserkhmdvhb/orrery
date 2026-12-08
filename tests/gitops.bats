@@ -1286,6 +1286,18 @@ chart_render() {
   [ "$(yq '[.spec.ingress[].toPorts[].ports[].port] | join(",")' <<< "${c}")" = 8000 ]
 }
 
+@test "a labelled database client may resolve names and reach the instances on 5432, and nothing else" {
+  f="${ROOT}/gitops/app-db/network-policy.yaml"
+  np="$(yq 'select(.kind == "NetworkPolicy" and .metadata.name == "app-db-client")' "${f}")"
+  [ "$(yq '.spec.podSelector.matchLabels["orrery.io/db-client"]' <<< "${np}")" = true ]
+  [ "$(yq '.spec.policyTypes | join(",")' <<< "${np}")" = Egress ]
+  [ "$(yq '.spec.egress | length' <<< "${np}")" = 2 ]
+  [ "$(yq '.spec.egress[0].to[0].podSelector.matchLabels["k8s-app"]' <<< "${np}")" = kube-dns ]
+  [ "$(yq '[.spec.egress[0].ports[] | .protocol + .port] | sort | join(",")' <<< "${np}")" = TCP53,UDP53 ]
+  [ "$(yq '.spec.egress[1].to[0].podSelector.matchLabels["cnpg.io/cluster"]' <<< "${np}")" = app-db ]
+  [ "$(yq '.spec.egress[1].ports[].port' <<< "${np}")" = 5432 ]
+}
+
 @test "up creates the database Secrets once: both from the same values, basic-auth for the Cluster, never printed or in argv" {
   run "${GITOPS}" up
   [ "${status}" -eq 0 ]

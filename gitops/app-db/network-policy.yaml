@@ -78,6 +78,37 @@ spec:
         - {protocol: TCP, port: 5432}
         - {protocol: TCP, port: 8000}   # the isolation check, see the ingress rule above
 ---
+# A database client Pod (label orrery.io/db-client=true: the psql recipe of docs/operations/operate.md, throwaway checks). The chart's
+# default-deny blocks the egress of every Pod in app that is not the backend or the migration, DNS included, so a client could not
+# even resolve app-db-rw. Egress: DNS and port 5432 of the instances, nothing else. (The ingress to the instances is admitted above.)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: app-db-client
+  namespace: app
+spec:
+  podSelector:
+    matchLabels:
+      orrery.io/db-client: "true"
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    - to:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: app-db
+      ports:
+        - {protocol: TCP, port: 5432}
+---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
