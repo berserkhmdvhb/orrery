@@ -1,0 +1,5 @@
+#!/bin/bash
+# cosign stub: records argv; exits 1 when STUB_COSIGN_FAIL is set.
+printf 'cosign %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+[ -z "${STUB_COSIGN_FAIL:-}" ] || { echo "Error: no matching signatures" >&2; exit 1; }
+echo '[{"critical":{}}]'

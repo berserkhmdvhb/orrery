@@ -20,3 +20,4 @@ while [ $# -gt 0 ]; do
   shift
 done
 printf '%s' "${STUB_CHART_BYTES:-chart-bytes}" > "$dest/$chart-$ver.tgz"
+printf 'Pulled: %s:%s\nDigest: sha256:%s\n' "$2" "$ver" "$(printf 'd%.0s' {1..64})"

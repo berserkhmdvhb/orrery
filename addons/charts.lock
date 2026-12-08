@@ -2,9 +2,13 @@
 # scripts/addons.sh lock appends missing lines; scripts/addons.sh verify checks them (make addons-verify).
 https://argoproj.github.io/argo-helm argo-cd 10.20.2 67c1729c61908040c1b17807e21c239e587b5b274b610eb46c89ec0475f512ce
 https://charts.longhorn.io longhorn 1.13.0 e57f010d2a8bcf0da5b8b03ffecf49c5bc35ddc2663588ce8f22b7567b6133ed
+https://cloudnative-pg.github.io/charts cloudnative-pg 0.29.2 9df3f074ecaa8af10277ad155899470618ea9a565d7c7c48187bdc7887655960
 https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.6.3/standard-install.yaml gateway-api v1.6.3 356c2b8e286a964dc20995435659ad1095386329974793af10bbfe3eff977fe5
 https://grafana-community.github.io/helm-charts loki 21.6.4 5f919a67f69e05ebf0b51674ea21e8cffe2fa0ec17d39bc374cc6704953fc5a0
 https://grafana-community.github.io/helm-charts tempo 3.2.1 3389c896bd3c8f2a54f054ac00eb1881c34eff2b8e53053e3ad42c9f394925c3
 https://helm.cilium.io/ cilium 1.20.5 0c7592eb75179ecf46dd3ec22145916f0164c4401214ea15afb5b230b1d11a21
+https://kyverno.github.io/kyverno kyverno 3.10.0 55961392dc0821eb367323f0e9585c061dd4407ef7ada921bd56ea1642c2a301
 https://open-telemetry.github.io/opentelemetry-helm-charts opentelemetry-collector 0.184.1 ab07cfea3204acffde02d235609b8f1f34442c3a6371e4b26ba388318565b6b0
 https://prometheus-community.github.io/helm-charts kube-prometheus-stack 94.3.0 c19e997da61d8fb408d46b576e3bab535f17ce04c04d9211a8188f068da02035
+oci://ghcr.io/lodestar-platform/fullstack_template/charts your-service-name 4.5.2 fa5794d76dc752e58800493402b79ba36e73360fd76cfea35d9eb85c96f38f18
+oci://quay.io/jetstack/charts cert-manager v1.21.3 9ec67938b2981d8b333af61b3fcf53e26b4f6f5deb7ccda3de4ea116bb373a17

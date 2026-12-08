@@ -1,6 +1,8 @@
 #!/usr/bin/env bats
 # shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
 
+bats_require_minimum_version 1.5.0
+
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   export ADDONS_ROOT="${BATS_TEST_TMPDIR}/repo"
@@ -272,4 +274,47 @@ YAML
   run "${ROOT}/scripts/addons.sh" fetch https://helm.example.test cilium 1.2.3 "${BATS_TEST_TMPDIR}/out2"
   [ "${status}" -eq 1 ]
   [ ! -e "${BATS_TEST_TMPDIR}/out2" ]
+}
+
+@test "the lock has a line for cert-manager, kyverno, cloudnative-pg and the template chart" {
+  for c in cert-manager kyverno cloudnative-pg your-service-name; do
+    run awk -v c="${c}" '!/^#/ && $2==c && $4 ~ /^[0-9a-f]{64}$/ {n++} END {exit n==1 ? 0 : 1}' "${ROOT}/addons/charts.lock"
+    [ "${status}" -eq 0 ]
+  done
+  grep -q '^oci://ghcr.io/lodestar-platform/fullstack_template/charts your-service-name 4.5.2 ' "${ROOT}/addons/charts.lock"
+}
+
+TPL=oci://ghcr.io/lodestar-platform/fullstack_template/charts
+
+template_fixture() { # a gitops app that uses the template chart, locked
+  rm "${ADDONS_ROOT}/addons/cilium/Chart.yaml"
+  mkdir -p "${ADDONS_ROOT}/gitops/apps"
+  printf 'spec:\n  source:\n    repoURL: ghcr.io/lodestar-platform/fullstack_template/charts\n    chart: your-service-name\n    targetRevision: 4.5.2\n' > "${ADDONS_ROOT}/gitops/apps/app.yaml"
+  printf '%s your-service-name 4.5.2 %s\n' "${TPL}" "${SUM}" > "${LOCK}"
+}
+
+@test "verify cosign-verifies the locked template chart by its digest, with the lodestar identity and the GitHub issuer" {
+  template_fixture
+  run "${ROOT}/scripts/addons.sh" verify
+  [ "${status}" -eq 0 ]
+  grep -q "^cosign verify ${TPL#oci://}/your-service-name@sha256:" "${BATS_TEST_TMPDIR}/calls"
+  grep -q -- "--certificate-identity-regexp ^https://github.com/lodestar-platform/fullstack_template/" "${BATS_TEST_TMPDIR}/calls"
+  grep -q -- '--certificate-oidc-issuer https://token.actions.githubusercontent.com' "${BATS_TEST_TMPDIR}/calls"
+}
+
+@test "verify fails with a cross when the template chart's signature does not verify" {
+  template_fixture
+  STUB_COSIGN_FAIL=1 run "${ROOT}/scripts/addons.sh" verify
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗"* ]]
+  [[ "${output}" == *your-service-name* ]]
+  [[ "${output}" == *"no matching signatures"* ]]
+}
+
+@test "verify does not run cosign for third-party charts" {
+  printf 'https://helm.example.test cilium 1.2.3 %s\n' "${SUM}" > "${LOCK}"
+  run "${ROOT}/scripts/addons.sh" verify
+  [ "${status}" -eq 0 ]
+  run grep -q '^cosign' "${BATS_TEST_TMPDIR}/calls"
+  [ "${status}" -ne 0 ]
 }

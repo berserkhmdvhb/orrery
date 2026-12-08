@@ -69,6 +69,17 @@ Step 4 adds four tools to the pins: `helm`, `yq`, `cilium` (the Cilium CLI) and 
 
 *Expected:* each prints the version in `tools/pins.tsv`.
 
+Step 5 adds three more: `cosign` (verifies the signatures of the app template's chart and images), `kyverno` (the Kyverno
+CLI) and `kubectl-cnpg` (the CloudNativePG plugin). Check them:
+
+```
+.tools/bin/cosign version
+.tools/bin/kyverno version
+.tools/bin/kubectl-cnpg version
+```
+
+*Expected:* each prints the version in `tools/pins.tsv`.
+
 Chart archives are pinned by sha256 in `addons/charts.lock`, one line each:
 `<repo-url> <chart> <version> <sha256>`. After you add or bump a chart reference (`addons/cilium/Chart.yaml`,
 `gitops/apps/templates/*.yaml`), pull it and record it, then check:
@@ -110,8 +121,8 @@ it is lost, run `gh repo deploy-key delete`, remove both files and make a new on
 
 ## 6. Memory and the pre-flight
 
-The pre-flight needs 4 GiB of headroom plus the memory of the nodes about to start (6 GiB each, from
-`nodes.json`), rounded up: 22 GiB for all three, 10 GiB for one. It reads `MemAvailable`. Run it alone at any
+The pre-flight needs 4 GiB of headroom plus the memory of the nodes about to start (6 GiB for the control plane and 8 GiB for each worker, from
+`nodes.json`), rounded up: 26 GiB for all three, 10 GiB for the control plane, 12 GiB for one worker. It reads `MemAvailable`. Run it alone at any
 time (no names means all three; or name nodes):
 
 ```
