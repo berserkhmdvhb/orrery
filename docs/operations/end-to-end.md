@@ -55,8 +55,8 @@ make status
 
 *Expected:* each of the first three exits 0 and ends with its `✓ N checks passed` line (`gitops-lint` and `addons-verify` need
 network). `make status` prints `✓ no orrery- domains`, `✓ no orrery- leftovers`, `✓ 2 checks passed`. Anything else on a clean
-machine: [teardown.md](teardown.md#verify). Time: `make tools` 164 s (fresh clone, first install), `make check` 165 s, `make gitops-lint` 101 s,
-`make addons-verify` 11 s, `make status` 0 s.
+machine: [teardown.md](teardown.md#verify). Time: `make tools` 51 s (fresh clone, first install), `make check` 108 s, `make gitops-lint` 33 s,
+`make addons-verify` 12 s, `make status` 0 s.
 
 ## 3. The cluster
 
@@ -71,7 +71,7 @@ Read each plan, then type `yes` at both tofu prompts. Detail: [build.md](build.m
 
 *Expected:* `Apply complete! Resources: 13 added`, `✓ the machines are up`, `Apply complete! Resources: 6 added`,
 `==> waiting for the API and 3 Ready nodes (up to 300s)`, three `condition met` lines, then `✓ the cluster is up (...)`. `make up` took
-229 s, of which `✓ the cluster is up (223s)` is the cluster part. The `✓` means usable: the checks below
+138 s, of which `✓ the cluster is up (132s)` is the cluster part. The `✓` means usable: the checks below
 are confirmations, not waits.
 
 ```
@@ -117,7 +117,7 @@ The waves: `longhorn` first (-1); then `argocd`, `cilium-config`, `monitoring`, 
 `cert-manager`, `cnpg` and `kyverno` (0); then `monitors`, `gateway` and `policies` (1); `app-db`, the database (2); and `app` (3). It
 also creates the two database Secrets `app-db-credentials` and `app-secrets` in namespace `app` (never printed; a second run keeps them). Detail: [build.md, section 8](build.md#8-argo-cd-installed-once-then-self-managed).
 
-*Expected:* `✓ every Application is Synced and Healthy`. A fresh cluster pulls every image and starts Longhorn, so this takes about 12 minutes; the wait allows 20.
+*Expected:* `✓ every Application is Synced and Healthy`. A fresh cluster pulls every image and starts Longhorn, so this takes about 7 to 8 minutes (449 s measured; up to 12 on a busy machine); the wait allows 20.
 A second run ends in about 10 s (it keeps the database Secrets). See
 [troubleshooting](troubleshooting.md#make-gitops-up-times-out-or-gitops-down-leaves-applications).
 
@@ -307,18 +307,18 @@ scripts/status.sh --check
 
 - `make gitops-down` (asks you to type `yes`): deletes the root Application with cascade (Longhorn's uninstall Job runs after
   every other Application is gone), Argo CD, the namespaces `argocd`, `longhorn-system`, `monitoring`, `cert-manager`,
-  `gateway-system`, `app`, `cnpg-system` and `kyverno`, and the CRDs of every add-on. The volumes' data, the database included, is gone. 211 s. Delete your own
+  `gateway-system`, `app`, `cnpg-system` and `kyverno`, and the CRDs of every add-on. The volumes' data, the database included, is gone. 215 s. Delete your own
   test volumes first. *Expected at the end:* `✓ no CRD of longhorn.io, monitoring.coreos.com, ... or argoproj.io remains`, `✓ no webhook configuration matching cert-manager|longhorn-webhook|kyverno|cnpg remains`
   and `✓ 2 checks passed`; a `⚠` line names an orphan it removed.
 - `make down` (asks you to type `yes`, then tofu asks twice): destroys the `talos/` state and removes `talosconfig` and
-  `kubeconfig` (6 resources), then the network, pool, volumes (the `-data` ones too) and the three VMs (13 resources). 9 s
-  (3 s and 6 s).
+  `kubeconfig` (6 resources), then the network, pool, volumes (the `-data` ones too) and the three VMs (13 resources). 8 s
+  (3 s and 5 s).
 - `scripts/status.sh --check`: `✓ no orrery- domains`, `✓ no orrery- leftovers`, `✓ 2 checks passed`, exit 0.
 
 *Expected after all three:* nothing from `scripts/virt.sh list --all | grep orrery-`, the same for `net-list` and `pool-list`;
 the `default` network as before; `scripts/tofu.sh talos state list | wc -l` prints `0` (its init lines go to stderr, above the number); `~/.local/state/orrery` has no
 `talosconfig` or `kubeconfig`. Kept on purpose: the encrypted state files, `~/.cache/orrery`, the files under
-`~/.config/orrery`, and `~/.local/state/orrery/orrery-ca.crt` (the old cluster's lab CA: `make ca-cert` replaces it on the next build). Detail: [teardown.md](teardown.md#verify). Time: 220 s in all.
+`~/.config/orrery`, and `~/.local/state/orrery/orrery-ca.crt` (the old cluster's lab CA: `make ca-cert` replaces it on the next build). Detail: [teardown.md](teardown.md#verify). Time: 223 s in all.
 
 ## 9. When something fails
 
@@ -343,16 +343,16 @@ troubleshooting entry. Where each symptom shows up:
 
 ## Timings
 
-The timed rebuild, 2026-12-08, from a fresh clone of `main` (`ddedae1`), with its own `make tools`. Nodes: 4 vCPU each, 6 GiB (control plane) and 8 GiB (workers):
+The timed rebuild, 2026-12-08, from a fresh clone of the branch with the 20-minute wait, with its own `make tools`. Nodes: 4 vCPU each, 6 GiB (control plane) and 8 GiB (workers), 60 GiB system and 40 GiB data disks:
 
 | Step | Time |
 |---|---|
-| `make tools` | 164 s |
-| `make check`, `make gitops-lint`, `make addons-verify`, `make status` | 165 s, 101 s, 11 s, 0 s |
-| `make up` (machines 6 s, cluster 223 s) | 229 s |
-| `make gitops-up` (first run stops at its 600 s limit after 638 s; every Application Healthy about 730 s after the start; a second run 9 s) | 732 s |
+| `make tools` | 51 s |
+| `make check`, `make gitops-lint`, `make addons-verify`, `make status` | 108 s, 33 s, 12 s, 0 s |
+| `make up` (machines 6 s, cluster 132 s) | 138 s |
+| `make gitops-up` (plain, no override; a second run takes about 10 s) | 449 s |
 | `make probe DURATION=30` | 30 s, 150 requests, 0 failed |
-| `make gitops-down` | 211 s |
-| `make down` | 9 s |
+| `make gitops-down` | 215 s |
+| `make down` | 8 s |
 | `scripts/status.sh --check` | 0 s |
-| Build to a platform that is Synced and Healthy | about 960 s |
+| Build to a platform that is Synced and Healthy (`make up` and `make gitops-up`) | 587 s, about 10 minutes |
