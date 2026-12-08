@@ -494,7 +494,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 @test "down ends with a check that no CRD of the owned groups remains" {
   run "${GITOPS}" down
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"✓ no CRD of longhorn.io, monitoring.coreos.com or argoproj.io remains"* ]]
+  [[ "${output}" == *"✓ no CRD of longhorn.io, monitoring.coreos.com, cert-manager.io, acme.cert-manager.io or argoproj.io remains"* ]]
 }
 
 @test "down fails, naming what is left, when a CRD of an owned group remains" {
@@ -514,7 +514,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 @test "the final check names every group it checked, Argo CD's own included" {
   run "${GITOPS}" down
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"✓ no CRD of longhorn.io, monitoring.coreos.com or argoproj.io remains"* ]]
+  [[ "${output}" == *"✓ no CRD of longhorn.io, monitoring.coreos.com, cert-manager.io, acme.cert-manager.io or argoproj.io remains"* ]]
   STUB_CRD_REMAIN=1 run "${GITOPS}" down
   [ "${status}" -eq 1 ]
   [[ "${output}" == *applications.argoproj.io* ]]
@@ -527,7 +527,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 }
 
 @test "every Application has an explicit sync wave, and each is the wave its dependencies need" {
-  declare -A want=([longhorn]=-1 [argocd]=0 [cilium-config]=0 [monitoring]=0 [loki]=0 [tempo]=0 [otel-agent]=0 [otel-cluster]=0 [monitors]=1)
+  declare -A want=([longhorn]=-1 [argocd]=0 [cilium-config]=0 [monitoring]=0 [loki]=0 [tempo]=0 [otel-agent]=0 [otel-cluster]=0 [monitors]=1 [cert-manager]=0 [gateway]=1)
   n=0
   for f in "${ROOT}"/gitops/apps/templates/*.yaml; do
     [ "$(yq '.kind' "${f}" | head -1)" = Application ] || continue
@@ -820,4 +820,127 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   r="$(yq '.resources.requests.memory' "${a}")"; l="$(yq '.resources.limits.memory' "${a}")"
   [ "${r%Mi}" -ge 280 ]
   [ "${l%Mi}" -ge 448 ]
+}
+
+@test "cert-manager is wave 0 from the jetstack OCI chart, with the restricted namespace labels, and the gateway is wave 1" {
+  a="${ROOT}/gitops/apps/templates/cert-manager.yaml"
+  [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${a}")" = 0 ]
+  [ "$(yq '.spec.sources[] | select(.chart) | .chart + " " + .repoURL + " " + .targetRevision' "${a}")" = "cert-manager quay.io/jetstack/charts v1.21.3" ]
+  [ "$(yq '.spec.destination.namespace' "${a}")" = cert-manager ]
+  [ "$(yq '.spec.syncPolicy.syncOptions | contains(["ServerSideApply=true", "CreateNamespace=true"])' "${a}")" = true ]
+  [ "$(yq '.spec.syncPolicy.managedNamespaceMetadata.labels["pod-security.kubernetes.io/enforce"]' "${a}")" = restricted ]
+  g="${ROOT}/gitops/apps/templates/gateway.yaml"
+  [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${g}")" = 1 ]
+  [ "$(yq '.spec.source.path' "${g}")" = gitops/gateway ]
+}
+
+@test "cert-manager: CRDs from the chart, no startup check Job, one replica each, a ServiceMonitor, memory requests and limits and no CPU limit" {
+  v="${ROOT}/gitops/values/cert-manager.yaml"
+  [ "$(yq '.crds.enabled' "${v}")" = true ]
+  [ "$(yq '.startupapicheck.enabled' "${v}")" = false ]
+  [ "$(yq '.replicaCount' "${v}")" = 1 ]
+  [ "$(yq '.webhook.replicaCount' "${v}")" = 1 ]
+  [ "$(yq '.cainjector.replicaCount' "${v}")" = 1 ]
+  [ "$(yq '.prometheus.servicemonitor.enabled' "${v}")" = true ]
+  for c in .resources .webhook.resources .cainjector.resources; do
+    [ "$(yq "${c}.requests.memory" "${v}")" != null ]
+    [ "$(yq "${c}.limits.memory" "${v}")" != null ]
+    [ "$(yq "${c}.limits.cpu" "${v}")" = null ]
+  done
+}
+
+@test "the platform project allows the jetstack chart and the cert-manager and gateway-system namespaces" {
+  out="$("${ROOT}/.tools/bin/helm" template root "${ROOT}/gitops/apps" --show-only templates/projects.yaml --set-string repoURL=x)"
+  [ "$(yq 'select(.metadata.name == "platform") | .spec.sourceRepos | contains(["quay.io/jetstack/charts"])' <<< "${out}")" = true ]
+  [ "$(yq 'select(.metadata.name == "platform") | .spec.destinations[].namespace | select(. == "cert-manager")' <<< "${out}")" = cert-manager ]
+  [ "$(yq 'select(.metadata.name == "platform") | .spec.destinations[].namespace | select(. == "gateway-system")' <<< "${out}")" = gateway-system ]
+}
+
+@test "the Gateway: class cilium, 10.231.0.210, an https listener with a certificate and an http listener" {
+  f="${ROOT}/gitops/gateway/gateway.yaml"
+  [ "$(yq 'select(.kind == "Gateway") | .metadata.namespace + "/" + .metadata.name' "${f}")" = gateway-system/orrery-gateway ]
+  [ "$(yq 'select(.kind == "Gateway") | .spec.gatewayClassName' "${f}")" = cilium ]
+  [ "$(yq 'select(.kind == "Gateway") | .spec.addresses[0].type + " " + .spec.addresses[0].value' "${f}")" = "IPAddress 10.231.0.210" ]
+  [ "$(yq 'select(.kind == "Gateway") | .spec.listeners[] | select(.name == "https") | .port' "${f}")" = 443 ]
+  [ "$(yq 'select(.kind == "Gateway") | .spec.listeners[] | select(.name == "https") | .hostname' "${f}")" = '*.orrery.test' ]
+  [ "$(yq 'select(.kind == "Gateway") | .spec.listeners[] | select(.name == "https") | .tls.mode' "${f}")" = Terminate ]
+  [ "$(yq 'select(.kind == "Gateway") | .spec.listeners[] | select(.name == "https") | .tls.certificateRefs[0].name' "${f}")" = orrery-gateway-tls ]
+  [ "$(yq 'select(.kind == "Gateway") | .spec.listeners[] | select(.name == "http") | .port' "${f}")" = 80 ]
+  [ "$(yq 'select(.kind == "Gateway") | .spec.listeners[] | select(.name == "http") | .hostname' "${f}")" = '*.orrery.test' ]
+}
+
+@test "the Gateway accepts routes only from the app and gateway-system namespaces" {
+  f="${ROOT}/gitops/gateway/gateway.yaml"
+  for l in https http; do
+    [ "$(yq "select(.kind == \"Gateway\") | .spec.listeners[] | select(.name == \"${l}\") | .allowedRoutes.namespaces.from" "${f}")" = Selector ]
+    [ "$(yq "select(.kind == \"Gateway\") | .spec.listeners[] | select(.name == \"${l}\") | .allowedRoutes.namespaces.selector.matchExpressions[0].key" "${f}")" = kubernetes.io/metadata.name ]
+    [ "$(yq "select(.kind == \"Gateway\") | .spec.listeners[] | select(.name == \"${l}\") | .allowedRoutes.namespaces.selector.matchExpressions[0].values | join(\",\")" "${f}")" = app,gateway-system ]
+  done
+}
+
+@test "the http listener redirects everything to https with a 301" {
+  f="${ROOT}/gitops/gateway/gateway.yaml"
+  [ "$(yq 'select(.kind == "HTTPRoute") | .metadata.name + " " + .metadata.namespace' "${f}")" = "https-redirect gateway-system" ]
+  [ "$(yq 'select(.kind == "HTTPRoute") | .spec.parentRefs[0].name + " " + .spec.parentRefs[0].sectionName' "${f}")" = "orrery-gateway http" ]
+  [ "$(yq 'select(.kind == "HTTPRoute") | .spec.rules[0].filters[0].requestRedirect.scheme' "${f}")" = https ]
+  [ "$(yq 'select(.kind == "HTTPRoute") | .spec.rules[0].filters[0].requestRedirect.statusCode' "${f}")" = 301 ]
+}
+
+@test "the lab CA: a self-signed issuer signs a 10-year ECDSA CA in cert-manager, and the orrery-ca issuer uses it" {
+  f="${ROOT}/gitops/gateway/ca.yaml"
+  [ "$(yq 'select(.kind == "ClusterIssuer" and .metadata.name == "orrery-selfsigned") | .spec | has("selfSigned")' "${f}")" = true ]
+  c='select(.kind == "Certificate" and .metadata.name == "orrery-ca")'
+  [ "$(yq "${c} | .metadata.namespace + \" \" + .spec.secretName + \" \" + .spec.isCA" "${f}")" = "cert-manager orrery-ca true" ]
+  [ "$(yq "${c} | .spec.privateKey.algorithm + \" \" + .spec.privateKey.size" "${f}")" = "ECDSA 256" ]
+  [ "$(yq "${c} | .spec.duration" "${f}")" = 87600h ]
+  [ "$(yq "${c} | .spec.issuerRef.name" "${f}")" = orrery-selfsigned ]
+  [ "$(yq 'select(.kind == "ClusterIssuer" and .metadata.name == "orrery-ca") | .spec.ca.secretName' "${f}")" = orrery-ca ]
+}
+
+@test "the Gateway's certificate: *.orrery.test and orrery.test from orrery-ca, 90 days, renewed 30 days before expiry" {
+  f="${ROOT}/gitops/gateway/gateway.yaml"
+  c='select(.kind == "Certificate" and .metadata.name == "orrery-gateway-tls")'
+  [ "$(yq "${c} | .metadata.namespace + \" \" + .spec.secretName" "${f}")" = "gateway-system orrery-gateway-tls" ]
+  [ "$(yq "${c} | .spec.dnsNames | join(\",\")" "${f}")" = '*.orrery.test,orrery.test' ]
+  [ "$(yq "${c} | .spec.issuerRef.kind + \" \" + .spec.issuerRef.name" "${f}")" = "ClusterIssuer orrery-ca" ]
+  [ "$(yq "${c} | .spec.duration + \" \" + .spec.renewBefore" "${f}")" = "2160h 720h" ]
+}
+
+@test "the certificate and its issuers are created in order: the CA before its issuer, both before the Gateway's certificate" {
+  w() { yq "select(.kind == \"$1\" and .metadata.name == \"$2\") | .metadata.annotations[\"argocd.argoproj.io/sync-wave\"]" "${ROOT}/gitops/gateway/$3.yaml"; }
+  [ "$(w ClusterIssuer orrery-selfsigned ca)" -lt "$(w Certificate orrery-ca ca)" ]
+  [ "$(w Certificate orrery-ca ca)" -lt "$(w ClusterIssuer orrery-ca ca)" ]
+  [ "$(w ClusterIssuer orrery-ca ca)" -lt "$(w Certificate orrery-gateway-tls gateway)" ]
+  [ "$(w Namespace gateway-system gateway)" -lt "$(w Certificate orrery-gateway-tls gateway)" ]
+}
+
+@test "down removes the cert-manager and gateway-system namespaces and sweeps the cert-manager.io CRDs" {
+  run "${GITOPS}" down
+  [ "${status}" -eq 0 ]
+  calls | grep -q 'delete namespace cert-manager '
+  calls | grep -q 'delete namespace gateway-system '
+  line="$(calls | grep 'delete customresourcedefinition')"
+  [[ "${line}" == *certificates.cert-manager.io* && "${line}" == *challenges.acme.cert-manager.io* ]]
+}
+
+@test "down ends with a check that no cert-manager webhook configuration remains, from one listing of each kind" {
+  run "${GITOPS}" down
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓ no webhook configuration matching cert-manager remains"* ]]
+  [ "$(calls | grep -c 'get validatingwebhookconfigurations')" -eq 1 ]
+  [ "$(calls | grep -c 'get mutatingwebhookconfigurations')" -eq 1 ]
+}
+
+@test "down fails, naming it, when a cert-manager webhook configuration remains" {
+  STUB_WEBHOOK_REMAIN=1 run "${GITOPS}" down
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗"*cert-manager-webhook* ]]
+  [[ "${output}" != *"✓ no webhook configuration"* ]]
+}
+
+@test "down never says no webhook configuration remains when the listing fails" {
+  STUB_WEBHOOK_LIST_FAILS=1 run "${GITOPS}" down
+  [ "${status}" -ne 0 ]
+  [[ "${output}" != *"✓ no webhook configuration"* ]]
+  [[ "${output}" == *"cannot list"* ]]
 }

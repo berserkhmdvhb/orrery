@@ -1,0 +1,62 @@
+# promtool unit tests for gitops/monitors/cert-manager-rules.yaml (run by scripts/check/rules.sh, so by make check).
+rule_files:
+  - cert-manager-rules.yaml
+evaluation_interval: 1m
+tests:
+  - name: CertificateExpiringSoon is quiet for a Ready certificate with 20 days left
+    interval: 1m
+    input_series:
+      # expires at t = 20 days (1728000 s); the series holds that value for the whole test
+      - series: 'certmanager_certificate_expiration_timestamp_seconds{name="a",namespace="gateway-system"}'
+        values: "1728000x40"
+      - series: 'certmanager_certificate_ready_status{name="a",namespace="gateway-system",condition="True"}'
+        values: "1x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: CertificateExpiringSoon
+        exp_alerts: []
+
+  - name: CertificateExpiringSoon fires for a certificate with under 14 days left, after 15 minutes
+    interval: 1m
+    input_series:
+      # expires at t = 10 days (864000 s), and the test starts at t = 0 s, so 10 days are left: under 14
+      - series: 'certmanager_certificate_expiration_timestamp_seconds{name="a",namespace="gateway-system"}'
+        values: "864000x40"
+      - series: 'certmanager_certificate_ready_status{name="a",namespace="gateway-system",condition="True"}'
+        values: "1x40"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: CertificateExpiringSoon
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: CertificateExpiringSoon
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              name: a
+              namespace: gateway-system
+            exp_annotations:
+              summary: "Certificate gateway-system/a is expiring or not Ready"
+              description: "cert-manager reports the certificate with under 14 days left, or not Ready for 15 minutes. See docs/operations/troubleshooting.md, 'a certificate is not Ready'."
+
+  - name: CertificateExpiringSoon fires for a certificate that is not Ready for 15 minutes
+    interval: 1m
+    input_series:
+      - series: 'certmanager_certificate_expiration_timestamp_seconds{name="b",namespace="app"}'
+        values: "1728000x40"
+      - series: 'certmanager_certificate_ready_status{name="b",namespace="app",condition="True"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: CertificateExpiringSoon
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: CertificateExpiringSoon
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              name: b
+              namespace: app
+            exp_annotations:
+              summary: "Certificate app/b is expiring or not Ready"
+              description: "cert-manager reports the certificate with under 14 days left, or not Ready for 15 minutes. See docs/operations/troubleshooting.md, 'a certificate is not Ready'."
