@@ -1,0 +1,18 @@
+tofu -chdir=<REPO>/scripts/../talos init -input=false -backend-config=path=<TMP>/home/.local/state/orrery/talos.tfstate
+passphrase-in-env
+umask 0077
+tofu -chdir=<REPO>/scripts/../talos apply
+passphrase-in-env
+umask 0077
+tofu -chdir=<REPO>/scripts/../talos init -input=false -backend-config=path=<TMP>/home/.local/state/orrery/talos.tfstate
+passphrase-in-env
+umask 0077
+tofu -chdir=<REPO>/scripts/../talos output -raw talosconfig
+passphrase-in-env
+umask 0077
+tofu -chdir=<REPO>/scripts/../talos init -input=false -backend-config=path=<TMP>/home/.local/state/orrery/talos.tfstate
+passphrase-in-env
+umask 0077
+tofu -chdir=<REPO>/scripts/../talos output -raw kubeconfig
+passphrase-in-env
+umask 0077

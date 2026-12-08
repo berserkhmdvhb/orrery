@@ -136,3 +136,10 @@ down_path() { "${REPO}/scripts/down.sh"; }
   [ "${status}" -eq 0 ]
   golden down-path.calls < "${BATS_TEST_TMPDIR}/calls"
 }
+
+@test "cluster up: tofu apply, then the two client files" {
+  mkdir -p "${HOME}/.local/state/orrery"
+  run "${REPO}/scripts/cluster.sh" up
+  [ "${status}" -eq 0 ]
+  golden cluster-up.calls < "${BATS_TEST_TMPDIR}/calls"
+}
