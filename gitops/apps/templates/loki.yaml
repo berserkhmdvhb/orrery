@@ -6,6 +6,9 @@ kind: Application
 metadata:
   name: loki
   namespace: argocd
+  annotations:
+    # Sync wave 0: waits for Longhorn (wave -1) Healthy: its PVC uses the StorageClass longhorn.
+    argocd.argoproj.io/sync-wave: "0"
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:

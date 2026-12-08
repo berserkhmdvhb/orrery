@@ -7,6 +7,9 @@ kind: Application
 metadata:
   name: monitoring
   namespace: argocd
+  annotations:
+    # Sync wave 0: waits for Longhorn (wave -1) Healthy: Prometheus and Alertmanager PVCs use the StorageClass longhorn, which Longhorn creates; it brings the monitoring.coreos.com CRDs.
+    argocd.argoproj.io/sync-wave: "0"
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:
