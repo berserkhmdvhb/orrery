@@ -8,8 +8,8 @@
 set -Eeuo pipefail
 
 ORRERY_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-# The pinned tools of `make tools`, after everything already on PATH (a stub or a system tool wins).
-case ":${PATH}:" in *":${ORRERY_ROOT}/.tools/bin:"*) ;; *) PATH="${PATH}:${ORRERY_ROOT}/.tools/bin" ;; esac
+# The pinned tools of `make tools` come first, unless PATH already holds them (the Makefile prepends them; the tests put stubs before).
+case ":${PATH}:" in *":${ORRERY_ROOT}/.tools/bin:"*) ;; *) PATH="${ORRERY_ROOT}/.tools/bin:${PATH}" ;; esac
 _ME="${ORRERY_SCRIPT:-$(basename "${BASH_SOURCE[${#BASH_SOURCE[@]} - 1]}")}"
 _T0=${SECONDS}
 QUIET=0 # -q: only failures and the result line

@@ -1,7 +1,7 @@
 # shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
 bats_require_minimum_version 1.5.0
 setup() {
-  export PATH="${BATS_TEST_DIRNAME}/stubs:${PATH}"
+  export PATH="${BATS_TEST_DIRNAME}/stubs:${BATS_TEST_DIRNAME}/../.tools/bin:${PATH}"
   export HOME="${BATS_TEST_TMPDIR}/home"
   mkdir -p "${HOME}/.config/orrery"
   TOFU="${BATS_TEST_DIRNAME}/../scripts/tofu.sh"

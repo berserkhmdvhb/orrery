@@ -3,7 +3,7 @@
 
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
-  export PATH="${BATS_TEST_DIRNAME}/stubs:${PATH}"
+  export PATH="${BATS_TEST_DIRNAME}/stubs:${BATS_TEST_DIRNAME}/../.tools/bin:${PATH}"
   # A fixture repository: the real gitops/ tree, the Kubernetes version, and a fake origin.
   export GITOPS_ROOT="${BATS_TEST_TMPDIR}/repo"
   mkdir -p "${GITOPS_ROOT}/image"
