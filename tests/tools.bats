@@ -86,3 +86,28 @@ pin() { printf '# comment\n%s\t%s\tlinux-amd64\t%s\t%s\n' "$1" "$2" "$3" "$4" > 
   [ "${status}" -eq 2 ]
   [[ "${output}" == *"Usage:"* ]]
 }
+
+@test "the bin links are relative to .tools/bin and resolve" {
+  run "${TOOLS}" install
+  [ "${status}" -eq 0 ]
+  [ "$(readlink "${TOOLS_DIR}/bin/fake")" = "../opt/fake-1.0/fake" ]
+  [ -x "${TOOLS_DIR}/bin/fake" ]
+}
+
+@test "the links still resolve after the whole tools directory is moved" {
+  run "${TOOLS}" install
+  [ "${status}" -eq 0 ]
+  mv "${TOOLS_DIR}" "${BATS_TEST_TMPDIR}/moved"
+  [ "$("${BATS_TEST_TMPDIR}/moved/bin/fake")" = fake-tool ]
+}
+
+@test "a second install replaces old absolute links with relative ones" {
+  run "${TOOLS}" install
+  [ "${status}" -eq 0 ]
+  ln -sfn "${TOOLS_DIR}/opt/fake-1.0/fake" "${TOOLS_DIR}/bin/fake"
+  [[ "$(readlink "${TOOLS_DIR}/bin/fake")" == /* ]]
+  run "${TOOLS}" install
+  [ "${status}" -eq 0 ]
+  [ "$(readlink "${TOOLS_DIR}/bin/fake")" = "../opt/fake-1.0/fake" ]
+  [ -x "${TOOLS_DIR}/bin/fake" ]
+}
