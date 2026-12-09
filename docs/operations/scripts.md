@@ -9,7 +9,7 @@ runbooks then show only what is specific to a step.
 |---|---|---|
 | `scripts/lib/` | `common.sh`, the library. Source it; run directly it only says so. | n/a |
 | `scripts/check/` | The check scripts: `tools`, `versions`, `rules`, `render`, `actions`, `scripts`, `tofu`, `gitops-lint`. CI calls them only through the same `make` targets you run locally, so the two cannot drift. They never call `require_lab`. | yes |
-| `scripts/` (lab) | `machines`, `cluster`, `down`, `stop`, `start`, `status`, `gitops`, `nodes`, `upgrade`, `capacity`. They need libvirt and the VMs (gitops: the cluster). They call `require_lab`, which exits 2 under `CI` or `GITHUB_ACTIONS=true`, and when `qemu:///system` is not reachable. | never |
+| `scripts/` (lab) | `machines`, `cluster`, `down`, `stop`, `start`, `status`, `gitops`, `nodes`, `upgrade`, `capacity`, `etcd`, `certs`. They need libvirt and the VMs (gitops: the cluster). They call `require_lab`, which exits 2 under `CI` or `GITHUB_ACTIONS=true`, and when `qemu:///system` is not reachable. | never |
 | `scripts/` (helpers) | `host` (read-only: reads /proc), `addons` (verify and render-check run in CI), `image`, `preflight`, `tofu`, `virt`. Called by the others. | partly |
 
 `make` targets are one line each: `make help` lists them.
@@ -57,6 +57,7 @@ runbooks then show only what is specific to a step.
 | `scripts/nodes.sh reboot NODE` (`make reboot NODE=`) | the planned reboot: drain, primary off the node, reboot, wait, uncordon; `ORRERY_YES=1` answers |
 | `scripts/upgrade.sh talos VERSION`, `kubernetes VERSION` | upgrading every node (Talos, one at a time, drained) or the cluster's Kubernetes; `ORRERY_YES=1` answers |
 | `scripts/etcd.sh recover FILE` (`make etcd-recover FILE=`) | wiping etcd on every control plane and restoring it from an encrypted snapshot; `ORRERY_YES=1` answers |
+| `scripts/certs.sh import`, `rotate`, `regain` (`make talos-secrets-import`, `certs-rotate`, `talosconfig-regain`) | replacing the talos root's machine secrets in its state with the bundle; rotating the Talos and Kubernetes CAs (every older talosconfig and kubeconfig stops working); installing a talosconfig made from the bundle. `check` (`make certs`) only reads and `bundle` (`make talos-bundle`, also run by `cluster-up`) only writes the encrypted bundle: neither asks. `ORRERY_YES=1` answers. |
 | `make stop` | only when a graceful shutdown timed out: it names the machines still running and says a forced power-off loses what the guests have not synced (etcd and Longhorn writes). Once per group (workers, then the control plane). A graceful stop never asks. |
 
 With no terminal and no `ORRERY_YES=1` it refuses with exit 2 and changes nothing. Unattended: `ORRERY_YES=1 make gitops-down`.
