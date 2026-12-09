@@ -56,6 +56,7 @@ runbooks then show only what is specific to a step.
 | `scripts/nodes.sh remove NODE` | taking the node out of the cluster (cordon, database, Longhorn, drain, etcd, delete); `ORRERY_YES=1` answers |
 | `scripts/nodes.sh reboot NODE` (`make reboot NODE=`) | the planned reboot: drain, primary off the node, reboot, wait, uncordon; `ORRERY_YES=1` answers |
 | `scripts/upgrade.sh talos VERSION`, `kubernetes VERSION` | upgrading every node (Talos, one at a time, drained) or the cluster's Kubernetes; `ORRERY_YES=1` answers |
+| `scripts/etcd.sh recover FILE` (`make etcd-recover FILE=`) | wiping etcd on every control plane and restoring it from an encrypted snapshot; `ORRERY_YES=1` answers |
 | `make stop` | only when a graceful shutdown timed out: it names the machines still running and says a forced power-off loses what the guests have not synced (etcd and Longhorn writes). Once per group (workers, then the control plane). A graceful stop never asks. |
 
 With no terminal and no `ORRERY_YES=1` it refuses with exit 2 and changes nothing. Unattended: `ORRERY_YES=1 make gitops-down`.

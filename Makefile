@@ -15,7 +15,7 @@ ifdef UPGRADE_START
 export ORRERY_PINS_DIR := $(CURDIR)/image/upgrade-start
 endif
 
-.PHONY: help tools secrets actions scripts rules tofu check addons-verify addons-lock render-cilium render-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status ca-cert probe upgrade-talos upgrade-k8s reboot capacity host-watch host-report image machines-up machines-down cluster-up cluster-down up down stop start status
+.PHONY: help tools secrets actions scripts rules tofu check addons-verify addons-lock render-cilium render-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status backup-keygen etcd-snapshot etcd-recover ca-cert probe upgrade-talos upgrade-k8s reboot capacity host-watch host-report image machines-up machines-down cluster-up cluster-down up down stop start status
 
 help:
 	@printf 'Available Makefile commands:\n'
@@ -37,6 +37,9 @@ help:
 	  gitops-up "Install Argo CD, create the repository Secret, apply the root Application, wait for Synced and Healthy" \
 	  gitops-down "Ask to confirm, then delete the root Application, then Argo CD and its namespace" \
 	  gitops-status "List the Argo CD Applications" \
+	  backup-keygen "Write the age key that encrypts etcd snapshots to ~/.config/orrery (never overwrites)" \
+	  etcd-snapshot "Take an etcd snapshot, encrypted with age, into ~/.local/state/orrery/etcd; prints its path" \
+	  etcd-recover "Ask to confirm, then reset etcd on every control plane and recover it from a snapshot (make etcd-recover FILE=<.db.age>)" \
 	  ca-cert "Write the lab CA certificate (public only) to ~/.local/state/orrery/orrery-ca.crt" \
 	  probe "Send five requests a second through the Gateway for DURATION seconds and show each second (make probe DURATION=300)" \
 	  upgrade-talos "Upgrade Talos node by node, drained, one at a time (make upgrade-talos VERSION=v1.14.7)" \
@@ -102,6 +105,17 @@ gitops-down:
 
 gitops-status:
 	@scripts/gitops.sh status
+
+# The key outside the repository, then snapshots encrypted to it; etcd-recover asks to confirm (ORRERY_YES=1 answers, in the environment).
+# FILE is not quoted: an empty one reaches the script as a missing argument, which prints the usage and exits 2.
+backup-keygen:
+	@scripts/backup-key.sh keygen
+
+etcd-snapshot:
+	@scripts/etcd.sh snapshot
+
+etcd-recover:
+	@scripts/etcd.sh recover $(FILE)
 
 ca-cert:
 	@scripts/ca.sh export
