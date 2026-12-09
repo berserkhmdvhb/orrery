@@ -110,6 +110,8 @@ if [[ "${sub}" == up ]]; then
   if ! dry; then
     wait_ready
     check_talos_versions
+    # The cluster's CAs, encrypted, outside the repository: a lost talosconfig is made again from it (make talosconfig-regain).
+    "${here}/certs.sh" bundle
   fi
   summary "the cluster is up"
 else

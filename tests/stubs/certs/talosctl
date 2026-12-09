@@ -40,7 +40,7 @@ case "$*" in
   *" version"*)
     [ -z "${STUB_VERSION_FAILS:-}" ] || { log "$@"; echo "error: unauthorized" >&2; exit 1; }
     if [ -n "${STUB_NEWCONFIG_VERSION_FAILS:-}" ] && [[ "$*" == *"${XDG_RUNTIME_DIR:-/nonexistent}"* ]]; then log "$@"; echo "error: unauthorized" >&2; exit 1; fi
-    exec "$(dirname "$0")/../talosctl" "$@" ;;
-  *) exec "$(dirname "$0")/../talosctl" "$@" ;;
+    exec "$(dirname "$(readlink -f "$0")")/../talosctl" "$@" ;;
+  *) exec "$(dirname "$(readlink -f "$0")")/../talosctl" "$@" ;;
 esac
 exit 0

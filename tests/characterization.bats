@@ -46,6 +46,7 @@ setup() {
 # norm: the machine-specific parts of a log become placeholders, and the base64 secrets of the fixtures are not kept.
 norm() {
   sed -e "s#${BATS_TEST_TMPDIR}#<TMP>#g" -e "s#${REPO}#<REPO>#g" -e 's#tmp\.[A-Za-z0-9]\{6,\}#tmp.X#g' \
+    -e 's#orrery-certs\.[A-Za-z0-9]\{6\}#orrery-certs.X#g' -e 's#\.talos-secrets\.[A-Za-z0-9]\{6\}#.talos-secrets.X#g' \
     -e 's#^\(kubectl .* wait --for=condition=Ready node --all --timeout=\)[0-9]\+s$#\1<N>s#' \
     -e 's#^\(  \(sshPrivateKey\|admin-password\|password\|DB_PASSWORD\|STATS_PASS\): \).*#\1<redacted>#'
 }
@@ -141,9 +142,28 @@ down_path() { "${REPO}/scripts/down.sh"; }
   golden down-path.calls < "${BATS_TEST_TMPDIR}/calls"
 }
 
-@test "cluster up: tofu apply, then the two client files" {
-  mkdir -p "${HOME}/.local/state/orrery"
+# cluster up ends with `certs.sh bundle`: the talosctl, age and age-keygen stubs of tests/stubs/certs (not its tofu), the backup key and a runtime directory
+certs_env() {
+  mkdir -p "${BATS_TEST_TMPDIR}/certs-stubs"
+  ln -s "${BATS_TEST_DIRNAME}/stubs/certs/talosctl" "${BATS_TEST_DIRNAME}/stubs/certs/age" "${BATS_TEST_DIRNAME}/stubs/certs/age-keygen" "${BATS_TEST_TMPDIR}/certs-stubs/"
+  export PATH="${BATS_TEST_TMPDIR}/certs-stubs:${PATH}"
+  export XDG_RUNTIME_DIR="${BATS_TEST_TMPDIR}/run"
+  mkdir -p "${XDG_RUNTIME_DIR}" "${HOME}/.local/state/orrery"
+  printf '# created: stub\nAGE-SECRET-KEY-STUBSECRET\n' > "${HOME}/.config/orrery/backup-age.key"
+  chmod 600 "${HOME}/.config/orrery/backup-age.key"
+}
+
+@test "cluster up: tofu apply, then the two client files, then the encrypted secrets bundle" {
+  certs_env
   run "${REPO}/scripts/cluster.sh" up
   [ "${status}" -eq 0 ]
   golden cluster-up.calls < "${BATS_TEST_TMPDIR}/calls"
+}
+
+@test "cluster up without the backup key fails with the hint" {
+  certs_env
+  rm "${HOME}/.config/orrery/backup-age.key"
+  run "${REPO}/scripts/cluster.sh" up
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"make backup-keygen"* ]]
 }
