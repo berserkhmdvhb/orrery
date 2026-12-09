@@ -145,7 +145,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Cause:** Next closes idle connections after 5 s, while Envoy keeps upstream connections for 60 s and reused one just closed.
 - **Fix:** `KEEP_ALIVE_TIMEOUT` longer than the proxy's.
 - **Record:** [troubleshooting](../docs/operations/troubleshooting.md).
-- **Lodestar:** **applies to the template.** The Next frontend sets no keep-alive, so it uses Node's 5 s default, behind the template's own Envoy WAF (60 s upstream idle). The backend already uses 75 s. A Google load balancer keeps connections for 600 s, so check that too. Template PR (to do).
+- **Lodestar:** applied in part. Template #59 sets `KEEP_ALIVE_TIMEOUT` to 75 s for the frontend (the backend already used 75 s), which covers an Envoy with a 60 s idle timeout. On GKE, Google's load balancer reaches the Pods directly and keeps idle connections for a fixed 600 s, and Google recommends 620 s on the server. A template PR raises both servers to 620 s (to do).
 
 ### The migration Job runs again after 24 h under Argo CD
 - **Cause:** `ttlSecondsAfterFinished` deletes the finished Job, and self-heal re-creates it.
@@ -156,7 +156,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 ### A ConfigMap edit never reached the Pods
 - **Cause:** environment variables are read at container start, and no checksum annotation changed.
 - **Record:** [troubleshooting](../docs/operations/troubleshooting.md).
-- **Lodestar:** already true for the ConfigMap (`checksum/config`). A Secret change does not roll the Pods: to check in the template PR, if the chart renders that Secret.
+- **Lodestar:** already true for the ConfigMap (`checksum/config`), and template #59 added a test that keeps it. A Secret change does not roll the Pods; whether the chart renders a Secret that needs this is still to check.
 
 ### The chart could not hand the node's IP to the backend
 - **Happened:** traces could not go to the node-local collector.
