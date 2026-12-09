@@ -81,6 +81,6 @@ notifications:
   resources:
     requests:
       cpu: 25m
-      memory: 64Mi
+      memory: 96Mi # D: measured p95 86.8 MiB working set (RSS 23 MiB, the rest active page cache), request = ceil16(1.1 × p95).
     limits:
-      memory: 128Mi
+      memory: 144Mi # D: max(ceil16(1.5 × peak 88.3 MiB), 128Mi)

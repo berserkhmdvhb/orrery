@@ -30,7 +30,7 @@ cilium:
     datapathMode: netkit
     # Map sizing stays at the chart defaults (distributed LRU off, mapDynamicSizeRatio 0.0025). At 11 GiB nodes the tuning guide's
     # pairing (distributed LRU, ratio 0.08) sized the connection-tracking, NAT, neighbour and reverse-socket maps at 8 % of node RAM:
-    # about 1.36 GiB of kernel memory (vmalloc) per agent, charged to its cgroup and growing with node RAM, for a map pressure under 0.6 %.
+    # about 1.5 GiB of kernel memory (vmalloc) per agent, charged to its cgroup and growing with node RAM, for a map pressure under 0.6 %.
   bandwidthManager:
     enabled: true
     bbr: true
@@ -102,11 +102,11 @@ cilium:
   operator:
     prometheus:
       enabled: true # operator metrics on port 9963
-    # Memory request that matches use (see the block at the end of this file): p95 171Mi, rounded up to 64 MiB. CPU p95 6.7m (24 h, phase B).
+    # Memory request that matches use (see the block at the end of this file): D p95 170 MiB, 1.1 x p95 rounded up to 16 MiB. CPU p95 6.7m (24 h, phase B).
     resources:
       requests:
         cpu: 10m
-        memory: 160Mi
+        memory: 192Mi # D: measured p95 170.0 MiB working set (RSS 48 MiB, the rest active page cache), request = ceil16(1.1 × p95).
 
   # BIG TCP stays off (virtio NICs are not supported).
   rollOutCiliumPods: true
@@ -124,4 +124,4 @@ cilium:
       requests:
         cpu: 50m # p95 0.016 cores over the A runs, rounded up to 50m
         memory: 112Mi # C2: 24 h p95 98 MiB (K1 saw 95), 1.1 x p95 rounded up to 16 MiB; it had none (BestEffort)
-  # The operator's own request is under `operator:` above (p95 171Mi, rounded up to 64 MiB).
+  # The operator's own request is under `operator:` above (D p95 170 MiB).

@@ -53,11 +53,11 @@ alertmanager:
     receivers:
       - name: "null"
   alertmanagerSpec:
-    # Alertmanager idles at a few tens of MiB with no receivers (p95 39Mi over 24 h, phase B, task 2b: 1.1 x p95 rounded up to 16 MiB).
+    # Alertmanager idles with no receivers; its working set is mostly page cache (see the request).
     resources:
       requests:
         cpu: 10m
-        memory: 48Mi
+        memory: 80Mi # D: measured p95 60.2 MiB working set (RSS 16 MiB, the rest active page cache), request = ceil16(1.1 × p95).
       limits:
         memory: 128Mi
 
@@ -138,11 +138,11 @@ prometheusOperator:
   # The operator's own TLS secret came from that Job; the chart refuses to render with TLS on and no way to make it.
   tls:
     enabled: false
-  # The operator watches few objects here; upstream's examples start at 64 Mi.
+  # The operator watches few objects here (upstream's examples start at 64 Mi); the request is its measured working set.
   resources:
     requests:
       cpu: 25m
-      memory: 64Mi
+      memory: 128Mi # D: measured p95 102.4 MiB working set (RSS 23 MiB, the rest active page cache), request = ceil16(1.1 × p95).
     limits:
       memory: 256Mi
   # The reloader sidecar of Prometheus and Alertmanager: small, but it would otherwise have no limit.

@@ -24,7 +24,7 @@ topologySpreadConstraints:
 resources:
   requests:
     cpu: 15m # CPU p95 12.7m over 24 h (phase B, task 2b): 1.1 x p95 rounded up to 5m
-    memory: 80Mi
+    memory: 112Mi # D: measured p95 92.7 MiB working set (RSS 39 MiB, the rest active page cache), request = ceil16(1.1 × p95).
   limits:
     memory: 144Mi
 

@@ -22376,7 +22376,7 @@ spec:
         resources:
           requests:
             cpu: 10m
-            memory: 160Mi
+            memory: 192Mi
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
