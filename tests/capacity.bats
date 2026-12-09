@@ -51,7 +51,7 @@ cap() { STUB_CAPACITY_DIR="${BATS_TEST_DIRNAME}/fixtures/capacity/$1" run --sepa
   jq '(.data.result[] | select(.metric.pod == "heavy-1") | .value[1]) = "600"' "${d}/prom-age.json" > "${d}/a.json" && mv "${d}/a.json" "${d}/prom-age.json"
   STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
   [ "${status}" -eq 0 ]
-  [[ "${stderr}" == *"✓ requests cover the p95 of use (7 containers with a p95 of 100 MiB or more checked over a history of"*"1 with under 1 h of history not judged (–)"* ]]
+  [[ "${stderr}" == *"✓ requests cover the p95 of use (8 containers checked over a history of"*"1 with under 1 h of history not judged (–)"* ]]
 }
 
 @test "the use check judges the request against the p95 from Prometheus, not the sample of the moment" {
@@ -71,9 +71,9 @@ cap() { STUB_CAPACITY_DIR="${BATS_TEST_DIRNAME}/fixtures/capacity/$1" run --sepa
   jq '(.items[] | select(.metadata.name == "heavy-1") | .spec.containers[0].resources) = {requests: {memory: "250Mi"}}' "${d}/pods.json" > "${d}/a.json" && mv "${d}/a.json" "${d}/pods.json"
   STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
   [ "${status}" -eq 0 ]
-  [[ "${stderr}" == *"warning: app/heavy-1 heavy asks 250 MiB, 2.3 x its p95 of 110 MiB"* ]]
+  [[ "${stderr}" == *"warning: app/heavy heavy asks 250 MiB, 2.3 x the highest p95 of its 1 replica(s), 110 MiB"* ]]
   [[ "${stderr}" == *"✓ requests cover the p95 of use ("* ]]
-  [[ "${stderr}" == *"fails when the p95 is above the request, warns above 1.5 x"* ]]
+  [[ "${stderr}" == *"memory fails when the p95 is above the request and warns per workload above 1.5 x the highest p95 and 64 MiB"* ]]
   [[ "${stderr}" == *"history"*"h"* ]]
 }
 
@@ -146,4 +146,60 @@ cap() { STUB_CAPACITY_DIR="${BATS_TEST_DIRNAME}/fixtures/capacity/$1" run --sepa
   jq '(.data.result[] | select(.metric.pod == "instance-manager-1") | .value[1]) = "419430400"' "${d}/prom-p95.json" > "${d}/a.json" && mv "${d}/a.json" "${d}/prom-p95.json"
   STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
   [[ "${stderr}" == *"✗ instance-manager-1 instance-manager uses 400 MiB, over its allowance of 320 MiB per node"* ]]
+}
+
+# The capacity rules (any size; per workload; CPU). helpers: fx copies off-use and quiets heavy-1; p95 NAMESPACE/POD MiB sets a memory p95; req POD MiB sets a
+# memory request; cpu POD CORES writes prom-cpu.json (a p95 of CPU use in cores, with the same age as the rest).
+fx() { d="${BATS_TEST_TMPDIR}/fx"; cp -r "${BATS_TEST_DIRNAME}/fixtures/capacity/off-use" "${d}"; p95 heavy-1 100; } # heavy-1 starts quiet (p95 = request)
+p95() { jq --arg p "$1" --argjson v "$(($2 * 1048576))" '(.data.result[] | select(.metric.pod == $p) | .value[1]) = ($v | tostring)' "${d}/prom-p95.json" > "${d}/a.json" && mv "${d}/a.json" "${d}/prom-p95.json"; }
+req() { jq --arg p "$1" --arg v "${2}Mi" '(.items[] | select(.metadata.name == $p) | .spec.containers[0].resources.requests.memory) = $v' "${d}/pods.json" > "${d}/a.json" && mv "${d}/a.json" "${d}/pods.json"; }
+cpu() { jq --arg p "$1" --arg v "$2" '{status, data: {resultType: .data.resultType, result: [.data.result[] | select(.metric.pod == $p) | .value[1] = $v]}}' "${d}/prom-age.json" > "${d}/prom-cpu.json"; }
+
+@test "a p95 of 43 MiB against a request of 32 MiB fails, whatever the size" {
+  fx; req tiny-1 32; p95 tiny-1 43
+  STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"✗ requests cover the p95 of use: app/tiny-1 tiny asks 32 MiB and its p95 is 43 MiB"* ]]
+}
+
+@test "a DaemonSet's warning is judged against the highest replica p95 (443), once: 704 asks 1.6 x 443, not 7 x 97" {
+  fx; req cilium-n1 704; req cilium-n2 704; req cilium-n3 704; p95 cilium-n1 97; p95 cilium-n2 117; p95 cilium-n3 443
+  STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
+  [ "${status}" -eq 0 ]
+  [ "$(grep -c 'warning: kube-system/cilium cilium-agent' <<< "${stderr}")" -eq 1 ]
+  [[ "${stderr}" == *"warning: kube-system/cilium cilium-agent asks 704 MiB, 1.6 x the highest p95 of its 3 replica(s), 443 MiB"* ]]
+}
+
+@test "a DaemonSet whose request is within 1.5 x the highest replica p95 does not warn, though far above the lowest" {
+  fx; req cilium-n1 600; req cilium-n2 600; req cilium-n3 600; p95 cilium-n1 97; p95 cilium-n2 117; p95 cilium-n3 443
+  STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" != *"cilium-agent asks"* ]]
+}
+
+@test "static Pods group by container across nodes: one warning for the kube-apiserver of three nodes" {
+  fx; p95 kube-apiserver-orrery-n1 100; p95 kube-apiserver-orrery-n2 100; p95 kube-apiserver-orrery-n3 100
+  STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
+  [ "${status}" -eq 0 ]
+  [ "$(grep -c 'kube-apiserver asks' <<< "${stderr}")" -eq 1 ]
+  [[ "${stderr}" == *"warning: kube-system/static kube-apiserver asks 1000 MiB, 10.0 x the highest p95 of its 3 replica(s), 100 MiB"* ]]
+}
+
+@test "a gap under 64 MiB does not warn, even above 1.5 x (a 60 MiB p95 against 100 MiB)" {
+  fx; req heavy-1 100; p95 heavy-1 60
+  STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" != *"heavy asks"* ]]
+}
+
+@test "a CPU p95 above the CPU request warns and does not fail; one under it is quiet" {
+  fx; req heavy-1 100; p95 heavy-1 60
+  cpu heavy-1 0.15
+  STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" == *"warning: app/heavy-1 heavy uses a CPU p95 of 150 m, above its request of 100 m"* ]]
+  cpu heavy-1 0.05
+  STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" != *"CPU p95"* ]]
 }
