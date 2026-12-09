@@ -145,7 +145,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Cause:** Next closes idle connections after 5 s, while Envoy keeps upstream connections for 60 s and reused one just closed.
 - **Fix:** `KEEP_ALIVE_TIMEOUT` longer than the proxy's.
 - **Record:** [troubleshooting](../docs/operations/troubleshooting.md).
-- **Lodestar:** applied in part. Template #59 sets `KEEP_ALIVE_TIMEOUT` to 75 s for the frontend (the backend already used 75 s), which covers an Envoy with a 60 s idle timeout. On GKE, Google's load balancer reaches the Pods directly and keeps idle connections for a fixed 600 s, and Google recommends 620 s on the server. **Applied:** `lodestar-platform/fullstack_template` PR #66 raises both servers to 620 s.
+- **Lodestar:** applied. Template #59 set `KEEP_ALIVE_TIMEOUT` to 75 s for the frontend (the backend already used 75 s), which covers an Envoy with a 60 s idle timeout. On GKE, Google's load balancer reaches the Pods directly and keeps idle connections for a fixed 600 s, and Google recommends 620 s on the server. **Applied:** `lodestar-platform/fullstack_template` PR #66 raises both servers to 620 s.
 
 ### The migration Job runs again after 24 h under Argo CD
 - **Cause:** `ttlSecondsAfterFinished` deletes the finished Job, and self-heal re-creates it.
@@ -166,7 +166,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 
 ### The readiness log hides the database error
 - **Happened:** it logs only `database_unreachable`, which slowed the drain investigation.
-- **Lodestar:** **applies to the template.** `health.py` still swallows the exception (OPEN item). **Applied:** `lodestar-platform/fullstack_template` PR #65 logs the exception class.
+- **Lodestar:** applied. `health.py` swallowed the exception. **Applied:** `lodestar-platform/fullstack_template` PR #65 logs the exception class.
 
 ## Recovery (etcd)
 

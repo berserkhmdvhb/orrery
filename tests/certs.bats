@@ -108,7 +108,9 @@ mkcerts() {
   mkcerts
   run "${CERTS}" check
   [ "$(grep -cE '^(✓|✗) .*, issued [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC, not after [0-9]{4}-[0-9]{2}-[0-9]{2} \(' <<< "${output}")" -eq 5 ]
-  [[ "${output}" == *"issued $(date -u +%F) "* ]]
+  local nb
+  nb=$(openssl x509 -noout -startdate -in "${BATS_TEST_TMPDIR}/pki/talos-ca.crt" | sed 's/^notBefore=//')
+  [[ "${output}" == *"talos-ca, issued $(date -u -d "${nb}" '+%F %H:%M') UTC, not after "* ]]
 }
 
 @test "check: no line holds BEGIN, a key, or a 40-character run of any certificate's base64" {
