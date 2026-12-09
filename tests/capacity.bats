@@ -215,3 +215,28 @@ cpu() { jq --arg p "$1" --arg v "$2" '{status, data: {resultType: .data.resultTy
   [ "${status}" -eq 0 ]
   [[ "${stderr}" != *"CPU p95"* ]]
 }
+
+# A restarted container, or a Pod re-created under the same name, leaves two series for one key: the check takes the highest, not the sum.
+dup() { jq --arg p "$1" --arg v "$2" '.data.result += [(.data.result[] | select(.metric.pod == $p)) | .value[1] = $v]' "${d}/$3" > "${d}/a.json" && mv "${d}/a.json" "${d}/$3"; }
+
+@test "two memory series for one container (80 and 85 MiB) are judged as 85, not 165" {
+  fx; req heavy-1 90; p95 heavy-1 80
+  dup heavy-1 "$((85 * 1048576))" prom-p95.json
+  STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" != *"p95 is 165"* ]]
+  req heavy-1 84
+  STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
+  [ "${status}" -ne 0 ]
+  [[ "${stderr}" == *"app/heavy-1 heavy asks 84 MiB and its p95 is 85 MiB"* ]]
+}
+
+@test "two CPU series for one container (80 m and 105 m) are judged as 105 m, not 185 m" {
+  fx; req heavy-1 100; p95 heavy-1 60
+  cpu heavy-1 0.08
+  dup heavy-1 0.105 prom-cpu.json
+  STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" == *"uses a CPU p95 of 105 m, above its request of 100 m"* ]]
+  [[ "${stderr}" != *"185 m"* ]]
+}

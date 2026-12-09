@@ -114,10 +114,15 @@ prom_ok=1
     prom 'quantile_over_time(0.95, rate(container_cpu_usage_seconds_total{container!="",container!="POD"}[5m])[24h:1m])' >"${work}/cpu.raw"
 } 2>/dev/null || prom_ok=0
 if [[ "${prom_ok}" == 1 ]]; then
-  awk -F'\t' 'FNR == NR { age[$1 "\t" $2 "\t" $3] = $4; next }
-    { k = $1 "\t" $2 "\t" $3; printf "%s\t%.1f\t%d\n", k, $4 / 1048576, (k in age) ? age[k] : 0 }' "${work}/age.raw" "${work}/p95.raw" >"${work}/p95.tsv"
-  awk -F'\t' 'FNR == NR { age[$1 "\t" $2 "\t" $3] = $4; next }
-    { k = $1 "\t" $2 "\t" $3; printf "%s\t%.1f\t%d\n", k, $4 * 1000, (k in age) ? age[k] : 0 }' "${work}/age.raw" "${work}/cpu.raw" >"${work}/cpu.tsv"
+  # One value per container (namespace, pod, container): the highest of its series. A restarted container, or a static or StatefulSet Pod
+  # re-created under the same name, leaves its old series in the 24 h window; summing them would count one container twice.
+  reduce_max() { # SCALE FILE: namespace, pod, container, highest value x SCALE, age (from age.raw)
+    awk -F'\t' -v scale="$1" 'FNR == NR { age[$1 "\t" $2 "\t" $3] = $4; next }
+      { k = $1 "\t" $2 "\t" $3; if (!(k in mx)) ord[++n] = k; if (!(k in mx) || $4 + 0 > mx[k]) mx[k] = $4 + 0 }
+      END { for (i = 1; i <= n; i++) { k = ord[i]; printf "%s\t%.1f\t%d\n", k, mx[k] * scale, (k in age) ? age[k] : 0 } }' "${work}/age.raw" "$2"
+  }
+  reduce_max 0.00000095367431640625 "${work}/p95.raw" >"${work}/p95.tsv"
+  reduce_max 1000 "${work}/cpu.raw" >"${work}/cpu.tsv"
 else
   : >"${work}/p95.tsv"
   : >"${work}/cpu.tsv"
