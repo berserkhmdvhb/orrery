@@ -519,9 +519,9 @@ make etcd-recover FILE=~/.local/state/orrery/etcd/<UTC time>.db.age
 ```
 
 - **Keep a copy of the key off this computer** (a password manager or an encrypted drive). A snapshot cannot be opened without it, and the snapshots live on the same disk as the key. Never read or print the key; never commit it.
-- **Snapshot.** It asks the first control plane whose etcd answers, encrypts, removes the plaintext on every exit and prints the path (mode 600). *Expected:* `✓ etcd snapshot written`.
-- **Recover.** It asks you to type `yes` (`ORRERY_YES=1` answers). It resets etcd on every control plane, bootstraps from the snapshot on the first one only, and waits for three etcd members and every Node Ready. What was created after the snapshot is gone; the data disks and Longhorn's data are not touched. *Expected:* `✓ etcd is recovered from ...`, about 4 minutes.
-- **After a recovery,** do not trust a green `make gitops-status` at once: the restored API serves the status stored in the snapshot. Wait until every Application's `status.reconciledAt` is later than the recovery's end (`kubectl -n argocd get applications -o custom-columns=N:.metadata.name,R:.status.reconciledAt,S:.status.sync.status,H:.status.health.status`), then until all are Synced and Healthy. Longhorn volumes (faulted, degraded, detached) and the database ("Waiting for the instances") heal alone in a few minutes.
+- **Snapshot.** It asks the first control plane whose etcd answers, encrypts, removes the plaintext on every exit and prints the path (mode 600). *Expected:* `✓ snapshot encrypted (mode 600), the plaintext removed`, then the path.
+- **Recover.** It asks you to type `yes` (`ORRERY_YES=1` answers). It resets etcd on every control plane, bootstraps from the snapshot on the first one only, and waits for three etcd members and every Node Ready. What was created after the snapshot is gone; the data disks and Longhorn's data are not touched. *Expected:* `✓ etcd has 3 members, none a learner, and every one answers`, `✓ every one of the 3 Nodes is Ready` and `✓ the plaintext is removed`, about 4 minutes.
+- **After a recovery,** do not trust a green `make gitops-status` at once: the restored API serves the status stored in the snapshot. Wait until every Application's `status.reconciledAt` is later than the recovery's end (`kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd get applications -o custom-columns=N:.metadata.name,R:.status.reconciledAt,S:.status.sync.status,H:.status.health.status`), then until all are Synced and Healthy. Longhorn volumes (faulted, degraded, detached) and the database ("Waiting for the instances") heal alone in a few minutes.
 
 **Every control plane lost (the system disks).** Replace the root volumes, restart the VMs, re-apply the Talos config, recover. Each tofu run goes through `scripts/tofu.sh`; use `TF_VAR_image_path="$(scripts/image.sh)"` for the machines root, and plan before you apply:
 
@@ -532,7 +532,7 @@ TF_VAR_image_path="$(scripts/image.sh)" scripts/tofu.sh machines plan "${R[@]}" 
 TF_VAR_image_path="$(scripts/image.sh)" scripts/tofu.sh machines apply "${R[@]}"       # type yes
 for n in orrery-cp1 orrery-cp2 orrery-cp3; do scripts/virt.sh destroy "${n}"; done     # the VMs keep the old disk until they restart
 for n in orrery-cp1 orrery-cp2 orrery-cp3; do scripts/virt.sh start "${n}"; done
-talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.11 -e 10.231.0.11 version --insecure   # each node, until it answers (maintenance mode)
+talosctl --talosconfig ~/.local/state/orrery/talosconfig -n <node IP> -e <node IP> version --insecure   # each node, until it answers (maintenance mode)
 T=(); for n in orrery-cp1 orrery-cp2 orrery-cp3; do T+=(-replace="talos_machine_configuration_apply.node[\"${n}\"]"); done
 scripts/tofu.sh talos plan "${T[@]}"                                                   # 3 to add, 0 to change, 3 to destroy; no bootstrap, no secrets
 scripts/tofu.sh talos apply "${T[@]}"                                                  # type yes

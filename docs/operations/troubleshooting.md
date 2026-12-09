@@ -1262,7 +1262,7 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno logs deploy/kyv
 
 **Cause.** The restored API serves the Application status stored in the snapshot, which was all green. Argo CD has not yet reconciled anything after the restore.
 
-**Check.** `kubectl -n argocd get applications -o custom-columns=N:.metadata.name,R:.status.reconciledAt,S:.status.sync.status,H:.status.health.status`: green rows whose `reconciledAt` is earlier than the end of the recovery are the snapshot's.
+**Check.** `kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd get applications -o custom-columns=N:.metadata.name,R:.status.reconciledAt,S:.status.sync.status,H:.status.health.status`: green rows whose `reconciledAt` is earlier than the end of the recovery are the snapshot's.
 
-**Fix.** Wait until every Application's `reconciledAt` is later than the recovery's end and all are Synced and Healthy (about 6 to 9 minutes; Longhorn and the database heal alone). No hand step.
+**Fix.** Wait until every Application's `reconciledAt` is later than the recovery's end and all are Synced and Healthy (about 6 to 7 minutes after `make etcd-recover` returns: 5 min 49 s in drill A, 6 min 34 s in drill B; Longhorn and the database heal alone). No hand step.
 

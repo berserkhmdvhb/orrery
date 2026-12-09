@@ -16,7 +16,7 @@ make etcd-snapshot                        # snapshot, encrypt, remove the plaint
 make etcd-recover FILE=~/.local/state/orrery/etcd/<UTC time>.db.age
 ```
 
-`make etcd-recover` asks you to type `yes` (`ORRERY_YES=1` answers it). It decrypts into `$XDG_RUNTIME_DIR`, resets EPHEMERAL (etcd's data) on every control plane, runs `talosctl bootstrap --recover-from` on the first one only, and waits until etcd has three members and every Node is Ready. The machine config and the data disk stay.
+`make etcd-recover` asks you to type `yes` (`ORRERY_YES=1` answers it). It decrypts into `$XDG_RUNTIME_DIR`, resets EPHEMERAL (the /var partition, which holds etcd's data) on every control plane, runs `talosctl bootstrap --recover-from` on the first one only, and waits until etcd has three members and every Node is Ready. The machine config and the data disk stay.
 
 Drill A: create the ConfigMap `etcd-drill-before` in `drill`, take a snapshot, then create `etcd-drill-after` and delete `etcd-drill-before`, and recover.
 
@@ -34,7 +34,7 @@ TF_VAR_image_path="$(scripts/image.sh)" ORRERY_YES=1 W bash -c 'yes yes | script
 for n in orrery-cp1 orrery-cp2 orrery-cp3; do scripts/virt.sh destroy "${n}"; done
 for n in orrery-cp1 orrery-cp2 orrery-cp3; do scripts/virt.sh start "${n}"; done
 # each node answers in maintenance mode (no config yet):
-talosctl --talosconfig ~/.local/state/orrery/talosconfig -n <node-ip> -e <node-ip> version --insecure
+talosctl --talosconfig ~/.local/state/orrery/talosconfig -n <node IP> -e <node IP> version --insecure
 # 3. apply the Talos config again (bootstrap and secrets stay untouched: read the plan)
 T=(); for n in orrery-cp1 orrery-cp2 orrery-cp3; do T+=(-replace="talos_machine_configuration_apply.node[\"${n}\"]"); done
 W scripts/tofu.sh talos plan "${T[@]}"
@@ -109,7 +109,7 @@ In drill A the same kind of transient showed in `app-db`, `loki`, `tempo`, `moni
 
 ## Time taken
 
-Drill A: 9 min 23 s from the start of the recovery to every Application stable (the command itself 214 s). Drill B: 15 min 39 s from the machines apply to a stable cluster: the machines apply 6 s, 2 min 48 s to the power-off, 2 min 38 s from the power-off to the Talos apply's exit (the restart and the maintenance-mode wait included), 3 min 33 s for `make etcd-recover`, then 6 min 34 s to every Application stable. The snapshot takes about a second.
+Drill A: 9 min 23 s from the start of the recovery to every Application stable (the command itself 214 s). Drill B: 15 min 39 s from the machines apply to a stable cluster: the machines apply 6 s, 2 min 48 s to the power-off, 2 min 38 s from the power-off to the Talos apply's exit (the restart and the maintenance-mode wait included), 3 min 33 s from the Talos apply's exit to `make etcd-recover`'s exit, then 6 min 34 s to every Application stable. The snapshot takes about a second.
 
 ## What to remember
 
