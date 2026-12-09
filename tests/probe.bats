@@ -3,7 +3,8 @@
 
 # scripts/probe.sh run SECONDS: five requests a second through the Gateway, a ✓ or ✗ line per second, a result line, exit 1 on any failure.
 # A curl stub in a per-test bin answers from STUB_CODES (one code per call, 200 once the list runs out) or, with STUB_UNREACHABLE=1, as an
-# unreachable Gateway does: it prints 000 and exits 7.
+# unreachable Gateway does: it prints 000 and exits 7. STUB_RCS (one curl exit code per call, 0 once the list runs out) makes a call print 000
+# and exit with that code when it is not 0.
 
 bats_require_minimum_version 1.5.0
 
@@ -15,6 +16,8 @@ setup() {
 printf 'curl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
 n=$(wc -l < "$BATS_TEST_TMPDIR/calls")
 if [ -n "${STUB_UNREACHABLE:-}" ]; then printf 000; exit 7; fi
+read -r -a rcs <<< "${STUB_RCS:-}"
+if [ "${rcs[n - 1]:-0}" != 0 ]; then printf 000; exit "${rcs[n - 1]}"; fi
 read -r -a codes <<< "${STUB_CODES:-}"
 printf '%s' "${codes[n - 1]:-200}"
 EOS
@@ -49,8 +52,20 @@ EOS
 @test "an unreachable Gateway gives ✗ and 000, not silence" {
   STUB_UNREACHABLE=1 run "${ROOT}/scripts/probe.sh" run 1
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"✗ "*" 0/5 (000 ×5)"* ]]
+  [[ "${output}" == *"✗ "*" 0/5 (000 ×5: curl 7 ×5)"* ]]
   [[ "${output}" == *"5 requests, 5 failed"* ]]
+}
+
+@test "a failed second shows curl's exit code for each 000: 7 connect failed, 28 timeout" {
+  STUB_RCS="7 28 28 0 0" run "${ROOT}/scripts/probe.sh" run 1
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ "*" 2/5 (000 ×3: curl 7 ×1, curl 28 ×2)"* ]]
+}
+
+@test "the exit code is shown for a 000 only, beside the other codes" {
+  STUB_RCS="0 52" STUB_CODES="503" run "${ROOT}/scripts/probe.sh" run 1
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ "*" 3/5 (000 ×1, 503 ×1: curl 52 ×1)"* ]]
 }
 
 @test "a 429 counts as a failure and is shown" {
@@ -98,7 +113,7 @@ EOS
   [ "${status}" -eq 1 ]
   [ "${elapsed}" -lt 6000000 ]
   [ "$(wc -l < "${BATS_TEST_TMPDIR}/calls")" -eq 15 ]
-  [ "$(grep -c '^✗ [0-9:]* 0/5 (000 ×5)$' <<< "${output}")" -eq 3 ]
+  [ "$(grep -c '^✗ [0-9:]* 0/5 (000 ×5: curl 28 ×5)$' <<< "${output}")" -eq 3 ]
   [[ "${output}" == *"longest failed run 3 s"* ]]
   [[ "${output}" == *"first failed "*", last failed "* ]]
 }

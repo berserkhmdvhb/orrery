@@ -1,5 +1,5 @@
 # Argo CD's values, read by the argocd Application (a second source of it) and by gitops.sh up.
-# Not high-availability: the cluster has three nodes of 10 GiB shared with everything else, so a second replica of each part would only compete for memory.
+# Not high-availability: the cluster has three nodes of 11 GiB shared with everything else, so a second replica of each part would only compete for memory.
 # Everything not set here is the chart's default: no Ingress (the UI is reached by kubectl port-forward on 127.0.0.1),
 # and the chart's own initial admin password handling.
 global:
@@ -45,7 +45,7 @@ controller:
   resources:
     requests:
       # settled p95 (62 min, 2026-12-09, `task-2-debug-results-10.md`) replaces K1's 1 h figure: request = p95 rounded up to 16 MiB, limit never lowered: 644Mi -> 656Mi (it was above its request).
-      cpu: 100m
+      cpu: 115m # C2: 24 h CPU p95 102 m; 1.1 x p95 rounded up to 5 m (it was 100m)
       memory: 656Mi
     limits:
       memory: 1528Mi
@@ -60,14 +60,14 @@ repoServer:
   resources:
     requests:
       cpu: 50m
-      memory: 128Mi
+      memory: 192Mi # C2: 24 h p95 173 MiB, 1.1 x p95 rounded up to 16 MiB; it was 128Mi (limit 512Mi is above max(288Mi, current) and stays)
     limits:
       memory: 512Mi
 redis:
   resources:
     requests:
       cpu: 25m
-      memory: 32Mi
+      memory: 48Mi # p95 33Mi over 24 h (phase B, task 2b), above the old 32Mi: 1.1 x p95 rounded up to 16 MiB
     limits:
       memory: 128Mi
 applicationSet:
@@ -81,6 +81,6 @@ notifications:
   resources:
     requests:
       cpu: 25m
-      memory: 64Mi
+      memory: 96Mi # D: measured p95 86.8 MiB working set (RSS 23 MiB, the rest active page cache), request = ceil16(1.1 × p95).
     limits:
-      memory: 128Mi
+      memory: 144Mi # D: max(ceil16(1.5 × peak 88.3 MiB), 128Mi)

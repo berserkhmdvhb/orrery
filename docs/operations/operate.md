@@ -63,7 +63,7 @@ cd ~/Documents/projects/k8s/repo/orrery
 
 *Expected:* `health` ends with `waiting for all k8s nodes to report schedulable: OK`; the `service` call lists
 the services of `orrery-cp3` through the endpoint `orrery-cp1`; `get nodes` shows three `Ready` nodes. The talosconfig
-has the three node IPs as endpoints (never the VIP `10.231.0.10`: `talosctl` must work when etcd or the API server do not) and node `10.231.0.11` set, so `-n` and `-e` are only needed for other nodes. Never `cat`
+has the three node IPs as endpoints (never the VIP `10.231.0.39`: `talosctl` must work when etcd or the API server do not) and node `10.231.0.11` set, so `-n` and `-e` are only needed for other nodes. Never `cat`
 either file: they are credentials. After `make stop` and `make start`, give the nodes about a minute before `health`.
 
 ## Cilium: status, Hubble, flows
@@ -578,7 +578,7 @@ The line is JSON with a `trace_id`. In Grafana (port-forward of section "Monitor
 
 ### The request probe, and draining a worker safely
 
-`make probe DURATION=300` sends five requests a second through the Gateway (alternating `/api/v1/health` and `/`) and prints one line per second, `✓ HH:MM:SS 5/5` or `✗ HH:MM:SS 3/5 (503 ×1, 000 ×1)`, then a result line with the totals, the count per code and the longest run of failed seconds (the window). It exits 1 on any failure and changes nothing in the cluster. It needs `make ca-cert` first. `PROBE_HOST`, `PROBE_ADDR` and `PROBE_CACERT` override its defaults.
+`make probe DURATION=300` sends five requests a second through the Gateway (alternating `/api/v1/health` and `/`) and prints one line per second, `✓ HH:MM:SS 5/5` or `✗ HH:MM:SS 3/5 (000 ×1, 503 ×1: curl 28 ×1)`, then a result line with the totals, the count per code and the longest run of failed seconds (the window). After the colon, a failed second shows curl's exit code for each `000` request: 7 connect failed, 28 timeout, 52 empty reply, 56 receive failure. It exits 1 on any failure and changes nothing in the cluster. It needs `make ca-cert` first. `PROBE_HOST`, `PROBE_ADDR` and `PROBE_CACERT` override its defaults.
 
 To drain a worker with the probe running (the worker that holds the database primary is in `kubectl cnpg status app-db -n app`):
 
@@ -599,7 +599,11 @@ make probe DURATION=1200 &              # in a second terminal: the app's view, 
 make upgrade-talos VERSION=v1.14.7
 ```
 
+Every output line of `make upgrade-talos` and `make upgrade-k8s`, stdout and stderr, starts with the UTC time (`HH:MM:SSZ `), so a log shows how long each step took.
+
 For each node, in the order of the address plan, the maintenance order (move what users depend on off the node before draining it; [records/03-upgrades.md](../../records/03-upgrades.md), U1): if the node holds the database primary, `kubectl cnpg promote` a ready instance on another node and wait until it is the primary, `app-db-rw` points at it and the Cluster is healthy; label the node `orrery.lab/maintenance` (the L2 policy excludes it) and wait, at most 30 s, until another node holds the Gateway's L2 lease; drain; `talosctl upgrade --wait` to the installer image of the same schematic (`image/schematic.id`); wait for Ready, etcd healthy and the new version; uncordon; remove the label. A node already at VERSION is skipped, so a re-run after a failure resumes; an error that names a node left cordoned is cleared by re-running, or `kubectl uncordon NODE`. If it names the label left on a node, re-running clears it at the end, or clear it: `kubectl label node NODE orrery.lab/maintenance-`. A ✗ that says the L2 lease is still held 30 s after the label means the policy (`gitops/cilium-config/l2-policy.yaml`) does not exclude the label, or Cilium did not give the lease up: nothing was drained.
+
+About 4 s of 503 is expected at each planned database primary switchover, before a node is drained (measured in phase C2).
 
 *Expected:* ends `✓ every node runs Talos v1.14.7`. The probe shows at most 10 seconds of ✗ for the node that held the primary and none for the others. After it, bring the pin in line (`image/talos-version`), so `make up` does not report the nodes as older than the pin (see [troubleshooting](troubleshooting.md#a-node-runs-an-older-talos-than-the-pin)). To start a lab one patch behind on purpose (to practise this), `make up UPGRADE_START=1` builds from `image/upgrade-start/`.
 
@@ -629,14 +633,40 @@ A bare `talosctl reboot` is not a planned reboot: nothing is drained and the pri
 
 ## Capacity: do the requests fit with one node down
 
-Read-only. Run it after any change of a request or a limit, and before a planned reboot or upgrade. It prints, per node, the allocatable memory, the summed requests of its Pods and the working set its containers really use, then two checks: every request still fits on the other two nodes with any one node down (DaemonSet and static Pods stay with their node), and every container whose working set has a p95 of 100 MiB or more asks for at least that p95 (a request above 1.5 x the p95 only warns) (read from Prometheus over the container's life, at most 24 h; a container with under 1 h of history is shown as – and not judged).
+Read-only. Run it after any change of a request or a limit, and before a planned reboot or upgrade. It prints, per node, the allocatable memory, the summed requests of its Pods and the working set its containers really use, then two checks: every request still fits on the other two nodes with any one node down (DaemonSet and static Pods stay with their node), and every container, at any size, asks for at least the p95 of its working set (a memory request far above the highest p95 of its workload, or a CPU p95 above the CPU request, only warns) (read from Prometheus over the container's life, at most 24 h; a container with under 1 h of history is shown as – and not judged).
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
 make capacity
 ```
 
-*Expected:* three `✓ all requests fit with orrery-cpN down` lines and `✓ requests cover the p95 of use`. A `✗ all requests fit` line means a node failure would leave Pods Pending: lower a request that is too high, or give the nodes more memory (`memory_mib` in `nodes.json`, then rebuild). A `warning:` line names a request above 1.5 x its p95: it does not fail, and a request is lowered only from a window of at least a day that includes an upgrade or a rebuild, as a deliberate change (a short history understates Prometheus and Loki, which fill up over hours). A `✗ requests cover the p95 of use` line means a p95 above the request; it names the container: change its request in the chart values (or, for the control plane Pods, in `talos/patches/controlplane.yaml`) to the p95 of its working set rounded up to 64 MiB. A component whose Pods cannot carry a request (the Longhorn instance manager, 320 MiB per node) is listed in `capacity/unrequested.tsv` with its measured use and the reason: the fit counts the allowance for every surviving node and the use check shows it as a ✓ with the reason, or a ✗ if it uses more than the allowance. Add a line there, never a request you cannot set.
+*Expected:* three `✓ all requests fit with orrery-cpN down` lines and `✓ requests cover the p95 of use`. A `✗ all requests fit` line means a node failure would leave Pods Pending: lower a request that is too high, or give the nodes more memory (`memory_mib` in `nodes.json`, then rebuild). A `warning:` line names a workload (namespace, owner, container; static Pods group across nodes) whose memory request is above 1.5 x the highest p95 among its replicas and at least 64 MiB above it, or a container whose CPU p95 is above its CPU request (CPU never fails). A warning does not fail, and a request is lowered only from a window of at least a day that includes an upgrade or a rebuild, as a deliberate change (a short history understates Prometheus and Loki, which fill up over hours). A configuration change that removes an allocation (for example Cilium's BPF map sizing) re-baselines the request from a fresh measurement of at least 1 h; that is not a lowering. After a rebuild the 24 h window includes the build itself; a raise from it is kept (it is real use at every rebuild and upgrade). A restarted container or a Pod re-created under the same name shows as several series; the check takes the highest. A `✗ requests cover the p95 of use` line means a p95 above the request; it names the container: change its request in the chart values (or, for the control plane Pods, in `talos/patches/controlplane.yaml`) to 1.1 x the p95 of its working set (CPU: of its CPU use), rounded up to 16 MiB (CPU: 5 m). The working set counts active page cache. On a node with spare memory the kernel keeps file pages active, so a controller's working set can be several times its RSS, and it grows with node size. The check judges the working set because the kubelet ranks Pods for eviction by working set against request. A component whose Pods cannot carry a request (the Longhorn instance manager, 320 MiB per node) is listed in `capacity/unrequested.tsv` with its measured use and the reason: the fit counts the allowance for every surviving node and the use check shows it as a ✓ with the reason, or a ✗ if it uses more than the allowance. Add a line there, never a request you cannot set. `make gitops-lint` also fails a long-running container of the rendered charts without a memory request (allowlist `capacity/no-memory-request.tsv`) or without a CPU request (`capacity/no-cpu-request.tsv`); each allowlist line names the kind, workload, container and the reason, and `--strict` fails a line that matches no container.
+
+## Measure the host's budget
+
+Read-only. How much of the laptop the three VMs may have, from a measurement: `host.sh watch` samples the host every 5 s while the lab runs (the VMs' resident memory, MemAvailable, swap, memory and CPU pressure, the scratch space, the load), and `host.sh report` turns the samples into a number. Run the watch through a whole `make up`, `make gitops-up`, the upgrades and an idle hour.
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+scripts/host.sh watch & echo $!            # prints the file, then the PID of the watch: write the PID down
+# ... make up, make gitops-up, make upgrade-talos, make upgrade-k8s, one idle hour ...
+kill <that PID>                            # SIGTERM: the file is complete
+make host-report FILE=~/.local/state/orrery/host/watch-<date>-<time>.tsv
+```
+
+`make host-watch` runs the same in the foreground (Ctrl-C ends it). Never `pkill` it: kill the one PID you wrote down. `MARGIN=<GiB>` on `host-report` replaces the default margin.
+
+*Expected:* the report prints the duration and the sample count, then:
+
+- **lowest MemAvailable** and when: the moment the host came closest to running out; **peak used** is RAM minus MemAvailable at its worst.
+- **peak VM RSS sum** and each VM's peak: what QEMU holds in RAM for the guests.
+- **host's own peak**: the most, in any one sample, of used minus the VMs minus the scratch that sits in RAM (the desktop, the browser, the page cache that cannot be dropped).
+- **scratch reserve**: when the scratch filesystem (`/tmp`, or `ORRERY_HOST_TMP`) is a tmpfs it lives in RAM or swap, so its peak use is reserved separately; otherwise it is 0 (`scratch not RAM-backed`). `--scratch-gib N` (`SCRATCH=N` on `make host-report`) sets the reserve instead, for example a planned cap, and the report says so.
+- **swap-in** and **swap-out**: MiB in total and the highest 60 s average in MiB/s (4 KiB pages). Swap-out of cold pages is normal; swap-in is the host waiting for its memory back.
+- **memory pressure** some and full, **cpu pressure** some: the highest 10 s average, the share of time tasks stalled (`/proc/pressure`).
+- **VM budget = RAM - host peak - scratch reserve - margin**, then divided by 3 nodes. The scratch is taken out of the host peak and reserved on its own because it can peak at a different time from the rest of the host's use, and counting it in both would take it twice. The margin defaults to 10 % of RAM rounded up to a whole GiB. The node size is chosen from this number.
+
+Checks: `✗ no sustained swap-in` when swap-in averages above 1 MiB/s over any 60 s; `✗ no full memory pressure` when `full` is above 1 % over any 10 s; a `warning:` when memory `some` is above 10 % over any 10 s. A ✗ means the VMs were too big for the laptop during that run: the budget is not safe, lower the node memory and measure again. A file with fewer than 2 samples is refused: let the watch run longer. The host peak is only as good as the period measured: measure over a normal working session (browser, editor, builds), not an idle one, or the budget will be too generous.
 
 ## Add a node, remove a node, make a node bigger
 

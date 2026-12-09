@@ -5,56 +5,56 @@ setup() {
   export ORRERY_MEMINFO="${BATS_TEST_TMPDIR}/meminfo"
   PRE="${BATS_TEST_DIRNAME}/../scripts/preflight.sh"
   : > "${BATS_TEST_TMPDIR}/calls"
-  meminfo 34
+  meminfo 37
 }
 
 meminfo() { printf 'MemTotal: 65000000 kB\nMemAvailable: %d kB\n' $(($1 * 1048576)) > "${ORRERY_MEMINFO}"; }
 
-@test "passes with 34 GiB available and no route in 10.231.0.0/16" {
+@test "passes with 37 GiB available and no route in 10.231.0.0/16" {
   STUB_ROUTES='default via 192.168.1.1 dev wlan0\n192.168.1.0/24 dev wlan0' run "${PRE}"
   [ "${status}" -eq 0 ]
 }
 
-@test "fails with 20 GiB available, naming MemAvailable and 34 GiB (4 + 3 x 10)" {
+@test "fails with 20 GiB available, naming MemAvailable and 37 GiB (4 + 3 x 11)" {
   meminfo 20
   run "${PRE}"
   [ "${status}" -eq 1 ]
   [[ "${output}" == *MemAvailable* ]]
-  [[ "${output}" == *"34 GiB"* ]]
+  [[ "${output}" == *"37 GiB"* ]]
 }
 
-@test "one node to start needs only its memory plus 4 GiB: 14 GiB passes" {
-  meminfo 14
+@test "one node to start needs only its memory plus 4 GiB: 15 GiB passes" {
+  meminfo 15
   run "${PRE}" orrery-cp2
   [ "${status}" -eq 0 ]
 }
 
-@test "three nodes to start with 33 GiB refuses with the computed 34 GiB (4 + 3 x 10)" {
-  meminfo 33
+@test "three nodes to start with 36 GiB refuses with the computed 37 GiB (4 + 3 x 11)" {
+  meminfo 36
   run "${PRE}" orrery-cp1 orrery-cp2 orrery-cp3
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"need at least 34 GiB"* ]]
+  [[ "${output}" == *"need at least 37 GiB"* ]]
 }
 
-@test "three nodes to start with 34 GiB passes the memory check" {
-  meminfo 34
+@test "three nodes to start with 37 GiB passes the memory check" {
+  meminfo 37
   run "${PRE}" orrery-cp1 orrery-cp2 orrery-cp3
-  [[ "${output}" == *"✓ MemAvailable is 34 GiB, at least 34 GiB"* ]]
+  [[ "${output}" == *"✓ MemAvailable is 37 GiB, at least 37 GiB"* ]]
   [[ "${output}" != *"need at least"* ]]
 }
 
-@test "one node with 13 GiB refuses with the computed 14 GiB" {
-  meminfo 13
+@test "one node with 14 GiB refuses with the computed 15 GiB" {
+  meminfo 14
   run "${PRE}" orrery-cp1
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"need at least 14 GiB"* ]]
+  [[ "${output}" == *"need at least 15 GiB"* ]]
 }
 
-@test "nothing running and no node named: the whole of nodes.json, 34 GiB" {
-  meminfo 33
+@test "nothing running and no node named: the whole of nodes.json, 37 GiB" {
+  meminfo 36
   run "${PRE}"
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"need at least 34 GiB"* ]]
+  [[ "${output}" == *"need at least 37 GiB"* ]]
 }
 
 @test "a nodes file of four with cp1, w1 and w2 running needs only the new node: 4 + 10 = 14 GiB" {

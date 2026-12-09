@@ -53,11 +53,11 @@ alertmanager:
     receivers:
       - name: "null"
   alertmanagerSpec:
-    # Alertmanager idles at a few tens of MiB with no receivers.
+    # Alertmanager idles with no receivers; its working set is mostly page cache (see the request).
     resources:
       requests:
         cpu: 10m
-        memory: 32Mi
+        memory: 80Mi # D: measured p95 60.2 MiB working set (RSS 16 MiB, the rest active page cache), request = ceil16(1.1 × p95).
       limits:
         memory: 128Mi
 
@@ -73,12 +73,14 @@ grafana:
   # 256Mi (the chart's example) was OOM-killed in the real run while Grafana 13 started; request = max working set over 10 minutes (391 MiB) + 25 %; the limit is re-tuned from
   # measured working sets afterwards. Peak 563Mi over the lab's history (records/03-upgrades.md, "Requests match reality"): limit = peak x 1.5; the
   # request (p95 453Mi) is within the rule's 25 % and stays.
+  # 24 h (phase B, task 2b): p95 696Mi, above the request, so request = 1.1 x p95 rounded up to 16 MiB = 768Mi; peak 698Mi, so limit =
+  # max(peak x 1.5 rounded up to 16 MiB = 1056Mi, 848Mi). The chart derives GOMEMLIMIT from the limit (763Mi of 848Mi), so no value is set here.
   resources:
     requests:
       cpu: 50m
-      memory: 490Mi
+      memory: 768Mi
     limits:
-      memory: 848Mi
+      memory: 1056Mi
   # Loki and Tempo (step 4 Task 6c), linked both ways. Grafana expands a dollar sign variable in provisioning files, so a literal
   # value reference is written with two dollar signs.
   # - a trace_id on a log record (Loki keeps it as structured metadata, OTLP) opens the trace in Tempo;
@@ -136,11 +138,11 @@ prometheusOperator:
   # The operator's own TLS secret came from that Job; the chart refuses to render with TLS on and no way to make it.
   tls:
     enabled: false
-  # The operator watches few objects here; upstream's examples start at 64 Mi.
+  # The operator watches few objects here (upstream's examples start at 64 Mi); the request is its measured working set.
   resources:
     requests:
       cpu: 25m
-      memory: 64Mi
+      memory: 128Mi # D: measured p95 102.4 MiB working set (RSS 23 MiB, the rest active page cache), request = ceil16(1.1 × p95).
     limits:
       memory: 256Mi
   # The reloader sidecar of Prometheus and Alertmanager: small, but it would otherwise have no limit.
@@ -166,7 +168,7 @@ prometheus-node-exporter:
   resources:
     requests:
       cpu: 10m
-      memory: 32Mi
+      memory: 48Mi # C2: 24 h p95 32.4 MiB, above its 32Mi request; 1.1 x p95 rounded up to 16 MiB = 48Mi (limit stays 64Mi)
     limits:
       memory: 64Mi
 

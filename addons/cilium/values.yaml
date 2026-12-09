@@ -28,9 +28,10 @@ cilium:
     hostLegacyRouting: false
     # Tuning (decision 11): each item stays only if `cilium status` shows it active and the connectivity test passes.
     datapathMode: netkit
-    distributedLRU:
-      enabled: true
-    mapDynamicSizeRatio: 0.08
+    # Map sizing stays at the chart defaults (distributed LRU off, mapDynamicSizeRatio 0.0025). At 10 GiB nodes the tuning guide's
+    # pairing (distributed LRU, ratio 0.08) sized the connection-tracking, NAT, neighbour and reverse-socket maps at 8 % of node RAM:
+    # about 1.36 GiB of kernel memory (vmalloc) per agent, as measured, charged to its cgroup. It grows with node RAM, so it would be
+    # about 1.5 GiB at 11 GiB (scaled, not measured). Map pressure stayed under 0.6 %.
   bandwidthManager:
     enabled: true
     bbr: true
@@ -47,8 +48,14 @@ cilium:
       create: "true"
   l2announcements:
     enabled: true
+    # talosctl upgrade-k8s's kubelet step restarts every node's kube-apiserver within about 8 s; the 5 s default renew deadline then
+    # dropped the Gateway's L2 lease for about 3 s. 10 s and 15 s are the client-go / kube-controller-manager defaults; a dead holder
+    # still fails over after 15 s.
+    leaseDuration: 15s
+    leaseRenewDeadline: 10s
+    leaseRetryPeriod: 2s
   # External IPs need no setting: with kubeProxyReplacement they are always on (this chart has no externalIPs value).
-  # Cilium's L2 sizing: QPS = services / leaseRenewDeadline (5 s); the pool holds 40 addresses, so 8; this leaves room.
+  # Cilium's L2 sizing: QPS = services / leaseRenewDeadline (10 s); the pool holds 40 addresses, so 4; this leaves room.
   k8sClientRateLimit:
     qps: 20
     burst: 40
@@ -65,10 +72,26 @@ cilium:
         - port-distribution
         - icmp
         - httpV2:exemplars=true;labelsContext=source_ip,source_namespace,source_workload,destination_ip,destination_namespace,destination_workload,traffic_direction
+    # Requests from the 24 h Prometheus p95 of phase B (task 2b): memory 1.1 x p95 rounded up to 16 MiB, CPU 1.1 x p95 rounded up to 5m.
+    # No limits: none existed, and a limit is only ever raised.
     relay:
       enabled: true
+      resources:
+        requests:
+          cpu: 5m # p95 0.5m
+          memory: 48Mi # p95 34.6Mi; it had none (BestEffort)
     ui:
       enabled: true
+      frontend:
+        resources:
+          requests:
+            cpu: 5m # p95 0.1m
+            memory: 16Mi # p95 5.3Mi; it had none (BestEffort)
+      backend:
+        resources:
+          requests:
+            cpu: 5m # p95 0.1m
+            memory: 48Mi # p95 29.9Mi; it had none (BestEffort)
     tls:
       auto:
         method: cronJob # never `helm`: that would write private keys into the committed render
@@ -80,26 +103,26 @@ cilium:
   operator:
     prometheus:
       enabled: true # operator metrics on port 9963
-    # Memory request that matches use (see the block at the end of this file): p95 171Mi, rounded up to 64 MiB.
+    # Memory request that matches use (see the block at the end of this file): D p95 170 MiB, 1.1 x p95 rounded up to 16 MiB. CPU p95 6.7m (24 h, phase B).
     resources:
       requests:
-        memory: 160Mi
+        cpu: 10m
+        memory: 192Mi # D: measured p95 170.0 MiB working set (RSS 48 MiB, the rest active page cache), request = ceil16(1.1 × p95).
 
   # BIG TCP stays off (virtio NICs are not supported).
   rollOutCiliumPods: true
 
   # --- Memory requests that match use (records/03-upgrades.md, "Requests match reality"; tests/resource-requests.bats) ---
-  # The chart sets none (`resources: {}`; its commented example for the agent is requests 512Mi, limit 4Gi). The agent's working set is
-  # 1.6 GiB on every node (its BPF maps are charged to its cgroup): p95 1636Mi over the lab's history, rounded up to 64 MiB. No limit:
-  # an OOM kill of the agent takes the node's networking with it. CPU is left to the chart.
+  # The chart sets none (`resources: {}`; its commented example for the agent is requests 512Mi, limit 4Gi). The agent's BPF maps are
+  # charged to its cgroup. No limit: an OOM kill of the agent takes the node's networking with it. CPU is left to the chart.
   resources:
     requests:
       cpu: 150m # p95 0.131 cores over the A runs (records/03-upgrades.md, "The Gateway's CPU"), rounded up to 50m
-      memory: 1664Mi
+      memory: 544Mi # C2: measured p95 492 MiB at map ratio 0.0025; re-baselined after the map sizing change (it was 1664Mi, p95 1636Mi before it)
   # The Gateway's data path. With no request it had the minimum cpu.weight and stalled while a drain's reschedule wave saturated its node.
   envoy:
     resources:
       requests:
         cpu: 50m # p95 0.016 cores over the A runs, rounded up to 50m
-        memory: 96Mi # p95 of the working set 95.5Mi (this lab's Prometheus, K1 saw 95), rounded up to 16 MiB; it had none (BestEffort)
-  # The operator's own request is under `operator:` above (p95 171Mi, rounded up to 64 MiB).
+        memory: 112Mi # C2: 24 h p95 98 MiB (K1 saw 95), 1.1 x p95 rounded up to 16 MiB; it had none (BestEffort)
+  # The operator's own request is under `operator:` above (D p95 170 MiB).

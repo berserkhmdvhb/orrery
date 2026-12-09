@@ -162,9 +162,9 @@ spec:
         - name: grafana
           resources:
             requests:
-              memory: 490Mi
+              memory: 768Mi
             limits:
-              memory: 848Mi
+              memory: 1056Mi
 ---
 apiVersion: apps/v1
 kind: DaemonSet
@@ -177,7 +177,7 @@ spec:
         - name: opentelemetry-collector
           resources:
             requests:
-              memory: 240Mi
+              memory: 496Mi
             limits:
               memory: 704Mi
 ---
@@ -224,7 +224,7 @@ spec:
             requests:
               memory: 128Mi
             limits:
-              memory: 152Mi
+              memory: 192Mi
 ---
 apiVersion: apps/v1
 kind: DaemonSet
@@ -237,4 +237,4 @@ spec:
         - name: longhorn-manager
           resources:
             requests:
-              memory: 192Mi
+              memory: 272Mi

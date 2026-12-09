@@ -1084,7 +1084,7 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno logs deploy/kyv
 
 **Cause and fix.**
 
-- `000 ×N` is a timeout or no connection: the Gateway's address (`PROBE_ADDR`), the CA (`make ca-cert`, a new one after every `gitops-up`), or a Pod of the Gateway moving. `429 ×N` is the app's rate limiter: the probe's five requests a second stay under it, so look for another client.
+- `000 ×N` is a timeout or no connection; the line's tail says which (`: curl 7 ×1, curl 28 ×2`): 7 connect failed (nothing answered at the address), 28 timeout (the 1 s limit), 52 empty reply, 56 receive failure (the connection broke). Look at the Gateway's address (`PROBE_ADDR`), the CA (`make ca-cert`, a new one after every `gitops-up`), or a Pod of the Gateway moving. `429 ×N` is the app's rate limiter: the probe's five requests a second stay under it, so look for another client.
 - `503 ×3` out of five (the `/api/v1/health` requests) means the backend reports the database unreachable: `kubectl -n app logs deploy/app-your-service-name-backend | grep Readiness`, `kubectl cnpg status app-db -n app`. After a switchover the first measurement saw 503 for 88 s although the new primary served after 4 s ([records/app-disruption.md](../../records/app-disruption.md)).
 - A drain blocked on `app/app-db-N` waits for the switchover: CloudNativePG starts it when the node is cordoned; if it does not, `kubectl cnpg promote app-db <other instance> -n app`.
 - A drain blocked on `longhorn-system/instance-manager-...` is Longhorn's `node-drain-policy` (`block-if-contains-last-replica`: the database volumes have one replica each). `gitops/values/longhorn.yaml` sets `allow-if-replica-is-stopped`; `kubectl -n longhorn-system get settings.longhorn.io node-drain-policy -o jsonpath='{.value}'` shows what the cluster has (a default setting applies on the first install only).
@@ -1117,11 +1117,11 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno logs deploy/kyv
 
 ## `kubectl` through the VIP does not answer
 
-**Symptom.** `kubectl` against `https://10.231.0.10:6443` times out, while `https://10.231.0.11:6443` (a node's own address) answers.
+**Symptom.** `kubectl` against `https://10.231.0.39:6443` times out, while `https://10.231.0.11:6443` (a node's own address) answers.
 
 **Cause.** The VIP exists only while etcd and the API server are healthy: the control planes elect its owner through etcd (Talos docs, *Virtual (shared) IP*, *Caveats*). A failover after a crash takes up to a minute; after a graceful shutdown it is almost instant. `ens3` must exist on the node: the document names it.
 
-**Check.** `talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.12 -e 10.231.0.12 get addresses | grep 10.231.0.10` on each control plane shows the holder. `talosctl` always uses the node IPs (the talosconfig's endpoints), never the VIP: it must work when the VIP does not. An old kubeconfig can still point at one node; `make cluster-up` writes the VIP.
+**Check.** `talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.12 -e 10.231.0.12 get addresses | grep 10.231.0.39` on each control plane shows the holder. `talosctl` always uses the node IPs (the talosconfig's endpoints), never the VIP: it must work when the VIP does not. An old kubeconfig can still point at one node; `make cluster-up` writes the VIP.
 
 ## An etcd member is stuck after removing a node
 
@@ -1222,3 +1222,26 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno logs deploy/kyv
 **Check.** Whether the sync has reached the commit: `kubectl -n argocd get application app -o jsonpath='{.status.sync.status} {.status.sync.revision}'`. Whether the Pod template changed: `kubectl -n app get deploy app-your-service-name-frontend -o jsonpath='{.spec.template.metadata.annotations.checksum/config}'` before and after the sync.
 
 **Fix.** Change the value in `config` of `gitops/values/app.yaml` and let Argo CD sync it (a hard refresh if it is slow: `kubectl -n argocd annotate application app argocd.argoproj.io/refresh=hard --overwrite`); the Pods roll. `kubectl -n app rollout restart deploy app-your-service-name-frontend app-your-service-name-backend` only for a value changed outside the chart.
+
+## The Cilium agent uses about 1.5 GiB of memory
+
+**Symptom.** `kubectl -n kube-system top pod -l k8s-app=cilium` (or `container_memory_working_set_bytes{container="cilium-agent"}`) shows 1.5 to 1.7 GiB per agent, although the agent's own process (rss) is about 150 MiB.
+
+**Cause.** The agent's BPF maps are charged to its cgroup as kernel memory (vmalloc). `bpf-map-dynamic-size-ratio` sizes the connection-tracking, NAT, neighbour and reverse-socket maps as a share of node RAM; at 0.08 on 10 GiB nodes that was about 1.36 GiB per agent, and it grows with node RAM. Distributed LRU (`bpf-distributed-lru`) adds per-CPU copies of the LRU maps.
+
+**Check.** The cgroup's kernel and vmalloc lines. The Pod UID and the container ID: `kubectl -n kube-system get pod <cilium pod> -o jsonpath='{.metadata.uid}'` and `kubectl -n kube-system get pod <cilium pod> -o jsonpath='{.status.containerStatuses[?(@.name=="cilium-agent")].containerID}'` (drop the `containerd://` prefix). Talos uses the cgroupfs layout, and the agent Pod is Burstable (`kubectl -n kube-system get pod <cilium pod> -o jsonpath='{.status.qosClass}'`), so the path is `/sys/fs/cgroup/kubepods/burstable/pod<UID, with its dashes>/<container ID>/memory.stat` (a Guaranteed Pod sits directly under `kubepods`, a BestEffort one under `besteffort`): `.tools/bin/talosctl --talosconfig ~/.local/state/orrery/talosconfig -n <node-ip> read /sys/fs/cgroup/kubepods/burstable/pod<UID>/<container ID>/memory.stat | grep -E '^(anon|file|kernel|vmalloc) '` (`talosctl ls` on the same directories shows the layout). With the old ratio the `vmalloc` line was about 1.36 GiB; with the defaults it is far smaller. The settings: `kubectl -n kube-system get cm cilium-config -o jsonpath='{.data.bpf-map-dynamic-size-ratio} {.data.bpf-distributed-lru}'`. How full the maps are: `max by (map_name) (cilium_bpf_map_pressure)` in Prometheus (the lab's was under 0.6 %); the alerts `CiliumBPFMapPressureHigh` and `CiliumCTMapInsertFailed` say when a map is nearly full.
+
+**Fix.** The chart's default ratio (0.0025) and no distributed LRU, as `addons/cilium/values.yaml` has them; re-render with `make render-cilium` and reach a built cluster with `make up`, then `talosctl upgrade-k8s --from <current> --to <current>`. Raise the ratio, or turn distributed LRU on, only with a measured need (a map pressure near 0.9, or kernel lock contention). Changing the ratio or distributed LRU recreates the BPF maps and disrupts in-flight connections (Cilium's tuning guide), so do it with a rebuild or in a maintenance window. Then set the agent's memory request from the new p95.
+
+## One request fails near the end of `make upgrade-k8s`
+
+**Symptom.** `make probe` during `make upgrade-k8s` shows one ✗ second of 000 (a few seconds) near the end, at the kubelet step; the app Pods stay Ready.
+
+**Cause.** Two mechanisms, the first the main one.
+
+1. *The VIP as the node's address.* Talos moves the control-plane VIP once per node during the kubelet step. Cilium picks the lowest address of a node as its wildcard fallback address (cilium v1.20.5 `pkg/datapath/tables/node_address.go:661-703`). When the VIP was numerically below the node IPs, the node holding it got the VIP as its address and back again at the move, and each change re-initialised that node's datapath (new node addresses, "Compiled new BPF template", every endpoint reloaded). On the node that also held the Gateway's L2 lease, one request failed inside that window (curl 7, measured 2026-12-09); the exact step that drops it was not isolated. The fix is to keep the VIP above every node IP (`var.vip` in `talos/variables.tf`, checked by `tests/topology.bats`); it takes effect at the next `make up`.
+2. *The lease deadline (a tolerance).* The kubelet step re-creates the static Pods (including kube-apiserver) on all nodes within seconds. The Cilium agent holding the Gateway address's L2 lease misses its renew deadline (the chart's default is 5 s) while the API server is down, drops the lease for about 3 s, and the address goes unannounced until a node (often the same one) takes it again.
+
+**Check.** For the VIP: on the node holding the Gateway's L2 lease, `kubectl -n kube-system logs <its cilium Pod> --since-time=<RFC3339 time of the upgrade start> | grep -E 'Fallback node addresses updated|Compiled new BPF template'` names the control-plane VIP in the fallback addresses, followed by the compile. The VIP moves: `talosctl --talosconfig ~/.local/state/orrery/talosconfig -n <node IP> -e <node IP> logs controller-runtime | grep 'shared IP'` on each control plane. For the lease: the agent logs around the time: `kubectl -n kube-system logs <the cilium Pod of each node> --since=30m | grep -E 'Failed to renew lease|Successfully acquired lease'`, and the static Pods' start times: `kubectl -n kube-system get pods -l component=kube-apiserver -o custom-columns=N:.metadata.name,S:.status.startTime`.
+
+**Fix.** Keep `var.vip` above every node IP (the default is; `tests/topology.bats` and the tofu test fail otherwise); a lab built before the change takes it at the next `make down` and `make up`. For the lease tolerance: `l2announcements.leaseDuration: 15s`, `leaseRenewDeadline: 10s` and `leaseRetryPeriod: 2s` in `addons/cilium/values.yaml` (the client-go defaults; a dead holder still fails over after 15 s); `make render-cilium`, then as above.

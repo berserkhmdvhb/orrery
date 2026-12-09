@@ -112,6 +112,18 @@ confirm() {
   IFS= read -r ans || ans=''
   [[ "${ans}" == yes ]] || die "not confirmed (you typed '${ans}', not yes); nothing was changed"
 }
+# stamp_output: from here on, prefix every line of stdout and stderr with the UTC time (HH:MM:SSZ). The script's exit status is
+# unchanged (the filters are process substitutions). Not before a prompt: a partial line waits in the filter until its newline.
+_STAMPED=0
+stamp_output() {
+  [[ "${_STAMPED}" == 0 ]] || return 0
+  _STAMPED=1
+  exec > >(_stamp_lines) 2> >(_stamp_lines >&2)
+}
+_stamp_lines() {
+  local l
+  while IFS= read -r l || [[ -n "${l}" ]]; do TZ=UTC printf '%(%H:%M:%SZ)T %s\n' -1 "${l}"; done
+}
 # require_lab [cluster]: a lab script needs the VMs, so it refuses in CI and when libvirt is not there. `cluster` skips the libvirt
 # check (gitops talks to the cluster, not to libvirt). ORRERY_VIRSH set means a test double: nothing to look for.
 require_lab() {

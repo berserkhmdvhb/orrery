@@ -7,6 +7,7 @@ spec:
       containers:
         - {name: agent, resources: {requests: {cpu: 50m}}}
         - {name: side}
+        - {name: mem, resources: {requests: {memory: 32Mi}}}
       initContainers:
         - {name: setup}
 ---

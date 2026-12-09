@@ -1,2 +1,6 @@
 namespace	container	MiB per node	measured MiB	reason
 longhorn-system	instance-manager	320	271	Longhorn creates these Pods itself; its chart and settings (guaranteedInstanceManagerCPU) have no memory request, so none can be set. Measured p95 271 MiB over the lab (237-271), rounded up with margin.
+longhorn-system	longhorn-driver-deployer	16	10	Longhorn chart 1.13.0 has no resources value for the driver deployer, so none can be set. Measured p95 10 MiB.
+longhorn-system	longhorn-ui	16	3	Longhorn chart 1.13.0 has no resources value for the UI, so none can be set. Measured p95 3 MiB.
+longhorn-system	engine-image-ei-2f3240cb	16	7	Longhorn creates this DaemonSet itself (its name carries the engine image hash and changes on an engine upgrade); no chart value sets its resources. Measured p95 7 MiB.
+longhorn-system	pre-pull-share-manager-image	16	1	A container of the longhorn-manager DaemonSet that only pulls an image; the chart sets no resources for it. Measured p95 0.4 MiB.

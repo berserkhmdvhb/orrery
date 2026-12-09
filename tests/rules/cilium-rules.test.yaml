@@ -1,0 +1,47 @@
+# promtool unit tests for gitops/monitors/cilium-rules.yaml (run by scripts/check/rules.sh, so by make check).
+rule_files:
+  - cilium-rules.yaml
+evaluation_interval: 1m
+tests:
+  - name: CiliumBPFMapPressureHigh fires for a map over 90 % for 10 minutes, and not for one under it
+    interval: 1m
+    input_series:
+      - series: 'cilium_bpf_map_pressure{pod="cilium-a",map_name="ct4_global"}'
+        values: "0.95x30"
+      - series: 'cilium_bpf_map_pressure{pod="cilium-a",map_name="lxc"}'
+        values: "0.5x30"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: CiliumBPFMapPressureHigh
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: CiliumBPFMapPressureHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              pod: cilium-a
+              map_name: ct4_global
+            exp_annotations:
+              summary: "Cilium BPF map ct4_global on cilium-a is over 90 % full"
+              description: "The map has been over 90 % full for 10 minutes; at 100 % new connections are dropped. See docs/operations/troubleshooting.md, 'The Cilium agent uses about 1.5 GiB of memory' (the map sizes)."
+
+  - name: CiliumCTMapInsertFailed fires on a rising drop count with that reason, not on other reasons
+    interval: 1m
+    input_series:
+      - series: 'cilium_drop_count_total{pod="cilium-a",reason="CT: Map insertion failed"}'
+        values: "0 0 0 5+5x10"
+      - series: 'cilium_drop_count_total{pod="cilium-b",reason="Policy denied"}'
+        values: "0+10x13"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: CiliumCTMapInsertFailed
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: CiliumCTMapInsertFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              pod: cilium-a
+            exp_annotations:
+              summary: "Cilium cilium-a dropped packets: the connection-tracking map is full"
+              description: "The agent could not insert a connection into its connection-tracking map in the last 10 minutes. Check cilium_bpf_map_pressure for ct4_global and ct_any4_global. See docs/operations/troubleshooting.md, 'The Cilium agent uses about 1.5 GiB of memory'."

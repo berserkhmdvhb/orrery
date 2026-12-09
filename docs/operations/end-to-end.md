@@ -10,7 +10,7 @@ export PATH="${PWD}/.tools/bin:${PATH}"
 
 (the second line puts the pinned `kubectl`, `talosctl`, `tofu` and `helm` first, for this shell only). Steps marked **Owner:** need you (sudo, a secret, a login). An agent never runs them and never prints their output.
 Times are wall-clock. Every time below is from the timed rebuild of this runbook (2026-12-08, from a fresh clone, empty libvirt, image cached,
-`~/.config/orrery` files in place, tofu's approval fed on stdin; nodes of 4 vCPU, 10 GiB each (three control plane nodes that also run workloads), 60 GiB system and 40 GiB data disks);
+`~/.config/orrery` files in place, tofu's approval fed on stdin; nodes of 4 vCPU, 11 GiB each (three control plane nodes that also run workloads), 60 GiB system and 40 GiB data disks);
 expect the same within about 20 %. The summary table is at the end.
 
 **OpenTofu's approval.** `make up` asks orrery's own confirmation for the machines plan (the guard has read it; `ORRERY_YES=1` answers), and `make up`'s Talos step, `make down` and their parts show a plan and stop at tofu's own prompt: read the plan, then
@@ -27,7 +27,7 @@ Once per workstation, in detail in [setup.md](setup.md).
 | git, curl, openssl, python3, `gh` | clone, downloads, the passphrase, the scripts, the deploy key | your distribution's packages |
 | `virt-viewer` (optional) | a node's console | **Owner:** [setup, section 2](setup.md#2-a-console-viewer-optional) |
 | `.tools/bin` | the pinned `talosctl`, `kubectl`, `tofu`, `helm` and the rest | `make tools` ([setup, section 4](setup.md#4-the-tools-and-the-checks)) |
-| 34 GiB of free memory | 4 GiB plus 10 GiB for each of the three nodes | `scripts/preflight.sh` ([setup, section 6](setup.md#6-memory-and-the-pre-flight)) |
+| 37 GiB of free memory | 4 GiB plus 11 GiB for each of the three nodes | `scripts/preflight.sh` ([setup, section 6](setup.md#6-memory-and-the-pre-flight)) |
 
 The files under `~/.config/orrery/` (the directory is mode 700). Never `cat` them into a log:
 

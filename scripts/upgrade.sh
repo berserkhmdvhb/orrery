@@ -33,7 +33,7 @@ talos VERSION       for each node, in the order of the address plan (network/hos
 kubernetes VERSION  talosctl upgrade-k8s --to VERSION --dry-run (the plan), then the same command for real. It ends with ✓ when every
                     Node reports VERSION.
 
-It asks you to type yes first (ORRERY_YES=1 answers). DRY_RUN=1 prints the commands that change something (the ▶ lines), runs none and
+It asks you to type yes first (ORRERY_YES=1 answers). Every output line, stdout and stderr, starts with the UTC time (HH:MM:SSZ). DRY_RUN=1 prints the commands that change something (the ▶ lines), runs none and
 does not wait. Reads still run. It uses ~/.local/state/orrery/kubeconfig and talosconfig.
 
 Environment:
@@ -84,6 +84,8 @@ wait_for() {
   ok "${what}"
 }
 
+# Every output line gets a UTC time; with a prompt to come (a terminal and no ORRERY_YES) it starts after the confirmation instead.
+[[ -t 0 && "${ORRERY_YES:-}" != 1 ]] || stamp_output
 banner "upgrade ${sub}" "${version}"
 [[ "${version}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || decline "${version} is not a version of the form vX.Y.Z"
 
@@ -123,6 +125,7 @@ if [[ "${sub}" == talos ]]; then
   [[ -n "${todo}" ]] || summary "every node is already at Talos ${version}"
   [[ -n "${todo}" ]] || exit 0
   confirm "This upgrades Talos to ${version} on every node, one at a time: each is drained, upgraded (it reboots) and uncordoned."
+  stamp_output
 
   upgrade_node() { run "${TC[@]}" --nodes "$1" --endpoints "$2" upgrade --image "${image}" --wait; }
   for node in ${todo}; do
@@ -145,6 +148,7 @@ else
     exit 0
   }
   confirm "This upgrades Kubernetes to ${version} on the whole cluster (talosctl upgrade-k8s)."
+  stamp_output
   ip=$(ip_of "$(head -n 1 <<<"${cps}")")
   step "plan (dry run)"
   run "${TC[@]}" --nodes "${ip}" --endpoints "${ip}" upgrade-k8s --to "${version#v}" --dry-run

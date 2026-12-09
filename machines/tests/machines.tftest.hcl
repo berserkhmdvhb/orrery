@@ -25,8 +25,8 @@ run "three_control_planes" {
     error_message = "cp3 mac"
   }
   assert {
-    condition     = alltrue([for n in output.nodes : n.vcpu == 4 && n.memory_mib == 10240 && n.disk_gib == 60])
-    error_message = "every node must be 4 vCPU, 10240 MiB and 60 GiB"
+    condition     = alltrue([for n in output.nodes : n.vcpu == 4 && n.memory_mib == 11264 && n.disk_gib == 60])
+    error_message = "every node must be 4 vCPU, 11264 MiB and 60 GiB"
   }
 }
 

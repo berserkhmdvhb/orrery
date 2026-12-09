@@ -14,19 +14,19 @@ startupapicheck:
 replicaCount: 1
 resources:
   requests:
-    cpu: 10m
-    memory: 32Mi
+    cpu: 25m # C2: 24 h CPU p95 22 m; 1.1 x p95 rounded up to 5 m = 25m (it was 10m)
+    memory: 64Mi # C2: 24 h p95 52 MiB, 1.1 x p95 rounded up to 16 MiB (phase B: 42.9Mi, 48Mi)
   limits:
-    memory: 64Mi
+    memory: 96Mi # was 80Mi (peak 46.5Mi x 1.5 rounded up to 16 MiB); raised with the request
 
 webhook:
   replicaCount: 1
   resources:
     requests:
-      cpu: 10m
-      memory: 16Mi
+      cpu: 10m # kept: the 24 h CPU p95 came from a stuck Pod instance (open item), not a sizing need
+      memory: 48Mi # 24 h p95 30.5Mi (phase B, task 2b), above the old 16Mi: 1.1 x p95 rounded up to 16 MiB
     limits:
-      memory: 48Mi
+      memory: 64Mi # peak 33.7Mi x 1.5 rounded up to 16 MiB
 
 # The cainjector measured again over the lab's whole history (records/03-upgrades.md, "Requests match reality"): p95 101Mi, peak 101Mi
 # (79 % of the old limit); `make capacity` showed 117Mi against a 68Mi request. Request = p95 rounded up to 64 MiB, limit = peak x 1.5.
@@ -37,7 +37,7 @@ cainjector:
       cpu: 10m
       memory: 128Mi
     limits:
-      memory: 152Mi
+      memory: 192Mi # peak 126.5Mi over 24 h (phase B, task 2b) x 1.5, rounded up to 16 MiB (it was 152Mi); the request stays (p95 118Mi)
 
 # Prometheus selects every ServiceMonitor (serviceMonitorSelectorNilUsesHelmValues: false in monitoring.yaml): no label is needed.
 prometheus:

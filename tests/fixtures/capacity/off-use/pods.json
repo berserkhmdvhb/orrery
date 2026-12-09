@@ -230,7 +230,7 @@
       "name": "tiny",
       "resources": {
        "requests": {
-        "memory": "5Mi",
+        "memory": "64Mi",
         "cpu": "10m"
        }
       }
