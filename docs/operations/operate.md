@@ -505,11 +505,45 @@ TF_VAR_image_path="$(scripts/image.sh)" scripts/tofu.sh machines apply "${HOME}/
 rm -f "${HOME}/.local/state/orrery/machines.tfplan"
 ```
 
-*Expected:* `Apply complete!` with the volume and the domain each added and destroyed, and the node boots from a fresh disk.
+*Expected:* `Apply complete!` with the volume and the domain each added and destroyed, but a running VM keeps its old disk until it restarts (same path: the domain is not replaced). Power it off and start it again (`scripts/virt.sh destroy orrery-cp1`, then `scripts/virt.sh start orrery-cp1`) for the fresh disk; see [a replaced system disk changed nothing](troubleshooting.md#a-replaced-system-disk-changed-nothing).
+
+## Back up and recover etcd
+
+Git holds the desired state; etcd holds what the cluster made itself (generated Secrets, CloudNativePG's credentials, Argo CD's state, Longhorn's volume objects). Snapshots are encrypted with age. The record is [05](../../records/05-etcd-recovery.md).
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+make backup-keygen                                          # once: ~/.config/orrery/backup-age.key, mode 600; it never overwrites
+make etcd-snapshot                                          # prints ~/.local/state/orrery/etcd/<UTC time>.db.age
+make etcd-recover FILE=~/.local/state/orrery/etcd/<UTC time>.db.age
+```
+
+- **Keep a copy of the key off this computer** (a password manager or an encrypted drive). A snapshot cannot be opened without it, and the snapshots live on the same disk as the key. Never read or print the key; never commit it.
+- **Snapshot.** It asks the first control plane whose etcd answers, encrypts, removes the plaintext on every exit and prints the path (mode 600). *Expected:* `✓ etcd snapshot written`.
+- **Recover.** It asks you to type `yes` (`ORRERY_YES=1` answers). It resets etcd on every control plane, bootstraps from the snapshot on the first one only, and waits for three etcd members and every Node Ready. What was created after the snapshot is gone; the data disks and Longhorn's data are not touched. *Expected:* `✓ etcd is recovered from ...`, about 4 minutes.
+- **After a recovery,** do not trust a green `make gitops-status` at once: the restored API serves the status stored in the snapshot. Wait until every Application's `status.reconciledAt` is later than the recovery's end (`kubectl -n argocd get applications -o custom-columns=N:.metadata.name,R:.status.reconciledAt,S:.status.sync.status,H:.status.health.status`), then until all are Synced and Healthy. Longhorn volumes (faulted, degraded, detached) and the database ("Waiting for the instances") heal alone in a few minutes.
+
+**Every control plane lost (the system disks).** Replace the root volumes, restart the VMs, re-apply the Talos config, recover. Each tofu run goes through `scripts/tofu.sh`; use `TF_VAR_image_path="$(scripts/image.sh)"` for the machines root, and plan before you apply:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+R=(); for n in orrery-cp1 orrery-cp2 orrery-cp3; do R+=(-replace="libvirt_volume.node[\"${n}\"]"); done
+TF_VAR_image_path="$(scripts/image.sh)" scripts/tofu.sh machines plan "${R[@]}"        # 3 to add, 3 to change, 3 to destroy; no data volume
+TF_VAR_image_path="$(scripts/image.sh)" scripts/tofu.sh machines apply "${R[@]}"       # type yes
+for n in orrery-cp1 orrery-cp2 orrery-cp3; do scripts/virt.sh destroy "${n}"; done     # the VMs keep the old disk until they restart
+for n in orrery-cp1 orrery-cp2 orrery-cp3; do scripts/virt.sh start "${n}"; done
+talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.11 -e 10.231.0.11 version --insecure   # each node, until it answers (maintenance mode)
+T=(); for n in orrery-cp1 orrery-cp2 orrery-cp3; do T+=(-replace="talos_machine_configuration_apply.node[\"${n}\"]"); done
+scripts/tofu.sh talos plan "${T[@]}"                                                   # 3 to add, 0 to change, 3 to destroy; no bootstrap, no secrets
+scripts/tofu.sh talos apply "${T[@]}"                                                  # type yes
+make etcd-recover FILE=~/.local/state/orrery/etcd/<UTC time>.db.age
+```
+
+Stop if a plan touches a `libvirt_volume.data`, `talos_machine_bootstrap` or `talos_machine_secrets`. The data disk is found by its selector (`talos/patches/common.yaml`) and is not formatted. *Expected:* about 16 minutes in all, and the rows written after the snapshot still there.
 
 ## Where state lives
 
-`~/.local/state/orrery`, directory mode 700, files mode 600. It holds `machines.tfstate` (encrypted),
+`~/.local/state/orrery`, directory mode 700, files mode 600. It holds `machines.tfstate` (encrypted), the encrypted etcd snapshots in `etcd/`,
 `talos.tfstate` (encrypted, with the cluster secrets), saved plans (encrypted), and the `talosconfig` and `kubeconfig` (mode 600). It is outside the repository so a
 `git add` can never pick it up, and the mode keeps other users out. The cache of the downloaded image is in
 `~/.cache/orrery` (not secret).

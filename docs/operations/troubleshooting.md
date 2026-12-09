@@ -1245,3 +1245,24 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno logs deploy/kyv
 **Check.** For the VIP: on the node holding the Gateway's L2 lease, `kubectl -n kube-system logs <its cilium Pod> --since-time=<RFC3339 time of the upgrade start> | grep -E 'Fallback node addresses updated|Compiled new BPF template'` names the control-plane VIP in the fallback addresses, followed by the compile. The VIP moves: `talosctl --talosconfig ~/.local/state/orrery/talosconfig -n <node IP> -e <node IP> logs controller-runtime | grep 'shared IP'` on each control plane. For the lease: the agent logs around the time: `kubectl -n kube-system logs <the cilium Pod of each node> --since=30m | grep -E 'Failed to renew lease|Successfully acquired lease'`, and the static Pods' start times: `kubectl -n kube-system get pods -l component=kube-apiserver -o custom-columns=N:.metadata.name,S:.status.startTime`.
 
 **Fix.** Keep `var.vip` above every node IP (the default is; `tests/topology.bats` and the tofu test fail otherwise); a lab built before the change takes it at the next `make down` and `make up`. For the lease tolerance: `l2announcements.leaseDuration: 15s`, `leaseRenewDeadline: 10s` and `leaseRetryPeriod: 2s` in `addons/cilium/values.yaml` (the client-go defaults; a dead holder still fails over after 15 s); `make render-cilium`, then as above.
+
+## A replaced system disk changed nothing
+
+**Symptom.** After `tofu apply -replace='libvirt_volume.node["orrery-cp1"]'` succeeded, the node still has its old state: it is still joined and serving, not blank.
+
+**Cause.** The new volume has the same path, so the domain plan is a no-op for the running VM, and QEMU keeps the old, unlinked disk open. The replacement takes effect only when the VM restarts.
+
+**Check.** `scripts/virt.sh domstate orrery-cp1` says `running`, and `talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.11 -e 10.231.0.11 version --insecure` is refused (the node is not in maintenance mode).
+
+**Fix.** Power the VM off and start it again: `scripts/virt.sh destroy orrery-cp1`, then `scripts/virt.sh start orrery-cp1`. It then boots blank, in maintenance mode, and the Talos config can be applied again ([Back up and recover etcd](operate.md#back-up-and-recover-etcd)).
+
+## Everything shows green right after an etcd recovery
+
+**Symptom.** Minutes after `make etcd-recover`, `make gitops-status` shows every Application Synced and Healthy, then it drops to 11 or 12 of 17 and heals again.
+
+**Cause.** The restored API serves the Application status stored in the snapshot, which was all green. Argo CD has not yet reconciled anything after the restore.
+
+**Check.** `kubectl -n argocd get applications -o custom-columns=N:.metadata.name,R:.status.reconciledAt,S:.status.sync.status,H:.status.health.status`: green rows whose `reconciledAt` is earlier than the end of the recovery are the snapshot's.
+
+**Fix.** Wait until every Application's `reconciledAt` is later than the recovery's end and all are Synced and Healthy (about 6 to 9 minutes; Longhorn and the database heal alone). No hand step.
+
