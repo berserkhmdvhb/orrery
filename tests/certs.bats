@@ -123,6 +123,14 @@ mkcerts() {
   [ "$(grep -c '✓ .*, not after ' <<< "${output}")" -eq 5 ]
 }
 
+@test "check: an unreachable API server fails fast with 'no certificate to read', the others still report" {
+  mkcerts
+  STUB_SERVING_HANGS=1 CERT_TIMEOUT=1 run "${CERTS}" check
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ API server serving certificate: no certificate to read"* ]]
+  [ "$(grep -c '✓ .*, not after ' <<< "${output}")" -eq 4 ]
+}
+
 @test "check is read-only: no confirmation, no call that changes anything" {
   mkcerts
   unset ORRERY_YES
@@ -246,6 +254,18 @@ mkcerts() {
   done
 }
 
+@test "regain: when the first control plane refuses the new talosconfig and the second answers, the file is installed" {
+  mv "${STATE}/talosconfig" "${BATS_TEST_TMPDIR}/lost"
+  STUB_NEWCONFIG_VERSION_FAILS_ON=10.231.0.11 run "${CERTS}" regain
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+  [ -f "${STATE}/talosconfig" ]
+  [ "$(stat -c %a "${STATE}/talosconfig")" = 600 ]
+  calls | grep -q -- '--nodes 10.231.0.12 --endpoints 10.231.0.12 version'
+  no_call -- '--nodes 10.231.0.13 '
+  no_plaintext
+}
+
 # --- rotate -----------------------------------------------------------------------------------------------------------------
 
 @test "rotate: pre-rotate copies (600), rotate-ca with --dry-run=false and --output, new configs in place (600), bundle, import, a plan with no changes" {
@@ -300,6 +320,59 @@ mkcerts() {
   no_call 'rotate-ca'
   no_call '^(age|tofu) '
   [ ! -e "${STATE}/talosconfig.pre-rotate" ]
+}
+
+@test "rotate declines without the backup key, before rotate-ca or any copy" {
+  rm "${KEY}"
+  run "${CERTS}" rotate
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"make backup-keygen"* ]]
+  no_call 'rotate-ca'
+  [ ! -e "${STATE}/talosconfig.pre-rotate" ]
+}
+
+@test "rotate declines without the talos state file, and without a runtime directory, before rotate-ca" {
+  rm "${STATE}/talos.tfstate"
+  run "${CERTS}" rotate
+  [ "${status}" -eq 1 ]
+  no_call 'rotate-ca'
+  touch "${STATE}/talos.tfstate"
+  XDG_RUNTIME_DIR=/nonexistent run "${CERTS}" rotate
+  [ "${status}" -eq 1 ]
+  no_call 'rotate-ca'
+}
+
+@test "rotate: a failing rotate-ca ends with ✗ naming the .pre-rotate files and talosconfig.new, and runs no bundle, no import" {
+  STUB_ROTATE_FAILS=1 run "${CERTS}" rotate
+  echo "${output}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ talosctl rotate-ca failed; nothing after it ran."* ]]
+  [[ "${output}" == *"${STATE}/talosconfig.pre-rotate"* && "${output}" == *"${STATE}/kubeconfig.pre-rotate"* ]]
+  [[ "${output}" == *"talosctl --talosconfig ${STATE}/talosconfig.new version"* ]]
+  no_call '^(age|tofu) '
+  no_call ' (kubeconfig|read) '
+  no_sentinel
+}
+
+@test "rotate fetches the kubeconfig under umask 077" {
+  run "${CERTS}" rotate
+  [ "${status}" -eq 0 ]
+  [ "$(cat "${BATS_TEST_TMPDIR}/umask.kubeconfig")" = 0077 ]
+}
+
+@test "rotate: a plan whose only changes are outputs is ✗ 'no resource changes, but outputs change', never 'not understood'" {
+  STUB_PLAN_OUT=$'Changes to Outputs:\n  ~ talosconfig = (sensitive value)' run "${CERTS}" rotate
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ talos plan after the rotation: no resource changes, but outputs change"* ]]
+  [[ "${output}" != *"not understood"* ]]
+}
+
+@test "rotate: after a plan with changes, only its resource header lines are printed, no attribute value" {
+  STUB_PLAN_OUT=$'  # talos_machine_configuration_apply.cp[0] will be updated in-place\n  ~ resource "x" "cp" {\n      ~ machine_configuration = "ATTR-VALUE-9f2c"\n    }\n  # talos_machine_secrets.this must be replaced\n-/+ resource "y" "z" {\n      ~ client = "ATTR-VALUE-9f2c"\n    }\nPlan: 1 to add, 1 to change, 1 to destroy.' run "${CERTS}" rotate
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *$'\n  # talos_machine_configuration_apply.cp[0] will be updated in-place'* ]]
+  [[ "${output}" == *$'\n  # talos_machine_secrets.this must be replaced'* ]]
+  [[ "${output}" != *ATTR-VALUE* ]]
 }
 
 # --- goldens ----------------------------------------------------------------------------------------------------------------

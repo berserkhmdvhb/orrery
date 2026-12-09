@@ -3,6 +3,7 @@
 # everything else is the real openssl.
 if [ "${1:-}" = s_client ]; then
   printf 'openssl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+  [ -z "${STUB_SERVING_HANGS:-}" ] || exec sleep 30
   cat "$STUB_SERVING_CERT"
   exit 0
 fi

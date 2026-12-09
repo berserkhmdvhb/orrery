@@ -4,7 +4,7 @@
 # `gen config ... --with-secrets F -o OUT` writes a fake talosconfig. `rotate-ca` writes its --output, `kubeconfig` its path argument.
 # STUB_READ_FAILS, STUB_GEN_FAILS, STUB_GENCFG_FAILS, STUB_ROTATE_FAILS: exit 1 (after writing half of any output). STUB_VERSION_FAILS=1: `version`
 # fails; STUB_NEWCONFIG_VERSION_FAILS=1: it fails with a talosconfig whose path ends in /talosconfig under the runtime dir. Anything else goes
-# to tests/stubs/talosctl (which logs it).
+# to tests/stubs/talosctl (which logs it). STUB_NEWCONFIG_VERSION_FAILS_ON="ip ...": `version` with that talosconfig fails on those nodes only.
 args=("$@")
 arg() { local i; for i in "${!args[@]}"; do [ "${args[$i]}" != "$1" ] || { echo "${args[$((i + 1))]}"; return; }; done; }
 last="${args[$((${#args[@]} - 1))]}"
@@ -35,11 +35,15 @@ case "$*" in
     [ -z "${STUB_ROTATE_FAILS:-}" ] || { echo "error: rotate-ca failed" >&2; exit 1; } ;;
   *" kubeconfig "*)
     log "$@"
+    umask > "$BATS_TEST_TMPDIR/umask.kubeconfig"
     printf 'new kubeconfig\n' > "$last" ;;
   *" config endpoint "* | *" config node "*) log "$@" ;;
   *" version"*)
     [ -z "${STUB_VERSION_FAILS:-}" ] || { log "$@"; echo "error: unauthorized" >&2; exit 1; }
     if [ -n "${STUB_NEWCONFIG_VERSION_FAILS:-}" ] && [[ "$*" == *"${XDG_RUNTIME_DIR:-/nonexistent}"* ]]; then log "$@"; echo "error: unauthorized" >&2; exit 1; fi
+    for ip in ${STUB_NEWCONFIG_VERSION_FAILS_ON:-}; do
+      if [[ "$*" == *"--nodes $ip "* && "$*" == *"${XDG_RUNTIME_DIR:-/nonexistent}"* ]]; then log "$@"; echo "error: connection refused" >&2; exit 1; fi
+    done
     exec "$(dirname "$(readlink -f "$0")")/../talosctl" "$@" ;;
   *) exec "$(dirname "$(readlink -f "$0")")/../talosctl" "$@" ;;
 esac
