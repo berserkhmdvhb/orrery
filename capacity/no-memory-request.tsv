@@ -3,16 +3,16 @@ DaemonSet	kube-system/cilium	config	init container, runs for seconds; the Pod's 
 DaemonSet	kube-system/cilium	apply-sysctl-overwrites	init container, runs for seconds (see config)
 DaemonSet	kube-system/cilium	mount-bpf-fs	init container, runs for seconds (see config)
 DaemonSet	kube-system/cilium	clean-cilium-state	init container, runs for seconds (see config)
-Deployment	kube-system/hubble-relay	hubble-relay	LONG-RUNNING and BestEffort: to be measured and set in Task 9 (the chart sets none)
-Deployment	kube-system/hubble-ui	frontend	LONG-RUNNING and BestEffort: to be measured and set in Task 9
-Deployment	kube-system/hubble-ui	backend	LONG-RUNNING and BestEffort: to be measured and set in Task 9
+Deployment	kube-system/hubble-relay	hubble-relay	LONG-RUNNING and BestEffort: to be measured and set in step 6 Task 2b (sizing) (the chart sets none)
+Deployment	kube-system/hubble-ui	frontend	LONG-RUNNING and BestEffort: to be measured and set in step 6 Task 2b (sizing)
+Deployment	kube-system/hubble-ui	backend	LONG-RUNNING and BestEffort: to be measured and set in step 6 Task 2b (sizing)
 Job	kube-system/hubble-generate-certs-4aec0f5f6b	certgen	one-off Job that runs for seconds
 CronJob	kube-system/hubble-generate-certs	certgen	CronJob that runs for seconds, rarely
 Job	argocd/argocd-redis-secret-init	secret-init	one-off hook Job that runs for seconds
 DaemonSet	longhorn-system/longhorn-manager	pre-pull-share-manager-image	pause-like container that only pulls an image; the chart sets none
-Deployment	longhorn-system/longhorn-driver-deployer	longhorn-driver-deployer	LONG-RUNNING and BestEffort: to be measured and set in Task 9 (the chart sets none)
+Deployment	longhorn-system/longhorn-driver-deployer	longhorn-driver-deployer	LONG-RUNNING and BestEffort: to be measured and set in step 6 Task 2b (sizing) (the chart sets none)
 Deployment	longhorn-system/longhorn-driver-deployer	wait-longhorn-manager	init container, waits for the manager
-Deployment	longhorn-system/longhorn-ui	longhorn-ui	LONG-RUNNING and BestEffort: to be measured and set in Task 9
+Deployment	longhorn-system/longhorn-ui	longhorn-ui	LONG-RUNNING and BestEffort: to be measured and set in step 6 Task 2b (sizing)
 Job	longhorn-system/longhorn-post-upgrade	longhorn-post-upgrade	hook Job that runs for seconds
 Job	longhorn-system/longhorn-uninstall	longhorn-uninstall	hook Job, runs only at uninstall
 Pod	monitoring/monitoring-grafana-test	monitoring-test	the chart's helm test Pod, runs only on request
