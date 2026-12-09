@@ -246,3 +246,60 @@ mkacks() { { echo "${RID}"; seq "$1" "$2"; } > "${BATS_TEST_TMPDIR}/w.acks"; }
   run -2 "${W}" verify "${BATS_TEST_TMPDIR}/bad"
   [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
 }
+
+# --- --avoid -----------------------------------------------------------------------------------------------------------------
+
+@test "without --avoid the Pod has no affinity" {
+  run -1 "${W}" run 4
+  [ "$(yq '.spec | has("affinity")' "${BATS_TEST_TMPDIR}/manifest")" = false ]
+}
+
+@test "--avoid NODE, repeated, becomes a required nodeAffinity NotIn on kubernetes.io/hostname" {
+  run -1 "${W}" run 4 --avoid orrery-w1 --avoid orrery-cp2
+  t='.spec.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[0].matchExpressions[0]'
+  [ "$(yq "${t}.key" "${BATS_TEST_TMPDIR}/manifest")" = kubernetes.io/hostname ]
+  [ "$(yq "${t}.operator" "${BATS_TEST_TMPDIR}/manifest")" = NotIn ]
+  [ "$(yq "${t}.values | join(\",\")" "${BATS_TEST_TMPDIR}/manifest")" = orrery-w1,orrery-cp2 ]
+}
+
+@test "after the Pod runs, the node it landed on is reported" {
+  STUB_NODE=orrery-w3 run -1 "${W}" run 4
+  [[ "${output}" == *"the writer runs on orrery-w3"* ]]
+}
+
+@test "a node name that is not a DNS-1123 name, or a lone --avoid, is a usage error, exit 2, and nothing runs" {
+  local a
+  for a in 'Bad_Name' '-x' 'a b' 'x;y' ''; do
+    run -2 "${W}" run 4 --avoid "${a}"
+    [[ "${output}" == *"Usage: scripts/writer.sh"* ]]
+  done
+  run -2 "${W}" run 4 --avoid
+  run -2 "${W}" run 4 --bogus x
+  [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
+}
+
+@test "make writer passes AVOID as --avoid for each node" {
+  run make -C "${ROOT}" -n writer DURATION=30 AVOID="n1 n2"
+  [[ "${output}" == *"--avoid n1 --avoid n2"* ]]
+}
+
+# --- a log stream that ends early --------------------------------------------------------------------------------------------
+
+@test "a stream that ends mid-window is resumed with --since-time: no double count, one warning, continuous lines" {
+  # Stream 1 ends after second 1's fail 8; stream 2 repeats lines 6-8 (second 1) and goes on to the end.
+  sed -n '1,9p' "${STUB_LOG}" > "${BATS_TEST_TMPDIR}/log1"
+  sed -n '6,16p' "${STUB_LOG}" > "${BATS_TEST_TMPDIR}/log2"
+  STUB_LOG="${BATS_TEST_TMPDIR}/log1" STUB_LOG2="${BATS_TEST_TMPDIR}/log2" run -1 "${W}" run 4
+  [[ "${output}" == *"✓ 22:13:20 5/5"* && "${output}" == *"✗ 22:13:21 2/5"* && "${output}" == *"✗ 22:13:22 0/5"* && "${output}" == *"✓ 22:13:23 5/5"* ]]
+  [[ "${output}" == *"✗ 12 acknowledged, 3 failed; longest failed run 2 s from 22:13:21"* ]]
+  [ "$(grep -c 'log stream reconnected at' <<< "${output}")" -eq 1 ]
+  grep -q 'logs -f writer-.* --since-time=2023-11-14T22:13:21Z' "${BATS_TEST_TMPDIR}/calls"
+  [ "$(tail -n +2 "$(acks_file)" | paste -sd' ')" = "1 2 3 4 5 6 7 11 12 13 14 15" ]
+}
+
+@test "a stream that never comes back: the warning says where the log ended, the result is still printed" {
+  sed -n '1,9p' "${STUB_LOG}" > "${BATS_TEST_TMPDIR}/log1"
+  WRITER_GRACE=0 STUB_LOG="${BATS_TEST_TMPDIR}/log1" run -1 "${W}" run 4
+  [[ "${output}" == *"the log ended after 2 s of 4"* ]]
+  [[ "${output}" == *"✗ 7 acknowledged, 2 failed;"* ]]
+}

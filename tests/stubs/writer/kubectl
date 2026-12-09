@@ -6,9 +6,11 @@ case " $* " in *" -f - "*) in=$(cat) ;; esac
 printf 'kubectl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
 case " $* " in *" -f - "*) printf '%s\n' "$in" > "$BATS_TEST_TMPDIR/manifest" ;; esac
 case "$*" in
+  *" get pod "*) printf '%s\n' "${STUB_NODE:-orrery-w1}"; exit 0 ;;
   *" get secret"*) printf '%s\n' "${STUB_URI:-}"; exit 0 ;;
   *" logs "*)
     if [ -n "${STUB_LOG_HANG:-}" ]; then exec sleep 8; fi
-    cat "${STUB_LOG:?}" ;;
+    # The first stream is STUB_LOG; a later one is STUB_LOG2 (nothing when unset: the API never came back).
+    if [ "$(grep -c ' logs ' "$BATS_TEST_TMPDIR/calls")" -le 1 ]; then cat "${STUB_LOG:?}"; elif [ -n "${STUB_LOG2:-}" ]; then cat "${STUB_LOG2}"; fi ;;
 esac
 exit 0
