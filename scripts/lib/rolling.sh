@@ -143,6 +143,14 @@ roll_node() {
   step "${node}: remove the label ${maint_label}"
   run "${KC[@]}" label node "${node}" "${maint_label}-"
   labeled=""
+  # The next node may hold the primary and needs a ready replica to take over: a replica still rejoining (and its Longhorn volume
+  # rebuilding) after this node's reboot stopped the 2026-12-09 U5 run at its third node.
+  db_settled() {
+    [[ -z "$(db_pods)" ]] && return 0
+    [[ "$("${KC[@]}" -n "${db_ns}" get cluster.postgresql.cnpg.io "${db}" -o jsonpath='{.status.phase}')" == "Cluster in healthy state" ]] || return 1
+    ! "${KC[@]}" -n longhorn-system get volumes.longhorn.io -o jsonpath='{range .items[*]}{.status.robustness}{"\n"}{end}' | grep -qvx healthy
+  }
+  wait_for "${db} is healthy and every Longhorn volume is healthy" db_settled
 }
 
 # Run directly, this file is only a library.

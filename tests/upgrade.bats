@@ -141,6 +141,12 @@ writes() { calls | grep -E ' (drain|uncordon|upgrade|upgrade-k8s|promote|label) 
   [[ "${output}" == *"another node holds"* ]]
 }
 
+@test "talos waits after each node until app-db is healthy again (a replica still rejoining would leave no takeover for the next primary node)" {
+  STUB_DB_UNHEALTHY_READS=3 ORRERY_UPGRADE_POLL=0 run "${UPGRADE}" talos v1.14.7
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"app-db is healthy and every Longhorn volume is healthy"* ]]
+}
+
 @test "talos waits only on the L2 leases the node held: a second lease nobody holds does not time the handoff out" {
   STUB_L2_EXTRA=1 ORRERY_L2_TIMEOUT=10 run "${UPGRADE}" talos v1.14.7
   [ "${status}" -eq 0 ]
