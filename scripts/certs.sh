@@ -41,7 +41,8 @@ rotate   talosctl rotate-ca for the Talos and Kubernetes CAs on every control pl
 restart  restart what holds the old Kubernetes CA in memory: every Pod in phase Running that mounts a service-account token and whose
          containers all started before TIME (--since, RFC3339 UTC; default: the notBefore of the API server's serving certificate; rotate passes
          its own start). Skipped, with the reason listed: static Pods, Longhorn InstanceManager/EngineImage/ShareManager Pods, completed Job Pods,
-         Pods with no owner. In order: Cilium, its operator, CoreDNS, the rest of kube-system, then the other namespaces by name. Each owner once:
+         Pods with no owner. In order: Cilium, its operator, CoreDNS, the rest of kube-system; kyverno; every other owner by
+         namespace; the CloudNativePG Clusters last (their operator is restarted by then). Each owner once:
          kubectl rollout restart and rollout status for a Deployment, DaemonSet or StatefulSet nobody owns; one Pod at a time, each replacement
          ready, for one an operator owns (Prometheus); kubectl cnpg restart for a CloudNativePG Cluster, then until it is healthy. Afterwards a
          Pod still older than TIME is ✗. Asks to confirm.
@@ -393,7 +394,8 @@ serving_since() {
 }
 # The Pods to restart: every Pod in phase Running that mounts a projected service-account token and whose containers all started before
 # $since, with its owner worked out. Lines: SKIP<TAB>ns/pod<TAB>reason, and RESTART<TAB>ns<TAB>kind<TAB>name<TAB>mode<TAB>pods, one per owner,
-# in the order of the restarts: kube-system first (Cilium, its operator, CoreDNS, the rest), then the other namespaces by name.
+# in the order of the restarts: kube-system (Cilium, its operator, CoreDNS, the rest), kyverno (its admission controller may refuse new Pods
+# while it holds the old CA), every other owner by namespace, kind and name, and the CNPG Clusters last (their operator, restarted before, carries out the restart).
 # shellcheck disable=SC2016 # jq variables
 RESTART_JQ='
 ($wl[0].items | map({key: "\(.kind)/\(.metadata.namespace)/\(.metadata.name)", value: .}) | from_entries) as $w
@@ -423,7 +425,7 @@ def hasowner($k; $ns; $n): (($w["\($k)/\($ns)/\($n)"].metadata.ownerReferences /
 | ($all[] | select(.skip) | "SKIP\t\(.ns)/\(.pod)\t\(.skip)"),
   ($all | map(select(.skip | not)) | group_by([.ns, .kind, .name])
    | map({ns: .[0].ns, kind: .[0].kind, name: .[0].name, mode: .[0].mode, pods: (map(.pod) | sort | join(","))})
-   | sort_by([(if .ns == "kube-system" then 0 else 1 end),
+   | sort_by([(if .ns == "kube-system" then 0 elif .ns == "kyverno" then 1 elif .mode == "cnpg" then 3 else 2 end),
               (if .ns == "kube-system" then ({"cilium": 0, "cilium-operator": 1, "coredns": 2}[.name] // 3) else 0 end), .ns, .kind, .name])
    | .[] | "RESTART\t\(.ns)\t\(.kind)\t\(.name)\t\(.mode)\t\(.pods)")
 '
