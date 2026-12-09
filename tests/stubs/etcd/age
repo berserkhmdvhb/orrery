@@ -1,0 +1,18 @@
+#!/bin/bash
+# age stub for tests/etcd.bats: records argv. Encrypting (-r RECIPIENT -o OUT FILE) writes the age header and a marker, never the input's
+# bytes. Decrypting (-d -i KEY -o OUT FILE) refuses unless KEY holds the stub identity, then writes the snapshot. STUB_AGE_FAILS=1: exit 1,
+# after writing half of the output.
+printf 'age %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+args=("$@")
+arg() { local i; for i in "${!args[@]}"; do [ "${args[$i]}" != "$1" ] || { echo "${args[$((i + 1))]}"; return; }; done; }
+out=$(arg -o)
+case "$*" in
+  *" -d "* | "-d "*)
+    grep -q 'AGE-SECRET-KEY-STUBSECRET' "$(arg -i)" || { echo "error: no identity matched" >&2; exit 1; }
+    echo "SNAPSHOT-SECRET-BYTES" > "$out" ;;
+  *)
+    [ "$(arg -r)" = "age1stubrecipient" ] || { echo "error: bad recipient" >&2; exit 1; }
+    printf 'age-encryption.org/v1\n-> X25519 stub\nCIPHERTEXT\n' > "$out" ;;
+esac
+[ -z "${STUB_AGE_FAILS:-}" ] || { echo "error: age failed" >&2; exit 1; }
+exit 0

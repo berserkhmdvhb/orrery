@@ -1,0 +1,10 @@
+#!/bin/bash
+# age-keygen stub for tests/etcd.bats: records argv. `-y KEY` prints the recipient of the stub identity; `-o KEY` writes the identity (mode
+# 0600, as the real one does) and prints a line about the recipient on stderr, as the real one does.
+printf 'age-keygen %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+case "$1" in
+  -y) grep -q 'AGE-SECRET-KEY-STUBSECRET' "$2" || { echo "error: no identity in $2" >&2; exit 1; }; echo age1stubrecipient ;;
+  -o) [ -z "${STUB_KEYGEN_FAILS:-}" ] || { echo AGE-SECRET-KEY-STUBSECRET > "$2"; echo "error: keygen failed" >&2; exit 3; }
+      ( umask 077; printf '# created: stub\nAGE-SECRET-KEY-STUBSECRET\n' > "$2" ); echo "stub recipient on stderr, as the real one prints its public key" >&2 ;;
+esac
+exit 0

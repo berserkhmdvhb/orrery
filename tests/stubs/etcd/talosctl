@@ -1,0 +1,29 @@
+#!/bin/bash
+# talosctl stub for tests/etcd.bats: records argv. `etcd snapshot PATH` writes the fake snapshot (the token SNAPSHOT-SECRET-BYTES, the bytes
+# that must never reach the output); STUB_SNAPSHOT_FAILS=1 writes half of it and exits 1. `service etcd` says Preparing, as a reset node
+# does. `bootstrap --recover-from F` checks that F is there and holds the snapshot. STUB_RESET_FAILS, STUB_BOOTSTRAP_FAILS: exit 1.
+printf 'talosctl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+args=("$@")
+arg() { local i; for i in "${!args[@]}"; do [ "${args[$i]}" != "$1" ] || { echo "${args[$((i + 1))]}"; return; }; done; }
+case "$*" in
+  *" etcd snapshot "*)
+    out="${args[$((${#args[@]} - 1))]}"
+    echo "SNAPSHOT-SECRET-BYTES" > "$out"
+    [ -z "${STUB_SNAPSHOT_FAILS:-}" ] || { echo "error: snapshot failed" >&2; exit 1; } ;;
+  *" etcd members"*)
+    echo "NODE         ID                 HOSTNAME   PEER URLS   CLIENT URLS   LEARNER"
+    for m in ${STUB_MEMBERS:-orrery-cp1 orrery-cp2 orrery-cp3}; do
+      l=false; [ "$m" != "${STUB_LEARNER:-}" ] || l=true
+      echo "10.231.0.11   abc$m   $m   https://x:2380   https://x:2379   $l"
+    done ;;
+  *" etcd status"*)
+    # STUB_STATUS_FAILS="<ip> ...": etcd status fails on those nodes
+    for ip in ${STUB_STATUS_FAILS:-}; do case "$*" in *"--nodes $ip "*) echo "error: connection refused" >&2; exit 1 ;; esac; done ;;
+  *" service etcd"*) printf 'NODE   10.231.0.11\nID     etcd\nSTATE  Preparing\nHEALTH ?\n' ;;
+  *" reset "*) [ -z "${STUB_RESET_FAILS:-}" ] || { echo "error: reset failed" >&2; exit 1; } ;;
+  *" bootstrap "*)
+    f=$(arg --recover-from)
+    if [ -n "$f" ]; then grep -qx "SNAPSHOT-SECRET-BYTES" "$f" || { echo "error: recover-from file is not the snapshot" >&2; exit 1; }; fi
+    [ -z "${STUB_BOOTSTRAP_FAILS:-}" ] || { echo "error: bootstrap failed" >&2; exit 1; } ;;
+esac
+exit 0
