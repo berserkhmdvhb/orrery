@@ -435,13 +435,17 @@ restart_plan() { # SINCE
 }
 # cnpg_healthy NS NAME SINCE: every instance Pod restarted, Ready, and the Cluster reports healthy with all its instances ready.
 cnpg_healthy() {
+  # read in order (process substitutions would race, and the call log would follow)
+  local pods cluster
+  pods=$("${KC[@]}" -n "$1" get pods -l "cnpg.io/cluster=$2" -o json) || return 1
+  cluster=$("${KC[@]}" -n "$1" get cluster.postgresql.cnpg.io "$2" -o json) || return 1
   jq -e -s --arg since "$3" '
     .[0] as $p | .[1] as $c
     | ($c.status.phase == "Cluster in healthy state") and ($c.status.readyInstances == $c.spec.instances)
       and (($p.items | length) == $c.spec.instances)
       and all($p.items[]; ([.status.containerStatuses[]? | .state.running.startedAt // empty] | (length > 0 and all(.[]; . >= $since)))
               and ([.status.conditions[]? | select(.type == "Ready") | .status] == ["True"]))' \
-    <("${KC[@]}" -n "$1" get pods -l "cnpg.io/cluster=$2" -o json) <("${KC[@]}" -n "$1" get cluster.postgresql.cnpg.io "$2" -o json) >/dev/null
+    <(printf '%s' "${pods}") <(printf '%s' "${cluster}") >/dev/null
 }
 # do_restart SINCE: restart what holds the old Kubernetes CA in memory, owner by owner, in order. A step that fails is a ✗ and the next owner goes on.
 do_restart() {
