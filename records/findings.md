@@ -1,0 +1,212 @@
+# Findings
+
+The lab's most useful surprises, one short entry each. The full story is in the linked record.
+
+Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar platform (infra, the template, the deploy repos, or a later phase such as P3), and its status there:
+- **applied:** done, with its PR;
+- **open:** an item in the planning repo's OPEN;
+- **n/a:** does not apply, with the reason.
+
+## Capacity and sizing
+
+### Requests below real use froze a control-plane node
+- **Expected:** requests that were a little low would only make scheduling optimistic.
+- **Happened:**
+  - The Cilium agent requested nothing and used 1.6 GiB.
+  - The kube-apiserver requested 512Mi and used 1.7 GiB.
+  - The scheduler packed the node, and its kernel spent about 2 of 4 cores reclaiming page cache.
+  - containerd and the kubelet starved, and the node stalled for about 3 minutes.
+- **Lesson:** every long-running container gets memory and CPU requests from its measured use: 1.1 × the p95 of its working set. A check (`make capacity`) proves the requests still fit with any one node down.
+- **Record:** [03](03-upgrades.md), [04](04-sizing.md).
+- **Lodestar:** partly. The template sets CPU and memory requests on every container, but as fixed defaults (backend and frontend 1Gi each), not measured. Neither the infra repo nor GKE has a capacity check. **Open:** measure the app on GKE and add a one-node-down capacity check for Lodestar clusters (new OPEN item).
+
+### No CPU request starved the Gateway's Envoy
+- **Expected:** the Gateway keeps serving while a drain saturates a node's CPU.
+- **Happened:** requests failed with 000 during drains.
+- **Cause:** a container with no CPU request gets the minimum `cpu.weight` under cgroup v2.
+- **Lesson:** a CPU request is a share of the CPU under contention, not only a scheduling hint.
+- **Record:** [03](03-upgrades.md).
+- **Lodestar:** already true. The template sets a CPU request on every container (`values.yaml`).
+
+### A pod's memory depends on the node's size
+- **Expected:** a controller's memory is a property of the controller.
+- **Happened:** moving from 10 to 11 GiB nodes made five controllers look 3 to 4 times bigger. Their own memory (RSS) was 16 to 48 MiB; the rest was active page cache.
+- **Cause:** with spare memory, the kernel keeps file pages active, and the working set counts them.
+- **Lesson:** split RSS from cache before deciding a container grew. Raise requests from any hour of data, lower them only from a day of it.
+- **Record:** [04](04-sizing.md).
+- **Lodestar:** open, part of the Lodestar capacity-check item above.
+
+### A short history understates what fills up over hours
+- **Happened:** four requests (Loki, Tempo, the otel cluster collector, argocd-server) were lowered from 1.7 h of data, then reverted.
+- **Lesson:** Loki and Prometheus grow for hours, so a request may be lowered only from at least 24 h.
+- **Record:** [04](04-sizing.md).
+- **Lodestar:** same as above.
+
+## Kubernetes
+
+### An undrained reboot cost 60 to 100 s, not 10
+- **Happened:** a reboot stopped Longhorn together with the database. The primary never terminated, and the node powered off while the database was still Running.
+- **Cause:** the kubelet's single shutdown grace pair (30 s, with 10 s for critical Pods).
+- **Fix:** grace periods by Pod priority. After it, an undrained reboot cost 4 to 5 s.
+- **Record:** [03](03-upgrades.md).
+- **Lodestar:** n/a. GKE manages its nodes' graceful shutdown. P3 inherits it if it runs its own nodes.
+
+### A spread constraint counted the old ReplicaSet
+- **Happened:** a rolling update left Kyverno's admission Pods at 2 / 1 / 0 across the nodes.
+- **Cause:** `topologySpreadConstraints` without `matchLabelKeys: [pod-template-hash]` counts the old Pods too.
+- **Record:** [03](03-upgrades.md).
+- **Lodestar:** **applies to the template.** Its backend and frontend use a hard spread (`DoNotSchedule`, maxSkew 1) without `matchLabelKeys`, so a rolling update on a small cluster can leave Pods Pending. Template PR (to do).
+
+### One drain took both DNS replicas
+- **Happened:** name resolution stopped for 8 s. Both CoreDNS replicas were on the drained node, and there was no PodDisruptionBudget.
+- **Fix:** a PDB now. A hard spread comes in step 6 Task 5, because the Talos-owned Deployment has no placement setting.
+- **Record:** [app-disruption](app-disruption.md).
+- **Lodestar:** n/a for GKE, where kube-dns is managed. The lesson, "check where the system's own replicas land", applies to every platform.
+
+## Networking (Cilium)
+
+### A VIP numbered below the node IPs reset the datapath
+- **Happened:** an upgrade lost one request.
+- **Cause:** the control-plane VIP was the lowest address on the NIC, so Cilium took it as the node's fallback address. Each VIP move re-initialised that node's datapath.
+- **Fix:** the VIP sits above every node IP, and a test enforces it.
+- **Record:** [04](04-sizing.md).
+- **Lodestar:** n/a. GKE has no Talos VIP. The lesson, "a floating address on a CNI-selected device is seen as the node's own", applies to any self-managed cluster (P3, Hetzner).
+
+### Default-looking map settings cost 1.4 GiB per node
+- **Happened:** the Cilium agent used about 1.6 GiB, 1.37 GiB of it kernel memory for BPF maps.
+- **Cause:** a tuning guide's map ratio (0.08) with distributed LRU sizes the maps from node RAM.
+- **Fix:** back on the defaults, the agent uses about 490 MiB.
+- **Record:** [04](04-sizing.md).
+- **Lodestar:** n/a on GKE (Dataplane V2 is managed). It applies to a self-managed Cilium (P3, Hetzner).
+
+### Node-to-Pod traffic arrived as "world"
+- **Happened:** a host-to-Pod policy failed only across nodes.
+- **Cause:** libvirt's NAT masqueraded node-to-Pod packets, and `br_netfilter` applies that rule to bridged frames.
+- **Fix:** the Pod CIDR now sits inside the libvirt network.
+- **Record:** [addons-cilium](addons-cilium.md).
+- **Lodestar:** n/a (libvirt only).
+
+## GitOps (Argo CD)
+
+### Sync waves ordered creation, not readiness
+- **Cause:** Argo CD 3 dropped its built-in health check for Application objects, so every child counted Healthy as soon as it was created.
+- **Fix:** a health Lua.
+- **Record:** [troubleshooting](../docs/operations/troubleshooting.md).
+- **Lodestar:** open (OPEN: "P3 platform GitOps: Argo CD lessons from orrery step 4").
+
+### The root Application stripped its children's finalizers
+- **Happened:** the Longhorn uninstall Job never ran.
+- **Cause:** the root re-applied each child's manifest, which listed only one finalizer.
+- **Fix:** all three finalizers in the manifest.
+- **Record:** [addons-longhorn](addons-longhorn.md).
+- **Lodestar:** open (the same P3 item).
+
+### A mass sync OOM-killed the controller between Prometheus samples
+- **Happened:** five OOM kills under a 512Mi limit, while the 30 s samples showed 353 MiB.
+- **Lesson:** a limit must cover peaks shorter than the scrape interval. Read the kernel's log, not only the graphs.
+- **Record:** [addons-logs-traces](addons-logs-traces.md).
+- **Lodestar:** open (the same P3 item).
+
+### A self-deleting Helm hook Job looped the sync forever
+- **Record:** [troubleshooting](../docs/operations/troubleshooting.md).
+- **Lodestar:** open (the same P3 item).
+
+## Policy (Kyverno)
+
+### A fail-closed webhook blocked the database failover
+- **Happened:** the CloudNativePG operator's `primary` label patch went through a fail-closed image-policy webhook while Kyverno's only admission replica was on the drained node. The app's health stayed 503 for 88 s after a 4 s switchover.
+- **Fix:** two admission replicas with a PDB, spread one per node. Planned next: `matchConditions` so that label-only updates skip the webhook.
+- **Record:** [app-disruption](app-disruption.md).
+- **Lodestar:** applied in docs: the docs site and ROADMAP say P3's Kyverno runs three admission replicas. The `matchConditions` hardening is open.
+
+### cosign v3 signatures are bundles, not `.sig` tags
+- **Happened:** the `sha256-<digest>.sig` tag returned 404. cosign v3 stores a Sigstore bundle as an OCI referrer.
+- **Fix:** Kyverno's `ImageValidatingPolicy` verifies the bundle.
+- **Record:** [addons-kyverno](addons-kyverno.md).
+- **Lodestar:** already right. The template's docs verify the cosign 3 bundle format, with no `.sig` tag.
+
+### A policy scoped to its own images let every other image pass
+- **Happened:** with only the template's glob, a busybox Pod was skipped, and so it passed.
+- **Fix:** match every image, and allowlist the rest.
+- **Record:** [addons-kyverno](addons-kyverno.md).
+- **Lodestar:** open (P3 policies).
+
+## Database (CloudNativePG)
+
+### The operator refuses a bare image digest
+- **Happened:** "Can't use just the image sha".
+- **Fix:** use `tag@digest`.
+- **Record:** [addons-cloudnative-pg](addons-cloudnative-pg.md).
+- **Lodestar:** n/a. Lodestar runs no CloudNativePG; the template ships its own PostgreSQL StatefulSet.
+
+## The app (the template)
+
+### A keep-alive race gave one 503 in 4500 requests
+- **Cause:** Next closes idle connections after 5 s, while Envoy keeps upstream connections for 60 s and reused one just closed.
+- **Fix:** `KEEP_ALIVE_TIMEOUT` longer than the proxy's.
+- **Record:** [troubleshooting](../docs/operations/troubleshooting.md).
+- **Lodestar:** **applies to the template.** The Next frontend sets no keep-alive, so it uses Node's 5 s default, behind the template's own Envoy WAF (60 s upstream idle). The backend already uses 75 s. A Google load balancer keeps connections for 600 s, so check that too. Template PR (to do).
+
+### The migration Job runs again after 24 h under Argo CD
+- **Cause:** `ttlSecondsAfterFinished` deletes the finished Job, and self-heal re-creates it.
+- **Fix:** a checksum-named Job.
+- **Record:** [app](app.md).
+- **Lodestar:** applied in the template's main (PR #56, `migration.jobName: checksum` and a configurable TTL); it waits for the v4.6.0 release.
+
+### A ConfigMap edit never reached the Pods
+- **Cause:** environment variables are read at container start, and no checksum annotation changed.
+- **Record:** [troubleshooting](../docs/operations/troubleshooting.md).
+- **Lodestar:** already true for the ConfigMap (`checksum/config`). A Secret change does not roll the Pods: to check in the template PR, if the chart renders that Secret.
+
+### The chart could not hand the node's IP to the backend
+- **Happened:** traces could not go to the node-local collector.
+- **Fix:** traces go through a Service instead.
+- **Record:** [app](app.md).
+- **Lodestar:** applies to the template: the chart has no downward-API `HOST_IP`. A small template improvement (open).
+
+### The readiness log hides the database error
+- **Happened:** it logs only `database_unreachable`, which slowed the drain investigation.
+- **Lodestar:** **applies to the template.** `health.py` still swallows the exception (OPEN item). Template PR (to do): log the exception class.
+
+## Recovery (etcd)
+
+### Restoring etcd brings back the cluster's past, not the data's
+- **Happened:** etcd recovered to the snapshot's moment in 9 min 23 s: a deleted object came back, and a newer one vanished. The database stayed on Longhorn's disks, outside etcd.
+- **Record:** [05](05-etcd-recovery.md).
+- **Drill B:** every system disk was lost and rebuilt from code, then recovered in 12 min 45 s, with all 200 rows intact and no new etcd bootstrapped.
+- **Lodestar:** n/a on GKE, which manages etcd. For self-managed clusters (P3, Hetzner), the scripts and both drills carry over: open (P3).
+
+### Right after a restore, "all green" is the snapshot's green
+- **Happened:** after both recoveries, `make gitops-status` showed every Application Synced and Healthy for about 4 minutes. It then dropped to 11 of 17 before it healed.
+- **Cause:** the Applications' status objects came back with etcd, from the snapshot's moment, until Argo CD reconciled them again.
+- **Lesson:** after a restore, trust a status only once it was reconciled after the recovery.
+- **Record:** [05](05-etcd-recovery.md).
+- **Lodestar:** open (P3 Argo CD, the same item as above).
+
+### Replacing a VM's system disk in code needs a restart
+- **Happened:** `tofu apply -replace` of the root volumes left the VMs running on the old, unlinked disks.
+- **Lesson:** the procedure is replace, hard power-off and start, re-apply the node config, then recover.
+- **Record:** [05](05-etcd-recovery.md).
+- **Lodestar:** n/a (libvirt). The lesson for any IaC is that a replaced resource under a running consumer may not take effect until that consumer restarts.
+
+## Checks and evidence
+
+### A linter passed while checking nothing
+- **Happened:** kubeconform reported `0 resource found` on every step. It reads only files ending in `.yaml`, `.yml` or `.json`, and the bare `mktemp` files were skipped.
+- **Fix:** `--suffix=.yaml`, and a floor on the resource count.
+- **Record:** [troubleshooting](../docs/operations/troubleshooting.md).
+- **Lodestar:** already safe. The template renders to files with a `.yaml` suffix. A floor on the resource count: to check in the template PR.
+
+### Evidence that cannot fail proves nothing
+- **Happened:**
+  - A test file "survived" a restart because the Pod rewrote it at every start.
+  - A file on `/var/mnt/longhorn` was on the system partition, not the data disk.
+  - A row count matched because the table was empty.
+- **Lesson:** design every check so that it could fail. Write from outside, read from the host, and seed data before the drill.
+- **Record:** [addons-longhorn](addons-longhorn.md), [data-disk](data-disk.md), [05](05-etcd-recovery.md).
+- **Lodestar:** applies to every repo's tests as a review rule. Status: a review rule for every repo; no code change.
+
+### A chart's example limit is not a size
+- **Happened:** Grafana was OOM-killed under the chart's 256Mi example. It peaked at 391 MiB while installing its default plugins at start.
+- **Record:** [troubleshooting](../docs/operations/troubleshooting.md).
+- **Lodestar:** open (monitoring in P3).

@@ -28,6 +28,8 @@ A record is one exercise, written as course material for a learner who has never
 | [02-three-control-planes.md](02-three-control-planes.md) | step 6: three control planes behind a shared VIP, growing a running cluster, and the network that must not be replaced |
 | [03-upgrades.md](03-upgrades.md) | step 6: rolling Talos and Kubernetes upgrades and reboots with the app serving |
 | [04-sizing.md](04-sizing.md) | step 6: the nodes sized from the laptop's measured budget, and every request from measurement |
+| [05-etcd-recovery.md](05-etcd-recovery.md) | step 6: encrypted etcd snapshots, and recovery from them after a deletion and after every system disk was lost |
+| [findings.md](findings.md) | the lab's most useful surprises, one short entry each, with what applies to Lodestar (a log, not an exercise) |
 | [app-disruption.md](app-disruption.md) | step 5: a request probe, the app under a worker drain, the network policies, the memory |
 
 The runbook that ties them together is [end-to-end.md](../docs/operations/end-to-end.md); `tests/docs.bats` checks that every record
