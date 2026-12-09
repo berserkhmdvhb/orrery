@@ -1,0 +1,91 @@
+{
+ "kind": "List",
+ "items": [
+  {
+   "metadata": {
+    "namespace": "app",
+    "name": "app-db-1",
+    "ownerReferences": [
+     {
+      "apiVersion": "postgresql.cnpg.io/v1",
+      "kind": "Cluster",
+      "name": "app-db"
+     }
+    ]
+   },
+   "spec": {
+    "volumes": [
+     {
+      "name": "kube-api-access",
+      "projected": {
+       "sources": [
+        {
+         "serviceAccountToken": {
+          "path": "token"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "containerStatuses": [
+     {
+      "name": "c",
+      "ready": true,
+      "state": {
+       "running": {
+        "startedAt": "2099-01-01T00:00:00Z"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "app",
+    "name": "app-db-2",
+    "ownerReferences": [
+     {
+      "apiVersion": "postgresql.cnpg.io/v1",
+      "kind": "Cluster",
+      "name": "app-db"
+     }
+    ]
+   },
+   "spec": {
+    "volumes": [
+     {
+      "name": "kube-api-access",
+      "projected": {
+       "sources": [
+        {
+         "serviceAccountToken": {
+          "path": "token"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "containerStatuses": [
+     {
+      "name": "c",
+      "ready": true,
+      "state": {
+       "running": {
+        "startedAt": "2099-01-01T00:00:00Z"
+       }
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

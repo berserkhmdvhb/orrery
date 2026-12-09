@@ -1,0 +1,17 @@
+#!/bin/bash
+# kubectl stub for tests/certs.bats (certs.sh restart): records argv, serves the fixtures of tests/fixtures/certs. `get pods -A -o json` answers
+# pods.json the first time and pods-after.json after that (every Pod restarted); STUB_STILL_STALE=1 keeps answering pods.json.
+# `get deployments,replicasets,... -A` answers workloads.json. STUB_ROLLOUT_FAILS=1: `rollout status` fails.
+printf 'kubectl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+fx="$(dirname "$(readlink -f "$0")")/../../fixtures/certs"
+case "$*" in
+  *"get pods -A -o json"*)
+    n=$(cat "$BATS_TEST_TMPDIR/pods-reads" 2> /dev/null || echo 0)
+    echo $((n + 1)) > "$BATS_TEST_TMPDIR/pods-reads"
+    if [ "$n" -eq 0 ] || [ -n "${STUB_STILL_STALE:-}" ]; then cat "$fx/pods.json"; else cat "$fx/pods-after.json"; fi ;;
+  *"get deployments,replicasets,daemonsets,statefulsets -A -o json"*) cat "$fx/workloads.json" ;;
+  *"get pods -l cnpg.io/cluster="*) cat "$fx/cnpg-pods.json" ;;
+  *"get cluster.postgresql.cnpg.io"*) cat "$fx/cnpg-cluster.json" ;;
+  *"rollout status"*) [ -z "${STUB_ROLLOUT_FAILS:-}" ] || { echo "error: timed out waiting for the rollout to finish" >&2; exit 1; } ;;
+esac
+exit 0

@@ -1,0 +1,93 @@
+{
+ "resource_changes": [
+  {
+   "address": "talos_machine_secrets.this",
+   "mode": "managed",
+   "type": "talos_machine_secrets",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {},
+    "after": {},
+    "after_unknown": {}
+   }
+  },
+  {
+   "address": "talos_machine_bootstrap.this",
+   "mode": "managed",
+   "type": "talos_machine_bootstrap",
+   "change": {
+    "actions": [
+     "update"
+    ],
+    "before": {
+     "node": "a",
+     "client_configuration": "old"
+    },
+    "after": {
+     "node": "b",
+     "client_configuration": "new"
+    },
+    "after_unknown": {}
+   }
+  },
+  {
+   "address": "talos_machine_configuration_apply.node[\"orrery-cp1\"]",
+   "mode": "managed",
+   "type": "talos_machine_configuration_apply",
+   "change": {
+    "actions": [
+     "update"
+    ],
+    "before": {
+     "v": "old"
+    },
+    "after": {
+     "v": "new"
+    },
+    "after_unknown": {}
+   }
+  },
+  {
+   "address": "talos_cluster_kubeconfig.this",
+   "mode": "managed",
+   "type": "talos_cluster_kubeconfig",
+   "change": {
+    "actions": [
+     "delete",
+     "create"
+    ],
+    "before": {},
+    "after": {},
+    "after_unknown": {}
+   }
+  },
+  {
+   "address": "data.talos_machine_configuration.worker",
+   "mode": "data",
+   "type": "data",
+   "change": {
+    "actions": [
+     "read"
+    ],
+    "before": {},
+    "after": {},
+    "after_unknown": {}
+   }
+  },
+  {
+   "address": "terraform_data.endpoint",
+   "mode": "managed",
+   "type": "terraform_data",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {},
+    "after": {},
+    "after_unknown": {}
+   }
+  }
+ ]
+}

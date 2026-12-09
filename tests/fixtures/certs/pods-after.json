@@ -1,0 +1,673 @@
+{
+ "kind": "List",
+ "items": [
+  {
+   "metadata": {
+    "namespace": "kube-system",
+    "name": "cilium-abcde",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "kind": "DaemonSet",
+      "name": "cilium"
+     }
+    ]
+   },
+   "spec": {
+    "volumes": [
+     {
+      "name": "kube-api-access",
+      "projected": {
+       "sources": [
+        {
+         "serviceAccountToken": {
+          "path": "token"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "containerStatuses": [
+     {
+      "name": "c",
+      "ready": true,
+      "state": {
+       "running": {
+        "startedAt": "2099-01-01T00:00:00Z"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "kube-system",
+    "name": "cilium-operator-6d-xyz",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "kind": "ReplicaSet",
+      "name": "cilium-operator-6d"
+     }
+    ]
+   },
+   "spec": {
+    "volumes": [
+     {
+      "name": "kube-api-access",
+      "projected": {
+       "sources": [
+        {
+         "serviceAccountToken": {
+          "path": "token"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "containerStatuses": [
+     {
+      "name": "c",
+      "ready": true,
+      "state": {
+       "running": {
+        "startedAt": "2099-01-01T00:00:00Z"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "kube-system",
+    "name": "coredns-5c-aaa",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "kind": "ReplicaSet",
+      "name": "coredns-5c"
+     }
+    ]
+   },
+   "spec": {
+    "volumes": [
+     {
+      "name": "kube-api-access",
+      "projected": {
+       "sources": [
+        {
+         "serviceAccountToken": {
+          "path": "token"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "containerStatuses": [
+     {
+      "name": "c",
+      "ready": true,
+      "state": {
+       "running": {
+        "startedAt": "2099-01-01T00:00:00Z"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "kube-system",
+    "name": "coredns-5c-bbb",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "kind": "ReplicaSet",
+      "name": "coredns-5c"
+     }
+    ]
+   },
+   "spec": {
+    "volumes": [
+     {
+      "name": "kube-api-access",
+      "projected": {
+       "sources": [
+        {
+         "serviceAccountToken": {
+          "path": "token"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "containerStatuses": [
+     {
+      "name": "c",
+      "ready": true,
+      "state": {
+       "running": {
+        "startedAt": "2099-01-01T00:00:00Z"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "kube-system",
+    "name": "snapshot-controller-7f-x",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "kind": "ReplicaSet",
+      "name": "snapshot-controller-7f"
+     }
+    ]
+   },
+   "spec": {
+    "volumes": [
+     {
+      "name": "kube-api-access",
+      "projected": {
+       "sources": [
+        {
+         "serviceAccountToken": {
+          "path": "token"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "containerStatuses": [
+     {
+      "name": "c",
+      "ready": true,
+      "state": {
+       "running": {
+        "startedAt": "2099-01-01T00:00:00Z"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "kube-system",
+    "name": "kube-apiserver-orrery-cp1",
+    "ownerReferences": [
+     {
+      "apiVersion": "v1",
+      "kind": "Node",
+      "name": "orrery-cp1"
+     }
+    ]
+   },
+   "spec": {
+    "volumes": [
+     {
+      "name": "kube-api-access",
+      "projected": {
+       "sources": [
+        {
+         "serviceAccountToken": {
+          "path": "token"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "containerStatuses": [
+     {
+      "name": "c",
+      "ready": true,
+      "state": {
+       "running": {
+        "startedAt": "2099-01-01T00:00:00Z"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "app",
+    "name": "app-db-1",
+    "ownerReferences": [
+     {
+      "apiVersion": "postgresql.cnpg.io/v1",
+      "kind": "Cluster",
+      "name": "app-db"
+     }
+    ]
+   },
+   "spec": {
+    "volumes": [
+     {
+      "name": "kube-api-access",
+      "projected": {
+       "sources": [
+        {
+         "serviceAccountToken": {
+          "path": "token"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "containerStatuses": [
+     {
+      "name": "c",
+      "ready": true,
+      "state": {
+       "running": {
+        "startedAt": "2099-01-01T00:00:00Z"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "app",
+    "name": "app-db-2",
+    "ownerReferences": [
+     {
+      "apiVersion": "postgresql.cnpg.io/v1",
+      "kind": "Cluster",
+      "name": "app-db"
+     }
+    ]
+   },
+   "spec": {
+    "volumes": [
+     {
+      "name": "kube-api-access",
+      "projected": {
+       "sources": [
+        {
+         "serviceAccountToken": {
+          "path": "token"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "containerStatuses": [
+     {
+      "name": "c",
+      "ready": true,
+      "state": {
+       "running": {
+        "startedAt": "2099-01-01T00:00:00Z"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "argocd",
+    "name": "argocd-application-controller-0",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "kind": "StatefulSet",
+      "name": "argocd-application-controller"
+     }
+    ]
+   },
+   "spec": {
+    "volumes": [
+     {
+      "name": "kube-api-access",
+      "projected": {
+       "sources": [
+        {
+         "serviceAccountToken": {
+          "path": "token"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "containerStatuses": [
+     {
+      "name": "c",
+      "ready": true,
+      "state": {
+       "running": {
+        "startedAt": "2099-01-01T00:00:00Z"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "argocd",
+    "name": "argocd-server-5f-q",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "kind": "ReplicaSet",
+      "name": "argocd-server-5f"
+     }
+    ]
+   },
+   "spec": {
+    "volumes": [
+     {
+      "name": "kube-api-access",
+      "projected": {
+       "sources": [
+        {
+         "serviceAccountToken": {
+          "path": "token"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "containerStatuses": [
+     {
+      "name": "c",
+      "ready": true,
+      "state": {
+       "running": {
+        "startedAt": "2099-01-01T00:00:00Z"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "monitoring",
+    "name": "prometheus-monitoring-prometheus-0",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "kind": "StatefulSet",
+      "name": "prometheus-monitoring-prometheus"
+     }
+    ]
+   },
+   "spec": {
+    "volumes": [
+     {
+      "name": "kube-api-access",
+      "projected": {
+       "sources": [
+        {
+         "serviceAccountToken": {
+          "path": "token"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "containerStatuses": [
+     {
+      "name": "c",
+      "ready": true,
+      "state": {
+       "running": {
+        "startedAt": "2099-01-01T00:00:00Z"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "longhorn-system",
+    "name": "instance-manager-abc",
+    "ownerReferences": [
+     {
+      "apiVersion": "longhorn.io/v1beta2",
+      "kind": "InstanceManager",
+      "name": "instance-manager-abc"
+     }
+    ]
+   },
+   "spec": {
+    "volumes": [
+     {
+      "name": "kube-api-access",
+      "projected": {
+       "sources": [
+        {
+         "serviceAccountToken": {
+          "path": "token"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "containerStatuses": [
+     {
+      "name": "c",
+      "ready": true,
+      "state": {
+       "running": {
+        "startedAt": "2099-01-01T00:00:00Z"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "default",
+    "name": "migrate-xyz",
+    "ownerReferences": [
+     {
+      "apiVersion": "batch/v1",
+      "kind": "Job",
+      "name": "migrate"
+     }
+    ]
+   },
+   "spec": {
+    "volumes": [
+     {
+      "name": "kube-api-access",
+      "projected": {
+       "sources": [
+        {
+         "serviceAccountToken": {
+          "path": "token"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Succeeded",
+    "containerStatuses": [
+     {
+      "name": "c",
+      "ready": false,
+      "state": {
+       "terminated": {
+        "startedAt": "2020-01-01T00:00:00Z"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "default",
+    "name": "bare-pod"
+   },
+   "spec": {
+    "volumes": [
+     {
+      "name": "kube-api-access",
+      "projected": {
+       "sources": [
+        {
+         "serviceAccountToken": {
+          "path": "token"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "containerStatuses": [
+     {
+      "name": "c",
+      "ready": true,
+      "state": {
+       "running": {
+        "startedAt": "2099-01-01T00:00:00Z"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "default",
+    "name": "fresh-5f-z",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "kind": "ReplicaSet",
+      "name": "fresh-5f"
+     }
+    ]
+   },
+   "spec": {
+    "volumes": [
+     {
+      "name": "kube-api-access",
+      "projected": {
+       "sources": [
+        {
+         "serviceAccountToken": {
+          "path": "token"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "containerStatuses": [
+     {
+      "name": "c",
+      "ready": true,
+      "state": {
+       "running": {
+        "startedAt": "2099-01-01T00:00:00Z"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "default",
+    "name": "no-token-0",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "kind": "StatefulSet",
+      "name": "notoken"
+     }
+    ]
+   },
+   "spec": {
+    "volumes": []
+   },
+   "status": {
+    "phase": "Running",
+    "containerStatuses": [
+     {
+      "name": "c",
+      "ready": true,
+      "state": {
+       "running": {
+        "startedAt": "2099-01-01T00:00:00Z"
+       }
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

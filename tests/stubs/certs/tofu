@@ -1,12 +1,23 @@
 #!/bin/bash
-# tofu stub for tests/certs.bats: records argv. For `import ADDR FILE` it needs FILE to hold the sentinel; STUB_IMPORT_FAILS=1 fails. `plan`
-# prints STUB_PLAN_OUT (default: no changes). The state passphrase never reaches the log.
+# tofu stub for tests/certs.bats: records argv. For `import ADDR FILE` it needs FILE to hold the sentinel; STUB_IMPORT_FAILS=1 fails. `plan`, `show` and `apply FILE`
+# as below. The state passphrase never reaches the log.
 printf 'tofu %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
 case " $* " in
   *" import "*)
     f="${*: -1}"
     grep -q SENTINEL-NOT-A-KEY-4b1e "$f" || { echo "error: not a secrets bundle" >&2; exit 1; }
     [ -z "${STUB_IMPORT_FAILS:-}" ] || { echo "error: import failed" >&2; exit 1; } ;;
-  *" plan "*) printf '%s\n' "${STUB_PLAN_OUT:-No changes. Your infrastructure matches the configuration.}" ;;
+  *" plan "*)
+    # a plan with -out=FILE saves a stand-in plan file (the real one holds secrets) and prints nothing; the plan after the apply prints
+    # STUB_PLAN2_OUT (default: no changes)
+    case "$*" in
+      *" -out="*) f="${*#*-out=}"; printf 'PLANFILE\n' > "${f%% *}" ;;
+      *) printf '%s\n' "${STUB_PLAN2_OUT:-No changes. Your infrastructure matches the configuration.}" ;;
+    esac ;;
+  *" show "*)
+    # show -json FILE: needs the saved plan; prints STUB_PLAN_JSON_FILE (default: no changes)
+    f="${*: -1}"; [ -f "$f" ] || { echo "error: no plan file" >&2; exit 1; }
+    if [ -n "${STUB_PLAN_JSON_FILE:-}" ]; then cat "$STUB_PLAN_JSON_FILE"; else echo '{"resource_changes":[]}'; fi ;;
+  *" apply "*) f="${*: -1}"; [ -f "$f" ] || { echo "error: apply needs the saved plan" >&2; exit 1; } ;;
 esac
 exit 0

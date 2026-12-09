@@ -1,0 +1,145 @@
+{
+ "kind": "List",
+ "items": [
+  {
+   "kind": "DaemonSet",
+   "metadata": {
+    "namespace": "kube-system",
+    "name": "cilium"
+   }
+  },
+  {
+   "kind": "Deployment",
+   "metadata": {
+    "namespace": "kube-system",
+    "name": "cilium-operator"
+   }
+  },
+  {
+   "kind": "ReplicaSet",
+   "metadata": {
+    "namespace": "kube-system",
+    "name": "cilium-operator-6d",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "name": "cilium-operator"
+     }
+    ]
+   }
+  },
+  {
+   "kind": "Deployment",
+   "metadata": {
+    "namespace": "kube-system",
+    "name": "coredns"
+   }
+  },
+  {
+   "kind": "ReplicaSet",
+   "metadata": {
+    "namespace": "kube-system",
+    "name": "coredns-5c",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "name": "coredns"
+     }
+    ]
+   }
+  },
+  {
+   "kind": "Deployment",
+   "metadata": {
+    "namespace": "kube-system",
+    "name": "snapshot-controller"
+   }
+  },
+  {
+   "kind": "ReplicaSet",
+   "metadata": {
+    "namespace": "kube-system",
+    "name": "snapshot-controller-7f",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "name": "snapshot-controller"
+     }
+    ]
+   }
+  },
+  {
+   "kind": "Deployment",
+   "metadata": {
+    "namespace": "argocd",
+    "name": "argocd-server"
+   }
+  },
+  {
+   "kind": "ReplicaSet",
+   "metadata": {
+    "namespace": "argocd",
+    "name": "argocd-server-5f",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "name": "argocd-server"
+     }
+    ]
+   }
+  },
+  {
+   "kind": "Deployment",
+   "metadata": {
+    "namespace": "default",
+    "name": "fresh"
+   }
+  },
+  {
+   "kind": "ReplicaSet",
+   "metadata": {
+    "namespace": "default",
+    "name": "fresh-5f",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "name": "fresh"
+     }
+    ]
+   }
+  },
+  {
+   "kind": "StatefulSet",
+   "metadata": {
+    "namespace": "argocd",
+    "name": "argocd-application-controller"
+   }
+  },
+  {
+   "kind": "StatefulSet",
+   "metadata": {
+    "namespace": "monitoring",
+    "name": "prometheus-monitoring-prometheus",
+    "ownerReferences": [
+     {
+      "apiVersion": "monitoring.coreos.com/v1",
+      "kind": "Prometheus",
+      "name": "monitoring-prometheus"
+     }
+    ]
+   }
+  },
+  {
+   "kind": "StatefulSet",
+   "metadata": {
+    "namespace": "default",
+    "name": "notoken"
+   }
+  }
+ ]
+}

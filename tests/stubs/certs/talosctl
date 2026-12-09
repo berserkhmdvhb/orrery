@@ -41,6 +41,9 @@ case "$*" in
     [ -z "${STUB_GENCFG_FAILS:-}" ] || { echo "error: gen config failed" >&2; exit 1; } ;;
   *" rotate-ca "*)
     log "$@"
+    # the real command prints the old and new CAs and keys on stdout: the script must never show them
+    b=$(printf '%s' SENTINEL-NOT-A-KEY-4b1e | base64 -w0)
+    printf 'generating new Talos CA\nold:\n  crt: SENTINEL-NOT-A-KEY-4b1e\n  key: |\n    %s%s\nnew:\n  client-key: SENTINEL-NOT-A-KEY-4b1e\n    %s%s\n' "$b" "$b" "$b" "$b"
     out=$(arg --output)
     printf 'context: orrery\ncontexts:\n  orrery:\n    ca: %s\n    key: SENTINEL-NOT-A-KEY-4b1e\n' "$(base64 -w0 < "${STUB_OS_CA:?}")" > "$out"
     [ -z "${STUB_ROTATE_FAILS:-}" ] || { echo "error: rotate-ca failed" >&2; exit 1; } ;;

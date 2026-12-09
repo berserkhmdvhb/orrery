@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
+# shellcheck shell=bats disable=SC2154,SC2016,SC2030,SC2031 # BATS_* are bats's; single quotes hold script text
 
 bats_require_minimum_version 1.5.0
 
@@ -325,12 +325,7 @@ BUNDLE_FIELDS="cluster.id cluster.secret secrets.bootstraptoken secrets.secretbo
   [ "$(head -n 1 "${BUNDLE}")" = "age-encryption.org/v1" ]
   lacks OLDCIPHERTEXT "${BUNDLE}"
   [[ "${output}" == *"✓ "*"0 to add, 0 to change, 0 to destroy"* ]]
-}
-
-@test "rotate: a plan with changes is ✗ with its counts, exit 1" {
-  STUB_PLAN_OUT='Plan: 1 to add, 2 to change, 3 to destroy.' run "${CERTS}" rotate
-  [ "${status}" -eq 1 ]
-  [[ "${output}" == *"✗ "*"1 to add, 2 to change, 3 to destroy"* ]]
+  no_call ' apply '
 }
 
 @test "rotate refuses when the current talosconfig does not answer, before anything changes" {
@@ -396,24 +391,193 @@ BUNDLE_FIELDS="cluster.id cluster.secret secrets.bootstraptoken secrets.secretbo
   [ "$(cat "${BATS_TEST_TMPDIR}/umask.kubeconfig")" = 0077 ]
 }
 
-@test "rotate: a plan whose only changes are outputs is ✗ 'no resource changes, but outputs change', never 'not understood'" {
-  STUB_PLAN_OUT=$'Changes to Outputs:\n  ~ talosconfig = (sensitive value)' run "${CERTS}" rotate
-  [ "${status}" -eq 1 ]
-  [[ "${output}" == *"✗ talos plan after the rotation: no resource changes, but outputs change"* ]]
-  [[ "${output}" != *"not understood"* ]]
+# --- rotate: rotate-ca's output, the plan gate, the exact-plan apply ---------------------------------------------------------
+
+FX="${BATS_TEST_DIRNAME}/fixtures/certs"
+B64S() { printf '%s' "${SENTINEL}" | base64 -w0; }
+
+@test "rotate: rotate-ca's stdout (it prints CA keys) never reaches the terminal, on success; one ✓ line instead" {
+  run "${CERTS}" rotate
+  [ "${status}" -eq 0 ]
+  no_sentinel
+  [[ "${output}" != *"$(B64S)"* && "${output}" != *"generating new Talos CA"* && "${output}" != *BEGIN* ]]
+  [[ "${output}" == *"✓ talosctl rotate-ca finished"* ]]
+  no_plaintext
 }
 
-@test "rotate: after a plan with changes, only its resource header lines are printed, no attribute value" {
-  STUB_PLAN_OUT=$'  # talos_machine_configuration_apply.cp[0] will be updated in-place\n  ~ resource "x" "cp" {\n      ~ machine_configuration = "ATTR-VALUE-9f2c"\n    }\n  # talos_machine_secrets.this must be replaced\n-/+ resource "y" "z" {\n      ~ client = "ATTR-VALUE-9f2c"\n    }\nPlan: 1 to add, 1 to change, 1 to destroy.' run "${CERTS}" rotate
+@test "rotate: a failing rotate-ca shows its last lines with key and certificate lines and base64 runs removed, the error line kept" {
+  STUB_ROTATE_FAILS=1 run "${CERTS}" rotate
+  echo "${output}"
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *$'\n  # talos_machine_configuration_apply.cp[0] will be updated in-place'* ]]
-  [[ "${output}" == *$'\n  # talos_machine_secrets.this must be replaced'* ]]
+  no_sentinel
+  [[ "${output}" != *"$(B64S)"* ]]
+  [[ "${output}" != *"crt:"* && "${output}" != *"client-key:"* && "${output}" != *"key: |"* ]]
+  [[ "${output}" == *"error: rotate-ca failed"* ]]
+  [[ "${output}" == *"<redacted>"* ]]
+  no_plaintext
+}
+
+gate() { # FIXTURE: rotate with that plan JSON
+  STUB_PLAN_JSON_FILE="${FX}/plan-$1.json" run "${CERTS}" rotate
+  echo "${output}"
+}
+applied() { calls | grep -q '^tofu .* apply '; }
+not_applied() { ! applied; }
+
+@test "plan gate: the allowed changes pass, are counted, applied as the exact saved plan, and the second plan is clean" {
+  gate allowed
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓ talos plan after the rotation: 1 to add, 2 to change, 1 to destroy"* ]]
+  applied
+  calls | grep -q "^tofu .* apply ${XDG_RUNTIME_DIR}/orrery-certs\..*/talos.plan$"
+  calls | grep -q "^tofu .* show -json ${XDG_RUNTIME_DIR}/orrery-certs\..*/talos.plan$"
+  calls | grep -q "^tofu .* plan .*-out=${XDG_RUNTIME_DIR}/orrery-certs\..*/talos.plan"
+  [ "$(calls | grep -c '^tofu .* plan ')" -eq 2 ]
+  no_plaintext
+}
+
+@test "plan gate: no changes at all is ✓ and nothing is applied" {
+  gate noop
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓ talos plan after the rotation: 0 to add, 0 to change, 0 to destroy"* ]]
+  not_applied
+}
+
+@test "plan gate: an updated talos_machine_secrets.this fails, names it, and applies nothing" {
+  gate secrets-updated
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗"*"talos_machine_secrets.this"*"update"* ]]
+  [[ "${output}" != *v1.3* && "${output}" != *v1.14.7* ]]
+  not_applied
+}
+
+@test "plan gate: a bootstrap update that changes another attribute than client_configuration fails" {
+  gate bootstrap-other
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗"*"talos_machine_bootstrap.this"* ]]
+  not_applied
+}
+
+@test "plan gate: a replaced machine configuration apply fails" {
+  gate apply-replaced
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗"*"talos_machine_configuration_apply.node[\"orrery-cp1\"]"*"delete,create"* ]]
+  not_applied
+}
+
+@test "plan gate: an unknown resource fails" {
+  gate unknown
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗"*"libvirt_domain.extra"*"create"* ]]
+  not_applied
+}
+
+@test "plan gate: a second plan that is not clean is ✗, with the resource headers only" {
+  STUB_PLAN2_OUT=$'  # talos_machine_configuration_apply.node["orrery-cp1"] will be updated in-place\n      ~ machine_configuration = "ATTR-VALUE-9f2c"\nPlan: 0 to add, 1 to change, 0 to destroy.' gate allowed
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ the talos root still plans changes after the apply"* ]]
+  [[ "${output}" == *'  # talos_machine_configuration_apply.node["orrery-cp1"] will be updated in-place'* ]]
   [[ "${output}" != *ATTR-VALUE* ]]
+  applied
+}
+
+@test "talos/main.tf: talos_machine_secrets.this ignores talos_version (the import sets v1.3)" {
+  sed -n '/^resource "talos_machine_secrets" "this"/,/^}/p' "${ROOT}/talos/main.tf" | grep -q 'ignore_changes *= *\[talos_version\]'
+}
+
+# --- restart ----------------------------------------------------------------------------------------------------------------
+
+SINCE=2026-06-01T00:00:00Z
+restart() { run "${CERTS}" restart --since "${SINCE}"; echo "${output}"; }
+order() { # TEXT1 TEXT2: the first call matching TEXT1 comes before the first matching TEXT2
+  local a b
+  a=$(calls | grep -nF -- "$1" | head -1 | cut -d: -f1)
+  b=$(calls | grep -nF -- "$2" | head -1 | cut -d: -f1)
+  [ -n "${a}" ] && [ -n "${b}" ] && [ "${a}" -lt "${b}" ]
+}
+
+@test "restart: Cilium, CoreDNS, the rest of kube-system, then the other namespaces in name order; each owner once" {
+  restart
+  [ "${status}" -eq 0 ]
+  order 'rollout restart daemonset/cilium' 'rollout restart deployment/cilium-operator'
+  order 'rollout restart deployment/cilium-operator' 'rollout restart deployment/coredns'
+  order 'rollout restart deployment/coredns' 'rollout restart deployment/snapshot-controller'
+  order 'rollout restart deployment/snapshot-controller' 'kubectl-cnpg'
+  order 'kubectl-cnpg' 'rollout restart deployment/argocd-server'
+  order 'rollout restart deployment/argocd-server' 'rollout restart statefulset/argocd-application-controller'
+  order 'rollout restart statefulset/argocd-application-controller' 'delete pod prometheus-monitoring-prometheus-0'
+  [ "$(calls | grep -c 'rollout restart deployment/coredns')" -eq 1 ]
+  [ "$(calls | grep -c '^kubectl-cnpg .*restart app-db')" -eq 1 ]
+  calls | grep -q -- '^kubectl-cnpg --kubeconfig .* restart app-db -n app'
+  calls | grep -q -- 'rollout status daemonset/cilium .*--timeout=5m'
+}
+
+@test "restart: an operator-owned StatefulSet is restarted by deleting its Pod and waiting, never by a rollout" {
+  restart
+  calls | grep -q -- 'delete pod prometheus-monitoring-prometheus-0'
+  no_call 'rollout restart statefulset/prometheus'
+  order 'delete pod prometheus-monitoring-prometheus-0' 'wait --for=condition=Ready pod/prometheus-monitoring-prometheus-0'
+}
+
+@test "restart: static, Longhorn, Job, ownerless, fresh and token-less Pods are left alone, and the skips are listed with their reasons" {
+  restart
+  [ "${status}" -eq 0 ]
+  no_call 'instance-manager|migrate|bare-pod|fresh|kube-apiserver|no-token|notoken'
+  [[ "${output}" == *"kube-system/kube-apiserver-orrery-cp1"*"static"* ]]
+  [[ "${output}" == *"longhorn-system/instance-manager-abc"*"Longhorn"* ]]
+  [[ "${output}" == *"default/migrate-xyz"*"completed"* ]]
+  [[ "${output}" == *"default/bare-pod"*"no owner"* ]]
+}
+
+@test "restart: a failing rollout status is ✗ and a non-zero exit" {
+  STUB_ROLLOUT_FAILS=1 run "${CERTS}" restart --since "${SINCE}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗"*"daemonset/cilium"* ]]
+}
+
+@test "restart: a Pod still older than --since after the restarts is ✗, named" {
+  STUB_STILL_STALE=1 run "${CERTS}" restart --since "${SINCE}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗"*"coredns-5c-aaa"* ]]
+}
+
+@test "restart without --since uses the notBefore of the API server's serving certificate" {
+  mkcerts
+  run "${CERTS}" restart
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+  calls | grep -q 'openssl s_client'
+  calls | grep -q 'rollout restart daemonset/cilium'
+}
+
+@test "restart: a --since that is not RFC3339 UTC exits 2; it asks to confirm; it refuses under CI" {
+  run "${CERTS}" restart --since yesterday
+  [ "${status}" -eq 2 ]
+  unset ORRERY_YES
+  run "${CERTS}" restart --since "${SINCE}" < /dev/null
+  [ "${status}" -eq 2 ]
+  no_call 'rollout restart'
+  CI=true run "${CERTS}" restart --since "${SINCE}"
+  [ "${status}" -eq 2 ]
+}
+
+@test "rotate restarts the API clients right after the kubeconfig is fetched, before the bundle" {
+  run "${CERTS}" rotate
+  [ "${status}" -eq 0 ]
+  order ' kubeconfig --force' 'rollout restart daemonset/cilium'
+  order 'rollout restart daemonset/cilium' 'get machineconfig'
+}
+
+@test "golden: the call sequence of restart" {
+  run "${CERTS}" restart --since "${SINCE}"
+  [ "${status}" -eq 0 ]
+  golden certs-restart.calls < "${BATS_TEST_TMPDIR}/calls"
 }
 
 # --- goldens ----------------------------------------------------------------------------------------------------------------
 
-@test "golden: the call sequence of rotate" {
+@test "golden: the call sequence of rotate (with the allowed changes applied)" {
+  export STUB_PLAN_JSON_FILE="${ROOT}/tests/fixtures/certs/plan-allowed.json"
   run "${CERTS}" rotate
   [ "${status}" -eq 0 ]
   golden certs-rotate.calls < "${BATS_TEST_TMPDIR}/calls"
