@@ -15,7 +15,8 @@ Usage: scripts/probe.sh run SECONDS
   run SECONDS  one request every 200 ms for SECONDS seconds (a positive integer), alternating /api/v1/health and /.
                Any answer that is not 2xx, a 000 or a curl error is a failure. One line per second:
                  ✓ 12:00:01 5/5
-                 ✗ 12:00:02 3/5 (503 ×1, 000 ×1)
+                 ✗ 12:00:02 3/5 (000 ×1, 503 ×1: curl 28 ×1)
+               The curl exit codes of the 000s follow the colon (7 connect failed, 28 timeout, 52 empty reply, 56 receive failure).
                then the result line: total, failed, the count per code, and the longest run of consecutive failed
                seconds (the window). Exit 1 on any failure.
 
@@ -55,13 +56,13 @@ pids=() cur=()
 
 # print_second S START: wait for second S's requests, print its line stamped with its scheduled start (epoch seconds START), tally it.
 print_second() {
-  local s=$1 start=$2 f code good=0 n=0 detail='' c stamp
-  local -A codes=()
+  local s=$1 start=$2 f code rc good=0 n=0 detail='' c stamp rcs
+  local -A codes=() rccodes=()
   for f in ${pids[@]+"${pids[@]}"}; do wait "${f}" || true; done
   pids=()
   for f in "${dir}/${s}".*; do
     [[ -e "${f}" ]] || continue
-    code="$(<"${f}")"
+    read -r code rc <"${f}" || true
     [[ "${code}" =~ ^[0-9]{3}$ ]] || code=000
     n=$((n + 1))
     total=$((total + 1))
@@ -71,6 +72,7 @@ print_second() {
     else
       failed=$((failed + 1))
       codes[${code}]=$((${codes[${code}]:-0} + 1))
+      [[ "${code}" != 000 ]] || rccodes[${rc:-?}]=$((${rccodes[${rc:-?}]:-0} + 1))
     fi
   done
   ((n > 0)) || return 0
@@ -80,6 +82,11 @@ print_second() {
     run=0
   else
     for c in $(printf '%s\n' "${!codes[@]}" | sort); do detail+="${detail:+, }${c} ×${codes[${c}]}"; done
+    if ((${#rccodes[@]} > 0)); then
+      rcs=''
+      for c in $(printf '%s\n' "${!rccodes[@]}" | sort -n); do rcs+="${rcs:+, }curl ${c} ×${rccodes[${c}]}"; done
+      detail+=": ${rcs}"
+    fi
     printf '✗ %s %s/%s (%s)\n' "${stamp}" "${good}" "${n}" "${detail}"
     run=$((run + 1))
     ((run <= longest)) || longest=${run}
@@ -104,9 +111,10 @@ for ((s = 0; s < secs; s++)); do
       continue
     fi
     (
+      rc=0
       code="$(curl --silent --cacert "${cacert}" --resolve "${host}:443:${addr}" --max-time 1 -o /dev/null -w '%{http_code}' \
-        "https://${host}${paths[i % 2]}" 2>/dev/null || true)"
-      printf '%s' "${code}" >"${dir}/${s}.${i}"
+        "https://${host}${paths[i % 2]}" 2>/dev/null)" || rc=$?
+      printf '%s %s' "${code}" "${rc}" >"${dir}/${s}.${i}"
     ) &
     cur+=("$!")
   done

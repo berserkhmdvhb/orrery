@@ -578,7 +578,7 @@ The line is JSON with a `trace_id`. In Grafana (port-forward of section "Monitor
 
 ### The request probe, and draining a worker safely
 
-`make probe DURATION=300` sends five requests a second through the Gateway (alternating `/api/v1/health` and `/`) and prints one line per second, `✓ HH:MM:SS 5/5` or `✗ HH:MM:SS 3/5 (503 ×1, 000 ×1)`, then a result line with the totals, the count per code and the longest run of failed seconds (the window). It exits 1 on any failure and changes nothing in the cluster. It needs `make ca-cert` first. `PROBE_HOST`, `PROBE_ADDR` and `PROBE_CACERT` override its defaults.
+`make probe DURATION=300` sends five requests a second through the Gateway (alternating `/api/v1/health` and `/`) and prints one line per second, `✓ HH:MM:SS 5/5` or `✗ HH:MM:SS 3/5 (000 ×1, 503 ×1: curl 28 ×1)`, then a result line with the totals, the count per code and the longest run of failed seconds (the window). After the colon, a failed second shows curl's exit code for each `000` request: 7 connect failed, 28 timeout, 52 empty reply, 56 receive failure. It exits 1 on any failure and changes nothing in the cluster. It needs `make ca-cert` first. `PROBE_HOST`, `PROBE_ADDR` and `PROBE_CACERT` override its defaults.
 
 To drain a worker with the probe running (the worker that holds the database primary is in `kubectl cnpg status app-db -n app`):
 
