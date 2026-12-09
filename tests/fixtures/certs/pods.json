@@ -668,6 +668,137 @@
      }
     ]
    }
+  },
+  {
+   "metadata": {
+    "namespace": "longhorn-system",
+    "name": "engine-image-ei-abc",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "kind": "DaemonSet",
+      "name": "engine-image-ei-abc"
+     }
+    ]
+   },
+   "spec": {
+    "volumes": [
+     {
+      "name": "k",
+      "projected": {
+       "sources": [
+        {
+         "serviceAccountToken": {
+          "path": "token"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "containerStatuses": [
+     {
+      "name": "c",
+      "ready": true,
+      "state": {
+       "running": {
+        "startedAt": "2020-01-01T00:00:00Z"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "default",
+    "name": "only-terminating-0-x",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "kind": "ReplicaSet",
+      "name": "only-terminating-0"
+     }
+    ],
+    "deletionTimestamp": "2026-01-01T00:00:00Z"
+   },
+   "spec": {
+    "volumes": [
+     {
+      "name": "k",
+      "projected": {
+       "sources": [
+        {
+         "serviceAccountToken": {
+          "path": "token"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "containerStatuses": [
+     {
+      "name": "c",
+      "ready": true,
+      "state": {
+       "running": {
+        "startedAt": "2020-01-01T00:00:00Z"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "kube-system",
+    "name": "coredns-old-term",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "kind": "ReplicaSet",
+      "name": "coredns-5c"
+     }
+    ],
+    "deletionTimestamp": "2026-01-01T00:00:00Z"
+   },
+   "spec": {
+    "volumes": [
+     {
+      "name": "k",
+      "projected": {
+       "sources": [
+        {
+         "serviceAccountToken": {
+          "path": "token"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "containerStatuses": [
+     {
+      "name": "c",
+      "ready": true,
+      "state": {
+       "running": {
+        "startedAt": "2020-01-01T00:00:00Z"
+       }
+      }
+     }
+    ]
+   }
   }
  ]
 }

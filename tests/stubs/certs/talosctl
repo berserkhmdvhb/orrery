@@ -44,9 +44,12 @@ case "$*" in
     # the real command prints the old and new CAs and keys on stdout: the script must never show them
     b=$(printf '%s' SENTINEL-NOT-A-KEY-4b1e | base64 -w0)
     printf 'generating new Talos CA\nold:\n  crt: SENTINEL-NOT-A-KEY-4b1e\n  key: |\n    %s%s\nnew:\n  client-key: SENTINEL-NOT-A-KEY-4b1e\n    %s%s\n' "$b" "$b" "$b" "$b"
+    # STUB_ROTATE_SLEEP=N: the command takes N seconds and records when it returned
+    [ -z "${STUB_ROTATE_SLEEP:-}" ] || sleep "$STUB_ROTATE_SLEEP"
     out=$(arg --output)
     printf 'context: orrery\ncontexts:\n  orrery:\n    ca: %s\n    key: SENTINEL-NOT-A-KEY-4b1e\n' "$(base64 -w0 < "${STUB_OS_CA:?}")" > "$out"
-    [ -z "${STUB_ROTATE_FAILS:-}" ] || { echo "error: rotate-ca failed" >&2; exit 1; } ;;
+    [ -z "${STUB_ROTATE_FAILS:-}" ] || { echo "error: rotate-ca failed" >&2; exit 1; }
+    date -u +%Y-%m-%dT%H:%M:%SZ > "$BATS_TEST_TMPDIR/rotate-ca.end" ;;
   *" kubeconfig "*)
     log "$@"
     umask > "$BATS_TEST_TMPDIR/umask.kubeconfig"

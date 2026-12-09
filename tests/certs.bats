@@ -526,8 +526,28 @@ order() { # TEXT1 TEXT2: the first call matching TEXT1 comes before the first ma
   no_call 'instance-manager|migrate|bare-pod|fresh|kube-apiserver|no-token|notoken'
   [[ "${output}" == *"kube-system/kube-apiserver-orrery-cp1"*"static"* ]]
   [[ "${output}" == *"longhorn-system/instance-manager-abc"*"Longhorn"* ]]
-  [[ "${output}" == *"default/migrate-xyz"*"completed"* ]]
+  [[ "${output}" == *"default/migrate-xyz"*"not running (phase Succeeded)"* ]]
+  [[ "${output}" != *"completed Pod"* ]]
+  no_call 'engine-image'
+  [[ "${output}" == *"longhorn-system/engine-image-ei-abc"*"managed by Longhorn's EngineImage ei-abc"* ]]
   [[ "${output}" == *"default/bare-pod"*"no owner"* ]]
+}
+
+@test "restart: a terminating Pod is ignored, in the selection and in the after-check" {
+  restart
+  [ "${status}" -eq 0 ]
+  no_call 'only-terminating'
+  [ "$(calls | grep -c 'rollout restart deployment/coredns')" -eq 1 ]
+  [[ "${output}" != *"coredns-old-term"* ]]
+}
+
+@test "rotate takes the since time after rotate-ca has returned, not before it starts" {
+  STUB_ROTATE_SLEEP=1 run "${CERTS}" rotate
+  [ "${status}" -eq 0 ]
+  since=$(sed -n 's/.*started before \([0-9TZ:-]*\) and.*/\1/p' <<< "${output}" | head -1)
+  end=$(cat "${BATS_TEST_TMPDIR}/rotate-ca.end")
+  [ -n "${since}" ]
+  [[ ! "${since}" < "${end}" ]]
 }
 
 @test "restart: a failing rollout status is ✗ and a non-zero exit" {

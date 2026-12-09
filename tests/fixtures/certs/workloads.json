@@ -140,6 +140,41 @@
     "namespace": "default",
     "name": "notoken"
    }
+  },
+  {
+   "kind": "DaemonSet",
+   "metadata": {
+    "namespace": "longhorn-system",
+    "name": "engine-image-ei-abc",
+    "ownerReferences": [
+     {
+      "apiVersion": "longhorn.io/v1beta2",
+      "kind": "EngineImage",
+      "name": "ei-abc"
+     }
+    ]
+   }
+  },
+  {
+   "kind": "Deployment",
+   "metadata": {
+    "namespace": "default",
+    "name": "only-terminating"
+   }
+  },
+  {
+   "kind": "ReplicaSet",
+   "metadata": {
+    "namespace": "default",
+    "name": "only-terminating-0",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "name": "only-terminating"
+     }
+    ]
+   }
   }
  ]
 }
