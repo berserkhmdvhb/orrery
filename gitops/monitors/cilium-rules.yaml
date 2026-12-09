@@ -1,0 +1,28 @@
+# Two alerts for the Cilium agent's BPF maps. Validated by `make rules` (promtool), since the operator's admission webhook is off.
+# cilium_bpf_map_pressure is the agent's own gauge (0 to 1, per map); the drop reason is Cilium's text for DROP_CT_MAP_INSERTION_FAILED
+# (pkg/monitor/api/drop.go at v1.20.5: 155: "CT: Map insertion failed").
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: cilium-maps
+  namespace: monitoring
+spec:
+  groups:
+    - name: cilium-maps
+      rules:
+        - alert: CiliumBPFMapPressureHigh
+          expr: max by (map_name, pod) (cilium_bpf_map_pressure) > 0.9
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Cilium BPF map {{ $labels.map_name }} on {{ $labels.pod }} is over 90 % full"
+            description: "The map has been over 90 % full for 10 minutes; at 100 % new connections are dropped. See docs/operations/troubleshooting.md, 'The Cilium agent uses about 1.5 GiB of memory' (the map sizes)."
+        - alert: CiliumCTMapInsertFailed
+          expr: |
+            sum by (pod) (increase(cilium_drop_count_total{reason="CT: Map insertion failed"}[10m])) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: "Cilium {{ $labels.pod }} dropped packets: the connection-tracking map is full"
+            description: "The agent could not insert a connection into its connection-tracking map in the last 10 minutes. Check cilium_bpf_map_pressure for ct4_global and ct_any4_global. See docs/operations/troubleshooting.md, 'The Cilium agent uses about 1.5 GiB of memory'."

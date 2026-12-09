@@ -1222,3 +1222,23 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno logs deploy/kyv
 **Check.** Whether the sync has reached the commit: `kubectl -n argocd get application app -o jsonpath='{.status.sync.status} {.status.sync.revision}'`. Whether the Pod template changed: `kubectl -n app get deploy app-your-service-name-frontend -o jsonpath='{.spec.template.metadata.annotations.checksum/config}'` before and after the sync.
 
 **Fix.** Change the value in `config` of `gitops/values/app.yaml` and let Argo CD sync it (a hard refresh if it is slow: `kubectl -n argocd annotate application app argocd.argoproj.io/refresh=hard --overwrite`); the Pods roll. `kubectl -n app rollout restart deploy app-your-service-name-frontend app-your-service-name-backend` only for a value changed outside the chart.
+
+## The Cilium agent uses about 1.5 GiB of memory
+
+**Symptom.** `kubectl -n kube-system top pod -l k8s-app=cilium` (or `container_memory_working_set_bytes{container="cilium-agent"}`) shows 1.5 to 1.7 GiB per agent, although the agent's own process (rss) is about 150 MiB.
+
+**Cause.** The agent's BPF maps are charged to its cgroup as kernel memory (vmalloc). `bpf-map-dynamic-size-ratio` sizes the connection-tracking, NAT, neighbour and reverse-socket maps as a share of node RAM; at 0.08 on 10 GiB nodes that was about 1.36 GiB per agent, and it grows with node RAM. Distributed LRU (`bpf-distributed-lru`) adds per-CPU copies of the LRU maps.
+
+**Check.** The cgroup's kernel and vmalloc lines, as in phase B: `.tools/bin/talosctl --talosconfig ~/.local/state/orrery/talosconfig -n <node-ip> read /sys/fs/cgroup/<the agent container's cgroup>/memory.stat | grep -E '^(anon|file|kernel|vmalloc) '` (find the cgroup under `/sys/fs/cgroup/kubepods...` by the Pod UID). The settings: `kubectl -n kube-system get cm cilium-config -o jsonpath='{.data.bpf-map-dynamic-size-ratio} {.data.bpf-distributed-lru}'`. How full the maps are: `max by (map_name) (cilium_bpf_map_pressure)` in Prometheus (the lab's was under 0.6 %); the alerts `CiliumBPFMapPressureHigh` and `CiliumCTMapInsertFailed` say when a map is nearly full.
+
+**Fix.** The chart's default ratio (0.0025) and no distributed LRU, as `addons/cilium/values.yaml` has them; re-render with `make render-cilium` and reach a built cluster with `make up`, then `talosctl upgrade-k8s --from <current> --to <current>`. Raise the ratio, or turn distributed LRU on, only with a measured need (a map pressure near 0.9, or kernel lock contention). Then set the agent's memory request from the new p95.
+
+## One request fails near the end of `make upgrade-k8s`
+
+**Symptom.** `make probe` during `make upgrade-k8s` shows one ✗ second of 000 (a few seconds) near the end, at the kubelet step; the app Pods stay Ready.
+
+**Cause.** The kubelet step re-creates the static Pods (including kube-apiserver) on all nodes within seconds. The Cilium agent holding the Gateway address's L2 lease misses its renew deadline (the chart's default is 5 s) while the API server is down, drops the lease for about 3 s, and the address goes unannounced until another node takes it.
+
+**Check.** The agent logs around the time: `kubectl -n kube-system logs <the cilium Pod of each node> --since=30m | grep -E 'Failed to renew lease|Successfully acquired lease'`, and the static Pods' start times: `kubectl -n kube-system get pods -l component=kube-apiserver -o custom-columns=N:.metadata.name,S:.status.startTime`.
+
+**Fix.** `l2announcements.leaseDuration: 15s`, `leaseRenewDeadline: 10s` and `leaseRetryPeriod: 2s` in `addons/cilium/values.yaml` (the client-go defaults; a dead holder still fails over after 15 s); `make render-cilium`, then as above.

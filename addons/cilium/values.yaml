@@ -28,9 +28,9 @@ cilium:
     hostLegacyRouting: false
     # Tuning (decision 11): each item stays only if `cilium status` shows it active and the connectivity test passes.
     datapathMode: netkit
-    distributedLRU:
-      enabled: true
-    mapDynamicSizeRatio: 0.08
+    # Map sizing stays at the chart defaults (distributed LRU off, mapDynamicSizeRatio 0.0025). At 10 GiB nodes the tuning guide's
+    # pairing (distributed LRU, ratio 0.08) sized the connection-tracking, NAT, neighbour and reverse-socket maps at 8 % of node RAM:
+    # about 1.36 GiB of kernel memory (vmalloc) per agent, charged to its cgroup and growing with node RAM, for a map pressure under 0.6 %.
   bandwidthManager:
     enabled: true
     bbr: true
@@ -47,8 +47,14 @@ cilium:
       create: "true"
   l2announcements:
     enabled: true
+    # talosctl upgrade-k8s's kubelet step restarts every node's kube-apiserver within about 8 s; the 5 s default renew deadline then
+    # dropped the Gateway's L2 lease for about 3 s. 10 s and 15 s are the client-go / kube-controller-manager defaults; a dead holder
+    # still fails over after 15 s.
+    leaseDuration: 15s
+    leaseRenewDeadline: 10s
+    leaseRetryPeriod: 2s
   # External IPs need no setting: with kubeProxyReplacement they are always on (this chart has no externalIPs value).
-  # Cilium's L2 sizing: QPS = services / leaseRenewDeadline (5 s); the pool holds 40 addresses, so 8; this leaves room.
+  # Cilium's L2 sizing: QPS = services / leaseRenewDeadline (10 s); the pool holds 40 addresses, so 4; this leaves room.
   k8sClientRateLimit:
     qps: 20
     burst: 40
