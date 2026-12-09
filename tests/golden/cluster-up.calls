@@ -19,3 +19,6 @@ umask 0077
 kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig get --raw /readyz
 kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig get nodes -o name
 kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig wait --for=condition=Ready node --all --timeout=<N>s
+talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 version
+talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.12 --endpoints 10.231.0.11 version
+talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.13 --endpoints 10.231.0.11 version

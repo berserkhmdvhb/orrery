@@ -1,0 +1,4 @@
+# TYPE container_memory_working_set_bytes gauge
+container_memory_working_set_bytes{container="kube-apiserver",namespace="kube-system",pod="kube-apiserver-orrery-n3"} 9.961472e+08 1765000000000
+container_memory_working_set_bytes{container="cilium-agent",namespace="kube-system",pod="cilium-n3"} 9.961472e+08 1765000000000
+node_memory_working_set_bytes 3.0e+09 1765000000000

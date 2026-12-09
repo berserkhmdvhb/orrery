@@ -4,6 +4,17 @@ metadata:
   name: kyverno-admission-controller
 spec:
   replicas: 3
+  template:
+    spec:
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          matchLabelKeys:
+            - pod-template-hash
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/component: admission-controller
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -113,3 +124,117 @@ spec:
       initContainers:
         - name: wait-for-db
           image: postgres@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+---
+apiVersion: monitoring.coreos.com/v1
+kind: Prometheus
+metadata:
+  name: monitoring-kube-prometheus-prometheus
+spec:
+  resources:
+    requests:
+      memory: 896Mi
+    limits:
+      memory: 1400Mi
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: argocd-application-controller
+spec:
+  template:
+    spec:
+      containers:
+        - name: application-controller
+          resources:
+            requests:
+              memory: 656Mi
+            limits:
+              memory: 1528Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: monitoring-grafana
+spec:
+  template:
+    spec:
+      containers:
+        - name: grafana
+          resources:
+            requests:
+              memory: 490Mi
+            limits:
+              memory: 848Mi
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: otel-agent-agent
+spec:
+  template:
+    spec:
+      containers:
+        - name: opentelemetry-collector
+          resources:
+            requests:
+              memory: 240Mi
+            limits:
+              memory: 704Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: otel-cluster
+spec:
+  template:
+    spec:
+      containers:
+        - name: opentelemetry-collector
+          resources:
+            requests:
+              memory: 256Mi
+            limits:
+              memory: 344Mi
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: loki
+spec:
+  template:
+    spec:
+      containers:
+        - name: loki
+          resources:
+            requests:
+              memory: 448Mi
+            limits:
+              memory: 600Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cert-manager-cainjector
+spec:
+  template:
+    spec:
+      containers:
+        - name: cert-manager-cainjector
+          resources:
+            requests:
+              memory: 128Mi
+            limits:
+              memory: 152Mi
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: longhorn-manager
+spec:
+  template:
+    spec:
+      containers:
+        - name: longhorn-manager
+          resources:
+            requests:
+              memory: 192Mi

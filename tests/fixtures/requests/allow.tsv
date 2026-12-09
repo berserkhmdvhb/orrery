@@ -1,0 +1,2 @@
+kind	namespace/name	container	reason
+DaemonSet	kube-system/agent	side	a sidecar that cannot carry one

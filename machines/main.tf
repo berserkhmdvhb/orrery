@@ -14,7 +14,8 @@ locals {
   dhcp_end    = "10.231.0.199"
   pool_name   = "orrery-pool"
   pool_path   = "/var/lib/libvirt/images/orrery"
-  base_name   = "orrery-talos-${trimspace(file("${path.module}/../image/schematic.id"))}-${trimspace(file("${path.module}/../image/talos-version"))}"
+  pins_dir    = var.pins_dir != "" ? var.pins_dir : "${path.module}/../image"
+  base_name   = "orrery-talos-${trimspace(file("${path.module}/../image/schematic.id"))}-${trimspace(file("${local.pins_dir}/talos-version"))}"
   # The address plan: the MAC and IP of every node slot, in one file, whatever nodes exist (network/hosts.json). The DHCP reservations
   # below come from it alone: libvirt replaces the network on any change of its reservations, which cuts every running VM off.
   hosts      = jsondecode(file(var.hosts_file))
@@ -96,6 +97,14 @@ resource "libvirt_volume" "base" {
   pool   = libvirt_pool.pool.name
   target = { format = { type = "qcow2" } }
   create = { content = { url = var.image_path } }
+
+  # The image is an install-time input: Talos upgrades in place, so the image matters only at first boot. A new Talos pin (the lab
+  # after its upgrades) must not rename or reload the base volume: that would replace every node disk and every domain.
+  # The price: a node created after an upgrade boots this old base image. scripts/cluster.sh up therefore compares every node's Talos
+  # version with the pin and ends with the exact `make upgrade-talos VERSION=<pin>` for an older one.
+  lifecycle {
+    ignore_changes = [name, create]
+  }
 }
 
 resource "libvirt_volume" "node" {

@@ -225,3 +225,36 @@ run "kubeconfig_follows_the_endpoint" {
     error_message = "the kubeconfig's trigger must be the cluster endpoint, https://<vip>:6443 (talos_cluster_kubeconfig has replace_triggered_by on it)"
   }
 }
+
+run "start_pins" {
+  command = plan
+  variables {
+    pins_dir = "../image/upgrade-start"
+  }
+
+  assert {
+    condition     = data.talos_machine_configuration.controlplane.talos_version == trimspace(file("../image/upgrade-start/talos-version")) && data.talos_machine_configuration.worker.talos_version == trimspace(file("../image/upgrade-start/talos-version"))
+    error_message = "with pins_dir set, the Talos version must come from there"
+  }
+  assert {
+    condition     = data.talos_machine_configuration.controlplane.kubernetes_version == trimspace(file("../image/upgrade-start/kubernetes-version"))
+    error_message = "with pins_dir set, the Kubernetes version must come from there"
+  }
+  assert {
+    condition     = output.installer_image == "factory.talos.dev/installer/${trimspace(file("../image/schematic.id"))}:${trimspace(file("../image/upgrade-start/talos-version"))}"
+    error_message = "the installer is the same schematic at the start version"
+  }
+}
+
+run "kubelet_shutdown_tiers" {
+  command = plan
+
+  assert {
+    condition = alltrue([for p in [
+      join("\n", data.talos_machine_configuration.controlplane.config_patches),
+      join("\n", data.talos_machine_configuration.worker.config_patches),
+      ] : strcontains(p, "kind: KubeletConfig") && strcontains(p, "shutdownGracePeriod: 0s") && strcontains(p, "shutdownGracePeriodByPodPriority") && strcontains(p, "priority: 1000000000")
+    ])
+    error_message = "both roles must set the kubelet shutdown tiers by Pod priority (the old pair at 0s) in a KubeletConfig document: storage must stop after the database"
+  }
+}

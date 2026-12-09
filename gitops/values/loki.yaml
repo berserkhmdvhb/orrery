@@ -64,12 +64,15 @@ singleBinary:
     whenScaled: Retain
   # Real run: max working set over 10 minutes 157 Mi, including a restart (the start-up spike); request = that + 25 %, limit about 2x.
   # The chart sets GOMEMLIMIT to 85 % of the limit.
+  # Measured again over the lab's whole history (records/03-upgrades.md, "Requests match reality"): p95 385Mi, peak 399Mi (89 % of the
+  # limit): request = p95 rounded up to 64 MiB, limit = peak x 1.5.
   resources:
     requests:
+      # Kept at 448Mi on purpose (the p95 62 min after a build was 255Mi): the ingester holds chunks until max_chunk_age (2 h by default), so a young p95 understates it. Lowered only from a window of at least a day (records/03-upgrades.md, "Requests from the settled data").
       cpu: 50m
-      memory: 200Mi
-    limits:
       memory: 448Mi
+    limits:
+      memory: 600Mi
 
 # No gateway (nginx), canary, test pod or memcached caches: the chart's caches request GiBs by default, and the one
 # client of Loki here is the collectors, by Service name.

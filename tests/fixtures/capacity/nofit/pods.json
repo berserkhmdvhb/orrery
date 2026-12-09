@@ -1,0 +1,274 @@
+{
+ "items": [
+  {
+   "metadata": {
+    "namespace": "kube-system",
+    "name": "kube-apiserver-orrery-n1",
+    "annotations": {
+     "kubernetes.io/config.mirror": "x"
+    },
+    "ownerReferences": [
+     {
+      "kind": "Node",
+      "name": "orrery-n1"
+     }
+    ]
+   },
+   "spec": {
+    "nodeName": "orrery-n1",
+    "containers": [
+     {
+      "name": "kube-apiserver",
+      "resources": {
+       "requests": {
+        "memory": "1000Mi",
+        "cpu": "200m"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running"
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "kube-system",
+    "name": "cilium-n1",
+    "ownerReferences": [
+     {
+      "kind": "DaemonSet",
+      "name": "cilium"
+     }
+    ]
+   },
+   "spec": {
+    "nodeName": "orrery-n1",
+    "containers": [
+     {
+      "name": "cilium-agent",
+      "resources": {
+       "requests": {
+        "memory": "1000Mi",
+        "cpu": "100m"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running"
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "kube-system",
+    "name": "kube-apiserver-orrery-n2",
+    "annotations": {
+     "kubernetes.io/config.mirror": "x"
+    },
+    "ownerReferences": [
+     {
+      "kind": "Node",
+      "name": "orrery-n2"
+     }
+    ]
+   },
+   "spec": {
+    "nodeName": "orrery-n2",
+    "containers": [
+     {
+      "name": "kube-apiserver",
+      "resources": {
+       "requests": {
+        "memory": "1000Mi",
+        "cpu": "200m"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running"
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "kube-system",
+    "name": "cilium-n2",
+    "ownerReferences": [
+     {
+      "kind": "DaemonSet",
+      "name": "cilium"
+     }
+    ]
+   },
+   "spec": {
+    "nodeName": "orrery-n2",
+    "containers": [
+     {
+      "name": "cilium-agent",
+      "resources": {
+       "requests": {
+        "memory": "1000Mi",
+        "cpu": "100m"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running"
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "kube-system",
+    "name": "kube-apiserver-orrery-n3",
+    "annotations": {
+     "kubernetes.io/config.mirror": "x"
+    },
+    "ownerReferences": [
+     {
+      "kind": "Node",
+      "name": "orrery-n3"
+     }
+    ]
+   },
+   "spec": {
+    "nodeName": "orrery-n3",
+    "containers": [
+     {
+      "name": "kube-apiserver",
+      "resources": {
+       "requests": {
+        "memory": "1000Mi",
+        "cpu": "200m"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running"
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "kube-system",
+    "name": "cilium-n3",
+    "ownerReferences": [
+     {
+      "kind": "DaemonSet",
+      "name": "cilium"
+     }
+    ]
+   },
+   "spec": {
+    "nodeName": "orrery-n3",
+    "containers": [
+     {
+      "name": "cilium-agent",
+      "resources": {
+       "requests": {
+        "memory": "1000Mi",
+        "cpu": "100m"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running"
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "app",
+    "name": "big-1",
+    "ownerReferences": [
+     {
+      "kind": "ReplicaSet",
+      "name": "big"
+     }
+    ]
+   },
+   "spec": {
+    "nodeName": "orrery-n1",
+    "containers": [
+     {
+      "name": "big",
+      "resources": {
+       "requests": {
+        "memory": "6000Mi",
+        "cpu": "100m"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running"
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "app",
+    "name": "big-2",
+    "ownerReferences": [
+     {
+      "kind": "ReplicaSet",
+      "name": "big"
+     }
+    ]
+   },
+   "spec": {
+    "nodeName": "orrery-n2",
+    "containers": [
+     {
+      "name": "big",
+      "resources": {
+       "requests": {
+        "memory": "6000Mi",
+        "cpu": "100m"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running"
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "app",
+    "name": "big-3",
+    "ownerReferences": [
+     {
+      "kind": "ReplicaSet",
+      "name": "big"
+     }
+    ]
+   },
+   "spec": {
+    "nodeName": "orrery-n3",
+    "containers": [
+     {
+      "name": "big",
+      "resources": {
+       "requests": {
+        "memory": "6000Mi",
+        "cpu": "100m"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running"
+   }
+  }
+ ]
+}

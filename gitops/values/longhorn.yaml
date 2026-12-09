@@ -10,14 +10,16 @@ defaultSettings:
   nodeDrainPolicy: allow-if-replica-is-stopped
   # Memory requests and limits for the CSI sidecars (the chart has no other knob for them): request = max working set over
   # 30 minutes of the real run (Prometheus) + 25 %, limit = 2x request. A change restarts them, which is harmless on an idle cluster.
+  # Five of them ran at 82-100 % of the limit over the lab's history (records/03-upgrades.md, "Requests match reality"): their limit is now
+  # max(peak x 1.5, the old limit) rounded up to 8 MiB (attacher peak 54Mi, provisioner 82, resizer 76, snapshotter 77, registrar 16).
   systemManagedCSIComponentsResourceLimits: |
     {
-      "csi-attacher": {"requests": {"memory": "30Mi"}, "limits": {"memory": "60Mi"}},
-      "csi-provisioner": {"requests": {"memory": "50Mi"}, "limits": {"memory": "100Mi"}},
-      "csi-resizer": {"requests": {"memory": "45Mi"}, "limits": {"memory": "90Mi"}},
-      "csi-snapshotter": {"requests": {"memory": "40Mi"}, "limits": {"memory": "80Mi"}},
+      "csi-attacher": {"requests": {"memory": "30Mi"}, "limits": {"memory": "88Mi"}},
+      "csi-provisioner": {"requests": {"memory": "50Mi"}, "limits": {"memory": "128Mi"}},
+      "csi-resizer": {"requests": {"memory": "45Mi"}, "limits": {"memory": "120Mi"}},
+      "csi-snapshotter": {"requests": {"memory": "40Mi"}, "limits": {"memory": "120Mi"}},
       "longhorn-csi-plugin": {"requests": {"memory": "34Mi"}, "limits": {"memory": "68Mi"}},
-      "node-driver-registrar": {"requests": {"memory": "8Mi"}, "limits": {"memory": "16Mi"}},
+      "node-driver-registrar": {"requests": {"memory": "8Mi"}, "limits": {"memory": "24Mi"}},
       "longhorn-liveness-probe": {"requests": {"memory": "21Mi"}, "limits": {"memory": "42Mi"}}
     }
 persistence:
@@ -26,11 +28,13 @@ persistence:
   # The same two replicas for volumes made by that class.
   defaultClassReplicaCount: 2
 longhornManager:
-  # Request = measured working set (96 MiB over 30 minutes of the real run, volumes in use) + 25 %. No limit on purpose: an OOM kill of longhorn-manager
-  # disrupts every volume on its node.
+  # No limit on purpose: an OOM kill of longhorn-manager disrupts every volume on its node. The request was the working set of the first
+  # real run (96 MiB over 30 minutes) + 25 %; over the lab's whole history it is p95 214Mi (`make capacity`: 179-250Mi against 120Mi), so
+  # now p95 rounded up to 64 MiB (records/03-upgrades.md, "Requests match reality").
+  # settled p95 (62 min, 2026-12-09, `task-2-debug-results-10.md`) replaces K1's 1 h figure: request = p95 rounded up to 16 MiB, limit never lowered: 176Mi, 192Mi here because the p95 was read as a whole number.
   resources:
     requests:
-      memory: 120Mi
+      memory: 192Mi
 longhornGlobalManager:
   # Measured 23 MiB (max over 30 minutes of the real run) + 25 %.
   resources:

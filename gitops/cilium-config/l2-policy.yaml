@@ -1,11 +1,17 @@
 # Answer ARP for LoadBalancer IPs from every node, on the node NIC (ens3). Every node is a control plane, so a selector that
 # excludes node-role.kubernetes.io/control-plane (the shape of Cilium's documented example, and this file's until step 6) would leave
-# the Gateway without an announcer; with no nodeSelector the policy applies to all nodes (Cilium's L2 announcements documentation).
+# the Gateway without an announcer. The one exclusion is a node labelled orrery.lab/maintenance: scripts/lib/rolling.sh labels a node
+# before it drains it (a reboot, a Talos upgrade, a removal), so another node takes the announcement first (records/03-upgrades.md, U1).
+# With no nodeSelector the policy would apply to all nodes (Cilium's L2 announcements documentation).
 apiVersion: cilium.io/v2alpha1
 kind: CiliumL2AnnouncementPolicy
 metadata:
   name: orrery-l2
 spec:
+  nodeSelector:
+    matchExpressions:
+      - key: orrery.lab/maintenance
+        operator: DoesNotExist
   interfaces:
     - ^ens[0-9]+$
   loadBalancerIPs: true

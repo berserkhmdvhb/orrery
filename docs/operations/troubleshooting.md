@@ -1130,3 +1130,93 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno logs deploy/kyv
 **Cause.** The node was deleted or its VM removed without leaving etcd (`talosctl reset --graceful` is the step that does it), or the member's node is down.
 
 **Fix.** Bring the node back, or, if it is gone for good and two members hold the quorum, `talosctl etcd remove-member <ID>` through a healthy control plane. Never remove a member while the other two are not both healthy.
+
+## A node reboot causes a long outage
+
+**Symptom.** After a reboot (or a Talos upgrade) of the node that held the database primary, `make probe` shows ✗ for 60 to 100 seconds, not the 5 to 10 seconds of a switchover. A bare `talosctl reboot` is the usual cause: nothing is drained first. `make reboot NODE=` and `make upgrade-talos` drain first (0 s of failures on a node without the primary, at most 10 s with it).
+
+**Check.** `.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n <ip> get kubeletspec -o yaml | grep -A12 shutdownGracePeriod`: `shutdownGracePeriod` and `shutdownGracePeriodCriticalPods` must be `0s` and four `shutdownGracePeriodByPodPriority` tiers must be listed (0:20, 1000000000:10, 2000000000:5, 2000001000:10). During a reboot, the old primary Pod must be `Succeeded` or `Failed` before the node goes down: `kubectl -n app get pods -w`.
+
+**Cause.** The kubelet stops Pods in groups. With the old pair (30 s, critical 10 s) Longhorn's instance manager stopped together with the database, the database's volume returned I/O errors or stalled, the primary never terminated, and the node powered off with it Running and Ready: the replica waited for the old primary's lease. The tiers in `talos/patches/kubelet.yaml` stop Longhorn after its consumers (`tests/shutdown-budget.bats` keeps the order). Other causes seen: both CoreDNS Pods on the rebooted node (`kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide`; the alert `CoreDNSReplicasColocated` says so after 10 minutes; fix `kubectl -n kube-system rollout restart deployment/coredns`), and the node freezing (next entry).
+
+**Fix.** Use `make reboot NODE=<node>`. If the tiers are missing, `make up` applies `talos/patches/kubelet.yaml`. Full chain: [records/03-upgrades.md](../../records/03-upgrades.md).
+
+## A node freezes under memory pressure
+
+**Symptom.** A node stops answering for minutes (`kubectl get nodes` shows NotReady, every Pod on it fails its probes, `talosctl` times out), then recovers by itself, often after a Pod is OOM-killed (an Argo CD controller restart is typical).
+
+**Check.** `make capacity`: a ✗ on "all requests fit" or a node near 100 % of its allocatable by requests. The pressure on the node: `.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n <ip> read /proc/pressure/memory` (`full avg10` above 0.10 for more than 10 s is a squeeze; the lab's normal is 0.00) and `read /proc/meminfo | grep -E 'MemAvailable|MemFree'`.
+
+**Cause.** Memory requests that understate use (the Cilium agent asked for 0 and used 1.6 GiB; kube-apiserver asked for 512Mi and used 1.7 GiB) let the scheduler pack a node to its limit; when the page cache that holds the running binaries is squeezed, the kernel's reclaim burned about 2 of 4 cores and starved containerd, the kubelet and the Pods. Evidence: `.superpowers/sdd/2026-12-08-orrery-step-6-plan/task-2-debug-results-2.md` to `-4.md`.
+
+**Fix.** Keep requests at the p95 of the working set (the rule and the table are in [records/03-upgrades.md](../../records/03-upgrades.md)), the reserves in `talos/patches/kubelet.yaml` (`kubeReserved`, `systemReserved`), and run `make capacity` after any change. A component that cannot carry a request goes in `capacity/unrequested.tsv`. Eviction thresholds are Task 9's.
+
+## A node runs an older Talos than the pin
+
+**Symptom.** `make up` ends with `✗ <node> runs Talos vX, older than the pin vY (...): make upgrade-talos VERSION=vY`.
+
+**Cause.** The pinned image (`image/talos-version`) is used when a node is created; a later change of the pin does not touch a running node (`machines/main.tf` ignores it on purpose, so `make up` never replaces a disk). Nodes built with `UPGRADE_START=1` start one patch behind on purpose.
+
+**Fix.** `make upgrade-talos VERSION=<the pin>`: one node at a time, drained, the app serving. Read the version of every node: `.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n 10.231.0.11,10.231.0.12,10.231.0.13 version | grep -E 'Tag|NODE'`.
+
+## A node is stuck unmounting EPHEMERAL during a reboot
+
+**Symptom.** After `make reboot` or an upgrade the node never comes back; its console shows `failed to unmount "EPHEMERAL"`.
+
+**Cause.** A `talosctl logs -k -f` stream of a static Pod (kube-apiserver) keeps the Pod's log file open in Talos's init, so the volume stays busy ([records/03-upgrades.md](../../records/03-upgrades.md)).
+
+**Fix.** Reset the machine: `scripts/virt.sh reset orrery-cp<N>`. It is a power reset; check afterwards that the node is Ready and every etcd member answers (`make status`).
+
+**Prevent.** Stream no `-k` logs across a reboot. Read kubelet and etcd with `talosctl logs kubelet` or `etcd` without `-k`, or from Loki.
+
+## The L2 handoff fails: `the L2 lease ... is still held by <node>`
+
+**Symptom.** `make reboot`, `make upgrade-talos` or `nodes.sh remove` stops before the drain with ✗ naming a lease `cilium-l2announce-...` still held by the node.
+
+**Meaning.** The node was labelled `orrery.lab/maintenance`, and no other node took over the Gateway's address within `ORRERY_L2_TIMEOUT` (30 s). Nothing was drained.
+
+**Check.** The leases: `kubectl -n kube-system get leases -o custom-columns=N:.metadata.name,H:.spec.holderIdentity | grep cilium-l2announce`. The policy: `kubectl get ciliuml2announcementpolicy orrery-l2 -o yaml`; its `nodeSelector` must select the control planes and exclude only `orrery.lab/maintenance`. Another node must be Ready and run a Cilium agent.
+
+**Fix.** Correct the policy (it is in `gitops/cilium-config/l2-policy.yaml`) and re-run. Clear a left label: `kubectl label node <node> orrery.lab/maintenance-`. Also uncordon it if the run stopped after the drain: `kubectl uncordon <node>`.
+
+## Argo CD does not roll a changed chart
+
+**Symptom.** After `make gitops-up` the Application is Synced but the Pods still run the old template.
+
+**Fix.** Hard refresh it: `kubectl -n argocd annotate application <name> argocd.argoproj.io/refresh=hard --overwrite`, then wait for the rollout.
+
+## Spread Pods pile onto one node
+
+**Symptom.** Replicas with a hard `topologySpreadConstraints` end 2/1/0 across nodes after a rollout or restart.
+
+**Cause.** Without `matchLabelKeys: [pod-template-hash]` the old ReplicaSet's Pods count in the skew while the new Pods are placed.
+
+**Fix.** Every hard spread on a Deployment carries `matchLabelKeys: [pod-template-hash]` (see `gitops/values/kyverno.yaml`); sync, then check `kubectl -n <ns> get pods -o wide`.
+
+## The Gateway stalls for seconds while a node drains (000 in the probe)
+
+**Symptom.** `make probe` or the probe during `make upgrade-talos` shows runs of ✗ with `000` (slower than 1 s) for 5 to 8 seconds, a few seconds after a node returns Ready or at the start of a drain; the app Pods stay Ready and Hubble shows no drops.
+
+**Check.** The CPU pressure of the node that serves the Gateway's address (the holder of the lease `cilium-l2announce-...`): `.tools/bin/talosctl --talosconfig ~/.local/state/orrery/talosconfig -n <node-ip> read /proc/pressure/cpu` (a `some` total rising by seconds per second), and, in Prometheus, `container_pressure_cpu_waiting_seconds_total{container="cilium-envoy"}`. Which container has CPU requests: `kubectl -n kube-system get ds cilium cilium-envoy -o jsonpath='{..resources}'`.
+
+**Cause.** A drain's rescheduled Pods start on the other two nodes and saturate their CPU. `cilium-envoy` had no CPU request, so under cgroup v2 it had the minimum `cpu.weight` and got the smallest share (records/03-upgrades.md, "The Gateway's CPU"). A priority class does not change a runtime share.
+
+**Fix.** CPU requests on `cilium-envoy` (50m) and the agent (150m) in `addons/cilium/values.yaml`; reach a built cluster with `make up`, then `talosctl upgrade-k8s --from <current> --to <current>` (the first puts the manifest in the machine config, the second syncs it).
+
+## A request fails with a 503 after a few milliseconds, one in thousands
+
+**Symptom.** The probe shows a single ✗ second with `503`; Hubble shows the frontend Pod answering `/` in 2 to 34 ms; nothing in the frontend's log.
+
+**Cause.** A keep-alive race. Next's standalone server closes idle connections after 5 s (Node's default); Cilium's Envoy keeps idle upstream connections for 60 s, reuses one just closed and answers 503 itself. About 1 in 4500 at rest.
+
+**Check.** The header: `kubectl -n app port-forward svc/app-your-service-name-frontend 13000:3000` then `curl -sI -H 'Connection: keep-alive' localhost:13000/ | grep -i keep-alive` must say `timeout=75`.
+
+**Fix.** `KEEP_ALIVE_TIMEOUT` above Envoy's 60 s idle timeout, in MILLISECONDS (`"75000"`; `"75"` gave `timeout=0`) in `config` of `gitops/values/app.yaml`. The template should set it itself.
+
+## A change to the app's ConfigMap does not reach the Pods
+
+**Symptom.** `kubectl -n app get cm app-your-service-name-config -o yaml` shows the new value, the Pods run with the old one (`kubectl -n app exec deploy/app-your-service-name-frontend -- /nodejs/bin/node -e 'console.log(process.env.NAME)'`).
+
+**Cause.** Chart 4.5.2 has no `checksum/config` annotation on the Deployments, so a ConfigMap change does not roll them, and environment variables are read at start. Argo CD reverts a hand edit of the ConfigMap, so the change belongs in `gitops/values/app.yaml`.
+
+**Fix.** After the sync (a hard refresh if it is slow: `kubectl -n argocd annotate application app argocd.argoproj.io/refresh=hard --overwrite`): `kubectl -n app rollout restart deploy app-your-service-name-frontend app-your-service-name-backend`, until the template ships the annotation.

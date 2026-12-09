@@ -104,6 +104,14 @@ render_checks() {
   local files=("$@") d
   want "the Kyverno admission controller's replicas" 3 'select(.kind == "Deployment" and .metadata.name == "kyverno-admission-controller") | .spec.replicas'
   want "the Kyverno admission controller's PodDisruptionBudget minAvailable" 1 'select(.kind == "PodDisruptionBudget" and .metadata.name == "kyverno-admission-controller") | .spec.minAvailable'
+  # A hard spread, one admission Pod per node: in the capture S5 (records/03-upgrades.md) two of the three sat on the rebooted node, so two
+  # of the three kyverno-svc endpoints went stale and the fail-closed webhook (ivpol.validate.kyverno.svc-fail) timed out for 10 s.
+  want "the Kyverno admission controller's topology spread" 1/kubernetes.io/hostname/DoNotSchedule 'select(.kind == "Deployment" and .metadata.name == "kyverno-admission-controller") | .spec.template.spec.topologySpreadConstraints[0] | .maxSkew + "/" + .topologyKey + "/" + .whenUnsatisfiable'
+  # matchLabelKeys: [pod-template-hash]: a spread is checked only when a Pod is scheduled, and without the key the old ReplicaSet's Pods count
+  # and skew where the new ones land (the sync at fefa201 ended cp1, cp1, cp3, and a restart cp1, cp1, cp2; records/03-upgrades.md).
+  # Every hard spread on a Deployment carries it.
+  want "the Kyverno admission controller's spread counts only the Pods of one ReplicaSet (matchLabelKeys)" pod-template-hash 'select(.kind == "Deployment" and .metadata.name == "kyverno-admission-controller") | .spec.template.spec.topologySpreadConstraints[0].matchLabelKeys[0] // "none"'
+  want "the Kyverno admission controller's spread selects its own Pods" admission-controller 'select(.kind == "Deployment" and .metadata.name == "kyverno-admission-controller") | .spec.template.spec.topologySpreadConstraints[0].labelSelector.matchLabels["app.kubernetes.io/component"]'
   for d in background cleanup reports; do
     want "the Kyverno ${d} controller's replicas" 1 "select(.kind == \"Deployment\" and .metadata.name == \"kyverno-${d}-controller\") | .spec.replicas"
   done
@@ -116,6 +124,26 @@ render_checks() {
       "$(yq "select(.kind == \"PodDisruptionBudget\" and .metadata.name == \"cnpg-cloudnative-pg\") | .spec.selector.matchLabels[\"${d}\"]" "${files[@]}" 2>/dev/null | grep -v '^---$' | head -n 1 || true)" \
       "select(.kind == \"Deployment\" and .metadata.name == \"cnpg-cloudnative-pg\") | .spec.template.metadata.labels[\"${d}\"]"
   done
+  # Memory requests that match use, and limits above the peak (records/03-upgrades.md, "Requests match reality"): the request is the p95 of
+  # the working set over the lab's history rounded up to 64 MiB (kept where it was within the rule), the limit max(peak x 1.5, the old limit).
+  # Prometheus is a custom resource (the operator makes its StatefulSet); the rest are the charts' workloads.
+  want "Prometheus's memory request" 896Mi 'select(.kind == "Prometheus") | .spec.resources.requests.memory'
+  want "Prometheus's memory limit" 1400Mi 'select(.kind == "Prometheus") | .spec.resources.limits.memory'
+  local kind name ctr req lim
+  while read -r kind name ctr req lim; do
+    for d in requests:"${req}" limits:"${lim}"; do
+      want "the memory ${d%%:*} of ${name}/${ctr}" "${d#*:}" \
+        "select(.kind == \"${kind}\" and .metadata.name == \"${name}\") | .spec.template.spec.containers[] | select(.name == \"${ctr}\") | .resources.${d%%:*}.memory"
+    done
+  done <<'ROWS'
+StatefulSet argocd-application-controller application-controller 656Mi 1528Mi
+Deployment monitoring-grafana grafana 490Mi 848Mi
+DaemonSet otel-agent-agent opentelemetry-collector 240Mi 704Mi
+Deployment otel-cluster opentelemetry-collector 256Mi 344Mi
+StatefulSet loki loki 448Mi 600Mi
+Deployment cert-manager-cainjector cert-manager-cainjector 128Mi 152Mi
+DaemonSet longhorn-manager longhorn-manager 192Mi null
+ROWS
   # The template app (resources named app-your-service-name-*, from the render of the Application app)
   local app='select(.metadata.name | test("^app-your-service-name"))' img n=0
   while IFS= read -r img; do
@@ -163,5 +191,8 @@ policy_tests() {
 }
 policy_tests gitops/policies/tests "${FLOOR_POLICY_TESTS}"
 render_checks "${t}" gitops/cilium-config/*.yaml gitops/cnpg-extra/*.yaml
+# Every container of every shipped workload has a memory request or is on the allowlist (capacity/no-memory-request.tsv); the allowlist may not
+# hold a line that matches nothing.
+if "${here}/requests.sh" --strict "${t}" talos/manifests/cilium.yaml gitops/*/*.yaml; then pass "memory requests (every container, or the allowlist)"; else fail "memory requests (see above)"; fi
 if "${here}/render.sh" "${t}"; then pass "collector configs and StatefulSet retention"; else fail "collector configs and StatefulSet retention (see above)"; fi
 summary

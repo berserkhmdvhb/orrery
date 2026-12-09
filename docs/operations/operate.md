@@ -589,6 +589,55 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig uncordon <worker>
 
 CloudNativePG switches the primary over by itself when its node is cordoned. The backend, frontend and the standby database instance that were on the worker stay Pending until the uncordon (spread and required anti-affinity); then the standby rejoins as a replica. Expect failed seconds in the probe: see [records/app-disruption.md](../../records/app-disruption.md) for the first measurement.
 
+## Upgrade Talos
+
+Rolls every node to a new Talos version, one at a time, drained, with the app serving. Before it touches anything it refuses (✗, nothing changed) when a node is NotReady, an etcd member is unhealthy, an Argo CD Application is not Healthy, or VERSION is a downgrade or more than one minor ahead. Run `make capacity` first: a ✗ there means a drained node would leave Pods Pending.
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+make probe DURATION=1200 &              # in a second terminal: the app's view, five requests a second
+make upgrade-talos VERSION=v1.14.7
+```
+
+For each node, in the order of the address plan, the maintenance order (move what users depend on off the node before draining it; [records/03-upgrades.md](../../records/03-upgrades.md), U1): if the node holds the database primary, `kubectl cnpg promote` a ready instance on another node and wait until it is the primary, `app-db-rw` points at it and the Cluster is healthy; label the node `orrery.lab/maintenance` (the L2 policy excludes it) and wait, at most 30 s, until another node holds the Gateway's L2 lease; drain; `talosctl upgrade --wait` to the installer image of the same schematic (`image/schematic.id`); wait for Ready, etcd healthy and the new version; uncordon; remove the label. A node already at VERSION is skipped, so a re-run after a failure resumes; an error that names a node left cordoned is cleared by re-running, or `kubectl uncordon NODE`. If it names the label left on a node, re-running clears it at the end, or clear it: `kubectl label node NODE orrery.lab/maintenance-`. A ✗ that says the L2 lease is still held 30 s after the label means the policy (`gitops/cilium-config/l2-policy.yaml`) does not exclude the label, or Cilium did not give the lease up: nothing was drained.
+
+*Expected:* ends `✓ every node runs Talos v1.14.7`. The probe shows at most 10 seconds of ✗ for the node that held the primary and none for the others. After it, bring the pin in line (`image/talos-version`), so `make up` does not report the nodes as older than the pin (see [troubleshooting](troubleshooting.md#a-node-runs-an-older-talos-than-the-pin)). To start a lab one patch behind on purpose (to practise this), `make up UPGRADE_START=1` builds from `image/upgrade-start/`.
+
+## Upgrade Kubernetes
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+make upgrade-k8s VERSION=v1.36.7
+```
+
+It prints the plan (`talosctl upgrade-k8s --dry-run`), asks, then upgrades the control plane components, the kubelets and the bootstrap manifests. The API stays up (three control planes behind the VIP); the app sees no failed request. One minor at a time. It skips a cluster already at VERSION. The same command (`talosctl upgrade-k8s --from V --to V`) is how a changed Cilium manifest reaches a running cluster: see [build.md](build.md#6-the-network-cilium-comes-with-make-up).
+
+*Expected:* ends `✓ every node runs Kubernetes v1.36.7`, the probe 0 s of ✗.
+
+## Reboot a node
+
+Reboot a node only this way. It follows the maintenance order of the Talos upgrade: switches the database primary over explicitly when the node holds it, hands the Gateway's L2 announcement to another node (the label `orrery.lab/maintenance`), drains the node, reboots it, waits until it is Ready and etcd is healthy, uncordons it and removes the label. The same pre-checks as a Talos upgrade apply: it refuses (✗, nothing changed) when a node is NotReady, an etcd member is unhealthy or an Application is not Healthy.
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+make reboot NODE=orrery-cp1
+```
+
+*Expected:* ends with `✓ orrery-cp1 is rebooted and back in the cluster`. The probe window is at most 10 s for the node holding the primary and 0 s for any other. If the run stops after the drain, the error names the node left cordoned: re-run the same command, or `kubectl uncordon NODE`.
+
+A bare `talosctl reboot` is not a planned reboot: nothing is drained and the primary is still on the node. It is the drill for an unplanned reboot (a power cut), nothing more.
+
+## Capacity: do the requests fit with one node down
+
+Read-only. Run it after any change of a request or a limit, and before a planned reboot or upgrade. It prints, per node, the allocatable memory, the summed requests of its Pods and the working set its containers really use, then two checks: every request still fits on the other two nodes with any one node down (DaemonSet and static Pods stay with their node), and every container whose working set has a p95 of 100 MiB or more asks for at least that p95 (a request above 1.5 x the p95 only warns) (read from Prometheus over the container's life, at most 24 h; a container with under 1 h of history is shown as – and not judged).
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+make capacity
+```
+
+*Expected:* three `✓ all requests fit with orrery-cpN down` lines and `✓ requests cover the p95 of use`. A `✗ all requests fit` line means a node failure would leave Pods Pending: lower a request that is too high, or give the nodes more memory (`memory_mib` in `nodes.json`, then rebuild). A `warning:` line names a request above 1.5 x its p95: it does not fail, and a request is lowered only from a window of at least a day that includes an upgrade or a rebuild, as a deliberate change (a short history understates Prometheus and Loki, which fill up over hours). A `✗ requests cover the p95 of use` line means a p95 above the request; it names the container: change its request in the chart values (or, for the control plane Pods, in `talos/patches/controlplane.yaml`) to the p95 of its working set rounded up to 64 MiB. A component whose Pods cannot carry a request (the Longhorn instance manager, 320 MiB per node) is listed in `capacity/unrequested.tsv` with its measured use and the reason: the fit counts the allowance for every surviving node and the use check shows it as a ✓ with the reason, or a ✗ if it uses more than the allowance. Add a line there, never a request you cannot set.
+
 ## Add a node, remove a node, make a node bigger
 
 The nodes file lists the nodes that exist (name, role, vCPU, memory, disks); the MAC and IP of every slot (three control planes and two workers) are in the address plan `network/hosts.json`, so a nodes file can add or drop a node without touching the network. A node whose name is not in the plan is refused with its name. See [records/02-three-control-planes.md](../../records/02-three-control-planes.md) for a run with every number.

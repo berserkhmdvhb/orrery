@@ -1,7 +1,15 @@
 #!/bin/bash
-# talosctl stub: records argv; `health` prints a few lines, and fails when STUB_HEALTH_FAILS is set.
+# talosctl stub: records argv; `health` prints a few lines, and fails when STUB_HEALTH_FAILS is set. `version` shows the Server tag: the pin
+# (image/talos-version), or STUB_TALOS_AT="<ip>=<tag> ..." for single nodes (STUB_TALOS_UNREADABLE=1: no Server section).
 printf 'talosctl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+args=("$@")
+arg() { local i; for i in "${!args[@]}"; do [ "${args[$i]}" != "$1" ] || { echo "${args[$((i + 1))]}"; return; }; done; }
 case "$*" in
+  *" version"*)
+    ip=$(arg --nodes)
+    at=$(for kv in ${STUB_TALOS_AT:-}; do [ "${kv%%=*}" != "$ip" ] || echo "${kv##*=}"; done)
+    printf 'Client:\n\tTag:         v1.14.7\n'
+    [ -n "${STUB_TALOS_UNREADABLE:-}" ] || printf 'Server:\n\tNODE:        %s\n\tTag:         %s\n' "$ip" "${at:-$(tr -d '[:space:]' < "$(dirname "$0")/../../image/talos-version")}" ;;
   *" health "*)
     echo "discovered nodes: [\"10.231.0.11\"]"
     echo "waiting for etcd to be healthy: ..."

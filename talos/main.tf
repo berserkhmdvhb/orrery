@@ -1,7 +1,8 @@
 locals {
   cluster_name       = "orrery"
-  talos_version      = trimspace(file("${path.module}/../image/talos-version"))
-  kubernetes_version = trimspace(file("${path.module}/../image/kubernetes-version"))
+  pins_dir           = var.pins_dir != "" ? var.pins_dir : "${path.module}/../image"
+  talos_version      = trimspace(file("${local.pins_dir}/talos-version"))
+  kubernetes_version = trimspace(file("${local.pins_dir}/kubernetes-version"))
   schematic_id       = trimspace(file("${path.module}/../image/schematic.id"))
   installer_image    = "factory.talos.dev/installer/${local.schematic_id}:${local.talos_version}"
 
@@ -45,7 +46,7 @@ data "talos_machine_configuration" "controlplane" {
   config_patches = concat(
     [local.common_patch, templatefile("${path.module}/patches/controlplane.yaml", { pod_cidr = local.pod_cidr, vip = var.vip })],
     var.cilium_inline ? [local.cilium_patch] : [],
-    [file("${path.module}/patches/logging.yaml")],
+    [file("${path.module}/patches/logging.yaml"), file("${path.module}/patches/kubelet.yaml")],
   )
 }
 
@@ -60,6 +61,7 @@ data "talos_machine_configuration" "worker" {
     local.common_patch,
     file("${path.module}/patches/worker.yaml"),
     file("${path.module}/patches/logging.yaml"),
+    file("${path.module}/patches/kubelet.yaml"),
   ]
 }
 

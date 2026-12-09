@@ -1,0 +1,60 @@
+# promtool unit tests for gitops/monitors/coredns-rules.yaml (run by scripts/check/rules.sh, so by make check).
+rule_files:
+  - coredns-rules.yaml
+evaluation_interval: 1m
+tests:
+  - name: CoreDNSReplicasColocated fires when both ready Pods sit on one node for 10 minutes
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_info{namespace="kube-system",pod="coredns-a",node="n1"}'
+        values: "1x30"
+      - series: 'kube_pod_info{namespace="kube-system",pod="coredns-b",node="n1"}'
+        values: "1x30"
+      - series: 'kube_pod_status_ready{namespace="kube-system",pod="coredns-a",condition="true"}'
+        values: "1x30"
+      - series: 'kube_pod_status_ready{namespace="kube-system",pod="coredns-b",condition="true"}'
+        values: "1x30"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: CoreDNSReplicasColocated
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: CoreDNSReplicasColocated
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Every ready CoreDNS Pod is on one node"
+              description: "Both CoreDNS replicas share a node, so that node going down takes cluster DNS with it (the 2026-12-08 reboot test). Talos's anti-affinity is only a preference. Fix: kubectl -n kube-system rollout restart deployment/coredns, then check the Pods are on different nodes. See records/03-upgrades.md, 'CoreDNS placement'."
+
+  - name: CoreDNSReplicasColocated is quiet when the Pods are on two nodes
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_info{namespace="kube-system",pod="coredns-a",node="n1"}'
+        values: "1x30"
+      - series: 'kube_pod_info{namespace="kube-system",pod="coredns-b",node="n2"}'
+        values: "1x30"
+      - series: 'kube_pod_status_ready{namespace="kube-system",pod="coredns-a",condition="true"}'
+        values: "1x30"
+      - series: 'kube_pod_status_ready{namespace="kube-system",pod="coredns-b",condition="true"}'
+        values: "1x30"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: CoreDNSReplicasColocated
+        exp_alerts: []
+
+  - name: CoreDNSReplicasColocated is quiet with one ready Pod (a restart is not co-location), and ignores a Pod that is not ready
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_info{namespace="kube-system",pod="coredns-a",node="n1"}'
+        values: "1x30"
+      - series: 'kube_pod_info{namespace="kube-system",pod="coredns-b",node="n2"}'
+        values: "1x30"
+      - series: 'kube_pod_status_ready{namespace="kube-system",pod="coredns-a",condition="true"}'
+        values: "1x30"
+      - series: 'kube_pod_status_ready{namespace="kube-system",pod="coredns-b",condition="true"}'
+        values: "0x30"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: CoreDNSReplicasColocated
+        exp_alerts: []

@@ -129,6 +129,8 @@ rc_script() {
   rc_script
   R="${BATS_TEST_TMPDIR}/render.yaml"
   sed -i '0,/replicas: 3/s//replicas: 1/' "${R}"
+  sed -i 's/whenUnsatisfiable: DoNotSchedule/whenUnsatisfiable: ScheduleAnyway/' "${R}"
+  sed -i '/matchLabelKeys:/,+1d' "${R}"
   sed -i 's/minAvailable: 1/minAvailable: 0/' "${R}"
   sed -i '/kyverno-cleanup-controller/{n;n;s/replicas: 1/replicas: 3/}' "${R}"
   sed -i 's/app.kubernetes.io\/instance: cnpg/app.kubernetes.io\/instance: other/' "${R}"
@@ -136,6 +138,8 @@ rc_script() {
   run "${BATS_TEST_TMPDIR}/r.sh" "${R}" "${BATS_TEST_TMPDIR}/pdbs.yaml"
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"the Kyverno admission controller's replicas: expected 3, found 1"* ]]
+  [[ "${output}" == *"the Kyverno admission controller's topology spread: expected 1/kubernetes.io/hostname/DoNotSchedule, found 1/kubernetes.io/hostname/ScheduleAnyway"* ]]
+  [[ "${output}" == *"(matchLabelKeys): expected pod-template-hash, found none"* ]]
   [[ "${output}" == *"PodDisruptionBudget minAvailable: expected 1, found 0"* ]]
   [[ "${output}" == *"the Kyverno cleanup controller's replicas: expected 1, found 3"* ]]
   [[ "${output}" == *"the PodDisruptionBudget coredns: expected coredns, found nothing"* ]]
@@ -149,6 +153,17 @@ rc_script() {
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"the CloudNativePG operator's replicas: expected 2, found 1"* ]]
   grep -q 'render_checks "${t}" gitops/cilium-config/\*.yaml gitops/cnpg-extra/\*.yaml' "${F}"
+}
+
+@test "render_checks names a memory request or limit that is not the recorded one (Prometheus, the Argo CD controller, Loki)" {
+  rc_script
+  R="${BATS_TEST_TMPDIR}/render.yaml"
+  sed -i 's/memory: 896Mi/memory: 600Mi/; s/memory: 1528Mi/memory: 1Gi/; /name: loki/,$ s/memory: 448Mi/memory: 200Mi/' "${R}"
+  run "${BATS_TEST_TMPDIR}/r.sh" "${R}" "${BATS_TEST_TMPDIR}/pdbs.yaml"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"Prometheus's memory request: expected 896Mi, found 600Mi"* ]]
+  [[ "${output}" == *"the memory limits of argocd-application-controller/application-controller: expected 1528Mi, found 1Gi"* ]]
+  [[ "${output}" == *"the memory requests of loki/loki: expected 448Mi, found 200Mi"* ]]
 }
 
 @test "render_checks fails on an app image pinned by a tag, naming it" {
@@ -167,3 +182,6 @@ rc_script() {
   [[ "${output}" == *"the app's migration Job name (a recorded fact"*"migration.jobName: checksum"*"expected app-your-service-name-migrate-r1, found app-your-service-name-migrate-abc123"* ]]
 }
 
+@test "gitops-lint runs the memory-request check over the render of every chart, the Cilium manifest and the directory manifests, strictly" {
+  grep -qF '"${here}/requests.sh" --strict "${t}" talos/manifests/cilium.yaml gitops/*/*.yaml' "${F}"
+}

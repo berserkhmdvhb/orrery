@@ -1,0 +1,71 @@
+#!/bin/bash
+# kubectl stub for tests/upgrade.bats: records argv, answers the reads scripts/upgrade.sh makes from a model cluster.
+# The model: three control planes cp1 (.11), cp2 (.12), cp3 (.13), all Ready, kubelets at v1.35.11 until a real upgrade-k8s; three
+# Argo CD Applications, all Healthy; a database app-db with app-db-1 on cp1 (primary) and app-db-2 on cp2: a drain of the primary's node
+# switches the primary over, seen from the second read after it. Overrides (env):
+#   STUB_K8S_FROM=<kubelet version>   STUB_NOT_READY=<node>   STUB_APP_UNHEALTHY=<application>   STUB_NO_DB=1  no app-db Cluster
+printf 'kubectl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+s="$BATS_TEST_TMPDIR/stubstate"
+mkdir -p "$s"
+case "$*" in
+  *"get leases"*)
+    # one Cilium L2 announcement lease; STUB_L2_HOLDER (default orrery-cp1) holds it, STUB_NO_L2=1: none exists
+    # a label on the holder frees the lease for one read (as Cilium does, 2026-12-09 live run), then the next node holds it
+    [ -n "${STUB_NO_L2:-}" ] || { h=$(cat "$s/l2" 2>/dev/null || echo "${STUB_L2_HOLDER:-orrery-cp1}")
+      if [ "$h" = FREE ]; then h=""; cat "$s/l2next" > "$s/l2"; fi
+      printf 'cilium-l2announce-gateway-system.cilium-gateway-orrery-gateway %s\n' "$h"
+      # STUB_L2_EXTRA=1: a second L2 lease nobody holds (a Service with no announcer), which no handoff waits for
+      [ -z "${STUB_L2_EXTRA:-}" ] || printf 'cilium-l2announce-other-svc \n'; } ;;
+  *" label node "*)
+    # labelling the holder with orrery.lab/maintenance moves the lease to the next node (unless STUB_L2_STUCK=1: it never moves)
+    n="$*"; n="${n#*label node }"; n="${n%% *}"
+    h=$(cat "$s/l2" 2>/dev/null || echo "${STUB_L2_HOLDER:-orrery-cp1}")
+    case "$*" in *"maintenance="*) [ -n "${STUB_L2_STUCK:-}" ] || [ "$h" != "$n" ] || { [ "$n" = orrery-cp2 ] && echo orrery-cp3 || echo orrery-cp2; } > "$s/l2next" && echo FREE > "$s/l2" ;; esac ;;
+  *"get pod app-db-"*podIP*) n="$*"; n="${n#*get pod }"; n="${n%% *}"; echo "10.0.0.${n##*-}" ;;
+  *"get endpointslices"*) p=$(cat "$s/primary" 2>/dev/null || echo "${STUB_DB_PRIMARY:-app-db-1}"); echo "10.0.0.${p##*-} true" ;;
+  *"get nodes -l node-role.kubernetes.io/control-plane"*) printf 'node/orrery-cp1\nnode/orrery-cp2\nnode/orrery-cp3\n' ;;
+  *"get nodes -o jsonpath"*)
+    kv=$(cat "$s/k8s" 2>/dev/null || echo "${STUB_K8S_FROM:-v1.35.11}")
+    for r in "orrery-cp1 10.231.0.11" "orrery-cp2 10.231.0.12" "orrery-cp3 10.231.0.13"; do
+      set -- $r
+      st=True
+      [ "${STUB_NOT_READY:-}" != "$1" ] || st=False
+      echo "$1 $2 $st $kv"
+    done ;;
+  *"get applications"*)
+    for a in root cilium longhorn; do
+      h=Healthy
+      [ "${STUB_APP_UNHEALTHY:-}" != "$a" ] || h=Progressing
+      echo "$a $h"
+    done ;;
+  *"get cluster.postgresql.cnpg.io"*status.phase*)
+    # STUB_DB_UNHEALTHY_READS=N: the first N reads say the Cluster is not healthy yet (a replica still rejoining)
+    n=$(cat "$s/unhealthy" 2>/dev/null || echo 0)
+    if [ "$n" -lt "${STUB_DB_UNHEALTHY_READS:-0}" ]; then echo $((n + 1)) > "$s/unhealthy"; printf 'Waiting for the instances to become active'; else printf 'Cluster in healthy state'; fi ;;
+  *"get volumes.longhorn.io"*)
+    # STUB_LH_FAIL_READS=N: the first N reads fail; STUB_LH_DEGRADED_READS=M: the next M show a degraded volume; the unknown line is a detached volume
+    n=$(cat "$s/lh" 2>/dev/null || echo 0); echo $((n + 1)) > "$s/lh"
+    if [ "$n" -lt "${STUB_LH_FAIL_READS:-0}" ]; then echo 'error: the server is currently unable to handle the request' >&2; exit 1
+    elif [ "$n" -lt $((${STUB_LH_FAIL_READS:-0} + ${STUB_LH_DEGRADED_READS:-0})) ]; then printf 'healthy\ndegraded\nunknown\n'
+    else printf 'healthy\nhealthy\nunknown\n'; fi ;;
+  *"get cluster.postgresql.cnpg.io"*)
+    [ -z "${STUB_NO_DB:-}" ] || { echo 'Error from server (NotFound): clusters.postgresql.cnpg.io "app-db" not found' >&2; exit 1; }
+    p=$(cat "$s/primary" 2>/dev/null || echo app-db-1)
+    if [ -f "$s/flip" ]; then
+      n=$(cat "$s/reads" 2>/dev/null || echo 0)
+      echo $((n + 1)) > "$s/reads"
+      [ "$n" -lt 1 ] || { p=$(cat "$s/flip"); echo "$p" > "$s/primary"; rm -f "$s/flip" "$s/reads"; }
+    fi
+    printf '%s' "$p" ;;
+  *"get pods -l cnpg.io/cluster=app-db"*)
+    [ -z "${STUB_NO_DB:-}" ] || exit 0
+    printf 'app-db-1 orrery-cp1 True\napp-db-2 orrery-cp2 True\n' ;;
+  *" drain "*)
+    # the primary's node is drained: CloudNativePG switches the primary over, seen from the second read on
+    p=$(cat "$s/primary" 2>/dev/null || echo app-db-1)
+    case "$p:$*" in
+      app-db-1:*" drain orrery-cp1 "*) echo app-db-2 > "$s/flip" ;;
+      app-db-2:*" drain orrery-cp2 "*) echo app-db-1 > "$s/flip" ;;
+    esac ;;
+esac
+exit 0

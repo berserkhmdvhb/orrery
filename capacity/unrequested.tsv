@@ -1,0 +1,2 @@
+namespace	container	MiB per node	measured MiB	reason
+longhorn-system	instance-manager	320	271	Longhorn creates these Pods itself; its chart and settings (guaranteedInstanceManagerCPU) have no memory request, so none can be set. Measured p95 271 MiB over the lab (237-271), rounded up with margin.

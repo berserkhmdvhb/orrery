@@ -1,5 +1,5 @@
 # Argo CD's values, read by the argocd Application (a second source of it) and by gitops.sh up.
-# Not high-availability: the cluster has three nodes of 9 GiB shared with everything else, so a second replica of each part would only compete for memory.
+# Not high-availability: the cluster has three nodes of 10 GiB shared with everything else, so a second replica of each part would only compete for memory.
 # Everything not set here is the chart's default: no Ingress (the UI is reached by kubectl port-forward on 127.0.0.1),
 # and the chart's own initial admin password handling.
 global:
@@ -39,13 +39,16 @@ dex:
 # headroom for the UI. Part 2 measures real use and adjusts; decision 9 watches the node totals.
 # The controller was OOM-killed 5 times in the first 10 minutes of the Task 6c run (10 Applications syncing at once; kernel log:
 # anon-rss 517 MB at the 512Mi limit) although its working set peaks at 353 Mi between scrapes: request 450Mi, limit 1Gi.
+# Reboot test G2 (records/03-upgrades.md, "Requests match reality"): with CoreDNS down its retries grew the working set from 481Mi to 1015Mi, where the 1Gi limit
+# killed it: limit = peak x 1.5 (1528Mi). The request (p95 546Mi) is within the rule's 25 % and stays.
 controller:
   resources:
     requests:
+      # settled p95 (62 min, 2026-12-09, `task-2-debug-results-10.md`) replaces K1's 1 h figure: request = p95 rounded up to 16 MiB, limit never lowered: 644Mi -> 656Mi (it was above its request).
       cpu: 100m
-      memory: 450Mi
+      memory: 656Mi
     limits:
-      memory: 1Gi
+      memory: 1528Mi
 server:
   resources:
     requests:

@@ -7,6 +7,19 @@ printf 'kubectl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
 case " $* " in
   *" -f - "*) { echo "--- kubectl $*"; printf '%s\n' "$in"; } >> "$BATS_TEST_TMPDIR/stdin" ;;
 esac
+# scripts/capacity.sh: three reads answered from the fixture directory STUB_CAPACITY_DIR (tests/fixtures/capacity/<case>).
+if [ -n "${STUB_CAPACITY_DIR:-}" ]; then
+  case "$*" in
+    *"get nodes -o json"*) cat "${STUB_CAPACITY_DIR}/nodes.json"; exit 0 ;;
+    *"get pods -A -o json"*) cat "${STUB_CAPACITY_DIR}/pods.json"; exit 0 ;;
+    *"get --raw /api/v1/namespaces/monitoring/services/monitoring-kube-prometheus-prometheus:9090/proxy/api/v1/query?query="*)
+      [ -z "${STUB_NO_PROM:-}" ] || { echo "stub: no route to the Prometheus Service" >&2; exit 1; }
+      case "$*" in *quantile_over_time*) cat "${STUB_CAPACITY_DIR}/prom-p95.json" ;; *) cat "${STUB_CAPACITY_DIR}/prom-age.json" ;; esac; exit 0 ;;
+    *"get --raw /api/v1/nodes/"*"/proxy/metrics/resource"*)
+      n="$*"; n="${n#*get --raw /api/v1/nodes/}"; n="${n%%/proxy*}"
+      cat "${STUB_CAPACITY_DIR}/metrics-${n}.txt"; exit 0 ;;
+  esac
+fi
 case "$*" in
   *"get crd settings.longhorn.io"*|*"get settings.longhorn.io"*)
     [ -z "${STUB_LONGHORN_GET_FAILS:-}" ] || { echo "stub: the server is unreachable" >&2; exit 1; }

@@ -1,0 +1,40 @@
+# The kubelet's graceful node shutdown, by Pod priority: groups stop from the lowest priority to the highest, each after the one before
+# has terminated (or its time ran out). The ORDER is the point: storage must stop after the Pods that use it.
+#   0           20 s  ordinary Pods, the database included (smartShutdownTimeout, gitops/app-db/cluster.yaml, must fit in it)
+#   1000000000  10 s  longhorn-critical: the Longhorn instance manager, manager and CSI plugin
+#   2000000000   5 s  system-cluster-critical: kube-apiserver, controller-manager, scheduler, CoreDNS, the Cilium operator
+#   2000001000  10 s  system-node-critical: the Cilium agent and Envoy
+# 45 s in all (Talos caps it at 40 x 30 s: internal/pkg/logind/logind.go). With the old pair (shutdownGracePeriod 30s, critical 10s)
+# Longhorn stopped together with the database: its volume returned I/O errors or stalled for the whole 20 s, the primary never
+# terminated and the node powered off with it Running and Ready (records/03-upgrades.md). tests/shutdown-budget.bats keeps the tiers.
+# The old pair must be 0s: Kubernetes v1.36.7 validation.go:200 rejects both together, and Talos v1.14.7 kubelet_spec.go fills in 30s and
+# 10s unless the keys are present. Talos v1.14 documents kubelet settings in this KubeletConfig document (`config` = the kubelet's own
+# configuration, kubelet-config.v1beta1); the image comes from the generated base document, so this patch carries none.
+apiVersion: v1alpha1
+kind: KubeletConfig
+config:
+  shutdownGracePeriod: 0s
+  shutdownGracePeriodCriticalPods: 0s
+  shutdownGracePeriodByPodPriority:
+    - priority: 0
+      shutdownGracePeriodSeconds: 20
+    - priority: 1000000000
+      shutdownGracePeriodSeconds: 10
+    - priority: 2000000000
+      shutdownGracePeriodSeconds: 5
+    - priority: 2000001000
+      shutdownGracePeriodSeconds: 10
+  # Room for the node's own daemons, taken off the allocatable (8307 -> 7539 MiB of memory per node), so the scheduler leaves it free.
+  # Kubernetes "Reserve Compute Resources for System Daemons": kubeReserved is for the Kubernetes daemons (the kubelet, containerd),
+  # systemReserved for the OS. Talos v1.14.7 sets systemReserved to 50m / 512Mi on a control plane only when the key is absent
+  # (kubelet_spec.go:378-390, constants.go:426-439) and sets no kubeReserved; one key here replaces the whole map, so all four are
+  # written out (cpu 100m instead of 50m; pid and ephemeral-storage are new). Why: records/03-upgrades.md, the cp2 stall of 2026-12-08
+  # (a node-wide memory squeeze starved containerd and the kubelet). The eviction thresholds are not changed here (Task 9, node pressure).
+  kubeReserved:
+    cpu: 200m
+    memory: 768Mi
+  systemReserved:
+    cpu: 100m
+    memory: 512Mi
+    pid: "100"
+    ephemeral-storage: 256Mi

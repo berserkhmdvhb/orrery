@@ -10,7 +10,12 @@ ifdef NODES
 export ORRERY_NODES := $(abspath $(NODES))
 endif
 
-.PHONY: help tools secrets actions scripts rules tofu check addons-verify addons-lock render-cilium render-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status ca-cert probe image machines-up machines-down cluster-up cluster-down up down stop start status
+# make up UPGRADE_START=1 builds from the older pins of image/upgrade-start (the upgrade exercise's start); the main pins are not touched.
+ifdef UPGRADE_START
+export ORRERY_PINS_DIR := $(CURDIR)/image/upgrade-start
+endif
+
+.PHONY: help tools secrets actions scripts rules tofu check addons-verify addons-lock render-cilium render-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status ca-cert probe upgrade-talos upgrade-k8s reboot capacity image machines-up machines-down cluster-up cluster-down up down stop start status
 
 help:
 	@printf 'Available Makefile commands:\n'
@@ -34,12 +39,16 @@ help:
 	  gitops-status "List the Argo CD Applications" \
 	  ca-cert "Write the lab CA certificate (public only) to ~/.local/state/orrery/orrery-ca.crt" \
 	  probe "Send five requests a second through the Gateway for DURATION seconds and show each second (make probe DURATION=300)" \
+	  upgrade-talos "Upgrade Talos node by node, drained, one at a time (make upgrade-talos VERSION=v1.14.7)" \
+	  reboot "Reboot one node, drained, the database primary moved off first (make reboot NODE=orrery-cp1)" \
+	  capacity "Read-only: allocatable, requests and use per node; do all requests fit with any one node down? (needs the cluster)" \
+	  upgrade-k8s "Upgrade Kubernetes with talosctl upgrade-k8s, after a dry run (make upgrade-k8s VERSION=v1.36.7)" \
 	  image "Fetch the Talos image into the cache, pinned by sha256" \
 	  machines-up "Preflight, then tofu apply the libvirt machines (asks to confirm)" \
 	  machines-down "Ask to confirm, then tofu destroy the libvirt machines" \
 	  cluster-up "tofu apply the Talos cluster, then write talosconfig and kubeconfig (asks to confirm)" \
 	  cluster-down "Ask to confirm, then tofu destroy the Talos cluster state and remove those two files" \
-	  up "machines-up, then cluster-up" \
+	  up "machines-up, then cluster-up (make up UPGRADE_START=1 builds from the older pins of image/upgrade-start)" \
 	  down "Ask once to confirm, then cluster-down and machines-down" \
 	  stop "Shut the node VMs down (forced power-off after a timeout)" \
 	  start "Start the node VMs that are not running (preflight first)" \
@@ -97,6 +106,21 @@ ca-cert:
 
 probe:
 	@scripts/probe.sh run "$(DURATION)"
+
+# VERSION is not quoted: an empty one reaches the script as a missing argument, which prints the usage and exits 2.
+upgrade-talos:
+	@scripts/upgrade.sh talos $(VERSION)
+
+upgrade-k8s:
+	@scripts/upgrade.sh kubernetes $(VERSION)
+
+# The planned reboot of one node, drained: make reboot NODE=orrery-cp1. NODE is not quoted, as VERSION above.
+reboot:
+	@scripts/nodes.sh reboot $(NODE)
+
+# Read-only: what the nodes can hold, and whether the requests fit with any one node down.
+capacity:
+	@scripts/capacity.sh
 
 image:
 	@scripts/image.sh

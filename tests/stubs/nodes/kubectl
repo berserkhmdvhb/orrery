@@ -8,6 +8,27 @@ printf 'kubectl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
 s="$BATS_TEST_TMPDIR/stubstate"
 mkdir -p "$s"
 case "$*" in
+  *"get leases"*)
+    # one Cilium L2 announcement lease; STUB_L2_HOLDER (default orrery-cp1) holds it, STUB_NO_L2=1: none exists
+    # a label on the holder frees the lease for one read (as Cilium does, 2026-12-09 live run), then the next node holds it
+    [ -n "${STUB_NO_L2:-}" ] || { h=$(cat "$s/l2" 2>/dev/null || echo "${STUB_L2_HOLDER:-orrery-cp1}")
+      if [ "$h" = FREE ]; then h=""; cat "$s/l2next" > "$s/l2"; fi
+      printf 'cilium-l2announce-gateway-system.cilium-gateway-orrery-gateway %s\n' "$h"
+      # STUB_L2_EXTRA=1: a second L2 lease nobody holds (a Service with no announcer), which no handoff waits for
+      [ -z "${STUB_L2_EXTRA:-}" ] || printf 'cilium-l2announce-other-svc \n'; } ;;
+  *" label node "*)
+    # labelling the holder with orrery.lab/maintenance moves the lease to the next node (unless STUB_L2_STUCK=1: it never moves)
+    n="$*"; n="${n#*label node }"; n="${n%% *}"
+    h=$(cat "$s/l2" 2>/dev/null || echo "${STUB_L2_HOLDER:-orrery-cp1}")
+    case "$*" in *"maintenance="*) [ -n "${STUB_L2_STUCK:-}" ] || [ "$h" != "$n" ] || { [ "$n" = orrery-cp2 ] && echo orrery-cp3 || echo orrery-cp2; } > "$s/l2next" && echo FREE > "$s/l2" ;; esac ;;
+  *"get pod app-db-"*podIP*) n="$*"; n="${n#*get pod }"; n="${n%% *}"; echo "10.0.0.${n##*-}" ;;
+  *"get volumes.longhorn.io"*)
+    # STUB_LH_FAIL_READS=N: the first N reads fail; STUB_LH_DEGRADED_READS=M: the next M show a degraded volume; the unknown line is a detached volume
+    n=$(cat "$s/lh" 2>/dev/null || echo 0); echo $((n + 1)) > "$s/lh"
+    if [ "$n" -lt "${STUB_LH_FAIL_READS:-0}" ]; then echo 'error: the server is currently unable to handle the request' >&2; exit 1
+    elif [ "$n" -lt $((${STUB_LH_FAIL_READS:-0} + ${STUB_LH_DEGRADED_READS:-0})) ]; then printf 'healthy\ndegraded\nunknown\n'
+    else printf 'healthy\nhealthy\nunknown\n'; fi ;;
+  *"get endpointslices"*) p=$(cat "$s/primary" 2>/dev/null || echo "${STUB_DB_PRIMARY:-app-db-1}"); echo "10.0.0.${p##*-} true" ;;
   *"get nodes -l node-role.kubernetes.io/control-plane"*) printf 'node/orrery-cp1\nnode/orrery-cp2\nnode/orrery-cp3\n' ;;
   *"get nodes -o jsonpath"*)
     for r in "orrery-cp1 10.231.0.11" "orrery-cp2 10.231.0.12" "orrery-cp3 10.231.0.13" "orrery-w1 10.231.0.21"; do
@@ -20,6 +41,9 @@ case "$*" in
     [ -z "${STUB_NO_DB:-}" ] || { echo 'Error from server (NotFound): clusters.postgresql.cnpg.io "app-db" not found' >&2; exit 1; }
     case "$*" in
       *currentPrimary*) cat "$s/primary" 2>/dev/null || printf '%s' "${STUB_DB_PRIMARY:-app-db-1}" ;;
+      *status.phase*)
+        n=$(cat "$s/unhealthy" 2>/dev/null || echo 0)
+        if [ "$n" -lt "${STUB_DB_UNHEALTHY_READS:-0}" ]; then echo $((n + 1)) > "$s/unhealthy"; printf 'Waiting for the instances to become active'; else printf 'Cluster in healthy state'; fi ;;
       *readyInstances*)
         if [ -f "$s/destroyed" ]; then
           n=$(cat "$s/ready" 2>/dev/null || echo 0)
@@ -31,7 +55,7 @@ case "$*" in
     [ -z "${STUB_NO_DB:-}" ] || exit 0
     for p in ${STUB_DB_PODS:-app-db-1:orrery-cp1 app-db-2:orrery-cp2}; do
       [ "${p%%:*}" != "$(cat "$s/destroyed" 2>/dev/null)" ] || continue
-      echo "${p%%:*} ${p##*:}"
+      echo "${p%%:*} ${p##*:} True"
     done ;;
   *"patch nodes.longhorn.io"*) : > "$s/evicted" ;;
   *"get replicas.longhorn.io"*)

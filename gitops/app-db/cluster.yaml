@@ -15,6 +15,12 @@ spec:
   # The image policy of the namespace app allowlists exactly this string (tag included). Signature verified with cosign.
   # CloudNativePG's webhook refuses a digest without a tag ("Can't use just the image sha as we can't detect upgrades", measured live).
   imageName: ghcr.io/cloudnative-pg/postgresql:16.16-202611300810-minimal-trixie@sha256:6b2642e8a327036affcd89b5844a774621131b346119634b777bc49dc329c716
+  # Node shutdown: the kubelet gives priority-0 Pods 20 s, and stops Longhorn only after them (talos/patches/kubelet.yaml: tiers by priority).
+  # The default smartShutdownTimeout (180 s) lets open sessions keep the primary up, so a rebooting node powered off with the primary
+  # still Running and Ready in the API, and failover waited for the node to come back (measured: 49 s to 220 s of 503s). 5 s of smart
+  # shutdown (no new connections, open sessions finish), then the fast shutdown inside the same 20 s; tests/shutdown-budget.bats keeps
+  # smartShutdownTimeout + 10 s within the kubelet's window. Seconds; CloudNativePG v1.30.2 docs/src/instance_manager.md, "Shutdown control".
+  smartShutdownTimeout: 5
   affinity:
     # Required, not preferred: with both instances on one node a node loss would take the database down.
     podAntiAffinityType: required

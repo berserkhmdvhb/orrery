@@ -14,9 +14,11 @@ Usage: scripts/image.sh
 stdout: the image path only (make machines-up reads it). Progress and notices go to stderr. A cached file whose sha256 matches
 image/image.sha256 is reused; a download that differs from the pin is refused. image/talos-version and image/schematic.yaml
 say what to fetch; image/schematic.id and image/image.sha256 are written on the first run and when the schematic changes.
+With ORRERY_PINS_DIR (make up UPGRADE_START=1) talos-version and image.sha256 are read from, and written to, that directory.
 
 Environment:
   ORRERY_IMAGE_DIR  the image/ directory (default: <repo>/image)
+  ORRERY_PINS_DIR   the directory of talos-version and image.sha256 (default: the image/ directory)
   ORRERY_CACHE_DIR  where the qcow2 is cached (default: ${XDG_CACHE_HOME:-~/.cache}/orrery)
 Examples:
   scripts/image.sh
@@ -29,12 +31,13 @@ need_cmd curl python3 sha256sum
 
 repo="${ORRERY_ROOT}"
 dir=${ORRERY_IMAGE_DIR:-${repo}/image}
+pins=${ORRERY_PINS_DIR:-${dir}}
 cache=${ORRERY_CACHE_DIR:-${XDG_CACHE_HOME:-${HOME}/.cache}/orrery}
 base=https://factory.talos.dev
 curl_flags=(--fail --silent --show-error --proto '=https' --proto-redir '=https')
 
 banner "image" "Talos disk image"
-version=$(tr -d '[:space:]' <"${dir}/talos-version")
+version=$(tr -d '[:space:]' <"${pins}/talos-version")
 
 step "schematic ID from the factory"
 reply=$(curl "${curl_flags[@]}" -X POST --data-binary "@${dir}/schematic.yaml" "${base}/schematics")
@@ -51,7 +54,7 @@ record_id() {
 
 name="talos-${id}-${version}-metal-amd64.qcow2"
 image="${cache}/${name}"
-pin_file="${dir}/image.sha256"
+pin_file="${pins}/image.sha256"
 pin="" old_name=""
 if [ -f "${pin_file}" ]; then
   read -r pin old_name <"${pin_file}" || true

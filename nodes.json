@@ -1,5 +1,5 @@
 {
-  "orrery-cp1": {"role": "controlplane", "vcpu": 4, "memory_mib": 9216, "disk_gib": 60, "data_disk_gib": 40},
-  "orrery-cp2": {"role": "controlplane", "vcpu": 4, "memory_mib": 9216, "disk_gib": 60, "data_disk_gib": 40},
-  "orrery-cp3": {"role": "controlplane", "vcpu": 4, "memory_mib": 9216, "disk_gib": 60, "data_disk_gib": 40}
+  "orrery-cp1": {"role": "controlplane", "vcpu": 4, "memory_mib": 10240, "disk_gib": 60, "data_disk_gib": 40},
+  "orrery-cp2": {"role": "controlplane", "vcpu": 4, "memory_mib": 10240, "disk_gib": 60, "data_disk_gib": 40},
+  "orrery-cp3": {"role": "controlplane", "vcpu": 4, "memory_mib": 10240, "disk_gib": 60, "data_disk_gib": 40}
 }
