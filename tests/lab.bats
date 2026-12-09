@@ -17,6 +17,12 @@ setup() {
   printf '#!/bin/bash\necho image >> "$BATS_TEST_TMPDIR/calls"\necho /cache/talos.qcow2\n' > "${BATS_TEST_TMPDIR}/image"
   chmod +x "${BATS_TEST_TMPDIR}/preflight" "${BATS_TEST_TMPDIR}/image"
   export ORRERY_PREFLIGHT="${BATS_TEST_TMPDIR}/preflight" ORRERY_IMAGE="${BATS_TEST_TMPDIR}/image"
+  # cluster up ends with `certs.sh bundle`: the talosctl, age and age-keygen stubs of tests/stubs/certs, the backup key, a runtime directory
+  mkdir -p "${BATS_TEST_TMPDIR}/certs-stubs" "${BATS_TEST_TMPDIR}/run"
+  ln -s "${BATS_TEST_DIRNAME}/stubs/certs/talosctl" "${BATS_TEST_DIRNAME}/stubs/certs/age" "${BATS_TEST_DIRNAME}/stubs/certs/age-keygen" "${BATS_TEST_TMPDIR}/certs-stubs/"
+  export PATH="${BATS_TEST_TMPDIR}/certs-stubs:${PATH}" XDG_RUNTIME_DIR="${BATS_TEST_TMPDIR}/run"
+  printf '# created: stub\nAGE-SECRET-KEY-STUBSECRET\n' > "${HOME}/.config/orrery/backup-age.key"
+  chmod 600 "${HOME}/.config/orrery/backup-age.key"
   : > "${BATS_TEST_TMPDIR}/calls"
 }
 
@@ -88,7 +94,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 @test "cluster.sh up: every node runs the pinned Talos, or the run ends with the node and the exact upgrade command" {
   run "${ROOT}/scripts/cluster.sh" up
   [ "${status}" -eq 0 ]
-  [ "$(calls | grep -c 'talosctl .* version')" -eq 3 ]
+  [ "$(calls | grep -c 'talosctl .* version')" -eq 4 ] # one per node, then the probe of certs.sh bundle
   pin=$(tr -d '[:space:]' < "${ROOT}/image/talos-version")
   STUB_TALOS_AT="10.231.0.12=v1.13.0" run "${ROOT}/scripts/cluster.sh" up
   echo "${output}"
