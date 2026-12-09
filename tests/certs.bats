@@ -10,7 +10,7 @@ bats_require_minimum_version 1.5.0
 # afterwards, no temporary file is left next to the bundle, and the sentinel is in neither stdout nor stderr. The call sequences of rotate and
 # regain are pinned by tests/golden/certs-rotate.calls and certs-regain.calls.
 
-SENTINEL=SENTINEL-NOT-A-KEY-4b1e
+SENTINEL="SENTINEL-NOT-A-KEY-4b1e"
 
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
@@ -51,6 +51,7 @@ golden() {
 }
 # (A bare `! cmd` in a test body never fails it, so the negations are functions.)
 no_call() { ! calls | grep -qE "$@"; }
+lacks() { ! grep -q "$@"; }
 no_plaintext() { [ -z "$(ls -A "${XDG_RUNTIME_DIR}")" ]; }
 no_leftover() { [ -z "$(find "${CONF}" "${STATE}" -name '.talos-secrets.*' -o -name '*.part')" ]; }
 no_sentinel() { [[ "${output}" != *"${SENTINEL}"* ]]; }
@@ -152,7 +153,7 @@ mkcerts() {
   [ "${status}" -eq 0 ]
   [ "$(stat -c %a "${BUNDLE}.prev")" = 600 ]
   grep -q OLDCIPHERTEXT "${BUNDLE}.prev"
-  ! grep -q OLDCIPHERTEXT "${BUNDLE}"
+  lacks OLDCIPHERTEXT "${BUNDLE}"
 }
 
 @test "bundle refuses without the backup key: ✗ with the hint, exit 1, nothing read" {
@@ -259,14 +260,14 @@ mkcerts() {
   grep -q "OLD-${SENTINEL}" "${STATE}/talosconfig.pre-rotate"
   [ "$(cat "${STATE}/kubeconfig.pre-rotate")" = "old kubeconfig" ]
   [ "$(cat "${STATE}/kubeconfig")" = "new kubeconfig" ]
-  ! grep -q "OLD-" "${STATE}/talosconfig"
+  lacks "OLD-" "${STATE}/talosconfig"
   [ ! -e "${STATE}/talosconfig.new" ]
   no_plaintext
   no_leftover
   no_sentinel
   calls | grep -q -- "rotate-ca --dry-run=false --talos=true --kubernetes=true --with-docs=false --with-examples=false --control-plane-nodes 10.231.0.11,10.231.0.12,10.231.0.13 --output ${STATE}/talosconfig.new"
   [ "$(head -n 1 "${BUNDLE}")" = "age-encryption.org/v1" ]
-  ! grep -q OLDCIPHERTEXT "${BUNDLE}"
+  lacks OLDCIPHERTEXT "${BUNDLE}"
   [[ "${output}" == *"✓ "*"0 to add, 0 to change, 0 to destroy"* ]]
 }
 
