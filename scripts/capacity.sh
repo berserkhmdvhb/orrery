@@ -24,7 +24,7 @@ set its containers use now. Then two checks:
      nodes), when the request is above 1.5 x the highest p95 among the workload's replicas and at least 64 MiB above it (an over-request
      keeps the one-node-down sums on the safe side, and a history of hours cannot justify lowering one: that needs at least a day,
      including an upgrade or rebuild, and a deliberate change). CPU only WARNS, per container, when the p95 of its CPU use is above its
-     CPU request. A container with under 1 h of history is not judged (–): a restart, a young cache or TSDB says nothing about steady
+     CPU request (not for an allowance-file container with no CPU request: it cannot carry one). A container with under 1 h of history is not judged (–): a restart, a young cache or TSDB says nothing about steady
      use. Without Prometheus the check is skipped. A request equal to the limit is not warned about (it is the out-of-memory line, not an
      estimate of use).
 
@@ -155,7 +155,7 @@ awk -F'\t' '
   FILENAME ~ /allow.tsv$/ { allow[$1 "/" $2] = $3; why[$1 "/" $2] = $4; next }
   FILENAME ~ /containers.tsv$/ { req[$1 "/" $2 "/" $3] = $4; lim[$1 "/" $2 "/" $3] = $5; wl[$1 "/" $2 "/" $3] = $1 "/" $7 " " $3; creq[$1 "/" $2 "/" $3] = $8; next }
   FILENAME ~ /cpu.tsv$/ { k = $1 "/" $2 "/" $3
-    if (k in req && $5 >= 3600 && $4 > creq[k]) printf "CPU\t%s/%s %s uses a CPU p95 of %.0f m, above its request of %.0f m\n", $1, $2, $3, $4, creq[k]
+    if (k in req && $5 >= 3600 && $4 > creq[k] && !(creq[k] == 0 && ($1 "/" $3) in allow)) printf "CPU\t%s/%s %s uses a CPU p95 of %.0f m, above its request of %.0f m\n", $1, $2, $3, $4, creq[k]
     next }
   { k = $1 "/" $2 "/" $3; if (!(k in req)) next
     if ($5 < 3600) { young++; next }

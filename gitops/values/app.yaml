@@ -108,13 +108,13 @@ observability:
 
 # Requests, from two live runs (2 minutes of requests as fast as curl goes, about 60 per second, with the rate limiter answering 429 to
 # part of them): maximum working sets 111Mi (backend) and 271Mi (frontend), peak CPU 70m and 90m; the wait-for-db container 3Mi. The
-# chart renders the memory limit equal to the request (no CPU limit), so the request is the OOM line: the backend gets 160Mi (about
+# chart renders the memory limit equal to the request (no CPU limit), so the request is the OOM line: the backend gets 176Mi (160Mi until phase B; about
 # +45 %), the frontend 384Mi (about +40 %: its Node.js heap grows with uptime, and 320Mi left 18 % over the second run's peak). The
 # production defaults (1Gi each) are sized for real traffic. The migration container finished before Prometheus scraped it (the 55 s Job
 # is mostly wait-for-db): 256Mi is kept, and the Job completed under it.
 resources:
   backend:
-    requests: {cpu: 100m, memory: 160Mi}
+    requests: {cpu: 100m, memory: 176Mi} # the chart sets the limit equal: peak 117Mi x 1.5 rounded up to 16 MiB (it was 160Mi)
   frontend:
     requests: {cpu: 100m, memory: 384Mi}
   waitForDb:

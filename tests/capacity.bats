@@ -203,3 +203,15 @@ cpu() { jq --arg p "$1" --arg v "$2" '{status, data: {resultType: .data.resultTy
   [ "${status}" -eq 0 ]
   [[ "${stderr}" != *"CPU p95"* ]]
 }
+
+@test "a container on the allowance list with no CPU request and CPU use stays quiet; the same container off the list warns" {
+  fx; cpu heavy-1 0.05
+  jq '(.items[] | select(.metadata.name == "heavy-1") | .spec.containers[0].resources.requests) |= del(.cpu)' "${d}/pods.json" > "${d}/a.json" && mv "${d}/a.json" "${d}/pods.json"
+  STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" == *"warning: app/heavy-1 heavy uses a CPU p95 of 50 m, above its request of 0 m"* ]]
+  printf 'namespace\tcontainer\tMiB per node\tmeasured MiB\treason\napp\theavy\t0\t100\ttest\n' > "${BATS_TEST_TMPDIR}/allow.tsv"
+  ORRERY_CAPACITY_UNREQUESTED="${BATS_TEST_TMPDIR}/allow.tsv" STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" != *"CPU p95"* ]]
+}

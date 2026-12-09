@@ -53,7 +53,7 @@ server:
   resources:
     requests:
       cpu: 50m
-      memory: 80Mi # p95 63Mi over 24 h (phase B, task 2b): 1.1 x p95 rounded up to 16 MiB
+      memory: 128Mi
     limits:
       memory: 256Mi
 repoServer:
