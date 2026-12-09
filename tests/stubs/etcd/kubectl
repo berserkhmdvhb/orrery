@@ -1,0 +1,7 @@
+#!/bin/bash
+# kubectl stub for tests/etcd.bats: records argv; `get nodes` prints one Ready condition per Node of nodes.json (STUB_NOT_READY=1: False).
+printf 'kubectl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+case "$*" in
+  *"get nodes"*) for _ in $(seq "${STUB_NODE_COUNT:-3}"); do if [ -n "${STUB_NOT_READY:-}" ]; then echo False; else echo True; fi; done ;;
+esac
+exit 0

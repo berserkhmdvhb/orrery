@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# The age key that encrypts the etcd snapshots (scripts/etcd.sh). It lives outside the repository, in ~/.config/orrery.
+set -Eeuo pipefail
+# shellcheck source=lib/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+
+KEY="${HOME}/.config/orrery/backup-age.key"
+
+usage() {
+  cat <<'EOS'
+backup-key.sh: create the age key that encrypts etcd snapshots.
+
+Usage: scripts/backup-key.sh [-q] keygen
+       scripts/backup-key.sh -h
+
+keygen   write ~/.config/orrery/backup-age.key (mode 600) with age-keygen. It never overwrites an existing key: losing the key makes
+         every snapshot encrypted to it unreadable, so a second run refuses and says so. Neither the key nor its public recipient is
+         printed. Keep a copy of the key outside this computer (a password manager, an encrypted USB stick): a snapshot is only as
+         recoverable as its key ("A restore must work without the machine it came from").
+
+Examples:
+  make backup-keygen
+EOS
+  help_common
+}
+parse_args "$@"
+set -- "${ARGS[@]}"
+case "${1:-}" in
+  keygen) [[ $# -eq 1 ]] || usage_error "keygen takes no argument" ;;
+  '') usage_error "a subcommand is required" ;;
+  *) usage_error "unknown subcommand: $1" ;;
+esac
+
+banner "backup keygen" "the age key for etcd snapshots"
+[[ ! -e "${KEY}" ]] || die "${KEY} already exists; not overwriting it"
+need_cmd age-keygen
+(
+  umask 077
+  dry || mkdir -p "$(dirname "${KEY}")"
+  # age-keygen prints the public key on stderr: it is dropped, and so is nothing else that matters (a failure is the exit status).
+  printf '%s▶%s age-keygen -o %s\n' "${C_DIM}" "${C_OFF}" "${KEY}" >&2
+  dry || age-keygen -o "${KEY}" >/dev/null 2>&1 || exit $?
+) || {
+  rc=$?
+  rm -f -- "${KEY}"
+  fail "age-keygen failed (exit ${rc}); nothing was written"
+  summary
+}
+dry || chmod 600 "${KEY}"
+ok "wrote ${KEY} (mode 600); copy it somewhere off this computer, then run: make etcd-snapshot"
+summary "backup key written"

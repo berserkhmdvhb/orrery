@@ -64,6 +64,7 @@ exes_for() {
     helm) echo "linux-amd64/helm:helm" ;;
     bats) echo "bats-core-${VER}/bin/bats:bats" ;;
     shellcheck) echo "shellcheck-v${VER}/shellcheck:shellcheck" ;;
+    age) echo "age/age:age age/age-keygen:age-keygen" ;;
     promtool) echo "prometheus-${VER}.linux-amd64/promtool:promtool" ;;
     *) echo "$1:$1" ;;
   esac

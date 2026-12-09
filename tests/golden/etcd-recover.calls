@@ -1,0 +1,12 @@
+age -d -i <TMP>/home/.config/orrery/backup-age.key -o <PLAIN> <TMP>/snap.db.age
+talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 reset --system-labels-to-wipe EPHEMERAL --graceful=false --reboot --wait=false
+talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.12 --endpoints 10.231.0.12 reset --system-labels-to-wipe EPHEMERAL --graceful=false --reboot --wait=false
+talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.13 --endpoints 10.231.0.13 reset --system-labels-to-wipe EPHEMERAL --graceful=false --reboot --wait=false
+talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 service etcd
+talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.12 --endpoints 10.231.0.12 service etcd
+talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.13 --endpoints 10.231.0.13 service etcd
+talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 bootstrap --recover-from <PLAIN>
+talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 etcd members
+talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 etcd status
+talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.12 --endpoints 10.231.0.12 etcd status
+talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.13 --endpoints 10.231.0.13 etcd status
