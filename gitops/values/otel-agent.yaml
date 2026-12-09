@@ -107,8 +107,10 @@ clusterRole:
 resources:
   requests:
     # settled p95 (62 min, 2026-12-09, `task-2-debug-results-10.md`) replaces K1's 1 h figure: request = p95 rounded up to 16 MiB, limit never lowered: 229Mi -> 240Mi.
-    cpu: 25m
-    memory: 240Mi
+    # 24 h (phase B, task 2b): memory p95 443Mi (peak 447Mi), so 1.1 x p95 rounded up to 16 MiB = 496Mi; CPU p95 27.7m, so 35m. The limit stays
+    # (peak x 1.5 = 672Mi, under 704Mi). The chart derives GOMEMLIMIT from the limit.
+    cpu: 35m
+    memory: 496Mi
   limits:
     memory: 704Mi
 

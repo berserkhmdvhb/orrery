@@ -42,8 +42,9 @@ admissionController:
       requests:
         cpu: 50m
         memory: 152Mi
+      # Limit: peak 172Mi over 24 h (phase B, task 2b) x 1.5, rounded up to 16 MiB (it was 256Mi).
       limits:
-        memory: 256Mi
+        memory: 272Mi
   serviceMonitor:
     enabled: true
 backgroundController:

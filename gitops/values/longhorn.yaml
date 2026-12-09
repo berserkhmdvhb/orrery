@@ -8,19 +8,20 @@ defaultSettings:
   # CloudNativePG keeps the data on the other instance, and an evicted instance's volume detaches, so its replica stops and comes back
   # with the node; the volumes with two replicas keep the other one. Seen live in records/app-disruption.md.
   nodeDrainPolicy: allow-if-replica-is-stopped
-  # Memory requests and limits for the CSI sidecars (the chart has no other knob for them): request = max working set over
-  # 30 minutes of the real run (Prometheus) + 25 %, limit = 2x request. A change restarts them, which is harmless on an idle cluster.
-  # Five of them ran at 82-100 % of the limit over the lab's history (records/03-upgrades.md, "Requests match reality"): their limit is now
-  # max(peak x 1.5, the old limit) rounded up to 8 MiB (attacher peak 54Mi, provisioner 82, resizer 76, snapshotter 77, registrar 16).
+  # Memory and CPU requests and limits for the CSI sidecars (the chart has no other knob for them; the setting takes CPU too). Memory
+  # request: 1.1 x the highest 24 h p95 of phase B (task 2b), rounded up to 16 MiB, where the old one was below it (attacher 40Mi,
+  # liveness probe 31Mi, registrar 18Mi) and kept elsewhere; limit: max(peak x 1.5 rounded up to 16 MiB, the old limit): attacher peak 82Mi,
+  # provisioner 84, resizer 76, snapshotter 76, plugin 29, liveness probe 31, registrar 19. CPU request 5m each (p95 0.2 to 3m).
+  # A change restarts them, which is harmless on an idle cluster.
   systemManagedCSIComponentsResourceLimits: |
     {
-      "csi-attacher": {"requests": {"memory": "30Mi"}, "limits": {"memory": "88Mi"}},
-      "csi-provisioner": {"requests": {"memory": "50Mi"}, "limits": {"memory": "128Mi"}},
-      "csi-resizer": {"requests": {"memory": "45Mi"}, "limits": {"memory": "120Mi"}},
-      "csi-snapshotter": {"requests": {"memory": "40Mi"}, "limits": {"memory": "120Mi"}},
-      "longhorn-csi-plugin": {"requests": {"memory": "34Mi"}, "limits": {"memory": "68Mi"}},
-      "node-driver-registrar": {"requests": {"memory": "8Mi"}, "limits": {"memory": "24Mi"}},
-      "longhorn-liveness-probe": {"requests": {"memory": "21Mi"}, "limits": {"memory": "42Mi"}}
+      "csi-attacher": {"requests": {"cpu": "5m", "memory": "48Mi"}, "limits": {"memory": "128Mi"}},
+      "csi-provisioner": {"requests": {"cpu": "5m", "memory": "50Mi"}, "limits": {"memory": "128Mi"}},
+      "csi-resizer": {"requests": {"cpu": "5m", "memory": "45Mi"}, "limits": {"memory": "128Mi"}},
+      "csi-snapshotter": {"requests": {"cpu": "5m", "memory": "40Mi"}, "limits": {"memory": "128Mi"}},
+      "longhorn-csi-plugin": {"requests": {"cpu": "5m", "memory": "34Mi"}, "limits": {"memory": "68Mi"}},
+      "node-driver-registrar": {"requests": {"cpu": "5m", "memory": "32Mi"}, "limits": {"memory": "32Mi"}},
+      "longhorn-liveness-probe": {"requests": {"cpu": "5m", "memory": "48Mi"}, "limits": {"memory": "48Mi"}}
     }
 persistence:
   # The one default StorageClass, so a PVC without a class lands on Longhorn.
@@ -32,14 +33,17 @@ longhornManager:
   # real run (96 MiB over 30 minutes) + 25 %; over the lab's whole history it is p95 214Mi (`make capacity`: 179-250Mi against 120Mi), so
   # now p95 rounded up to 64 MiB (records/03-upgrades.md, "Requests match reality").
   # settled p95 (62 min, 2026-12-09, `task-2-debug-results-10.md`) replaces K1's 1 h figure: request = p95 rounded up to 16 MiB, limit never lowered: 176Mi, 192Mi here because the p95 was read as a whole number.
+  # Then 24 h (phase B, task 2b): memory p95 202Mi, so 1.1 x p95 rounded up to 16 MiB = 224Mi; CPU p95 19.9m, so 25m.
   resources:
     requests:
-      memory: 192Mi
+      cpu: 25m
+      memory: 224Mi
 longhornGlobalManager:
-  # Measured 23 MiB (max over 30 minutes of the real run) + 25 %.
+  # Measured 23 MiB (max over 30 minutes of the real run) + 25 %; then 24 h (phase B, task 2b): memory p95 30.2Mi, so 48Mi; CPU p95 5.8m, so 10m.
   resources:
     requests:
-      memory: 29Mi
+      cpu: 10m
+      memory: 48Mi
 preUpgradeChecker:
   # Longhorn's Argo CD install guide sets this to false.
   jobEnabled: false

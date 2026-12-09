@@ -22375,6 +22375,7 @@ spec:
         
         resources:
           requests:
+            cpu: 10m
             memory: 160Mi
         securityContext:
           allowPrivilegeEscalation: false
@@ -22510,6 +22511,10 @@ spec:
             failureThreshold: 20
             # Retry more frequently at startup so that it can be considered started more quickly.
             periodSeconds: 3
+          resources:
+            requests:
+              cpu: 5m
+              memory: 48Mi
           volumeMounts:
           - name: tmp-volume
             mountPath: /tmp
@@ -22615,6 +22620,10 @@ spec:
           httpGet:
             path: /
             port: http
+        resources:
+          requests:
+            cpu: 5m
+            memory: 16Mi
         volumeMounts:
         - name: hubble-ui-nginx-conf
           mountPath: /etc/nginx/conf.d/default.conf
@@ -22638,6 +22647,10 @@ spec:
         ports:
         - name: grpc
           containerPort: 8090
+        resources:
+          requests:
+            cpu: 5m
+            memory: 48Mi
         volumeMounts:
         terminationMessagePolicy: FallbackToLogsOnError
         securityContext:

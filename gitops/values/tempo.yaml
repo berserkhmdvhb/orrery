@@ -14,7 +14,7 @@ tempo:
   resources:
     requests:
       cpu: 50m
-      memory: 145Mi
+      memory: 80Mi # 24 h p95 68Mi (phase B, task 2b): 1.1 x p95 rounded up to 16 MiB; the limit stays
     limits:
       memory: 320Mi
   securityContext:

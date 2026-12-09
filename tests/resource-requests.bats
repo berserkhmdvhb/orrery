@@ -45,24 +45,31 @@ ciliumres() { yq "select(.kind == \"$1\" and .metadata.name == \"$2\") | .spec.t
   [ "$(ciliumres DaemonSet cilium cilium-agent .requests.memory)" = 1664Mi ]
 }
 
-@test "the Cilium operator requests 160Mi (settled p95 151Mi) and has no limit" {
+@test "the Cilium operator requests 160Mi and 10m (settled p95 151Mi, CPU p95 6.7m) and has no limit" {
   [ "$(ciliumres Deployment cilium-operator cilium-operator .requests.memory)" = 160Mi ]
+  [ "$(ciliumres Deployment cilium-operator cilium-operator .requests.cpu)" = 10m ]
   [ "$(ciliumres Deployment cilium-operator cilium-operator .limits)" = null ]
 }
 
-# Longhorn's CSI sidecars (gitops/values/longhorn.yaml, a JSON setting): five ran at 82-100 % of their limit. Their requests are within the
-# rule and stay; the limit becomes max(peak x 1.5, the old limit), rounded up to 8 MiB.
-csi() { yq ".defaultSettings.systemManagedCSIComponentsResourceLimits | from_json | .[\"$1\"].limits.memory" "${ROOT}/gitops/values/longhorn.yaml"; }
+# Longhorn's CSI sidecars (gitops/values/longhorn.yaml, a JSON setting): memory and CPU requests, and limits = max(peak x 1.5 rounded up to
+# 16 MiB, the old limit), from the 24 h Prometheus figures of phase B (task 2b).
+csi() { yq ".defaultSettings.systemManagedCSIComponentsResourceLimits | from_json | .[\"$1\"].$2" "${ROOT}/gitops/values/longhorn.yaml"; }
 
-@test "the CSI sidecars near their limit have limit = peak x 1.5: attacher 88Mi, provisioner 128Mi, resizer 120Mi, snapshotter 120Mi, registrar 24Mi" {
-  [ "$(csi csi-attacher)" = 88Mi ]
-  [ "$(csi csi-provisioner)" = 128Mi ]
-  [ "$(csi csi-resizer)" = 120Mi ]
-  [ "$(csi csi-snapshotter)" = 120Mi ]
-  [ "$(csi node-driver-registrar)" = 24Mi ]
+@test "the CSI sidecars' limits: attacher 128Mi, provisioner 128Mi, resizer 128Mi, snapshotter 128Mi, registrar 32Mi, liveness probe 48Mi, plugin 68Mi (never lowered)" {
+  [ "$(csi csi-attacher limits.memory)" = 128Mi ]
+  [ "$(csi csi-provisioner limits.memory)" = 128Mi ]
+  [ "$(csi csi-resizer limits.memory)" = 128Mi ]
+  [ "$(csi csi-snapshotter limits.memory)" = 128Mi ]
+  [ "$(csi node-driver-registrar limits.memory)" = 32Mi ]
+  [ "$(csi longhorn-liveness-probe limits.memory)" = 48Mi ]
+  [ "$(csi longhorn-csi-plugin limits.memory)" = 68Mi ]
 }
 
-@test "the two sidecars well under their limit keep it (the plugin 68Mi, the liveness probe 42Mi): a limit is never lowered" {
-  [ "$(csi longhorn-csi-plugin)" = 68Mi ]
-  [ "$(csi longhorn-liveness-probe)" = 42Mi ]
+@test "the CSI sidecars whose p95 was above their request got 1.1 x p95: attacher 48Mi, liveness probe 48Mi, registrar 32Mi; every sidecar has a 5m CPU request" {
+  [ "$(csi csi-attacher requests.memory)" = 48Mi ]
+  [ "$(csi longhorn-liveness-probe requests.memory)" = 48Mi ]
+  [ "$(csi node-driver-registrar requests.memory)" = 32Mi ]
+  for c in csi-attacher csi-provisioner csi-resizer csi-snapshotter longhorn-csi-plugin node-driver-registrar longhorn-liveness-probe; do
+    [ "$(csi "${c}" requests.cpu)" = 5m ]
+  done
 }

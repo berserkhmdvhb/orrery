@@ -23,7 +23,7 @@ topologySpreadConstraints:
 # Peak working set 62 Mi (cAdvisor every 15 s through Task 6's drain run; 55 Mi at rest); request = that + 29 % (rounded up), limit about 2x. No CPU limit.
 resources:
   requests:
-    cpu: 10m
+    cpu: 15m # CPU p95 12.7m over 24 h (phase B, task 2b): 1.1 x p95 rounded up to 5m
     memory: 80Mi
   limits:
     memory: 144Mi

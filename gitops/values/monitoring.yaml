@@ -53,11 +53,11 @@ alertmanager:
     receivers:
       - name: "null"
   alertmanagerSpec:
-    # Alertmanager idles at a few tens of MiB with no receivers.
+    # Alertmanager idles at a few tens of MiB with no receivers (p95 39Mi over 24 h, phase B, task 2b: 1.1 x p95 rounded up to 16 MiB).
     resources:
       requests:
         cpu: 10m
-        memory: 32Mi
+        memory: 48Mi
       limits:
         memory: 128Mi
 
@@ -73,12 +73,14 @@ grafana:
   # 256Mi (the chart's example) was OOM-killed in the real run while Grafana 13 started; request = max working set over 10 minutes (391 MiB) + 25 %; the limit is re-tuned from
   # measured working sets afterwards. Peak 563Mi over the lab's history (records/03-upgrades.md, "Requests match reality"): limit = peak x 1.5; the
   # request (p95 453Mi) is within the rule's 25 % and stays.
+  # 24 h (phase B, task 2b): p95 696Mi, above the request, so request = 1.1 x p95 rounded up to 16 MiB = 768Mi; peak 698Mi, so limit =
+  # max(peak x 1.5 rounded up to 16 MiB = 1056Mi, 848Mi). The chart derives GOMEMLIMIT from the limit (763Mi of 848Mi), so no value is set here.
   resources:
     requests:
       cpu: 50m
-      memory: 490Mi
+      memory: 768Mi
     limits:
-      memory: 848Mi
+      memory: 1056Mi
   # Loki and Tempo (step 4 Task 6c), linked both ways. Grafana expands a dollar sign variable in provisioning files, so a literal
   # value reference is written with two dollar signs.
   # - a trace_id on a log record (Loki keeps it as structured metadata, OTLP) opens the trace in Tempo;

@@ -137,12 +137,12 @@ render_checks() {
     done
   done <<'ROWS'
 StatefulSet argocd-application-controller application-controller 656Mi 1528Mi
-Deployment monitoring-grafana grafana 490Mi 848Mi
-DaemonSet otel-agent-agent opentelemetry-collector 240Mi 704Mi
-Deployment otel-cluster opentelemetry-collector 256Mi 344Mi
-StatefulSet loki loki 448Mi 600Mi
-Deployment cert-manager-cainjector cert-manager-cainjector 128Mi 152Mi
-DaemonSet longhorn-manager longhorn-manager 192Mi null
+Deployment monitoring-grafana grafana 768Mi 1056Mi
+DaemonSet otel-agent-agent opentelemetry-collector 496Mi 704Mi
+Deployment otel-cluster opentelemetry-collector 96Mi 344Mi
+StatefulSet loki loki 304Mi 600Mi
+Deployment cert-manager-cainjector cert-manager-cainjector 128Mi 192Mi
+DaemonSet longhorn-manager longhorn-manager 224Mi null
 ROWS
   # The template app (resources named app-your-service-name-*, from the render of the Application app)
   local app='select(.metadata.name | test("^app-your-service-name"))' img n=0

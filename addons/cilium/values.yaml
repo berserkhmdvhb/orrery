@@ -71,10 +71,26 @@ cilium:
         - port-distribution
         - icmp
         - httpV2:exemplars=true;labelsContext=source_ip,source_namespace,source_workload,destination_ip,destination_namespace,destination_workload,traffic_direction
+    # Requests from the 24 h Prometheus p95 of phase B (task 2b): memory 1.1 x p95 rounded up to 16 MiB, CPU 1.1 x p95 rounded up to 5m.
+    # No limits: none existed, and a limit is only ever raised.
     relay:
       enabled: true
+      resources:
+        requests:
+          cpu: 5m # p95 0.5m
+          memory: 48Mi # p95 34.6Mi; it had none (BestEffort)
     ui:
       enabled: true
+      frontend:
+        resources:
+          requests:
+            cpu: 5m # p95 0.1m
+            memory: 16Mi # p95 5.3Mi; it had none (BestEffort)
+      backend:
+        resources:
+          requests:
+            cpu: 5m # p95 0.1m
+            memory: 48Mi # p95 29.9Mi; it had none (BestEffort)
     tls:
       auto:
         method: cronJob # never `helm`: that would write private keys into the committed render
@@ -86,9 +102,10 @@ cilium:
   operator:
     prometheus:
       enabled: true # operator metrics on port 9963
-    # Memory request that matches use (see the block at the end of this file): p95 171Mi, rounded up to 64 MiB.
+    # Memory request that matches use (see the block at the end of this file): p95 171Mi, rounded up to 64 MiB. CPU p95 6.7m (24 h, phase B).
     resources:
       requests:
+        cpu: 10m
         memory: 160Mi
 
   # BIG TCP stays off (virtio NICs are not supported).

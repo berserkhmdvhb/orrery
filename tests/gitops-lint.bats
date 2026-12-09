@@ -158,12 +158,12 @@ rc_script() {
 @test "render_checks names a memory request or limit that is not the recorded one (Prometheus, the Argo CD controller, Loki)" {
   rc_script
   R="${BATS_TEST_TMPDIR}/render.yaml"
-  sed -i 's/memory: 896Mi/memory: 600Mi/; s/memory: 1528Mi/memory: 1Gi/; /name: loki/,$ s/memory: 448Mi/memory: 200Mi/' "${R}"
+  sed -i 's/memory: 896Mi/memory: 600Mi/; s/memory: 1528Mi/memory: 1Gi/; /name: loki/,$ s/memory: 304Mi/memory: 200Mi/' "${R}"
   run "${BATS_TEST_TMPDIR}/r.sh" "${R}" "${BATS_TEST_TMPDIR}/pdbs.yaml"
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"Prometheus's memory request: expected 896Mi, found 600Mi"* ]]
   [[ "${output}" == *"the memory limits of argocd-application-controller/application-controller: expected 1528Mi, found 1Gi"* ]]
-  [[ "${output}" == *"the memory requests of loki/loki: expected 448Mi, found 200Mi"* ]]
+  [[ "${output}" == *"the memory requests of loki/loki: expected 304Mi, found 200Mi"* ]]
 }
 
 @test "render_checks fails on an app image pinned by a tag, naming it" {
