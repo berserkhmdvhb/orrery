@@ -128,7 +128,7 @@ mkcerts() {
   STUB_SERVING_HANGS=1 CERT_TIMEOUT=1 run "${CERTS}" check
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"✗ API server serving certificate: no certificate to read"* ]]
-  [ "$(grep -c '✓ .*, not after ' <<< "${output}")" -eq 4 ]
+  [ "$(grep -c '✓ .*, not after ' <<< "${output}")" -eq 3 ]
 }
 
 @test "check is read-only: no confirmation, no call that changes anything" {

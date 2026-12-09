@@ -39,6 +39,7 @@ and runs none; reads still run.
 
 Environment:
   CERT_MIN_DAYS  days left below which check says ✗ (default 30)
+  CERT_TIMEOUT   seconds the API server may take to answer check (default 10)
   ORRERY_YES=1   answer the confirmation
 Examples:
   make certs
@@ -112,7 +113,7 @@ b64_report() {
   fi
 }
 do_check() {
-  need_cmd yq openssl base64
+  need_cmd yq openssl base64 timeout
   need_file "${TCFG}"
   need_file "${KCFG}"
   # Only the certificate fields are read: never key or client-key-data.
@@ -127,7 +128,7 @@ do_check() {
   hostport="${server#*://}"
   hostport="${hostport%%/*}"
   host="${hostport%%:*}"
-  report "API server serving certificate" < <(openssl s_client -connect "${hostport}" -servername "${host}" </dev/null 2>/dev/null || true)
+  report "API server serving certificate" < <(timeout "${CERT_TIMEOUT:-10}" openssl s_client -connect "${hostport}" -servername "${host}" </dev/null 2>/dev/null || true)
   summary
 }
 
@@ -227,8 +228,12 @@ do_import() {
 # --- rotate -----------------------------------------------------------------------------------------------------------------
 do_rotate() {
   need_cmd talosctl age age-keygen yq tofu
+  # Everything the steps after rotate-ca need is checked first: a rotated cluster with the old CAs in the bundle and the state is the failure to avoid.
+  need_key
+  need_runtime
   need_file "${TCFG}"
   need_file "${KCFG}"
+  [[ -f "${STATE_FILE}" ]] || decline "${STATE_FILE} is missing: there is no talos state to put the new secrets into; nothing was changed"
   load_nodes
   first_cp
   step "keep the old configs (the drill proves they are refused, then deletes them)"
@@ -236,12 +241,14 @@ do_rotate() {
   run cp -p -- "${KCFG}" "${KCFG}.pre-rotate"
   run chmod 600 "${TCFG}.pre-rotate" "${KCFG}.pre-rotate"
   step "rotate the Talos and Kubernetes CAs"
-  (umask 077 && run "${TC[@]}" --nodes "${FIRST_IP}" --endpoints "${FIRST_IP}" rotate-ca --dry-run=false --talos=true --kubernetes=true \
-    --with-docs=false --with-examples=false --control-plane-nodes "${csv}" --output "${state_dir}/talosconfig.new")
+  if ! (umask 077 && run "${TC[@]}" --nodes "${FIRST_IP}" --endpoints "${FIRST_IP}" rotate-ca --dry-run=false --talos=true --kubernetes=true \
+    --with-docs=false --with-examples=false --control-plane-nodes "${csv}" --output "${state_dir}/talosconfig.new"); then
+    decline "talosctl rotate-ca failed; nothing after it ran. ${TCFG}.pre-rotate and ${KCFG}.pre-rotate are the configs from before. If ${state_dir}/talosconfig.new exists, the cluster may accept only it now: try talosctl --talosconfig ${state_dir}/talosconfig.new version before running rotate again."
+  fi
   run mv -- "${state_dir}/talosconfig.new" "${TCFG}"
   run chmod 600 "${TCFG}"
   step "fetch the kubeconfig again (the Kubernetes CA changed)"
-  run "${TC[@]}" --nodes "${FIRST_IP}" --endpoints "${FIRST_IP}" kubeconfig --force --merge=false "${KCFG}"
+  (umask 077 && run "${TC[@]}" --nodes "${FIRST_IP}" --endpoints "${FIRST_IP}" kubeconfig --force --merge=false "${KCFG}")
   run chmod 600 "${KCFG}"
   ok "the CAs are rotated; the new talosconfig and kubeconfig are in place"
   do_bundle
@@ -252,21 +259,27 @@ do_rotate() {
     summary "dry run: nothing was changed"
     exit 0
   fi
-  local out add chg del
+  local out line add chg del
   out=$("${here}/tofu.sh" talos plan -input=false -no-color "${NODES_VAR[@]}" 2>&1) || decline "tofu plan of the talos root failed (its output is not printed)"
   if grep -q '^No changes' <<<"${out}"; then
     add=0 chg=0 del=0
-  else
-    out=$(grep -E '^Plan: [0-9]+ to add' <<<"${out}" || true)
-    add=$(sed -n 's/^Plan: \([0-9]*\) to add.*/\1/p' <<<"${out}")
-    chg=$(sed -n 's/.* \([0-9]*\) to change.*/\1/p' <<<"${out}")
-    del=$(sed -n 's/.* \([0-9]*\) to destroy.*/\1/p' <<<"${out}")
+  elif grep -qE '^Plan: [0-9]+ to add' <<<"${out}"; then
+    line=$(grep -E '^Plan: [0-9]+ to add' <<<"${out}")
+    add=$(sed -n 's/^Plan: \([0-9]*\) to add.*/\1/p' <<<"${line}")
+    chg=$(sed -n 's/.* \([0-9]*\) to change.*/\1/p' <<<"${line}")
+    del=$(sed -n 's/.* \([0-9]*\) to destroy.*/\1/p' <<<"${line}")
     [[ -n "${add}" && -n "${chg}" && -n "${del}" ]] || decline "the plan of the talos root is not understood: do not apply; read it by hand"
+  elif grep -q '^Changes to Outputs' <<<"${out}"; then
+    decline "talos plan after the rotation: no resource changes, but outputs change"
+  else
+    decline "the plan of the talos root is not understood: do not apply; read it by hand"
   fi
   if [[ "${add}${chg}${del}" == 000 ]]; then
     pass "talos plan after the rotation: ${add} to add, ${chg} to change, ${del} to destroy"
   else
     fail "talos plan after the rotation: ${add} to add, ${chg} to change, ${del} to destroy"
+    # Only the resource header lines, never an attribute value: the drill needs to see which resources change.
+    grep -E '^ *# .*(will be |must be replaced)' <<<"${out}" | sed 's/^ *//; s/^/  /' >&2 || true
   fi
   summary "the CAs are rotated and the bundle is re-imported"
 }
@@ -287,12 +300,20 @@ do_regain() {
   run talosctl gen config orrery "https://${vip}:6443" --with-secrets "${PLAIN}/secrets.yaml" -t talosconfig -o "${PLAIN}/talosconfig"
   run talosctl --talosconfig "${PLAIN}/talosconfig" config endpoint "${ips[@]}"
   run talosctl --talosconfig "${PLAIN}/talosconfig" config node "${ips[0]}"
-  step "the new talosconfig must answer before it is installed"
-  if ! run talosctl --talosconfig "${PLAIN}/talosconfig" --nodes "${ips[0]}" --endpoints "${ips[0]}" version >/dev/null; then
+  step "the new talosconfig must be accepted by a control plane before it is installed (a node may be down: they are tried in order)"
+  local i answered=""
+  for i in "${!ips[@]}"; do
+    if run talosctl --talosconfig "${PLAIN}/talosconfig" --nodes "${ips[i]}" --endpoints "${ips[i]}" version >/dev/null 2>&1; then
+      answered="${cps[i]}"
+      break
+    fi
+  done
+  if [[ -z "${answered}" ]]; then
     scrub
     PLAIN=""
-    decline "the talosconfig made from the bundle is refused by ${cps[0]}: nothing was installed"
+    decline "the talosconfig made from the bundle is refused by every control plane (${cps[*]}): nothing was installed"
   fi
+  ok "${answered} accepts the new talosconfig"
   PART="${TCFG}.part"
   (umask 077 && run cp -- "${PLAIN}/talosconfig" "${PART}")
   run mv -- "${PART}" "${TCFG}"
