@@ -12,7 +12,7 @@ run "cluster_identity" {
     error_message = "cluster name must be orrery"
   }
   assert {
-    condition     = data.talos_machine_configuration.controlplane.cluster_endpoint == "https://10.231.0.10:6443" && output.endpoint == "https://${var.vip}:6443"
+    condition     = data.talos_machine_configuration.controlplane.cluster_endpoint == "https://10.231.0.39:6443" && output.endpoint == "https://${var.vip}:6443"
     error_message = "the cluster endpoint must be the shared VIP"
   }
   assert {
@@ -179,6 +179,10 @@ run "vip_is_a_free_address_of_the_node_subnet" {
   assert {
     condition     = tonumber(split(".", var.vip)[3]) < 100 || tonumber(split(".", var.vip)[3]) > 199
     error_message = "the VIP must be outside the DHCP range 10.231.0.100-199"
+  }
+  assert {
+    condition     = alltrue([for h in jsondecode(file("../network/hosts.json")) : tonumber(split(".", h.ip)[3]) < tonumber(split(".", var.vip)[3])])
+    error_message = "the VIP must be above every node IP (Cilium takes the lowest address as a node's fallback address)"
   }
   assert {
     condition     = output.vip == var.vip

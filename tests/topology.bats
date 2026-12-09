@@ -28,6 +28,14 @@ vip() { sed -n '/^variable "vip"/,/^}/p' "${ROOT}/talos/variables.tf" | sed -n '
   [ "${vi}" -lt "$(ip_int "${start}")" ] || [ "${vi}" -gt "$(ip_int "${stop}")" ]
 }
 
+# Cilium picks the lowest address as the node's fallback address (cilium v1.20.5 pkg/datapath/tables/node_address.go:661-703), so a VIP below a node IP becomes that node's address while the node holds it.
+@test "the VIP is greater than every node IP, with room for 16 more nodes above the highest" {
+  vi="$(ip_int "$(vip)")"
+  max=0
+  while read -r ip; do [ "$(ip_int "${ip}")" -lt "${vi}" ]; [ "$(ip_int "${ip}")" -gt "${max}" ] && max="$(ip_int "${ip}")"; done < <(yq -p json '.[].ip' "${ROOT}/network/hosts.json")
+  [ "${vi}" -ge $((max + 17)) ]
+}
+
 @test "nodes.json: three control planes, 4 vCPU and 10240 MiB each" {
   [ "$(yq -p json 'length' "${ROOT}/nodes.json")" = 3 ]
   [ "$(yq -p json '[.[] | select(.role == "controlplane")] | length' "${ROOT}/nodes.json")" = 3 ]

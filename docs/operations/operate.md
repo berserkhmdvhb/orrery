@@ -63,7 +63,7 @@ cd ~/Documents/projects/k8s/repo/orrery
 
 *Expected:* `health` ends with `waiting for all k8s nodes to report schedulable: OK`; the `service` call lists
 the services of `orrery-cp3` through the endpoint `orrery-cp1`; `get nodes` shows three `Ready` nodes. The talosconfig
-has the three node IPs as endpoints (never the VIP `10.231.0.10`: `talosctl` must work when etcd or the API server do not) and node `10.231.0.11` set, so `-n` and `-e` are only needed for other nodes. Never `cat`
+has the three node IPs as endpoints (never the VIP `10.231.0.39`: `talosctl` must work when etcd or the API server do not) and node `10.231.0.11` set, so `-n` and `-e` are only needed for other nodes. Never `cat`
 either file: they are credentials. After `make stop` and `make start`, give the nodes about a minute before `health`.
 
 ## Cilium: status, Hubble, flows
@@ -602,6 +602,8 @@ make upgrade-talos VERSION=v1.14.7
 Every output line of `make upgrade-talos` and `make upgrade-k8s`, stdout and stderr, starts with the UTC time (`HH:MM:SSZ `), so a log shows how long each step took.
 
 For each node, in the order of the address plan, the maintenance order (move what users depend on off the node before draining it; [records/03-upgrades.md](../../records/03-upgrades.md), U1): if the node holds the database primary, `kubectl cnpg promote` a ready instance on another node and wait until it is the primary, `app-db-rw` points at it and the Cluster is healthy; label the node `orrery.lab/maintenance` (the L2 policy excludes it) and wait, at most 30 s, until another node holds the Gateway's L2 lease; drain; `talosctl upgrade --wait` to the installer image of the same schematic (`image/schematic.id`); wait for Ready, etcd healthy and the new version; uncordon; remove the label. A node already at VERSION is skipped, so a re-run after a failure resumes; an error that names a node left cordoned is cleared by re-running, or `kubectl uncordon NODE`. If it names the label left on a node, re-running clears it at the end, or clear it: `kubectl label node NODE orrery.lab/maintenance-`. A ✗ that says the L2 lease is still held 30 s after the label means the policy (`gitops/cilium-config/l2-policy.yaml`) does not exclude the label, or Cilium did not give the lease up: nothing was drained.
+
+About 4 s of 503 is expected at each planned database primary switchover, before a node is drained (measured in phase C2).
 
 *Expected:* ends `✓ every node runs Talos v1.14.7`. The probe shows at most 10 seconds of ✗ for the node that held the primary and none for the others. After it, bring the pin in line (`image/talos-version`), so `make up` does not report the nodes as older than the pin (see [troubleshooting](troubleshooting.md#a-node-runs-an-older-talos-than-the-pin)). To start a lab one patch behind on purpose (to practise this), `make up UPGRADE_START=1` builds from `image/upgrade-start/`.
 

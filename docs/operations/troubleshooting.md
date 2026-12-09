@@ -1117,11 +1117,11 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno logs deploy/kyv
 
 ## `kubectl` through the VIP does not answer
 
-**Symptom.** `kubectl` against `https://10.231.0.10:6443` times out, while `https://10.231.0.11:6443` (a node's own address) answers.
+**Symptom.** `kubectl` against `https://10.231.0.39:6443` times out, while `https://10.231.0.11:6443` (a node's own address) answers.
 
 **Cause.** The VIP exists only while etcd and the API server are healthy: the control planes elect its owner through etcd (Talos docs, *Virtual (shared) IP*, *Caveats*). A failover after a crash takes up to a minute; after a graceful shutdown it is almost instant. `ens3` must exist on the node: the document names it.
 
-**Check.** `talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.12 -e 10.231.0.12 get addresses | grep 10.231.0.10` on each control plane shows the holder. `talosctl` always uses the node IPs (the talosconfig's endpoints), never the VIP: it must work when the VIP does not. An old kubeconfig can still point at one node; `make cluster-up` writes the VIP.
+**Check.** `talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.12 -e 10.231.0.12 get addresses | grep 10.231.0.39` on each control plane shows the holder. `talosctl` always uses the node IPs (the talosconfig's endpoints), never the VIP: it must work when the VIP does not. An old kubeconfig can still point at one node; `make cluster-up` writes the VIP.
 
 ## An etcd member is stuck after removing a node
 
@@ -1237,8 +1237,11 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno logs deploy/kyv
 
 **Symptom.** `make probe` during `make upgrade-k8s` shows one ✗ second of 000 (a few seconds) near the end, at the kubelet step; the app Pods stay Ready.
 
-**Cause.** The kubelet step re-creates the static Pods (including kube-apiserver) on all nodes within seconds. The Cilium agent holding the Gateway address's L2 lease misses its renew deadline (the chart's default is 5 s) while the API server is down, drops the lease for about 3 s, and the address goes unannounced until a node (often the same one) takes it again.
+**Cause.** Two mechanisms, the first the main one.
 
-**Check.** The agent logs around the time: `kubectl -n kube-system logs <the cilium Pod of each node> --since=30m | grep -E 'Failed to renew lease|Successfully acquired lease'`, and the static Pods' start times: `kubectl -n kube-system get pods -l component=kube-apiserver -o custom-columns=N:.metadata.name,S:.status.startTime`.
+1. *The VIP as the node's address.* Talos moves the control-plane VIP once per node during the kubelet step. Cilium picks the lowest address of a node as its wildcard fallback address (cilium v1.20.5 `pkg/datapath/tables/node_address.go:661-703`). When the VIP was numerically below the node IPs, the node holding it got the VIP as its address and back again at the move, and each change recompiled the datapath ("Compiled new BPF template"), which dropped the Gateway's address for about a second on that node. The fix is to keep the VIP above every node IP (`var.vip` in `talos/variables.tf`, checked by `tests/topology.bats`); it takes effect at the next `make up`.
+2. *The lease deadline (a tolerance).* The kubelet step re-creates the static Pods (including kube-apiserver) on all nodes within seconds. The Cilium agent holding the Gateway address's L2 lease misses its renew deadline (the chart's default is 5 s) while the API server is down, drops the lease for about 3 s, and the address goes unannounced until a node (often the same one) takes it again.
+
+**Check.** For the VIP: on the node holding the Gateway's L2 lease, `kubectl -n kube-system logs <its cilium Pod> --since-time=<RFC3339 time of the upgrade start> | grep -E 'Fallback node addresses updated|Compiled new BPF template'` names the control-plane VIP in the fallback addresses, followed by the compile. The VIP moves: `talosctl --talosconfig ~/.local/state/orrery/talosconfig -n <node IP> -e <node IP> logs controller-runtime | grep 'shared IP'` on each control plane. For the lease: the agent logs around the time: `kubectl -n kube-system logs <the cilium Pod of each node> --since=30m | grep -E 'Failed to renew lease|Successfully acquired lease'`, and the static Pods' start times: `kubectl -n kube-system get pods -l component=kube-apiserver -o custom-columns=N:.metadata.name,S:.status.startTime`.
 
 **Fix.** `l2announcements.leaseDuration: 15s`, `leaseRenewDeadline: 10s` and `leaseRetryPeriod: 2s` in `addons/cilium/values.yaml` (the client-go defaults; a dead holder still fails over after 15 s); `make render-cilium`, then as above.
