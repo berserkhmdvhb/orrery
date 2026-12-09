@@ -100,7 +100,7 @@ acks_file() { ls "${HOME}"/.local/state/orrery/drills/writer-*.acks; }
 }
 
 @test "a clean run ends ✓ and exits 0" {
-  printf 'ack 1 1700000000.0\nack 2 1700000000.2\nack 3 1700000000.4\nack 4 1700000000.6\nack 5 1700000000.8\n' > "${STUB_LOG}"
+  printf 'ack 1 1700000000.000\nack 2 1700000000.200\nack 3 1700000000.400\nack 4 1700000000.600\nack 5 1700000000.800\n' > "${STUB_LOG}"
   run "${W}" run 1
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"✓ 22:13:20 5/5"* ]]
@@ -108,7 +108,7 @@ acks_file() { ls "${HOME}"/.local/state/orrery/drills/writer-*.acks; }
 }
 
 @test "lines that are not ack or fail are never printed" {
-  printf 'FATAL password authentication failed for user app\nack 1 1700000000.0\n' > "${STUB_LOG}"
+  printf 'FATAL password authentication failed for user app\nack 1 1700000000.000\n' > "${STUB_LOG}"
   run -1 "${W}" run 1
   [[ "${output}" != *"FATAL"* ]]
 }
@@ -167,8 +167,8 @@ acks_file() { ls "${HOME}"/.local/state/orrery/drills/writer-*.acks; }
 @test "the database URI never appears in the output or the files, and no Secret is read" {
   run -1 "${W}" run 4
   [[ "${output}" != *SENTINEL* ]]
-  ! grep -rq SENTINEL "${HOME}" "${BATS_TEST_TMPDIR}/manifest" "${BATS_TEST_TMPDIR}/calls"
-  ! grep -qi 'secret' "${BATS_TEST_TMPDIR}/calls"
+  run ! grep -rq SENTINEL "${HOME}" "${BATS_TEST_TMPDIR}/manifest" "${BATS_TEST_TMPDIR}/calls"
+  run ! grep -qi 'secret' "${BATS_TEST_TMPDIR}/calls"
 }
 
 @test "a TERM during the run deletes the Pod and exits 143" {
@@ -193,7 +193,7 @@ acks_file() { ls "${HOME}"/.local/state/orrery/drills/writer-*.acks; }
 
 @test "the container's loop prints ack or fail with the row number and a unix time with milliseconds, and never the URI" {
   run -1 "${W}" run 4
-  yq '.spec.containers[0].command' "${BATS_TEST_TMPDIR}/manifest" | grep -q '^- sh$\|^- /bin/sh$'
+  [ "$(yq '.spec.containers[0].command[0]' "${BATS_TEST_TMPDIR}/manifest")" = sh ]
   yq '.spec.containers[0].args[0]' "${BATS_TEST_TMPDIR}/manifest" > "${BATS_TEST_TMPDIR}/loop.sh"
   : > "${BATS_TEST_TMPDIR}/psql-calls"
   RUN="${RID}" STUB_PSQL_FAIL="2" run timeout 1.3 sh "${BATS_TEST_TMPDIR}/loop.sh"
@@ -217,7 +217,7 @@ mkacks() { { echo "${RID}"; seq "$1" "$2"; } > "${BATS_TEST_TMPDIR}/w.acks"; }
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"✓ all 5 acknowledged writes are in the table"* ]]
   grep -q "^kubectl-cnpg --kubeconfig ${HOME}/.local/state/orrery/kubeconfig psql app-db -n app -- .*select n from writer_drill where run = '${RID}'" "${BATS_TEST_TMPDIR}/calls"
-  ! grep -qiE 'insert|update|delete|drop|alter|truncate' "${BATS_TEST_TMPDIR}/calls"
+  run ! grep -qiE 'insert|update|delete|drop|alter|truncate' "${BATS_TEST_TMPDIR}/calls"
 }
 
 @test "verify: 3 missing is ✗, names them, exit 1" {
