@@ -93,16 +93,16 @@ Before the rotation the count was 168 lines in `argocd` and 15 in `kube-system` 
 | Window | Failed s | Codes | Cause |
 |---|---|---|---|
 | 22:45:39 to 22:45:54 | 3 | curl 28 and 7 | rotate-ca on the Talos CA |
-| 22:47:54 to 22:48:58 | 6 | curl 28, 7 and 56 | the Kubernetes CA's restart of the API servers and Cilium, up to the start of the Pod restarts |
+| 22:47:54 to 22:48:58 | 6 | curl 28, 7 and 56 | the API servers restarting for the new Kubernetes CA, then the Cilium restart that began at 22:48:13; at the probe's 1 s resolution the two cannot be told apart |
 | 22:57:04 to 22:57:37 | 32 | 503 (2 to 3 of 5 requests) | `app-db` restarting its primary in place |
 
-The first two groups are 9 seconds and come from the rotation and the restarts of the API servers and Cilium. The 32 seconds are the database: CloudNativePG's default `primaryUpdateMethod: restart` restarts the primary where it runs, and with 2 instances the app has no other primary to use meanwhile. The Pod restarts from kube-system through monitoring caused 0 failed seconds. `primaryUpdateMethod: switchover` should cut the 32 s; it will be measured in Task 8.
+The first two groups are 9 seconds and come from the rotation and the restarts of the API servers and Cilium. After 22:48:58, the rest of the Pod restarts, through monitoring, caused 0 failed seconds. The 32 seconds are the database: CloudNativePG's default `primaryUpdateMethod: restart` restarts the primary where it runs and promotes no replica meanwhile, so the app has no primary until it is back. `primaryUpdateMethod: switchover` should cut the 32 s; it will be measured in Task 8.
 
 ### Findings
 
 Six entries in [findings.md](findings.md#certificates-talos-and-kubernetes-cas): the Talos 1.14 config location, `rotate-ca` printing keys, Pods keeping the old CA, the provider's import default, CloudNativePG's primary update, and the CA's validity.
 
-One more fact: the Talos CAs have `notBefore` equal to the rotation time, but the same `notAfter` as the CA they replaced (87600 h is 3650 days, so leap days end it 3 days before the anniversary). `make certs` therefore prints the issue date: the dates alone cannot show that a same-day rotation happened.
+One more fact: the new CAs have `notBefore` equal to the rotation time and `notAfter` 87600 h later, which is 3650 days, so leap days end it 3 days before the anniversary. The CAs they replaced were issued the same day, so the `notAfter` date did not change. `make certs` therefore prints the issue date: the dates alone cannot show that a same-day rotation happened.
 
 ## Time taken
 
