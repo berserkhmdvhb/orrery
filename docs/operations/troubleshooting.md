@@ -1217,6 +1217,8 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno logs deploy/kyv
 
 **Symptom.** `kubectl -n app get cm app-your-service-name-config -o yaml` shows the new value, the Pods run with the old one (`kubectl -n app exec deploy/app-your-service-name-frontend -- /nodejs/bin/node -e 'console.log(process.env.NAME)'`).
 
-**Cause.** Chart 4.5.2 has no `checksum/config` annotation on the Deployments, so a ConfigMap change does not roll them, and environment variables are read at start. Argo CD reverts a hand edit of the ConfigMap, so the change belongs in `gitops/values/app.yaml`.
+**Cause.** Environment variables are read when a container starts. The chart (4.5.2 included) puts a `checksum/config` annotation, the hash of its rendered ConfigMap, on the frontend and backend Deployments, so a change made through the chart's values changes the Pod template and rolls the Pods when Argo CD syncs it. A ConfigMap changed any other way (by hand, for a test) changes no annotation, so nothing rolls, and Argo CD's self-heal reverts the edit.
 
-**Fix.** After the sync (a hard refresh if it is slow: `kubectl -n argocd annotate application app argocd.argoproj.io/refresh=hard --overwrite`): `kubectl -n app rollout restart deploy app-your-service-name-frontend app-your-service-name-backend`, until the template ships the annotation.
+**Check.** Whether the sync has reached the commit: `kubectl -n argocd get application app -o jsonpath='{.status.sync.status} {.status.sync.revision}'`. Whether the Pod template changed: `kubectl -n app get deploy app-your-service-name-frontend -o jsonpath='{.spec.template.metadata.annotations.checksum/config}'` before and after the sync.
+
+**Fix.** Change the value in `config` of `gitops/values/app.yaml` and let Argo CD sync it (a hard refresh if it is slow: `kubectl -n argocd annotate application app argocd.argoproj.io/refresh=hard --overwrite`); the Pods roll. `kubectl -n app rollout restart deploy app-your-service-name-frontend app-your-service-name-backend` only for a value changed outside the chart.
