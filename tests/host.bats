@@ -32,7 +32,7 @@ report() { run --separate-stderr "${HOST}" report "${FX}/report/$1.tsv" "${@:2}"
   [ "$(sed -n 2p "${out}" | cut -f 2-11)" = "$(printf '67108864\t33554432\t8388608\t4194304\t1000\t2000\t500\t70\t9000\t0.52')" ]
 }
 
-@test "the VMs are the processes with guest=orrery- in their command line: cp1 and cp2 only, RSS from VmRSS" {
+@test "the VMs are qemu processes (comm qemu*) with guest=orrery- in their command line: cp1 and cp2 only, not a grep that names a guest, RSS from VmRSS" {
   out="${BATS_TEST_TMPDIR}/w.tsv"
   run --separate-stderr "${HOST}" watch --count 1 --out "${out}"
   [ "${status}" -eq 0 ]

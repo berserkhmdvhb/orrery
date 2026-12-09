@@ -16,7 +16,7 @@ Usage: scripts/host.sh watch [--interval S] [--count N] [--out FILE]
   watch    one TSV line every S seconds (default 5) until SIGINT or SIGTERM (the file is complete) or N samples. The columns:
            epoch, mem_total_kib, mem_available_kib, swap_total_kib, swap_free_kib, pswpin, pswpout (cumulative pages),
            mem_some_us, mem_full_us, cpu_some_us (cumulative stall, the total= of /proc/pressure), load1, tmp_used_kib,
-           vm_rss_kib_sum, vms (name=kib,name=kib), shmem_kib (meminfo Shmem), tmp_fstype. A VM is a process whose command line holds guest=orrery- (libvirt's -name).
+           vm_rss_kib_sum, vms (name=kib,name=kib), shmem_kib (meminfo Shmem), tmp_fstype. A VM is a qemu process (comm qemu*) whose command line holds guest=orrery- (libvirt's -name).
            Default file: ~/.local/state/orrery/host/watch-<YYYYmmdd-HHMMSS>.tsv (the path is printed first).
   report   duration, RAM, the lowest MemAvailable, the peak used, the VMs' peak resident memory, the host's own peak (used minus the
            VMs), the scratch reserve, swap in and out (totals, highest 60 s rate), the highest 10 s pressure, the budget line, and checks:
@@ -54,6 +54,8 @@ sample() {
   hits="$(grep -l -a 'guest=orrery-' "${PROC}"/[0-9]*/cmdline 2>/dev/null || true)"
   for f in ${hits}; do
     pid="${f%/cmdline}"
+    # Only a qemu process is a VM: a grep or a shell whose arguments name a guest is not.
+    [[ "$(cat "${pid}/comm" 2>/dev/null || true)" == qemu* ]] || continue
     name="$(tr '\0' ' ' <"${f}" | grep -o 'guest=orrery-[^, ]*' | head -n 1 | sed 's/^guest=//' || true)"
     kib="$(awk '/^VmRSS:/{print $2}' "${pid}/status" 2>/dev/null || true)"
     [[ -n "${name}" && -n "${kib}" ]] || continue
