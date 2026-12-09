@@ -104,6 +104,13 @@ mkcerts() {
   calls | grep -q "^openssl s_client .*$(vip):6443"
 }
 
+@test "check: every line gives the issue date and time (notBefore) in UTC before the expiry" {
+  mkcerts
+  run "${CERTS}" check
+  [ "$(grep -cE '^(✓|✗) .*, issued [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC, not after [0-9]{4}-[0-9]{2}-[0-9]{2} \(' <<< "${output}")" -eq 5 ]
+  [[ "${output}" == *"issued $(date -u +%F) "* ]]
+}
+
 @test "check: no line holds BEGIN, a key, or a 40-character run of any certificate's base64" {
   mkcerts
   run "${CERTS}" check

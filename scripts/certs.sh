@@ -18,7 +18,7 @@ Usage: scripts/certs.sh [-q] check
        scripts/certs.sh [-q] regain
        scripts/certs.sh -h
 
-check    read-only. One line per certificate: its subject, its expiry date and the days left (✓), or ✗ when fewer than CERT_MIN_DAYS
+check    read-only. One line per certificate: its subject, its issue date and time, its expiry date and the days left (✓), or ✗ when fewer than CERT_MIN_DAYS
          (default 30) are left, and exit 1 if any is ✗. The Talos CA and client certificate (the talosconfig's current context), the
          Kubernetes CA and client certificate (the kubeconfig), and the API server's serving certificate (openssl s_client to the
          kubeconfig's server). A key field is never read; no certificate's body is printed.
@@ -118,20 +118,22 @@ show() {
 }
 
 # --- check ------------------------------------------------------------------------------------------------------------------
-# report NAME: a certificate (PEM) on stdin: one ✓ or ✗ line with its subject, expiry date and days left. Nothing else of it is printed.
+# report NAME: a certificate (PEM) on stdin: one ✓ or ✗ line with its subject, issue date, expiry date and days left. Nothing else of it is printed.
 report() {
-  local name="$1" min="${CERT_MIN_DAYS:-30}" out subj end days
-  if ! out=$(openssl x509 -noout -subject -enddate 2>/dev/null) || [[ -z "${out}" ]]; then
+  local name="$1" min="${CERT_MIN_DAYS:-30}" out subj start end days line
+  if ! out=$(openssl x509 -noout -subject -startdate -enddate 2>/dev/null) || [[ -z "${out}" ]]; then
     fail "${name}: no certificate to read"
     return 0
   fi
   subj=$(sed -n 's/^subject= *//p' <<<"${out}")
+  start=$(sed -n 's/^notBefore=//p' <<<"${out}")
   end=$(sed -n 's/^notAfter=//p' <<<"${out}")
   days=$((($(date -d "${end}" +%s) - $(date +%s)) / 86400))
+  line="${name}: ${subj}, issued $(date -u -d "${start}" '+%F %H:%M') UTC, not after $(date -u -d "${end}" +%F) (${days} days)"
   if [[ "${days}" -lt "${min}" ]]; then
-    fail "${name}: ${subj}, not after $(date -u -d "${end}" +%F) (${days} days)"
+    fail "${line}"
   else
-    pass "${name}: ${subj}, not after $(date -u -d "${end}" +%F) (${days} days)"
+    pass "${line}"
   fi
 }
 # b64_report NAME VALUE: VALUE is the base64 of a certificate, as a config file holds it.

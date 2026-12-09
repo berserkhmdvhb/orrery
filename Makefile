@@ -40,7 +40,7 @@ help:
 	  backup-keygen "Write the age key that encrypts etcd snapshots to ~/.config/orrery (never overwrites)" \
 	  etcd-snapshot "Take an etcd snapshot, encrypted with age, into ~/.local/state/orrery/etcd; prints its path" \
 	  etcd-recover "Ask to confirm, then reset etcd on every control plane and recover it from a snapshot (make etcd-recover FILE=<.db.age>)" \
-	  certs "Read-only: each certificate's subject and expiry (✗ under CERT_MIN_DAYS, default 30); never a key or a body" \
+	  certs "Read-only: each certificate's subject, issue date and expiry (✗ under CERT_MIN_DAYS, default 30); never a key or a body" \
 	  talos-bundle "Write the Talos secrets bundle (the CAs) from a control plane, age-encrypted, to ~/.config/orrery/talos-secrets.yaml.age" \
 	  talos-secrets-import "Ask to confirm, then replace talos_machine_secrets.this in the talos root's state with the bundle" \
 	  certs-rotate "Ask to confirm, then rotate the Talos and Kubernetes CAs, restart the Pods that use the API, re-import the bundle, and apply the talos root's plan only if it passes the gate" \
