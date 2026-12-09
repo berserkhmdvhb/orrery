@@ -1,0 +1,3 @@
+kind	namespace/name	container	reason
+DaemonSet	kube-system/agent	side	a sidecar that cannot carry one
+DaemonSet	kube-system/agent	setup	init container, runs for seconds

@@ -5,6 +5,6 @@ spec:
   template:
     spec:
       containers:
-        - {name: web, resources: {requests: {memory: 64Mi}}}
+        - {name: web, resources: {requests: {memory: 64Mi, cpu: 10m}}}
       initContainers:
-        - {name: init, resources: {requests: {memory: 16Mi}}}
+        - {name: init, resources: {requests: {memory: 16Mi, cpu: 5m}}}

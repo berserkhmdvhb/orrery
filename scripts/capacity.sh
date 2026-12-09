@@ -119,7 +119,8 @@ if [[ "${prom_ok}" == 1 ]]; then
   awk -F'\t' 'FNR == NR { age[$1 "\t" $2 "\t" $3] = $4; next }
     { k = $1 "\t" $2 "\t" $3; printf "%s\t%.1f\t%d\n", k, $4 * 1000, (k in age) ? age[k] : 0 }' "${work}/age.raw" "${work}/cpu.raw" >"${work}/cpu.tsv"
 else
-  : >"${work}/p95.tsv" >"${work}/cpu.tsv"
+  : >"${work}/p95.tsv"
+  : >"${work}/cpu.tsv"
   warn "Prometheus cannot be read through the API server: the use check is skipped (is the monitoring Application up?)"
 fi
 
