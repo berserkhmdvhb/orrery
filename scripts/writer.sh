@@ -15,7 +15,9 @@ Usage: scripts/writer.sh run SECONDS [--avoid NODE]...
        scripts/writer.sh -h
 
   run SECONDS  start the Pod writer-<run id> in namespace app (label orrery.io/db-client=true, the allowlisted postgres image;
-               the connection string comes from the Secret app-db-app by secretKeyRef) and follow its log for SECONDS (1 to 3600).
+               PGUSER and PGPASSWORD come by secretKeyRef from the Cluster app-db's bootstrap Secret, PGHOST is its -rw Service)
+               and follow its log for SECONDS (1 to 3600). A Pod that is not Running in 60 s, or whose container waits with an
+               error reason, ends the run with its phase, the reason, the message and its last 3 events.
                The Pod starts one insert every 200 ms (the next at once after a slow one), one psql process each, and logs
                `ack N <unix time>` once psql has returned success after the commit, or `fail N <unix time>`.
                One line per second of the log's clock:
@@ -65,6 +67,22 @@ state_dir="${HOME}/.local/state/orrery"
 KCFG="${state_dir}/kubeconfig"
 ns=app
 
+# cluster_conf: the bootstrap Secret's name and the database of the Cluster app-db (dry: placeholders, nothing is read).
+bootstrap_secret='' database=''
+cluster_conf() {
+  local out=''
+  if dry; then
+    bootstrap_secret=bootstrap-secret database=app
+    return 0
+  fi
+  out="$(kubectl --kubeconfig "${KCFG}" get cluster.postgresql.cnpg.io app-db -n "${ns}" \
+    -o jsonpath='{.spec.bootstrap.initdb.secret.name} {.spec.bootstrap.initdb.database}' 2>/dev/null)" || out=''
+  read -r bootstrap_secret database <<<"${out}" || true
+  database=${database:-app} # CloudNativePG's default database
+  [[ "${bootstrap_secret}" =~ ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$ && "${database}" =~ ^[A-Za-z0-9_]+$ ]] ||
+    die "cannot read the Cluster app-db's bootstrap secret"
+}
+
 if [[ "$1" == verify ]]; then
   need_cmd kubectl-cnpg sort comm
   file=$2
@@ -78,10 +96,11 @@ if [[ "$1" == verify ]]; then
   for n in "${acked[@]}"; do
     [[ "${n}" =~ ^[0-9]+$ ]] || die "${file} is not a writer acks file: a line is not a number" 2
   done
+  cluster_conf
   dir="$(mktemp -d)"
   cleanup_add "${dir}"
   # Read-only: the numbers the table holds for this run. The comparison is done here, so the query stays one fixed line.
-  present="$(kubectl-cnpg --kubeconfig "${KCFG}" psql app-db -n "${ns}" -- -d service_template -qAt \
+  present="$(kubectl-cnpg --kubeconfig "${KCFG}" psql app-db -n "${ns}" -- -d "${database}" -qAt \
     -c "select n from writer_drill where run = '${run_id}'")"
   printf '%s\n' "${acked[@]}" | LC_ALL=C sort -u >"${dir}/acked"
   { [[ -z "${present}" ]] || printf '%s\n' "${present}"; } | LC_ALL=C sort -u >"${dir}/present"
@@ -100,7 +119,7 @@ fi
 
 secs=$2
 grace=${WRITER_GRACE:-30}
-need_cmd timeout date od
+need_cmd timeout date od jq
 need_file "${KCFG}"
 run_id="$(date -u +%Y%m%dt%H%M%Sz)-$(od -An -N2 -tx1 /dev/urandom | tr -d ' \n')"
 pod="writer-${run_id}"
@@ -111,12 +130,12 @@ KC=(kubectl --kubeconfig "${KCFG}")
 image=postgres@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
 
 # What the Pod runs (POSIX sh). One psql process per insert, so a broken connection never hides a lost write; `ack` is printed only
-# after psql returned success. connect_timeout 1 (libpq treats less than 2 as 2), statement_timeout 1 s on the server, and `timeout`
-# bounds a psql whose server went away mid-insert. Its output is discarded: only ack and fail lines reach the log, never the URI.
+# after psql returned success. PGCONNECT_TIMEOUT=1 (libpq treats less than 2 as 2), statement_timeout 1 s on the server, and `timeout`
+# bounds a psql whose server went away mid-insert. Its output is discarded: only ack and fail lines reach the log, never the password.
 read -r -d '' loop <<'EOS' || true
 ts() { date +%s.%3N; }
 ms() { date +%s%3N; }
-q() { PGCONNECT_TIMEOUT=1 PGOPTIONS='-c statement_timeout=1000' timeout -k 1 1.5 psql "$PGURI" -X -q -c "$1" >/dev/null 2>&1; }
+q() { PGOPTIONS='-c statement_timeout=1000' timeout -k 1 1.5 psql -X -q -c "$1" >/dev/null 2>&1; }
 until q 'create table if not exists writer_drill (run text not null, n bigint not null, at timestamptz not null default now(), primary key (run, n))'; do sleep 1; done
 n=0
 next=$(ms)
@@ -173,11 +192,21 @@ ${body}
           value: "${run_id}"
         - name: HOME
           value: /tmp
-        - name: PGURI
+        - {name: PGHOST, value: app-db-rw}
+        - {name: PGPORT, value: "5432"}
+        - {name: PGDATABASE, value: ${database}}
+        - name: PGUSER
           valueFrom:
             secretKeyRef:
-              name: app-db-app
-              key: uri
+              name: ${bootstrap_secret}
+              key: username
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: ${bootstrap_secret}
+              key: password
+        - {name: PGSSLMODE, value: require}
+        - {name: PGCONNECT_TIMEOUT, value: "1"}
       securityContext:
         runAsUser: 999
         runAsGroup: 999
@@ -207,6 +236,7 @@ trap 'pod_delete; _on_exit' EXIT
 trap 'pod_delete; exit 130' INT
 trap 'pod_delete; exit 143' TERM
 
+cluster_conf
 banner "writer" "run ${run_id}, ${secs} s"
 started=1
 run "${KC[@]}" apply -f - <<<"$(manifest)"
@@ -216,9 +246,31 @@ if dry; then
   exit 0
 fi
 step "wait for ${pod} to run (60 s)"
-run "${KC[@]}" wait --for=jsonpath='{.status.phase}'=Running "pod/${pod}" -n "${ns}" --timeout=60s
-
-node="$("${KC[@]}" get pod "${pod}" -n "${ns}" -o jsonpath='{.spec.nodeName}')"
+pod_json='{}'
+# pod_failed PHASE REASON: why the Pod did not start (its waiting message and last 3 events), then exit 1; the trap deletes the Pod.
+pod_failed() {
+  local msg ev
+  msg="$(jq -r '.status.containerStatuses[0].state.waiting.message // ""' <<<"${pod_json}" | tr '\n' ' ')"
+  ev="$("${KC[@]}" get events -n "${ns}" --field-selector "involvedObject.name=${pod}" -o json 2>/dev/null |
+    jq -r '.items | sort_by(.lastTimestamp // .eventTime // "") | .[-3:][] | "  \(.reason): \(.message)"')" || ev=''
+  err "✗ ${pod} did not start: phase ${1:-unknown}, ${2:-no waiting reason}${msg:+: ${msg}}"
+  [[ -z "${ev}" ]] || printf 'last events:\n%s\n' "${ev}" >&2
+  _SUMMARIZED=1
+  exit 1
+}
+wait_deadline=$((EPOCHSECONDS + 60))
+while :; do
+  pod_json="$("${KC[@]}" get pod "${pod}" -n "${ns}" -o json 2>/dev/null)" || pod_json='{}'
+  IFS=$'\t' read -r phase reason <<<"$(jq -r '[.status.phase // "", (.status.containerStatuses[0].state.waiting.reason // "")] | @tsv' <<<"${pod_json}")"
+  case "${reason:-}" in '' | ContainerCreating | PodInitializing) ;; *) pod_failed "${phase}" "${reason}" ;; esac
+  case "${phase}" in
+    Running) break ;;
+    Failed | Succeeded) pod_failed "${phase}" "" ;;
+  esac
+  ((EPOCHSECONDS < wait_deadline)) || pod_failed "${phase}" ""
+  sleep 2
+done
+node="$(jq -r '.spec.nodeName // "an unknown node"' <<<"${pod_json}")"
 info "the writer runs on ${node}"
 
 mkdir -p "${state_dir}/drills"

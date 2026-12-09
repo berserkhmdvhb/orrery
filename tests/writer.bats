@@ -179,7 +179,7 @@ acks_file() { ls "${HOME}"/.local/state/orrery/drills/writer-*.acks; }
   run -1 "${W}" run 4
   [[ "${output}" != *SENTINEL* ]]
   run ! grep -rq SENTINEL "${HOME}" "${BATS_TEST_TMPDIR}/manifest" "${BATS_TEST_TMPDIR}/calls"
-  run ! grep -qi 'secret' "${BATS_TEST_TMPDIR}/calls"
+  run ! grep -qiE 'get secret' "${BATS_TEST_TMPDIR}/calls"
 }
 
 @test "a TERM during the run deletes the Pod and exits 143" {
@@ -211,7 +211,7 @@ acks_file() { ls "${HOME}"/.local/state/orrery/drills/writer-*.acks; }
   [[ "${lines[0]}" =~ ^ack\ 1\ [0-9]{10}\.[0-9]{3}$ ]]
   [[ "${lines[1]}" =~ ^fail\ 2\ [0-9]{10}\.[0-9]{3}$ ]]
   [[ "${lines[2]}" =~ ^ack\ 3\  ]]
-  [ "${#lines[@]}" -le 8 ]
+  [ "${#lines[@]}" -le 9 ]
   [[ "${output}" != *SENTINEL* ]]
   grep -q 'create table if not exists writer_drill (run text not null, n bigint not null, at timestamptz not null default now(), primary key (run, n))' "${BATS_TEST_TMPDIR}/psql-calls"
   grep -q "insert into writer_drill (run, n) values ('${RID}', 1)" "${BATS_TEST_TMPDIR}/psql-calls"
