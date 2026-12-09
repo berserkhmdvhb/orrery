@@ -94,7 +94,21 @@ P7 (cp1 again, the primary placed there with `kubectl cnpg promote app-db app-db
 
 `talosctl logs -k -f` on a static Pod (kube-apiserver) keeps its log file `/var/log/pods/.../0.log` open in Talos's init. At S5 the reboot of cp3 then never finished: Talos looped on `failed to unmount "EPHEMERAL"` ("mount /var held by pid 1 (init)"), the node stayed pingable with its API down, and it needed a hard reset (`scripts/virt.sh reset`). Without the stream the same reboot (S6) completed. Read container logs from Loki, not with a follow stream across a reboot.
 
-The remainder of the exercise (planned reboots, the Talos and Kubernetes upgrades, the main-pin `make up`, the rebuild from code) is not yet run on this build.
+### U2: the Talos and Kubernetes upgrades, Ruling C, and the rebuild
+
+- `make up UPGRADE_START=1` (Talos v1.14.6, Kubernetes v1.35.11) took 121 s and `gitops-up` 681 s; the cluster settled with the Kyverno Pods one per node.
+- `make upgrade-talos VERSION=v1.14.7` (all three nodes, 381 s, the maintenance order, the L2 lease moved before each drain): 10 failed seconds in 1500 requests, the longest run 4 s (the switchover before cp3's drain, 503 from the backends' health checks); within the mark of 10 s per node. The L2 lease moved before each drain.
+- `make upgrade-k8s VERSION=v1.36.7` (409 s; the `--to` value takes no `v`, `upgrade.sh` strips it): 2 failed seconds in 1500 requests, one at 01:44:23 and one at 01:44:49, each 503 with a run of 1 s. The mark was 0 s, so **this misses it by two single seconds**. The 01:44:49 one is a frontend Pod answering 503 for `/` (13 ms), the same kind of unexplained single 503 as in P7; the 01:44:23 one has no flow in Hubble. Both OPEN, cause not shown. The S4 signature did not appear.
+- Ruling C live: `make up` at the main pins changed the Talos root in place only (6 planned, 4 applied: secrets, bootstrap, kubeconfig and config applies, no VM replaced), and a second `make up` printed "No changes" in both roots, 0 added, 0 changed, 0 destroyed.
+- Rebuild from code at the main pins (`gitops-down`, `down`, `make up`, `gitops-up`): `up` 148 s, `gitops-up` 501 s; the probe over 30 s: 150 requests, 0 failed; `make capacity`: 4 checks passed. The p95 use check judged 0 containers (21 had under 1 h of history), so the use check is **not yet run on settled data**.
+
+### OPEN: the drain-time 000 seconds and the single 503s
+
+In U1, P4 and P5 a node that had announced the Gateway's address showed about 5 seconds of 000 a few seconds into its drain. P7 (collectors on the host's ARP entry, Hubble drops, the EndpointSlices) did not reproduce it. Not an ARP stall, a datapath drop or an Envoy waiting on a gone upstream in P7. Cilium's Envoy writes no per-request access log to Loki, so (b) could only be checked with Hubble's L7 flows. Revisit when the HTTPRoute retry is in the standard channel, Cilium claims conformance, and the policy can be limited to connection failures.
+
+### Cilium re-reads the L2 policy's nodeSelector at once
+
+On 1.20.5 a label change on the node holding the lease frees the lease within about 0.1 s (no wait for the 15 s lease duration); another node holds it 1 to 3 s later. The handoff relies on this, and `l2_handoff` waits only on the leases the node held (bb8cb3c), so an unrelated lease with no holder does not time it out.
 
 ## Time taken
 
