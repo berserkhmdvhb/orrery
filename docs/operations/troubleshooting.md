@@ -1266,3 +1266,52 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno logs deploy/kyv
 
 **Fix.** Wait until every Application's `reconciledAt` is later than the recovery's end and all are Synced and Healthy (about 6 to 7 minutes after `make etcd-recover` returns: 5 min 49 s in drill A, 6 min 34 s in drill B; Longhorn and the database heal alone). No hand step.
 
+## `x509: certificate signed by unknown authority` in Pods after a CA rotation
+
+**Symptom.** After a Kubernetes CA rotation, a Pod's log fills with `x509: certificate signed by unknown authority` against `10.96.0.1:443` (the API Service). Some Pods crash and heal; others (the Argo CD controller logged about 12 700 lines in 2 minutes) keep failing. The Applications go Unknown or stale.
+
+**Cause.** A Pod reads the cluster CA when it starts and keeps it in memory. A rotation changes the CA, so every Pod started before it holds the old one.
+
+**Check.** The count by namespace over the last 2 minutes: `for ns in $(kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get ns -o name | cut -d/ -f2); do for p in $(kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n "${ns}" get pods -o name); do kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n "${ns}" logs "${p}" --all-containers --since=2m 2>/dev/null | grep -ciE 'x509|unknown authority' | sed "s|^|${ns}/${p} |"; done; done | grep -v ' 0$'`. Nothing printed is the goal.
+
+**Fix.** `make certs-restart SINCE=<time of the rotation, RFC3339 UTC>` ([operate](operate.md#restart-the-api-clients-after-a-ca-change)). It restarts in order: kube-system, Kyverno (the admission controller before the workloads it admits), the other owners by namespace, an operator before what it manages, the CloudNativePG Clusters last. Never delete Longhorn's instance-manager or engine-image Pods by hand: that cuts the volumes.
+
+## A `make certs-rotate` gate says `✗`
+
+**Symptom.** After `rotate-ca`, the rotation stops with `talos plan after the rotation is outside the gate (N to add, N to change, N to destroy); nothing was applied. Not allowed:` and a list of resources, or with `no resource changes, but outputs change`, or `the talos root still plans changes after the apply`.
+
+**Cause.** The saved plan of the talos root wants more than the config applies, the bootstrap's client configuration and the kubeconfig resource. The usual cause is the provider's import default: `talos_machine_secrets` updated in place (see below).
+
+**Check.** `make certs` (the rotation's CA is already in place) and `scripts/tofu.sh talos plan`: read which resources it names. Nothing was applied.
+
+**Fix.** Do not apply by hand. If the secrets or the bootstrap are named, `make talos-secrets-import` again and re-plan. If a node config is replaced or destroyed, stop and read the plan: the rotation itself already worked, and the new configs are installed. Then `make certs-restart` if the restarts did not run.
+
+## `rotate-ca` failed midway
+
+**Symptom.** `✗ talosctl rotate-ca failed; nothing after it ran`, with the last output lines (keys and certificates removed).
+
+**Cause.** A node was unreachable or restarting, or a timeout. The cluster may now accept only the new CA on some nodes.
+
+**Check.** `talosctl --talosconfig ~/.local/state/orrery/talosconfig.new version` (the file written by `rotate-ca`, if it exists) and the same with `talosconfig.pre-rotate`. The one that works is the cluster's current CA.
+
+**Fix.** If `talosconfig.new` works, `mv ~/.local/state/orrery/talosconfig.new ~/.local/state/orrery/talosconfig`, then `make certs-restart SINCE=<start of the rotation>`, `make talos-bundle` and `make talos-secrets-import`. If the `.pre-rotate` one works, nothing changed: run `make certs-rotate` again. **Never run `talosctl rotate-ca` by hand without redirecting its output:** it prints the old and new CA certificates and private keys on stdout. If you did, treat both CAs as exposed and rotate again.
+
+## The talos plan shows `talos_machine_secrets` updated after an import
+
+**Symptom.** After `make talos-secrets-import`, `scripts/tofu.sh talos plan` shows `talos_machine_secrets.this` updated in place (`talos_version` from `v1.3` to the real version, `machine_secrets` known after apply) and the bootstrap updated.
+
+**Cause.** Provider v0.12.0's import sets `talos_version` to `"v1.3"` and leaves the secrets unknown.
+
+**Check.** `grep -n ignore_changes talos/main.tf` should show `talos_version` on `talos_machine_secrets.this`.
+
+**Fix.** `ignore_changes = [talos_version]` on that resource (the secrets are generated once, so the field never matters). With it, the plan after an import shows only config applies, or `No changes`. Do not apply an update of the secrets.
+
+## `make talos-bundle` refuses
+
+**Symptom.** `the bundle made from <node> is incomplete or does not match the talosconfig's CA: nothing was written (<field or reason>)`.
+
+**Cause.** A field of the 14 is missing, or the Talos CA in the machine config differs from your talosconfig's. The second means your talosconfig is from before a rotation, or the cluster was rotated by hand.
+
+**Check.** `make certs`: the Talos CA's issue date against the rotation you did. `talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.11 -e 10.231.0.11 get machineconfig v1alpha1 -o yaml | yq -r .spec | grep -c '^---'` prints only the number of documents (31 on a built cluster); never remove the `grep -c`, because the output holds the CA keys.
+
+**Fix.** A missing field: the machine config is not the cluster's (a node in maintenance mode, a blank disk): try again when the control plane is up. A CA mismatch: use the talosconfig that matches the cluster (`.pre-rotate` or `.new` files), then run `make talos-bundle` again. Nothing was written, and the old bundle stays.

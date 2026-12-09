@@ -541,12 +541,109 @@ make etcd-recover FILE=~/.local/state/orrery/etcd/<UTC time>.db.age
 
 Stop if a plan touches a `libvirt_volume.data`, `talos_machine_bootstrap` or `talos_machine_secrets`. The data disk is found by its selector (`talos/patches/common.yaml`) and is not formatted. *Expected:* about 16 minutes in all, and the rows written after the snapshot still there.
 
+## Check certificate expiry
+
+Read-only. The record is [06](../../records/06-certificates.md).
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+make certs
+```
+
+*Expected:* five `✓` lines: the Talos CA, the talosconfig's client certificate, the Kubernetes CA, the kubeconfig's client certificate and the API server's serving certificate (read through the VIP). Each reads `<subject>, issued <date time> UTC, not after <date> (<N> days)`. A `✗` means fewer than 30 days left (`CERT_MIN_DAYS=60 make certs` moves the line), or the API server did not answer within `CERT_TIMEOUT` seconds (default 10). The client and serving certificates last a year; the CAs 10 years (87600 h, which ends 3 days before the anniversary). Nothing secret is printed.
+
+To renew a client or serving certificate, rotate: [Rotate the Talos and Kubernetes CAs](#rotate-the-talos-and-kubernetes-cas).
+
+## The encrypted Talos secrets bundle
+
+`~/.config/orrery/talos-secrets.yaml.age` (mode 600) holds the cluster's Talos secrets, including both CAs, encrypted with age to the recipient of `~/.config/orrery/backup-age.key` (`make backup-keygen`). It is what lets you make a new talosconfig after losing yours.
+
+```
+make talos-bundle
+```
+
+- `make cluster-up` writes it, and fails with a hint if the age key is missing. `make certs-rotate` rewrites it.
+- Run `make talos-bundle` yourself on a cluster built before this step. It reads the machine config of the first control plane that answers, checks 14 fields and that its CA equals your talosconfig's, and writes nothing if either check fails.
+- The previous bundle stays as `talos-secrets.yaml.age.prev`.
+- It is **never printed**, and the plaintext exists only in `$XDG_RUNTIME_DIR` (a tmpfs), removed on every exit. Do not decrypt it by hand. The age key is the only way in: keep a copy off this computer.
+
+## Rotate the Talos and Kubernetes CAs
+
+Every older talosconfig and kubeconfig stops working. Needs the age key, a working talosconfig, `XDG_RUNTIME_DIR`, and a cluster with every control plane up. Start `make probe` in a second terminal if you want to see the blips.
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+make certs                       # before: note the issue dates
+make certs-rotate                # type yes, twice: once to start, once to apply the plan
+make certs                       # after: the issue dates are new
+```
+
+What it does, in order (about 12½ minutes in the drill):
+
+1. Keeps `talosconfig.pre-rotate` and `kubeconfig.pre-rotate` in `~/.local/state/orrery`.
+2. `talosctl rotate-ca` for both CAs on every control plane. Its output holds the CA keys, so it goes to a private file; you see only `✓` (or `✗` and its last lines without keys). About 2 to 3 minutes.
+3. Installs the new talosconfig and fetches the kubeconfig again.
+4. Restarts every Pod that started before the rotation and uses the API's token, in order: kube-system (Cilium, its operator, CoreDNS), Kyverno, the other owners by namespace, then the CloudNativePG Clusters. About 9 minutes. See the next section.
+5. Refreshes the bundle and imports it into the talos root's state.
+6. Plans the talos root and reads the plan. Only these may change: the config applies, the bootstrap's client configuration and the kubeconfig resource. Anything else is `✗`, named, and nothing is applied. The drill's plan was 0 to add, 5 to change, 0 to destroy; no node rebooted.
+7. Asks to confirm, applies that exact saved plan, and plans again: it must say `No changes`.
+
+*Expected:* exit 0 and no `✗`. After it, the `.pre-rotate` configs are refused (`talosctl --talosconfig ~/.local/state/orrery/talosconfig.pre-rotate version` fails with a TLS error; `kubectl --kubeconfig ~/.local/state/orrery/kubeconfig.pre-rotate get nodes` with `unknown authority`). Delete both files when you have checked.
+
+**The probe will show blips**, so the app is not at 0 failed seconds: about 3 s of curl 28 or 7 at the Talos CA rotation, about 6 s while the API servers and Cilium restart, and about 32 s of 503 while the database restarts its primary in place (2 instances, the default `primaryUpdateMethod: restart`). Nothing else failed.
+
+**A `✗` means:**
+- *"no control plane answers" or a missing key, runtime dir or state file:* nothing was changed; fix the named thing and run again.
+- *"talosctl rotate-ca failed":* see [rotate-ca failed midway](troubleshooting.md#rotate-ca-failed-midway).
+- *"Pods still older than ...":* a restart did not finish; see [x509 in Pods](troubleshooting.md#x509-certificate-signed-by-unknown-authority-in-pods-after-a-ca-rotation).
+- *"outside the gate":* the plan wants something else (a replace, a destroy, the secrets). Nothing was applied. Read the named resources; do not apply by hand.
+- *"still plans changes after the apply":* run `scripts/tofu.sh talos plan` and read it.
+
+Then check `make gitops-status` and `make certs`.
+
+## Restart the API clients after a CA change
+
+After a Kubernetes CA change the Pods keep the old CA in memory. `make certs-rotate` does this itself. Run it alone after a rotation that stopped midway, or when you see `x509: certificate signed by unknown authority` in a Pod:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+make certs-restart SINCE=2026-12-10T09:30:00Z     # RFC3339 UTC: the time of the rotation; without SINCE, the API serving certificate's issue date
+```
+
+It asks to confirm, restarts what started before `SINCE`, and ends with `✗` for any Pod still older. It skips static Pods, Longhorn's instance-manager, engine-image and share-manager Pods (restarting those would cut a volume), finished Jobs and Pods without an owner. `DRY_RUN=1 make certs-restart` prints the restarts and runs none (reads still run).
+
+## Import the bundle into the state
+
+`make certs-rotate` does this. Run it yourself when the talos root's state lost its machine secrets, or after a rotation that stopped before the import:
+
+```
+make talos-secrets-import        # type yes
+scripts/tofu.sh talos plan       # read it: No changes, or only config applies
+```
+
+It copies the encrypted state to `talos.tfstate.pre-import`, then removes `talos_machine_secrets.this` from the state and imports it from the bundle. If the import fails after the removal, the state has no machine secrets: **do not plan or apply the talos root**. Run the import again, or copy `talos.tfstate.pre-import` back over `talos.tfstate`. The resource ignores `talos_version` (the provider's import sets `v1.3`).
+
+## Regain a lost talosconfig
+
+Needs only the age key and the bundle, and one control plane that accepts the new certificate.
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+mv ~/.local/state/orrery/talosconfig ~/.local/state/orrery/talosconfig.moved    # only if one exists: regain refuses otherwise
+make talosconfig-regain          # type yes
+talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.11 -e 10.231.0.11 version
+talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.11 -e 10.231.0.11 etcd members
+rm ~/.local/state/orrery/talosconfig.moved
+```
+
+*Expected:* about a second, a mode 600 talosconfig, `version` for the node and three etcd members, none a learner. The kubeconfig comes back with `talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.11 -e 10.231.0.11 kubeconfig --force --merge=false ~/.local/state/orrery/kubeconfig`. If the bundle is stale (a rotation ran without refreshing it), the new talosconfig is refused: the script says so and installs nothing.
+
 ## Where state lives
 
 `~/.local/state/orrery`, directory mode 700, files mode 600. It holds `machines.tfstate` (encrypted), the encrypted etcd snapshots in `etcd/`,
-`talos.tfstate` (encrypted, with the cluster secrets), saved plans (encrypted), and the `talosconfig` and `kubeconfig` (mode 600). It is outside the repository so a
+`talos.tfstate` (encrypted, with the cluster secrets), saved plans (encrypted), and the `talosconfig` and `kubeconfig` (mode 600). `talosconfig.pre-rotate` and `kubeconfig.pre-rotate` (transient: made by a rotation, deleted once you checked the old ones are refused), and `talos.tfstate.pre-import` (the encrypted state before the last import; delete it when the import worked). It is outside the repository so a
 `git add` can never pick it up, and the mode keeps other users out. The cache of the downloaded image is in
-`~/.cache/orrery` (not secret).
+`~/.cache/orrery` (not secret). The age-encrypted Talos secrets bundle is outside it, in `~/.config/orrery/talos-secrets.yaml.age` (mode 600) with its `.prev`, next to the age key and the state passphrase.
 
 ## Kyverno: only signed or allowlisted images run in `app`
 

@@ -55,7 +55,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Happened:** a rolling update left Kyverno's admission Pods at 2 / 1 / 0 across the nodes.
 - **Cause:** `topologySpreadConstraints` without `matchLabelKeys: [pod-template-hash]` counts the old Pods too.
 - **Record:** [03](03-upgrades.md).
-- **Lodestar:** **applies to the template.** Its backend and frontend use a hard spread (`DoNotSchedule`, maxSkew 1) without `matchLabelKeys`, so a rolling update on a small cluster can leave Pods Pending. Template PR (to do).
+- **Lodestar:** **applies to the template.** Its backend and frontend use a hard spread (`DoNotSchedule`, maxSkew 1) without `matchLabelKeys`, so a rolling update on a small cluster can leave Pods Pending. **Applied:** `lodestar-platform/fullstack_template` PR #64.
 
 ### One drain took both DNS replicas
 - **Happened:** name resolution stopped for 8 s. Both CoreDNS replicas were on the drained node, and there was no PodDisruptionBudget.
@@ -145,7 +145,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Cause:** Next closes idle connections after 5 s, while Envoy keeps upstream connections for 60 s and reused one just closed.
 - **Fix:** `KEEP_ALIVE_TIMEOUT` longer than the proxy's.
 - **Record:** [troubleshooting](../docs/operations/troubleshooting.md).
-- **Lodestar:** applied in part. Template #59 sets `KEEP_ALIVE_TIMEOUT` to 75 s for the frontend (the backend already used 75 s), which covers an Envoy with a 60 s idle timeout. On GKE, Google's load balancer reaches the Pods directly and keeps idle connections for a fixed 600 s, and Google recommends 620 s on the server. A template PR raises both servers to 620 s (to do).
+- **Lodestar:** applied in part. Template #59 sets `KEEP_ALIVE_TIMEOUT` to 75 s for the frontend (the backend already used 75 s), which covers an Envoy with a 60 s idle timeout. On GKE, Google's load balancer reaches the Pods directly and keeps idle connections for a fixed 600 s, and Google recommends 620 s on the server. **Applied:** `lodestar-platform/fullstack_template` PR #66 raises both servers to 620 s.
 
 ### The migration Job runs again after 24 h under Argo CD
 - **Cause:** `ttlSecondsAfterFinished` deletes the finished Job, and self-heal re-creates it.
@@ -166,7 +166,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 
 ### The readiness log hides the database error
 - **Happened:** it logs only `database_unreachable`, which slowed the drain investigation.
-- **Lodestar:** **applies to the template.** `health.py` still swallows the exception (OPEN item). Template PR (to do): log the exception class.
+- **Lodestar:** **applies to the template.** `health.py` still swallows the exception (OPEN item). **Applied:** `lodestar-platform/fullstack_template` PR #65 logs the exception class.
 
 ## Recovery (etcd)
 
@@ -188,6 +188,45 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Lesson:** the procedure is replace, hard power-off and start, re-apply the node config, then recover.
 - **Record:** [05](05-etcd-recovery.md).
 - **Lodestar:** n/a (libvirt). The lesson for any IaC is that a replaced resource under a running consumer may not take effect until that consumer restarts.
+
+## Certificates (Talos and Kubernetes CAs)
+
+### Talos 1.14 does not serve the machine config as a file
+- **Happened:** `talosctl read /system/state/config.yaml` answered NotFound, so the first drill stopped before changing anything.
+- **Fix:** read the `MachineConfig` resource: `talosctl get machineconfig v1alpha1 -o yaml`, its `.spec` (31 documents).
+- **Record:** [06](06-certificates.md).
+- **Lodestar:** n/a (a Talos detail). It applies to P3 or Hetzner if they run Talos.
+
+### `talosctl rotate-ca` prints the CA keys
+- **Happened:** it prints the old and new CA certificates and private keys on stdout. The second drill's output reached a transcript.
+- **Fix:** the script writes its output to a private file and prints only a ✓ or ✗. The CAs of that run were rotated again.
+- **Lesson:** never run it by hand without redirecting its output.
+- **Record:** [06](06-certificates.md).
+- **Lodestar:** applies to any Talos platform (P3, Hetzner): run it only through a script that hides its output. Open (P3).
+
+### Pods keep the old Kubernetes CA in memory
+- **Happened:** after a Kubernetes CA rotation, in-cluster clients logged `x509: certificate signed by unknown authority`. Some healed by crashing; others failed for good (the Argo CD controller logged about 12 700 lines in 2 minutes).
+- **Fix:** restart them in order: kube-system first, the admission controller before the workloads it admits, an operator before what it manages, and never Longhorn's instance-manager or engine-image Pods. `make certs-restart` does this.
+- **Record:** [06](06-certificates.md).
+- **Lodestar:** applies to P3 (a self-managed cluster). On GKE the provider rotates the CA. Open (P3).
+
+### The provider's import sets `talos_version` to `"v1.3"`
+- **Happened:** after importing `talos_machine_secrets` (provider v0.12.0), the next plan updated it in place, with `machine_secrets` unknown.
+- **Fix:** `ignore_changes = [talos_version]` on the resource, because the secrets are generated once.
+- **Record:** [06](06-certificates.md).
+- **Lodestar:** applies to any Talos root that imports its secrets (P3). Open (P3).
+
+### CloudNativePG restarts the primary in place by default
+- **Happened:** a rolling restart with 2 instances restarted the primary where it ran (`primaryUpdateMethod: restart`, the default), and the app gave 503 for about 32 s.
+- **Fix:** `switchover` should cut this. It is not measured yet: Task 8 does it with the probe.
+- **Record:** [06](06-certificates.md).
+- **Lodestar:** n/a. The template uses no CloudNativePG Cluster. An orrery follow-up only.
+
+### A Talos CA ends 3 days before its anniversary
+- **Happened:** a CA lasts 87600 h, which is 3650 days, so leap days make it end 3 days before the 10-year anniversary. A same-day rotation therefore keeps the same NotAfter.
+- **Lesson:** to prove a rotation, compare the fingerprint or the issue date. `make certs` prints the issue date.
+- **Record:** [06](06-certificates.md).
+- **Lodestar:** n/a (a Talos detail).
 
 ## Checks and evidence
 

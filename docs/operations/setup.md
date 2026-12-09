@@ -58,6 +58,8 @@ Kubernetes is pinned to v1.36.7 (`image/kubernetes-version` and the `kubectl` pi
 1.37, because Cilium 1.20, the newest stable Cilium, is tested on Kubernetes 1.33 to 1.36 only. Moving to 1.37
 waits for a stable Cilium that lists it, and is done in exercise 3, the Kubernetes minor upgrade.
 
+**System prerequisite: openssl.** `make certs` and the certificate scripts call the system `openssl` (it is not pinned, like bash and curl): `openssl version` must print a version. `kubectl-cnpg`, which `make certs-restart` uses for the database, is not a system package: it comes from the pinned tools (`make tools`).
+
 Step 4 adds four tools to the pins: `helm`, `yq`, `cilium` (the Cilium CLI) and `kubeconform`. Check them:
 
 ```
