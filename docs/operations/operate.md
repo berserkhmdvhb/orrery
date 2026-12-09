@@ -638,6 +638,32 @@ make capacity
 
 *Expected:* three `✓ all requests fit with orrery-cpN down` lines and `✓ requests cover the p95 of use`. A `✗ all requests fit` line means a node failure would leave Pods Pending: lower a request that is too high, or give the nodes more memory (`memory_mib` in `nodes.json`, then rebuild). A `warning:` line names a request above 1.5 x its p95: it does not fail, and a request is lowered only from a window of at least a day that includes an upgrade or a rebuild, as a deliberate change (a short history understates Prometheus and Loki, which fill up over hours). A `✗ requests cover the p95 of use` line means a p95 above the request; it names the container: change its request in the chart values (or, for the control plane Pods, in `talos/patches/controlplane.yaml`) to the p95 of its working set rounded up to 64 MiB. A component whose Pods cannot carry a request (the Longhorn instance manager, 320 MiB per node) is listed in `capacity/unrequested.tsv` with its measured use and the reason: the fit counts the allowance for every surviving node and the use check shows it as a ✓ with the reason, or a ✗ if it uses more than the allowance. Add a line there, never a request you cannot set.
 
+## Measure the host's budget
+
+Read-only. How much of the laptop the three VMs may have, from a measurement: `host.sh watch` samples the host every 5 s while the lab runs (the VMs' resident memory, MemAvailable, swap, memory and CPU pressure, the scratch space, the load), and `host.sh report` turns the samples into a number. Run the watch through a whole `make up`, `make gitops-up`, the upgrades and an idle hour.
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+scripts/host.sh watch & echo $!            # prints the file, then the PID of the watch: write the PID down
+# ... make up, make gitops-up, make upgrade-talos, make upgrade-k8s, one idle hour ...
+kill <that PID>                            # SIGTERM: the file is complete
+make host-report FILE=~/.local/state/orrery/host/watch-<date>-<time>.tsv
+```
+
+`make host-watch` runs the same in the foreground (Ctrl-C ends it). Never `pkill` it: kill the one PID you wrote down. `MARGIN=<GiB>` on `host-report` replaces the default margin.
+
+*Expected:* the report prints the duration and the sample count, then:
+
+- **lowest MemAvailable** and when: the moment the host came closest to running out; **peak used** is RAM minus MemAvailable at its worst.
+- **peak VM RSS sum** and each VM's peak: what QEMU holds in RAM for the guests.
+- **host's own peak**: the most (used - the VMs) in any one sample: the desktop, the browser, `/tmp` in RAM, the page cache that cannot be dropped.
+- **scratch peak**: the most used on `/tmp` (a tmpfs lives in RAM; set `ORRERY_HOST_TMP` to measure another filesystem).
+- **swap-in** and **swap-out**: MiB in total and the highest 60 s average in MiB/s (4 KiB pages). Swap-out of cold pages is normal; swap-in is the host waiting for its memory back.
+- **memory pressure** some and full, **cpu pressure** some: the highest 10 s average, the share of time tasks stalled (`/proc/pressure`).
+- **VM budget = RAM - host peak - scratch peak - margin**, then divided by 3 nodes. The margin defaults to 10 % of RAM rounded up to a whole GiB. The node size is chosen from this number.
+
+Checks: `✗ no sustained swap-in` when swap-in averages above 1 MiB/s over any 60 s; `✗ no full memory pressure` when `full` is above 1 % over any 10 s; a `warning:` when memory `some` is above 10 % over any 10 s. A ✗ means the VMs were too big for the laptop during that run: the budget is not safe, lower the node memory and measure again. A file with fewer than 2 samples is refused: let the watch run longer.
+
 ## Add a node, remove a node, make a node bigger
 
 The nodes file lists the nodes that exist (name, role, vCPU, memory, disks); the MAC and IP of every slot (three control planes and two workers) are in the address plan `network/hosts.json`, so a nodes file can add or drop a node without touching the network. A node whose name is not in the plan is refused with its name. See [records/02-three-control-planes.md](../../records/02-three-control-planes.md) for a run with every number.

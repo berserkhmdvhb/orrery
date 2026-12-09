@@ -1,0 +1,135 @@
+#!/usr/bin/env bats
+# shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
+
+# scripts/host.sh (make host-watch, make host-report): measures the laptop's budget for the VMs. Fixtures in tests/fixtures/host:
+# proc/ is a fake /proc (ORRERY_PROC) with two qemu processes named guest=orrery-cp1 and -cp2, a qemu of another guest and a bash;
+# report/ holds hand-made watch files (13 samples, 10 s apart, 64 GiB of RAM).
+
+bats_require_minimum_version 1.5.0
+
+setup() {
+  ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
+  HOST="${ROOT}/scripts/host.sh"
+  FX="${BATS_TEST_DIRNAME}/fixtures/host"
+  unset CI GITHUB_ACTIONS DRY_RUN NO_COLOR
+  export TZ=UTC HOME="${BATS_TEST_TMPDIR}/home" ORRERY_PROC="${FX}/proc" ORRERY_HOST_TMP="${BATS_TEST_TMPDIR}"
+  mkdir -p "${HOME}"
+}
+
+report() { run --separate-stderr "${HOST}" report "${FX}/report/$1.tsv" "${@:2}"; }
+
+@test "watch --count 2 --interval 0 writes the header and two lines of 14 columns, and prints the path" {
+  out="${BATS_TEST_TMPDIR}/w.tsv"
+  run --separate-stderr "${HOST}" watch --count 2 --interval 0 --out "${out}"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "${out}" ]
+  [ "$(wc -l <"${out}")" -eq 3 ]
+  [ "$(head -n 1 "${out}" | cut -f 1)" = epoch ]
+  [ "$(awk -F'\t' '{print NF}' "${out}" | sort -u)" = 14 ]
+  # meminfo, vmstat, loadavg and the pressure totals of the fixture
+  [ "$(sed -n 2p "${out}" | cut -f 2-11)" = "$(printf '67108864\t33554432\t8388608\t4194304\t1000\t2000\t500\t70\t9000\t0.52')" ]
+}
+
+@test "the VMs are the processes with guest=orrery- in their command line: cp1 and cp2 only, RSS from VmRSS" {
+  out="${BATS_TEST_TMPDIR}/w.tsv"
+  run --separate-stderr "${HOST}" watch --count 1 --out "${out}"
+  [ "${status}" -eq 0 ]
+  [ "$(sed -n 2p "${out}" | cut -f 13)" = 12582912 ]
+  [ "$(sed -n 2p "${out}" | cut -f 14)" = "orrery-cp1=8388608,orrery-cp2=4194304" ]
+}
+
+@test "the tmp column is the used KiB of the scratch filesystem" {
+  out="${BATS_TEST_TMPDIR}/w.tsv"
+  "${HOST}" watch --count 1 --out "${out}" >/dev/null 2>&1
+  [ "$(sed -n 2p "${out}" | cut -f 12)" = "$(df -Pk "${BATS_TEST_TMPDIR}" | awk 'NR==2{print $3}')" ]
+}
+
+@test "SIGTERM ends a watch cleanly with a complete file" {
+  out="${BATS_TEST_TMPDIR}/w.tsv"
+  "${HOST}" watch --interval 30 --out "${out}" >/dev/null 2>&1 &
+  pid=$!
+  for _ in $(seq 50); do [ "$(wc -l <"${out}" 2>/dev/null || echo 0)" -ge 2 ] && break; sleep 0.1; done
+  kill -TERM "${pid}"
+  wait "${pid}"
+  [ "$(wc -l <"${out}")" -eq 2 ]
+  [ "$(tail -n 1 "${out}" | awk -F'\t' '{print NF}')" -eq 14 ]
+}
+
+@test "watch refuses an interval that is not a number" {
+  run --separate-stderr "${HOST}" watch --interval x
+  [ "${status}" -eq 2 ]
+}
+
+@test "report: the exact numbers of the fixture" {
+  report ok
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"samples:            13 over 02m00s"* ]]
+  [[ "${output}" == *"RAM:                64.0 GiB"* ]]
+  [[ "${output}" == *"lowest MemAvailable: 24.0 GiB at 1970-01-01 00:17:20"* ]]
+  [[ "${output}" == *"peak used:          40.0 GiB"* ]]
+  [[ "${output}" == *"peak VM RSS sum:    24.0 GiB"* ]]
+  [[ "${output}" == *"orrery-cp1        14.0 GiB"* ]]
+  [[ "${output}" == *"orrery-cp2        10.0 GiB"* ]]
+  [[ "${output}" == *"host's own peak:    16.0 GiB"* ]]
+  [[ "${output}" == *"scratch peak:       3.0 GiB"* ]]
+  [[ "${output}" == *"swap-in:            3.9 MiB, highest 60 s rate 0.065 MiB/s"* ]]
+  [[ "${output}" == *"swap-out:           7.8 MiB, highest 60 s rate 0.130 MiB/s"* ]]
+  [[ "${output}" == *"some 5.00 %, full 0.50 %"* ]]
+  [[ "${output}" == *"cpu pressure:       some 20.00 %"* ]]
+  [[ "${stderr}" == *"✓ no sustained swap-in"* ]]
+  [[ "${stderr}" == *"✓ no full memory pressure"* ]]
+  [[ "${stderr}" == *"✓ 2 checks passed"* ]]
+}
+
+@test "report: the budget is RAM - host peak - scratch peak - margin, the margin 10 % of RAM rounded up to a whole GiB by default" {
+  report ok
+  [[ "${output}" == *"VM budget = RAM - host peak - scratch peak - margin = 38.0 GiB, 12.7 GiB per node for 3 nodes"* ]]
+  report ok --margin-gib 4
+  [[ "${output}" == *"VM budget = RAM - host peak - scratch peak - margin = 41.0 GiB, 13.7 GiB per node for 3 nodes"* ]]
+}
+
+@test "report: a sustained swap-in (over 1 MiB/s for 60 s) fails with exit 1" {
+  report swap-sustained
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"swap-in:            144.5 MiB, highest 60 s rate 1.237 MiB/s"* ]]
+  [[ "${stderr}" == *"✗ no sustained swap-in: 1.237 MiB/s"* ]]
+}
+
+@test "report: a spike of swap-in under 60 s does not fail (1000 pages in one 10 s step)" {
+  report ok
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" != *"✗"* ]]
+}
+
+@test "report: full memory pressure above 1 % fails and some above 10 % warns" {
+  report psi-high
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"✗ no full memory pressure: 2.00 % over 10 s"* ]]
+  [[ "${stderr}" == *"warning:"*"memory some pressure 15.00 %"* ]]
+}
+
+@test "report: a quiet file has no warning" {
+  report ok
+  [[ "${stderr}" != *"warning"* ]]
+}
+
+@test "report: fewer than 2 samples is an error" {
+  report one-sample
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"fewer than 2 samples"* ]]
+}
+
+@test "report: no file, a missing file and an unknown subcommand are refused" {
+  run --separate-stderr "${HOST}" report
+  [ "${status}" -eq 2 ]
+  run --separate-stderr "${HOST}" report "${BATS_TEST_TMPDIR}/none.tsv"
+  [ "${status}" -eq 1 ]
+  run --separate-stderr "${HOST}" nope
+  [ "${status}" -eq 2 ]
+}
+
+@test "-h prints the usage and exits 0" {
+  run --separate-stderr "${HOST}" -h
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"host.sh watch"* ]]
+}
