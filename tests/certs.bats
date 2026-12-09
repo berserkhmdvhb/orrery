@@ -503,14 +503,24 @@ order() { # TEXT1 TEXT2: the first call matching TEXT1 comes before the first ma
   order 'rollout restart daemonset/cilium' 'rollout restart deployment/cilium-operator'
   order 'rollout restart deployment/cilium-operator' 'rollout restart deployment/coredns'
   order 'rollout restart deployment/coredns' 'rollout restart deployment/snapshot-controller'
-  order 'rollout restart deployment/snapshot-controller' 'kubectl-cnpg'
-  order 'kubectl-cnpg' 'rollout restart deployment/argocd-server'
+  order 'rollout restart deployment/snapshot-controller' 'rollout restart deployment/argocd-server'
   order 'rollout restart deployment/argocd-server' 'rollout restart statefulset/argocd-application-controller'
   order 'rollout restart statefulset/argocd-application-controller' 'delete pod prometheus-monitoring-prometheus-0'
+  order 'delete pod prometheus-monitoring-prometheus-0' 'kubectl-cnpg'
   [ "$(calls | grep -c 'rollout restart deployment/coredns')" -eq 1 ]
   [ "$(calls | grep -c '^kubectl-cnpg .*restart app-db')" -eq 1 ]
   calls | grep -q -- '^kubectl-cnpg --kubeconfig .* restart app-db -n app'
   calls | grep -q -- 'rollout status daemonset/cilium .*--timeout=5m'
+}
+
+@test "restart: kube-system, then kyverno, then the other owners, then the CNPG Clusters last (their operator is restarted by then)" {
+  restart
+  [ "${status}" -eq 0 ]
+  order 'rollout restart deployment/snapshot-controller' 'rollout restart deployment/kyverno-admission-controller'
+  order 'rollout restart deployment/kyverno-admission-controller' 'rollout restart deployment/argocd-server'
+  order 'rollout restart deployment/argocd-server' 'rollout restart deployment/cnpg-cloudnative-pg'
+  order 'rollout restart deployment/cnpg-cloudnative-pg' 'kubectl-cnpg'
+  order 'delete pod prometheus-monitoring-prometheus-0' 'kubectl-cnpg'
 }
 
 @test "restart: an operator-owned StatefulSet is restarted by deleting its Pod and waiting, never by a rollout" {

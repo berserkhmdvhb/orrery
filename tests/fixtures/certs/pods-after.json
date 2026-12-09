@@ -799,6 +799,92 @@
      }
     ]
    }
+  },
+  {
+   "metadata": {
+    "namespace": "kyverno",
+    "name": "kyverno-admission-controller-5d-x",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "kind": "ReplicaSet",
+      "name": "kyverno-admission-controller-5d"
+     }
+    ]
+   },
+   "spec": {
+    "volumes": [
+     {
+      "name": "k",
+      "projected": {
+       "sources": [
+        {
+         "serviceAccountToken": {
+          "path": "token"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "containerStatuses": [
+     {
+      "name": "c",
+      "ready": true,
+      "state": {
+       "running": {
+        "startedAt": "2099-01-01T00:00:00Z"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "cnpg-system",
+    "name": "cnpg-cloudnative-pg-7c-y",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "kind": "ReplicaSet",
+      "name": "cnpg-cloudnative-pg-7c"
+     }
+    ]
+   },
+   "spec": {
+    "volumes": [
+     {
+      "name": "k",
+      "projected": {
+       "sources": [
+        {
+         "serviceAccountToken": {
+          "path": "token"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "containerStatuses": [
+     {
+      "name": "c",
+      "ready": true,
+      "state": {
+       "running": {
+        "startedAt": "2099-01-01T00:00:00Z"
+       }
+      }
+     }
+    ]
+   }
   }
  ]
 }

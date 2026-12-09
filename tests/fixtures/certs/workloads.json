@@ -175,6 +175,48 @@
      }
     ]
    }
+  },
+  {
+   "kind": "Deployment",
+   "metadata": {
+    "namespace": "kyverno",
+    "name": "kyverno-admission-controller"
+   }
+  },
+  {
+   "kind": "ReplicaSet",
+   "metadata": {
+    "namespace": "kyverno",
+    "name": "kyverno-admission-controller-5d",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "name": "kyverno-admission-controller"
+     }
+    ]
+   }
+  },
+  {
+   "kind": "Deployment",
+   "metadata": {
+    "namespace": "cnpg-system",
+    "name": "cnpg-cloudnative-pg"
+   }
+  },
+  {
+   "kind": "ReplicaSet",
+   "metadata": {
+    "namespace": "cnpg-system",
+    "name": "cnpg-cloudnative-pg-7c",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "name": "cnpg-cloudnative-pg"
+     }
+    ]
+   }
   }
  ]
 }
