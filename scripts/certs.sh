@@ -22,7 +22,8 @@ check    read-only. One line per certificate: its subject, its expiry date and t
          Kubernetes CA and client certificate (the kubeconfig), and the API server's serving certificate (openssl s_client to the
          kubeconfig's server). A key field is never read; no certificate's body is printed.
 bundle   write ~/.config/orrery/talos-secrets.yaml.age (mode 600) from the machine config of the first control plane that answers
-         (talosctl read /system/state/config.yaml, then talosctl gen secrets --from-controlplane-config), age-encrypted to the recipient
+         (talosctl get machineconfig v1alpha1 -o yaml, its .spec, then talosctl gen secrets --from-controlplane-config; it is checked for
+         14 non-empty fields and for a certs.os.crt equal to the talosconfig's CA before anything is written), age-encrypted to the recipient
          of ~/.config/orrery/backup-age.key (make backup-keygen). A bundle already there is kept as talos-secrets.yaml.age.prev. Never
          read from the tofu state. make cluster-up runs it.
 import   put the bundle into the talos root's state: copy the state file to talos.tfstate.pre-import, decrypt the bundle, then
@@ -172,6 +173,27 @@ need_runtime() {
 need_bundle() { [[ -f "${BUNDLE}" ]] || decline "${BUNDLE} is missing: make talos-bundle writes it from the running cluster"; }
 
 # --- bundle -----------------------------------------------------------------------------------------------------------------
+# fingerprint B64: the sha256 fingerprint of the certificate a config file holds as base64 (public; empty when it is not one).
+fingerprint() { base64 -d <<<"$1" 2>/dev/null | openssl x509 -noout -fingerprint -sha256 2>/dev/null | cut -d= -f2 || true; }
+# check_bundle: the plaintext bundle holds the 14 fields, each a non-empty string, and its certs.os.crt is the talosconfig's CA. Names a field,
+# never a value; on any mismatch nothing is written.
+check_bundle() {
+  local f bad="" a b
+  for f in cluster.id cluster.secret secrets.bootstraptoken secrets.secretboxencryptionsecret trustdinfo.token certs.etcd.crt certs.etcd.key \
+    certs.k8s.crt certs.k8s.key certs.k8saggregator.crt certs.k8saggregator.key certs.k8sserviceaccount.key certs.os.crt certs.os.key; do
+    [[ "$(yq -r ".${f} | (tag == \"!!str\") and (length > 0)" "${PLAIN}/secrets.yaml" 2>/dev/null)" == true ]] || bad="${bad:+${bad}, }${f} is missing or empty"
+  done
+  if [[ -z "${bad}" ]]; then
+    a=$(fingerprint "$(yq -r '.certs.os.crt' "${PLAIN}/secrets.yaml")")
+    # shellcheck disable=SC2016 # a yq variable
+    b=$(fingerprint "$(yq -r '.context as $c | .contexts[$c].ca' "${TCFG}")")
+    [[ -n "${a}" && "${a}" == "${b}" ]] || bad="certs.os.crt is not the talosconfig's CA"
+  fi
+  [[ -z "${bad}" ]] && return 0
+  scrub
+  PLAIN=""
+  decline "the bundle made from ${FIRST_NAME} is incomplete or does not match the talosconfig's CA: nothing was written (${bad})"
+}
 do_bundle() {
   need_cmd talosctl age age-keygen yq
   need_key
@@ -183,9 +205,10 @@ do_bundle() {
   recipient=$(age-keygen -y "${KEY}")
   PLAIN=$(mktemp -d "${XDG_RUNTIME_DIR}/orrery-certs.XXXXXX")
   step "the machine config of ${FIRST_NAME}, then the secrets bundle from it"
-  show "${TC[@]}" --nodes "${FIRST_IP}" --endpoints "${FIRST_IP}" read /system/state/config.yaml ">" "${PLAIN}/machine.yaml"
-  if ! dry; then (umask 077 && "${TC[@]}" --nodes "${FIRST_IP}" --endpoints "${FIRST_IP}" read /system/state/config.yaml >"${PLAIN}/machine.yaml"); fi
+  show "${TC[@]}" --nodes "${FIRST_IP}" --endpoints "${FIRST_IP}" get machineconfig v1alpha1 -o yaml "|" yq -r .spec ">" "${PLAIN}/machine.yaml"
+  if ! dry; then (umask 077 && "${TC[@]}" --nodes "${FIRST_IP}" --endpoints "${FIRST_IP}" get machineconfig v1alpha1 -o yaml | yq -r '.spec' >"${PLAIN}/machine.yaml"); fi
   run talosctl gen secrets --from-controlplane-config "${PLAIN}/machine.yaml" -o "${PLAIN}/secrets.yaml"
+  dry || check_bundle
   step "encrypt"
   (umask 077 && mkdir -p "${conf_dir}")
   if dry; then PART="${BUNDLE}.part"; else PART=$(mktemp "${conf_dir}/.talos-secrets.XXXXXX"); fi
