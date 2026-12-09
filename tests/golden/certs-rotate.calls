@@ -3,7 +3,7 @@ talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231
 talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 kubeconfig --force --merge=false <TMP>/home/.local/state/orrery/kubeconfig
 talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 version
 age-keygen -y <TMP>/home/.config/orrery/backup-age.key
-talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 read /system/state/config.yaml
+talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 get machineconfig v1alpha1 -o yaml
 talosctl gen secrets --from-controlplane-config <PLAIN>/machine.yaml -o <PLAIN>/secrets.yaml
 age -r age1stubrecipient -o <PART> <PLAIN>/secrets.yaml
 age -d -i <TMP>/home/.config/orrery/backup-age.key -o <PLAIN>/secrets.yaml <TMP>/home/.config/orrery/talos-secrets.yaml.age
