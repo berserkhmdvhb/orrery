@@ -101,4 +101,5 @@ cilium:
     resources:
       requests:
         cpu: 50m # p95 0.016 cores over the A runs, rounded up to 50m
+        memory: 96Mi # p95 of the working set 95.5Mi (this lab's Prometheus, K1 saw 95), rounded up to 16 MiB; it had none (BestEffort)
   # The operator's own request is under `operator:` above (p95 171Mi, rounded up to 64 MiB).

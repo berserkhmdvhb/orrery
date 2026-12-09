@@ -191,5 +191,8 @@ policy_tests() {
 }
 policy_tests gitops/policies/tests "${FLOOR_POLICY_TESTS}"
 render_checks "${t}" gitops/cilium-config/*.yaml gitops/cnpg-extra/*.yaml
+# Every container of every shipped workload has a memory request or is on the allowlist (capacity/no-memory-request.tsv); the allowlist may not
+# hold a line that matches nothing.
+if "${here}/requests.sh" --strict "${t}" talos/manifests/cilium.yaml gitops/*/*.yaml; then pass "memory requests (every container, or the allowlist)"; else fail "memory requests (see above)"; fi
 if "${here}/render.sh" "${t}"; then pass "collector configs and StatefulSet retention"; else fail "collector configs and StatefulSet retention (see above)"; fi
 summary

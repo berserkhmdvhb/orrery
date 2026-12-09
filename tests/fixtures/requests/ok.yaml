@@ -1,0 +1,10 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web, namespace: app}
+spec:
+  template:
+    spec:
+      containers:
+        - {name: web, resources: {requests: {memory: 64Mi}}}
+      initContainers:
+        - {name: init, resources: {requests: {memory: 16Mi}}}

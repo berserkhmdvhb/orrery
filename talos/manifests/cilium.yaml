@@ -22174,6 +22174,7 @@ spec:
         resources:
           requests:
             cpu: 50m
+            memory: 96Mi
         ports:
         - name: envoy-metrics
           containerPort: 9964

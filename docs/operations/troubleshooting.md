@@ -1192,3 +1192,31 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno logs deploy/kyv
 **Cause.** Without `matchLabelKeys: [pod-template-hash]` the old ReplicaSet's Pods count in the skew while the new Pods are placed.
 
 **Fix.** Every hard spread on a Deployment carries `matchLabelKeys: [pod-template-hash]` (see `gitops/values/kyverno.yaml`); sync, then check `kubectl -n <ns> get pods -o wide`.
+
+## The Gateway stalls for seconds while a node drains (000 in the probe)
+
+**Symptom.** `make probe` or the probe during `make upgrade-talos` shows runs of ✗ with `000` (slower than 1 s) for 5 to 8 seconds, a few seconds after a node returns Ready or at the start of a drain; the app Pods stay Ready and Hubble shows no drops.
+
+**Check.** The CPU pressure of the node that serves the Gateway's address (the holder of the lease `cilium-l2announce-...`): `.tools/bin/talosctl --talosconfig ~/.local/state/orrery/talosconfig -n <node-ip> read /proc/pressure/cpu` (a `some` total rising by seconds per second), and, in Prometheus, `container_pressure_cpu_waiting_seconds_total{container="cilium-envoy"}`. Which container has CPU requests: `kubectl -n kube-system get ds cilium cilium-envoy -o jsonpath='{..resources}'`.
+
+**Cause.** A drain's rescheduled Pods start on the other two nodes and saturate their CPU. `cilium-envoy` had no CPU request, so under cgroup v2 it had the minimum `cpu.weight` and got the smallest share (records/03-upgrades.md, "The Gateway's CPU"). A priority class does not change a runtime share.
+
+**Fix.** CPU requests on `cilium-envoy` (50m) and the agent (150m) in `addons/cilium/values.yaml`; reach a built cluster with `make up`, then `talosctl upgrade-k8s --from <current> --to <current>` (the first puts the manifest in the machine config, the second syncs it).
+
+## A request fails with a 503 after a few milliseconds, one in thousands
+
+**Symptom.** The probe shows a single ✗ second with `503`; Hubble shows the frontend Pod answering `/` in 2 to 34 ms; nothing in the frontend's log.
+
+**Cause.** A keep-alive race. Next's standalone server closes idle connections after 5 s (Node's default); Cilium's Envoy keeps idle upstream connections for 60 s, reuses one just closed and answers 503 itself. About 1 in 4500 at rest.
+
+**Check.** The header: `kubectl -n app port-forward svc/app-your-service-name-frontend 13000:3000` then `curl -sI -H 'Connection: keep-alive' localhost:13000/ | grep -i keep-alive` must say `timeout=75`.
+
+**Fix.** `KEEP_ALIVE_TIMEOUT` above Envoy's 60 s idle timeout, in MILLISECONDS (`"75000"`; `"75"` gave `timeout=0`) in `config` of `gitops/values/app.yaml`. The template should set it itself.
+
+## A change to the app's ConfigMap does not reach the Pods
+
+**Symptom.** `kubectl -n app get cm app-your-service-name-config -o yaml` shows the new value, the Pods run with the old one (`kubectl -n app exec deploy/app-your-service-name-frontend -- /nodejs/bin/node -e 'console.log(process.env.NAME)'`).
+
+**Cause.** Chart 4.5.2 has no `checksum/config` annotation on the Deployments, so a ConfigMap change does not roll them, and environment variables are read at start. Argo CD reverts a hand edit of the ConfigMap, so the change belongs in `gitops/values/app.yaml`.
+
+**Fix.** After the sync (a hard refresh if it is slow: `kubectl -n argocd annotate application app argocd.argoproj.io/refresh=hard --overwrite`): `kubectl -n app rollout restart deploy app-your-service-name-frontend app-your-service-name-backend`, until the template ships the annotation.
