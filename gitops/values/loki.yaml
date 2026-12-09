@@ -68,9 +68,9 @@ singleBinary:
   # limit): request = p95 rounded up to 64 MiB, limit = peak x 1.5.
   resources:
     requests:
-      # settled p95 (62 min, 2026-12-09, `task-2-debug-results-10.md`) replaces K1's 1 h figure: request = p95 rounded up to 16 MiB, limit never lowered: 255Mi -> 256Mi.
+      # Kept at 448Mi on purpose (the p95 62 min after a build was 255Mi): the ingester holds chunks until max_chunk_age (2 h by default), so a young p95 understates it. Lowered only from a window of at least a day (records/03-upgrades.md, "Requests from the settled data").
       cpu: 50m
-      memory: 256Mi
+      memory: 448Mi
     limits:
       memory: 600Mi
 

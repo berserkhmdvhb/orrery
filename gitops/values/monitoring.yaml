@@ -38,9 +38,9 @@ prometheus:
     # working set p95 881Mi, peak 932Mi (92 % of the old 1Gi limit): request = p95 rounded up to 64 MiB, limit = peak x 1.5.
     resources:
       requests:
-        # settled p95 (62 min, 2026-12-09, `task-2-debug-results-10.md`) replaces K1's 1 h figure: request = p95 rounded up to 16 MiB, limit never lowered: 610Mi -> 624Mi.
+        # Kept at 896Mi on purpose (the p95 62 min after a build was 610Mi): Prometheus holds 2 to 3 h of samples in memory before it compacts them, so a young p95 understates it. Lowered only from a window of at least a day (records/03-upgrades.md, "Requests from the settled data").
         cpu: 100m
-        memory: 624Mi
+        memory: 896Mi
       limits:
         memory: 1400Mi
 

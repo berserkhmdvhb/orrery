@@ -18,8 +18,11 @@ set its containers use now. Then two checks:
   1. "all requests fit with NODE down", for each node in turn: the requests of every Pod on the other nodes, plus the Pods of NODE that can
      move (not DaemonSet or static Pods: those stay with their node), must not exceed the other nodes' allocatable. Memory and CPU, summed
      (it does not pack Pods: a Pod larger than any one node's room would still fail to schedule).
-  2. "requests are within 25 % of use", for each container whose working set has a p95 of at least 100 MiB over its life (at most 24 h,
-     read from Prometheus through the API server's proxy): its request must be within 25 % of that p95. A container with under 1 h of
+  2. "requests cover the p95 of use", for each container whose working set has a p95 of at least 100 MiB over its life (at most 24 h,
+     read from Prometheus through the API server's proxy): it FAILS when the p95 is above the request (an under-request is what let the
+     scheduler overcommit a node) and only WARNS when the request is above 1.5 x the p95 (an over-request keeps the one-node-down sums on the
+     safe side, and a history of hours cannot justify lowering one: that needs at least a day, including an upgrade or rebuild, and a
+     deliberate change). A container with under 1 h of
      history is not judged (–): a restart, a young cache or TSDB says nothing about steady use. Without Prometheus the check is skipped. A request equal to the limit is skipped (it is the out-of-memory line, not an estimate of use).
 
 A component whose Pods cannot carry a memory request (Longhorn's instance manager) is listed in capacity/unrequested.tsv (namespace,
@@ -145,16 +148,18 @@ awk -F'\t' '
       else printf "OVER\t%s %s uses %.0f MiB, over its allowance of %s MiB per node\n", $2, $3, $4, allow[$1 "/" $3]
       next }
     if (lim[k] > 0 && lim[k] == req[k]) next
-    d = req[k] - $4; if (d < 0) d = -d
-    if (d > 0.25 * $4) printf "BAD\t%s/%s %s asks %.0f MiB and uses %.0f MiB\n", $1, $2, $3, req[k], $4 }
-  END { printf "SEEN\t%d containers with a p95 of 100 MiB or more checked, %d with under 1 h of history not judged (–)\n", seen, young }' "${work}/allow.tsv" "${work}/containers.tsv" "${work}/p95.tsv" >"${work}/off.tsv"
+    if ($5 < amin || amin == 0) amin = $5; if ($5 > amax) amax = $5
+    if ($4 > req[k]) printf "BAD\t%s/%s %s asks %.0f MiB and its p95 is %.0f MiB\n", $1, $2, $3, req[k], $4
+    else if (req[k] > 1.5 * $4) printf "WARN\t%s/%s %s asks %.0f MiB, %.1f x its p95 of %.0f MiB\n", $1, $2, $3, req[k], req[k] / $4, $4 }
+  END { printf "SEEN\t%d containers with a p95 of 100 MiB or more checked over a history of %.1f to %.1f h (at most 24 h), %d with under 1 h of history not judged (–); it fails when the p95 is above the request, warns above 1.5 x\n", seen, amin / 3600, amax / 3600, young }' "${work}/allow.tsv" "${work}/containers.tsv" "${work}/p95.tsv" >"${work}/off.tsv"
 bad=0
 while IFS=$'\t' read -r kind text; do
   case "${kind}" in
-    BAD) fail "requests are within 25 % of use: ${text}" && bad=1 ;;
+    BAD) fail "requests cover the p95 of use: ${text}" && bad=1 ;;
+    WARN) warn "${text}" ;;
     OKA) pass "${text}" ;;
     OVER) fail "${text}" && bad=1 ;;
-    SEEN) [[ "${bad}" == 1 ]] || pass "requests are within 25 % of use (${text})" ;;
+    SEEN) [[ "${bad}" == 1 ]] || pass "requests cover the p95 of use (${text})" ;;
   esac
 done <"${work}/off.tsv"
 summary

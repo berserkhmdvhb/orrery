@@ -132,7 +132,7 @@ metadata:
 spec:
   resources:
     requests:
-      memory: 624Mi
+      memory: 896Mi
     limits:
       memory: 1400Mi
 ---
@@ -207,7 +207,7 @@ spec:
         - name: loki
           resources:
             requests:
-              memory: 256Mi
+              memory: 448Mi
             limits:
               memory: 600Mi
 ---

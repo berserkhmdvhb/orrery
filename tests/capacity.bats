@@ -24,7 +24,7 @@ cap() { STUB_CAPACITY_DIR="${BATS_TEST_DIRNAME}/fixtures/capacity/$1" run --sepa
   for n in n1 n2 n3; do [[ "${stderr}" == *"✓ all requests fit with orrery-${n} down"* ]]; done
   # n1: apiserver 1000 + cilium 1000 + web 1000 = 3000 MiB requested, 8000 allocatable, working set 3 x 950
   [[ "${stderr}" == *"orrery-n1"*"8000"*"3000"*"2850"* ]]
-  [[ "${stderr}" == *"✓ requests are within 25 % of use"* ]]
+  [[ "${stderr}" == *"✓ requests cover the p95 of use"* ]]
 }
 
 @test "with orrery-n1 down the others hold their own Pods plus the Pods of n1 that can move; DaemonSet and static Pods stay with their node" {
@@ -38,7 +38,7 @@ cap() { STUB_CAPACITY_DIR="${BATS_TEST_DIRNAME}/fixtures/capacity/$1" run --sepa
 @test "a request far from use is named with its Pod, request and use; a Pod under 100 MiB and a request equal to the limit are not" {
   cap off-use
   [ "${status}" -eq 1 ]
-  [[ "${stderr}" == *"✗ requests are within 25 % of use: app/heavy-1 heavy asks 100 MiB and uses 600 MiB"* ]]
+  [[ "${stderr}" == *"✗ requests cover the p95 of use: app/heavy-1 heavy asks 100 MiB and its p95 is 600 MiB"* ]]
   [[ "${stderr}" != *"tiny"* ]]
   [[ "${stderr}" != *"pinned"* ]]
   [[ "${stderr}" == *"✓ all requests fit with orrery-n1 down"* ]]
@@ -51,16 +51,40 @@ cap() { STUB_CAPACITY_DIR="${BATS_TEST_DIRNAME}/fixtures/capacity/$1" run --sepa
   jq '(.data.result[] | select(.metric.pod == "heavy-1") | .value[1]) = "600"' "${d}/prom-age.json" > "${d}/a.json" && mv "${d}/a.json" "${d}/prom-age.json"
   STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
   [ "${status}" -eq 0 ]
-  [[ "${stderr}" == *"✓ requests are within 25 % of use (7 containers with a p95 of 100 MiB or more checked, 1 with under 1 h of history not judged (–))"* ]]
+  [[ "${stderr}" == *"✓ requests cover the p95 of use (7 containers with a p95 of 100 MiB or more checked over a history of"*"1 with under 1 h of history not judged (–)"* ]]
 }
 
 @test "the use check judges the request against the p95 from Prometheus, not the sample of the moment" {
   d="${BATS_TEST_TMPDIR}/fx"
   cp -r "${BATS_TEST_DIRNAME}/fixtures/capacity/off-use" "${d}"
-  # the kubelet's sample of heavy-1 is 600 MiB, but its p95 over its life is 110 MiB: the request of 100 is right
-  jq '(.data.result[] | select(.metric.pod == "heavy-1") | .value[1]) = "115343360"' "${d}/prom-p95.json" > "${d}/a.json" && mv "${d}/a.json" "${d}/prom-p95.json"
+  # the kubelet's sample of heavy-1 is 600 MiB, but its p95 over its life is 100 MiB: the request of 100 covers it
+  jq '(.data.result[] | select(.metric.pod == "heavy-1") | .value[1]) = "104857600"' "${d}/prom-p95.json" > "${d}/a.json" && mv "${d}/a.json" "${d}/prom-p95.json"
   STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
   [ "${status}" -eq 0 ]
+}
+
+@test "a request above 1.5 x the p95 is a warning, not a failure: the exit is 0, and the history and the rule are printed" {
+  d="${BATS_TEST_TMPDIR}/fx"
+  cp -r "${BATS_TEST_DIRNAME}/fixtures/capacity/off-use" "${d}"
+  # heavy-1 uses a p95 of 110 MiB (115343360) and asks 250Mi: 2.3 x
+  jq '(.data.result[] | select(.metric.pod == "heavy-1") | .value[1]) = "115343360"' "${d}/prom-p95.json" > "${d}/a.json" && mv "${d}/a.json" "${d}/prom-p95.json"
+  jq '(.items[] | select(.metadata.name == "heavy-1") | .spec.containers[0].resources) = {requests: {memory: "250Mi"}}' "${d}/pods.json" > "${d}/a.json" && mv "${d}/a.json" "${d}/pods.json"
+  STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" == *"warning: app/heavy-1 heavy asks 250 MiB, 2.3 x its p95 of 110 MiB"* ]]
+  [[ "${stderr}" == *"✓ requests cover the p95 of use ("* ]]
+  [[ "${stderr}" == *"fails when the p95 is above the request, warns above 1.5 x"* ]]
+  [[ "${stderr}" == *"history"*"h"* ]]
+}
+
+@test "a request a little above the p95 (up to 1.5 x) is neither a warning nor a failure" {
+  d="${BATS_TEST_TMPDIR}/fx"
+  cp -r "${BATS_TEST_DIRNAME}/fixtures/capacity/off-use" "${d}"
+  jq '(.data.result[] | select(.metric.pod == "heavy-1") | .value[1]) = "115343360"' "${d}/prom-p95.json" > "${d}/a.json" && mv "${d}/a.json" "${d}/prom-p95.json"
+  jq '(.items[] | select(.metadata.name == "heavy-1") | .spec.containers[0].resources) = {requests: {memory: "150Mi"}}' "${d}/pods.json" > "${d}/a.json" && mv "${d}/a.json" "${d}/pods.json"
+  STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" != *"heavy-1"* ]]
 }
 
 @test "without Prometheus the use check is skipped with a warning, and the fit still runs" {
@@ -113,7 +137,7 @@ cap() { STUB_CAPACITY_DIR="${BATS_TEST_DIRNAME}/fixtures/capacity/$1" run --sepa
   ORRERY_CAPACITY_UNREQUESTED="${BATS_TEST_TMPDIR}/none.tsv" cap allowance
   [ "${status}" -eq 1 ]
   [[ "${stderr}" == *"✓ all requests fit with orrery-n1 down: 15400 MiB of requests"* ]]
-  [[ "${stderr}" == *"✗ requests are within 25 % of use: longhorn-system/instance-manager-1 instance-manager asks 0 MiB and uses 271 MiB"* ]]
+  [[ "${stderr}" == *"✗ requests cover the p95 of use: longhorn-system/instance-manager-1 instance-manager asks 0 MiB and its p95 is 271 MiB"* ]]
 }
 
 @test "an allowed component that uses more than its allowance is a ✗" {
