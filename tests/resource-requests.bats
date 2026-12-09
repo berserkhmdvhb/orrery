@@ -14,8 +14,8 @@ setup() {
 
 cpmem() { yq "select(.kind == \"$1\") | .resources.requests.memory" "${ROOT}/talos/patches/controlplane.yaml"; }
 
-@test "kube-apiserver requests 1728Mi (p95 1712Mi over the lab's history), through the KubeAPIServerConfig document" {
-  [ "$(cpmem KubeAPIServerConfig)" = 1728Mi ]
+@test "kube-apiserver requests 1936Mi (D2 p95 1749.8Mi on cp1), through the KubeAPIServerConfig document" {
+  [ "$(cpmem KubeAPIServerConfig)" = 1936Mi ]
 }
 
 @test "kube-controller-manager requests 192Mi (C2 p95 173Mi), through its document" {

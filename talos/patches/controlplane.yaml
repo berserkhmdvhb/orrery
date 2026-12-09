@@ -44,7 +44,7 @@ apiVersion: v1alpha1
 kind: KubeAPIServerConfig
 resources:
   requests:
-    memory: 1728Mi
+    memory: 1936Mi # D2: measured p95 1749.8 MiB working set on cp1 (RSS 1704 MiB), request = ceil16(1.1 × p95).
 ---
 apiVersion: v1alpha1
 kind: KubeSchedulerConfig
