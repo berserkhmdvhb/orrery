@@ -30,8 +30,8 @@ config:
   # Lab only, until the template sets it: Next's standalone server closes idle connections after 5 s (Node's default), Cilium's Envoy keeps
   # idle upstream connections for 60 s, so Envoy sometimes reuses one just closed and answers 503 in milliseconds (about 1 in 4500 requests
   # at rest; records/03-upgrades.md). Kept above Envoy's 60 s, like the backend's BACKEND_KEEPALIVE_TIMEOUT (75 s). The ConfigMap is the
-  # frontend's envFrom; the backend ignores the name.
-  KEEP_ALIVE_TIMEOUT: "75"
+  # frontend's envFrom; the backend ignores the name. Next reads it in MILLISECONDS (75 gave `Keep-Alive: timeout=0`, measured), so 75000.
+  KEEP_ALIVE_TIMEOUT: "75000"
   # Production's value, kept: the Cluster's server certificate is signed by app-db-ca and names app-db-rw.app.svc.
   DB_SSLMODE: verify-full
 
