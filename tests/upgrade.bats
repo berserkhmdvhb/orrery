@@ -288,3 +288,18 @@ writes() { calls | grep -E ' (drain|uncordon|upgrade|upgrade-k8s|promote|label) 
   STUB_NOT_READY=orrery-cp2 run "${UPGRADE}" talos v1.14.7
   [[ "${output}" != *"left cordoned"* ]]
 }
+
+@test "stamp_output prefixes stdout and stderr lines with UTC HH:MM:SSZ and keeps the exit status of a failing command" {
+  run --separate-stderr bash -c 'source "$1/scripts/lib/common.sh"; stamp_output; echo out-line; echo err-line >&2; exit 7' _ "${ROOT}"
+  [ "${status}" -eq 7 ]
+  [[ "${output}" =~ ^[0-9]{2}:[0-9]{2}:[0-9]{2}Z\ out-line$ ]]
+  [[ "${stderr_lines[0]}" =~ ^[0-9]{2}:[0-9]{2}:[0-9]{2}Z\ err-line$ ]]
+  [[ "${stderr_lines[1]}" =~ ^[0-9]{2}:[0-9]{2}:[0-9]{2}Z\ .*failed\ \(exit\ 7 ]]
+}
+
+@test "upgrade.sh prefixes every line of its output with a UTC time, and a refusal still exits 1" {
+  run --separate-stderr "${UPGRADE}" talos notaversion
+  [ "${status}" -eq 1 ]
+  [ -n "${stderr}" ]
+  while IFS= read -r l; do [[ "${l}" =~ ^[0-9]{2}:[0-9]{2}:[0-9]{2}Z\  ]]; done <<<"${stderr}"
+}
