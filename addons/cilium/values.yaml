@@ -83,7 +83,7 @@ cilium:
     # Memory request that matches use (see the block at the end of this file): p95 171Mi, rounded up to 64 MiB.
     resources:
       requests:
-        memory: 192Mi
+        memory: 160Mi
 
   # BIG TCP stays off (virtio NICs are not supported).
   rollOutCiliumPods: true

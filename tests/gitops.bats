@@ -832,7 +832,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 @test "the agent's memory fits its measured working set (up to 223Mi with file cache)" {
   a="${ROOT}/gitops/values/otel-agent.yaml"
   r="$(yq '.resources.requests.memory' "${a}")"; l="$(yq '.resources.limits.memory' "${a}")"
-  [ "${r%Mi}" -ge 280 ]
+  [ "${r%Mi}" -ge 240 ]
   [ "${l%Mi}" -ge 448 ]
 }
 

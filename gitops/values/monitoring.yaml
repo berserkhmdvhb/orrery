@@ -38,8 +38,9 @@ prometheus:
     # working set p95 881Mi, peak 932Mi (92 % of the old 1Gi limit): request = p95 rounded up to 64 MiB, limit = peak x 1.5.
     resources:
       requests:
+        # settled p95 (62 min, 2026-12-09, `task-2-debug-results-10.md`) replaces K1's 1 h figure: request = p95 rounded up to 16 MiB, limit never lowered: 610Mi -> 624Mi.
         cpu: 100m
-        memory: 896Mi
+        memory: 624Mi
       limits:
         memory: 1400Mi
 

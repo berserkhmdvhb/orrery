@@ -36,8 +36,8 @@ ciliumres() { yq "select(.kind == \"$1\" and .metadata.name == \"$2\") | .spec.t
   [ "$(ciliumres DaemonSet cilium cilium-agent .limits)" = null ]
 }
 
-@test "the Cilium operator requests 192Mi (p95 171Mi) and has no limit" {
-  [ "$(ciliumres Deployment cilium-operator cilium-operator .requests.memory)" = 192Mi ]
+@test "the Cilium operator requests 160Mi (settled p95 151Mi) and has no limit" {
+  [ "$(ciliumres Deployment cilium-operator cilium-operator .requests.memory)" = 160Mi ]
   [ "$(ciliumres Deployment cilium-operator cilium-operator .limits)" = null ]
 }
 

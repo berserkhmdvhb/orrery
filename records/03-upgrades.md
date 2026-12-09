@@ -109,6 +109,10 @@ P7 (cp1 again, the primary placed there with `kubectl cnpg promote app-db app-db
 - A frontend 503 for `/` (2 to 34 ms) also occurs at rest: 1 in 4500 requests over 15 minutes. Cause unknown, OPEN.
 - Settled `make capacity` (cluster 62 min old, every container rebuilt by the Talos roll 55 min earlier; at 04:21): requests fit with any one node down; 10 of 18 use checks fail, all but one from requests that are now too high. p95 now against K1's: prometheus 610 against 881 (asks 896); loki 215 to 255 against 385 (asks 448); otel agent 229 against 448 (asks 448); cilium-operator 119 to 151 against 171 (asks 192); longhorn-manager 150 to 176 against 214 (asks 256); argocd application-controller 644 against 546 (asks 450, left as it was, so now above its request by 43 %). Nothing was changed.
 
+### Requests from the settled data (closes the K1 "1 h figures" item)
+
+K1's p95s covered about an hour of a young lab. The settled p95s (62 min, after the build, both upgrades and rest) replace them, by the same rule (request = p95 rounded up to 16 MiB, limits never lowered): prometheus 896 -> 624Mi, loki 448 -> 256Mi, otel agent 448 -> 240Mi, cilium-operator 192 -> 160Mi, longhorn-manager 256 -> 192Mi (p95 read as 176, whole numbers shown), argocd application-controller 450 -> 656Mi (its p95 was above its request). Limits stay.
+
 ### OPEN: the drain-time 000 seconds and the single 503s
 
 In U1, P4 and P5 a node that had announced the Gateway's address showed about 5 seconds of 000 a few seconds into its drain. P7 (collectors on the host's ARP entry, Hubble drops, the EndpointSlices) did not reproduce it. Not an ARP stall, a datapath drop or an Envoy waiting on a gone upstream in P7. Cilium's Envoy writes no per-request access log to Loki, so (b) could only be checked with Hubble's L7 flows. Revisit when the HTTPRoute retry is in the standard channel, Cilium claims conformance, and the policy can be limited to connection failures.

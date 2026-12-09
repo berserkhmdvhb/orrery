@@ -127,7 +127,7 @@ render_checks() {
   # Memory requests that match use, and limits above the peak (records/03-upgrades.md, "Requests match reality"): the request is the p95 of
   # the working set over the lab's history rounded up to 64 MiB (kept where it was within the rule), the limit max(peak x 1.5, the old limit).
   # Prometheus is a custom resource (the operator makes its StatefulSet); the rest are the charts' workloads.
-  want "Prometheus's memory request" 896Mi 'select(.kind == "Prometheus") | .spec.resources.requests.memory'
+  want "Prometheus's memory request" 624Mi 'select(.kind == "Prometheus") | .spec.resources.requests.memory'
   want "Prometheus's memory limit" 1400Mi 'select(.kind == "Prometheus") | .spec.resources.limits.memory'
   local kind name ctr req lim
   while read -r kind name ctr req lim; do
@@ -136,13 +136,13 @@ render_checks() {
         "select(.kind == \"${kind}\" and .metadata.name == \"${name}\") | .spec.template.spec.containers[] | select(.name == \"${ctr}\") | .resources.${d%%:*}.memory"
     done
   done <<'ROWS'
-StatefulSet argocd-application-controller application-controller 450Mi 1528Mi
+StatefulSet argocd-application-controller application-controller 656Mi 1528Mi
 Deployment monitoring-grafana grafana 490Mi 848Mi
-DaemonSet otel-agent-agent opentelemetry-collector 448Mi 704Mi
+DaemonSet otel-agent-agent opentelemetry-collector 240Mi 704Mi
 Deployment otel-cluster opentelemetry-collector 256Mi 344Mi
-StatefulSet loki loki 448Mi 600Mi
+StatefulSet loki loki 256Mi 600Mi
 Deployment cert-manager-cainjector cert-manager-cainjector 128Mi 152Mi
-DaemonSet longhorn-manager longhorn-manager 256Mi null
+DaemonSet longhorn-manager longhorn-manager 192Mi null
 ROWS
   # The template app (resources named app-your-service-name-*, from the render of the Application app)
   local app='select(.metadata.name | test("^app-your-service-name"))' img n=0

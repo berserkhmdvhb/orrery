@@ -132,7 +132,7 @@ metadata:
 spec:
   resources:
     requests:
-      memory: 896Mi
+      memory: 624Mi
     limits:
       memory: 1400Mi
 ---
@@ -147,7 +147,7 @@ spec:
         - name: application-controller
           resources:
             requests:
-              memory: 450Mi
+              memory: 656Mi
             limits:
               memory: 1528Mi
 ---
@@ -177,7 +177,7 @@ spec:
         - name: opentelemetry-collector
           resources:
             requests:
-              memory: 448Mi
+              memory: 240Mi
             limits:
               memory: 704Mi
 ---
@@ -207,7 +207,7 @@ spec:
         - name: loki
           resources:
             requests:
-              memory: 448Mi
+              memory: 256Mi
             limits:
               memory: 600Mi
 ---
@@ -237,4 +237,4 @@ spec:
         - name: longhorn-manager
           resources:
             requests:
-              memory: 256Mi
+              memory: 192Mi

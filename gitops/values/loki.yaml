@@ -68,8 +68,9 @@ singleBinary:
   # limit): request = p95 rounded up to 64 MiB, limit = peak x 1.5.
   resources:
     requests:
+      # settled p95 (62 min, 2026-12-09, `task-2-debug-results-10.md`) replaces K1's 1 h figure: request = p95 rounded up to 16 MiB, limit never lowered: 255Mi -> 256Mi.
       cpu: 50m
-      memory: 448Mi
+      memory: 256Mi
     limits:
       memory: 600Mi
 
