@@ -7,7 +7,7 @@
 
 bats_require_minimum_version 1.5.0
 
-URI='postgresql://app:SENTINEL-pw-123@app-db-rw.app:5432/service_template'
+URI='SENTINEL-pw-123'
 RID='20261210t101500z-ab12'
 
 setup() {
@@ -18,7 +18,7 @@ setup() {
   mkdir -p "${HOME}/.local/state/orrery"
   : > "${HOME}/.local/state/orrery/kubeconfig"
   : > "${BATS_TEST_TMPDIR}/calls"
-  export NO_COLOR=1 TZ=UTC STUB_URI="${URI}" PGURI="${URI}"
+  export NO_COLOR=1 TZ=UTC STUB_URI="${URI}" PGPASSWORD="${URI}"
   export STUB_LOG="${BATS_TEST_TMPDIR}/log"
   unset CI GITHUB_ACTIONS DRY_RUN
   export WRITER_GRACE=0 # a stub log that ends early is not retried for 30 s
@@ -125,7 +125,7 @@ acks_file() { ls "${HOME}"/.local/state/orrery/drills/writer-*.acks; }
   [[ "${f}" == *"writer-$(head -n 1 "${f}").acks" ]]
 }
 
-@test "the Pod: name, namespace, label, the allowlisted image, restricted securityContext, limits and PGURI from the Secret" {
+@test "the Pod: name, namespace, label, the allowlisted image, restricted securityContext, limits and the libpq variables" {
   run -1 "${W}" run 4
   m="${BATS_TEST_TMPDIR}/manifest"
   id="$(head -n 1 "$(acks_file)")"
@@ -143,9 +143,18 @@ acks_file() { ls "${HOME}"/.local/state/orrery/drills/writer-*.acks; }
   [ "$(yq '.spec.containers[0].securityContext.runAsUser' "${m}")" -gt 0 ]
   [ "$(yq '.spec.containers[0].resources.requests | keys | join(",")' "${m}")" = cpu,memory ]
   [ "$(yq '.spec.containers[0].resources.limits | keys | join(",")' "${m}")" = cpu,memory ]
-  [ "$(yq '.spec.containers[0].env[] | select(.name == "PGURI") | .valueFrom.secretKeyRef.name' "${m}")" = app-db-app ]
-  [ "$(yq '.spec.containers[0].env[] | select(.name == "PGURI") | .valueFrom.secretKeyRef.key' "${m}")" = uri ]
-  [ "$(yq '.spec.containers[0].env[] | select(.name == "PGURI") | has("value")' "${m}")" = false ]
+  e='.spec.containers[0].env'
+  [ "$(yq "${e}[] | select(.name == \"PGHOST\") | .value" "${m}")" = app-db-rw ]
+  [ "$(yq "${e}[] | select(.name == \"PGPORT\") | .value" "${m}")" = 5432 ]
+  [ "$(yq "${e}[] | select(.name == \"PGDATABASE\") | .value" "${m}")" = service_template ]
+  [ "$(yq "${e}[] | select(.name == \"PGSSLMODE\") | .value" "${m}")" = require ]
+  [ "$(yq "${e}[] | select(.name == \"PGCONNECT_TIMEOUT\") | .value" "${m}")" = 1 ]
+  for k in "PGUSER username" "PGPASSWORD password"; do
+    [ "$(yq "${e}[] | select(.name == \"${k% *}\") | .valueFrom.secretKeyRef.name" "${m}")" = app-db-credentials ]
+    [ "$(yq "${e}[] | select(.name == \"${k% *}\") | .valueFrom.secretKeyRef.key" "${m}")" = "${k#* }" ]
+    [ "$(yq "${e}[] | select(.name == \"${k% *}\") | has(\"value\")" "${m}")" = false ]
+  done
+  [ "$(yq "${e}[] | select(.name == \"PGURI\") | .name" "${m}")" = "" ]
 }
 
 @test "the Pod's image is the postgres entry of the app-images allowlist, by digest" {
@@ -160,13 +169,13 @@ acks_file() { ls "${HOME}"/.local/state/orrery/drills/writer-*.acks; }
   run -1 "${W}" run 4
   kc="${HOME}/.local/state/orrery/kubeconfig"
   grep -q "^kubectl --kubeconfig ${kc} apply -f -" "${BATS_TEST_TMPDIR}/calls"
-  grep -q "^kubectl --kubeconfig ${kc} .*wait .*condition=Ready\|^kubectl --kubeconfig ${kc} .*wait .*Running" "${BATS_TEST_TMPDIR}/calls"
+  grep -q "^kubectl --kubeconfig ${kc} .*get pod writer-" "${BATS_TEST_TMPDIR}/calls"
   grep -q "^kubectl --kubeconfig ${kc} .*logs -f .*writer-" "${BATS_TEST_TMPDIR}/calls"
   [ "$(grep -c '^kubectl' "${BATS_TEST_TMPDIR}/calls")" -eq "$(grep -c "^kubectl --kubeconfig ${kc} " "${BATS_TEST_TMPDIR}/calls")" ]
   tail -n 1 "${BATS_TEST_TMPDIR}/calls" | grep -q "delete pod writer-.* -n app"
 }
 
-@test "the database URI never appears in the output or the files, and no Secret is read" {
+@test "the password never appears in the output or the files, and no Secret is read" {
   run -1 "${W}" run 4
   [[ "${output}" != *SENTINEL* ]]
   run ! grep -rq SENTINEL "${HOME}" "${BATS_TEST_TMPDIR}/manifest" "${BATS_TEST_TMPDIR}/calls"
@@ -193,12 +202,12 @@ acks_file() { ls "${HOME}"/.local/state/orrery/drills/writer-*.acks; }
 
 # --- the loop inside the Pod -------------------------------------------------------------------------------------------------
 
-@test "the container's loop prints ack or fail with the row number and a unix time with milliseconds, and never the URI" {
+@test "the container's loop prints ack or fail with the row number and a unix time with milliseconds, and never the password" {
   run -1 "${W}" run 4
   [ "$(yq '.spec.containers[0].command[0]' "${BATS_TEST_TMPDIR}/manifest")" = sh ]
   yq '.spec.containers[0].args[0]' "${BATS_TEST_TMPDIR}/manifest" > "${BATS_TEST_TMPDIR}/loop.sh"
   : > "${BATS_TEST_TMPDIR}/psql-calls"
-  RUN="${RID}" STUB_PSQL_FAIL="2" run timeout 1.3 sh "${BATS_TEST_TMPDIR}/loop.sh"
+  RUN="${RID}" PGHOST=h STUB_PSQL_FAIL="2" run timeout 1.3 sh "${BATS_TEST_TMPDIR}/loop.sh"
   [[ "${lines[0]}" =~ ^ack\ 1\ [0-9]{10}\.[0-9]{3}$ ]]
   [[ "${lines[1]}" =~ ^fail\ 2\ [0-9]{10}\.[0-9]{3}$ ]]
   [[ "${lines[2]}" =~ ^ack\ 3\  ]]
@@ -304,4 +313,36 @@ mkacks() { { echo "${RID}"; seq "$1" "$2"; } > "${BATS_TEST_TMPDIR}/w.acks"; }
   STUB_LOG="${BATS_TEST_TMPDIR}/log1" run -1 "${W}" run 4
   [[ "${output}" == *"the log ended after 2 s of 4"* ]]
   [[ "${output}" == *"✗ 7 acknowledged, 2 failed;"* ]]
+}
+
+# --- the Cluster's bootstrap secret, and a Pod that does not start ---------------------------------------------------------------
+
+@test "a Cluster without a bootstrap secret name gives ✗ and no Pod; so does one that cannot be read" {
+  STUB_CLUSTER_EMPTY=1 run -1 "${W}" run 4
+  [[ "${output}" == *"cannot read the Cluster app-db's bootstrap secret"* ]]
+  run ! grep -q 'apply' "${BATS_TEST_TMPDIR}/calls"
+  STUB_CLUSTER_FAILS=1 run -1 "${W}" run 4
+  [[ "${output}" == *"cannot read the Cluster app-db's bootstrap secret"* ]]
+  run ! grep -qE 'apply|delete' "${BATS_TEST_TMPDIR}/calls"
+}
+
+@test "verify uses the Cluster's database" {
+  mkacks 1 2
+  seq 1 2 > "${BATS_TEST_TMPDIR}/present"
+  STUB_PRESENT="${BATS_TEST_TMPDIR}/present" run "${W}" verify "${BATS_TEST_TMPDIR}/w.acks"
+  grep -q -- '-- -d service_template -qAt' "${BATS_TEST_TMPDIR}/calls"
+}
+
+@test "a Pod stuck in CreateContainerConfigError gives ✗ with the reason, the message and its events, and the Pod is deleted" {
+  cat > "${BATS_TEST_TMPDIR}/pod.json" <<'EOS'
+{"spec":{"nodeName":"node-x"},"status":{"phase":"Pending","containerStatuses":[{"state":{"waiting":{"reason":"CreateContainerConfigError","message":"secret \"nope\" not found"}}}]}}
+EOS
+  cat > "${BATS_TEST_TMPDIR}/events.json" <<'EOS'
+{"items":[{"reason":"Scheduled","message":"assigned to node-x"},{"reason":"Pulled","message":"image present"},{"reason":"Failed","message":"Error: secret \"nope\" not found"},{"reason":"Failed","message":"again"}]}
+EOS
+  STUB_POD="${BATS_TEST_TMPDIR}/pod.json" STUB_EVENTS="${BATS_TEST_TMPDIR}/events.json" run -1 "${W}" run 4
+  [[ "${output}" == *"✗"*"Pending"*"CreateContainerConfigError"*'secret "nope" not found'* ]]
+  [[ "${output}" == *"Failed: again"* && "${output}" == *"Pulled: image present"* && "${output}" != *"assigned to node-x"* ]]
+  grep -q 'delete pod writer-' "${BATS_TEST_TMPDIR}/calls"
+  run ! grep -q ' logs ' "${BATS_TEST_TMPDIR}/calls"
 }

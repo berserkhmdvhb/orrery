@@ -1,12 +1,21 @@
 #!/bin/bash
 # kubectl stub for tests/writer.bats: records argv (calls) and the manifest read by `-f -` (manifest). `logs` prints the file STUB_LOG
-# (or, with STUB_LOG_HANG=1, sleeps); `get secret` prints the sentinel STUB_URI, so a test can show the script never reads a Secret.
+# (or, with STUB_LOG_HANG=1, sleeps); `get secret` prints the sentinel STUB_URI (the password), so a test can show the script never reads a Secret.
 in=""
 case " $* " in *" -f - "*) in=$(cat) ;; esac
 printf 'kubectl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
 case " $* " in *" -f - "*) printf '%s\n' "$in" > "$BATS_TEST_TMPDIR/manifest" ;; esac
 case "$*" in
-  *" get pod "*) printf '%s\n' "${STUB_NODE:-orrery-w1}"; exit 0 ;;
+  # The Cluster: "<bootstrap secret> <database>", or (STUB_CLUSTER_EMPTY) a Cluster without the field, or (STUB_CLUSTER_FAILS) an error.
+  *" get cluster"*)
+    [ -z "${STUB_CLUSTER_FAILS:-}" ] || { echo 'stub: clusters not found' >&2; exit 1; }
+    if [ -n "${STUB_CLUSTER_EMPTY:-}" ]; then echo ' '; else echo 'app-db-credentials service_template'; fi
+    exit 0 ;;
+  *" get events"*) if [ -n "${STUB_EVENTS:-}" ]; then cat "${STUB_EVENTS}"; else echo '{"items":[]}'; fi; exit 0 ;;
+  # The Pod, as JSON: the file STUB_POD, or a Running Pod on STUB_NODE.
+  *" get pod "*)
+    if [ -n "${STUB_POD:-}" ]; then cat "${STUB_POD}"; else printf '{"spec":{"nodeName":"%s"},"status":{"phase":"Running"}}\n' "${STUB_NODE:-node-x}"; fi
+    exit 0 ;;
   *" get secret"*) printf '%s\n' "${STUB_URI:-}"; exit 0 ;;
   *" logs "*)
     if [ -n "${STUB_LOG_HANG:-}" ]; then exec sleep 8; fi
