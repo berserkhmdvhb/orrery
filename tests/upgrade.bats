@@ -144,7 +144,26 @@ writes() { calls | grep -E ' (drain|uncordon|upgrade|upgrade-k8s|promote|label) 
 @test "talos waits after each node until app-db is healthy again (a replica still rejoining would leave no takeover for the next primary node)" {
   STUB_DB_UNHEALTHY_READS=3 ORRERY_UPGRADE_POLL=0 run "${UPGRADE}" talos v1.14.7
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"app-db is healthy and every Longhorn volume is healthy"* ]]
+  [[ "${output}" == *"app-db is healthy and no Longhorn volume is degraded or faulted"* ]]
+}
+
+@test "talos waits after each node while a Longhorn volume is degraded, and a detached volume does not block" {
+  STUB_LH_DEGRADED_READS=2 ORRERY_UPGRADE_POLL=0 run "${UPGRADE}" talos v1.14.7
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"app-db is healthy and no Longhorn volume is degraded or faulted"* ]]
+}
+
+@test "talos stops when a Longhorn volume stays degraded after a node (no next node without a full replica set)" {
+  STUB_LH_DEGRADED_READS=100000 ORRERY_UPGRADE_TIMEOUT=1 ORRERY_UPGRADE_POLL=0 run "${UPGRADE}" talos v1.14.7
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"timed out"* ]]
+  [[ "${output}" == *"no Longhorn volume is degraded or faulted"* ]]
+}
+
+@test "a volume read that fails is not taken as settled" {
+  STUB_LH_FAIL_READS=100000 ORRERY_UPGRADE_TIMEOUT=1 ORRERY_UPGRADE_POLL=0 run "${UPGRADE}" talos v1.14.7
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"timed out"* ]]
 }
 
 @test "talos waits only on the L2 leases the node held: a second lease nobody holds does not time the handoff out" {

@@ -42,7 +42,12 @@ case "$*" in
     # STUB_DB_UNHEALTHY_READS=N: the first N reads say the Cluster is not healthy yet (a replica still rejoining)
     n=$(cat "$s/unhealthy" 2>/dev/null || echo 0)
     if [ "$n" -lt "${STUB_DB_UNHEALTHY_READS:-0}" ]; then echo $((n + 1)) > "$s/unhealthy"; printf 'Waiting for the instances to become active'; else printf 'Cluster in healthy state'; fi ;;
-  *"get volumes.longhorn.io"*) printf 'healthy\nhealthy\n' ;;
+  *"get volumes.longhorn.io"*)
+    # STUB_LH_FAIL_READS=N: the first N reads fail; STUB_LH_DEGRADED_READS=M: the next M show a degraded volume; the unknown line is a detached volume
+    n=$(cat "$s/lh" 2>/dev/null || echo 0); echo $((n + 1)) > "$s/lh"
+    if [ "$n" -lt "${STUB_LH_FAIL_READS:-0}" ]; then echo 'error: the server is currently unable to handle the request' >&2; exit 1
+    elif [ "$n" -lt $((${STUB_LH_FAIL_READS:-0} + ${STUB_LH_DEGRADED_READS:-0})) ]; then printf 'healthy\ndegraded\nunknown\n'
+    else printf 'healthy\nhealthy\nunknown\n'; fi ;;
   *"get cluster.postgresql.cnpg.io"*)
     [ -z "${STUB_NO_DB:-}" ] || { echo 'Error from server (NotFound): clusters.postgresql.cnpg.io "app-db" not found' >&2; exit 1; }
     p=$(cat "$s/primary" 2>/dev/null || echo app-db-1)

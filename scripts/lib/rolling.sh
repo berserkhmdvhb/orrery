@@ -47,6 +47,16 @@ precheck_cluster() {
 }
 # db_pods: "pod node ready" per instance of the database (nothing when there is no Cluster).
 db_pods() { "${KC[@]}" -n "${db_ns}" get pods -l "cnpg.io/cluster=${db}" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.nodeName}{" "}{range .status.conditions[?(@.type=="Ready")]}{.status}{end}{"\n"}{end}' 2>/dev/null; }
+# db_settled: the database Cluster reports a healthy state and no Longhorn volume is degraded or faulted (a detached volume reports
+# unknown and does not count). A read that fails is not settled, so the wait goes on instead of passing. Nothing to wait for without a database.
+db_settled() {
+  local phase vols
+  [[ -n "$(db_pods)" ]] || return 0
+  phase=$("${KC[@]}" -n "${db_ns}" get cluster.postgresql.cnpg.io "${db}" -o jsonpath='{.status.phase}') || return 1
+  [[ "${phase}" == "Cluster in healthy state" ]] || return 1
+  vols=$("${KC[@]}" -n longhorn-system get volumes.longhorn.io -o jsonpath='{range .items[*]}{.status.robustness}{"\n"}{end}') || return 1
+  ! grep -qxE 'degraded|faulted' <<<"${vols}"
+}
 db_primary() { "${KC[@]}" -n "${db_ns}" get cluster.postgresql.cnpg.io "${db}" -o jsonpath='{.status.currentPrimary}' 2>/dev/null; }
 # primary_node: the node holding the primary of the database (nothing when there is no Cluster).
 primary_node() {
@@ -145,12 +155,7 @@ roll_node() {
   labeled=""
   # The next node may hold the primary and needs a ready replica to take over: a replica still rejoining (and its Longhorn volume
   # rebuilding) after this node's reboot stopped the 2026-12-09 U5 run at its third node.
-  db_settled() {
-    [[ -z "$(db_pods)" ]] && return 0
-    [[ "$("${KC[@]}" -n "${db_ns}" get cluster.postgresql.cnpg.io "${db}" -o jsonpath='{.status.phase}')" == "Cluster in healthy state" ]] || return 1
-    ! "${KC[@]}" -n longhorn-system get volumes.longhorn.io -o jsonpath='{range .items[*]}{.status.robustness}{"\n"}{end}' | grep -qvx healthy
-  }
-  wait_for "${db} is healthy and every Longhorn volume is healthy" db_settled
+  wait_for "${db} is healthy and no Longhorn volume is degraded or faulted" db_settled
 }
 
 # Run directly, this file is only a library.

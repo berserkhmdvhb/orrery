@@ -182,7 +182,6 @@ rc_script() {
   [[ "${output}" == *"the app's migration Job name (a recorded fact"*"migration.jobName: checksum"*"expected app-your-service-name-migrate-r1, found app-your-service-name-migrate-abc123"* ]]
 }
 
-
 @test "gitops-lint runs the memory-request check over the render of every chart, the Cilium manifest and the directory manifests, strictly" {
-  grep -q 'scripts/check/requests.sh --strict "${t}" talos/manifests/cilium.yaml gitops/\*/\*.yaml' "${F}" || grep -q 'requests.sh" --strict "${t}" talos/manifests/cilium.yaml' "${F}"
+  grep -qF '"${here}/requests.sh" --strict "${t}" talos/manifests/cilium.yaml gitops/*/*.yaml' "${F}"
 }
