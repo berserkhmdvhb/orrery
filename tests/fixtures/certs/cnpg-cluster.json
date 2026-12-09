@@ -1,0 +1,9 @@
+{
+ "spec": {
+  "instances": 2
+ },
+ "status": {
+  "phase": "Cluster in healthy state",
+  "readyInstances": 2
+ }
+}

@@ -1,0 +1,67 @@
+#!/bin/bash
+# talosctl stub for tests/certs.bats: records argv. `get machineconfig v1alpha1 -o yaml` prints a resource whose .spec string (several documents) holds SENTINEL-NOT-A-KEY-4b1e (a value that must never
+# reach the output or a file left behind). `gen secrets --from-controlplane-config F -o OUT` needs F to hold it and writes a bundle of the 14 fields (certs.os.crt from $STUB_OS_CA) to OUT;
+# `gen config ... --with-secrets F -o OUT` writes a fake talosconfig. `rotate-ca` writes its --output, `kubeconfig` its path argument.
+# STUB_READ_FAILS, STUB_GEN_FAILS, STUB_GENCFG_FAILS, STUB_ROTATE_FAILS: exit 1 (after writing half of any output). STUB_VERSION_FAILS=1: `version`
+# fails; STUB_NEWCONFIG_VERSION_FAILS=1: it fails with a talosconfig whose path ends in /talosconfig under the runtime dir. Anything else goes
+# to tests/stubs/talosctl (which logs it). STUB_NEWCONFIG_VERSION_FAILS_ON="ip ...": `version` with that talosconfig fails on those nodes only.
+args=("$@")
+arg() { local i; for i in "${!args[@]}"; do [ "${args[$i]}" != "$1" ] || { echo "${args[$((i + 1))]}"; return; }; done; }
+last="${args[$((${#args[@]} - 1))]}"
+log() { printf 'talosctl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"; }
+case "$*" in
+  *" get machineconfig v1alpha1 -o yaml"*)
+    log "$@"
+    [ -z "${STUB_READ_FAILS:-}" ] || { echo "error: get failed" >&2; exit 1; }
+    printf 'node: 10.231.0.11\nmetadata:\n  id: v1alpha1\nspec: |\n  version: v1alpha1\n  machine:\n    token: SENTINEL-NOT-A-KEY-4b1e\n  ---\n  apiVersion: v1alpha1\n  kind: KubeAPIServerCAConfig\n' ;;
+  *"gen secrets"*)
+    log "$@"
+    f=$(arg --from-controlplane-config)
+    grep -q SENTINEL-NOT-A-KEY-4b1e "$f" || { echo "error: not a machine config" >&2; exit 1; }
+    out=$(arg -o)
+    ca=$(base64 -w0 < "${STUB_OS_CA:?}")
+    # STUB_GEN_MISSING=<dotted path>: that field is empty
+    v() { [ "${STUB_GEN_MISSING:-}" = "$1" ] || printf '%s' "$2"; }
+    {
+      printf 'cluster:\n  id: %s\n  secret: %s\n' "$(v cluster.id idvalue)" "$(v cluster.secret secretvalue)"
+      printf 'secrets:\n  bootstraptoken: %s\n  secretboxencryptionsecret: %s\n' "$(v secrets.bootstraptoken SENTINEL-NOT-A-KEY-4b1e)" "$(v secrets.secretboxencryptionsecret boxvalue)"
+      printf 'trustdinfo:\n  token: %s\n' "$(v trustdinfo.token trustdvalue)"
+      printf 'certs:\n'
+      for c in etcd k8s k8saggregator; do printf '  %s:\n    crt: %s\n    key: %s\n' "$c" "$(v certs.$c.crt crtvalue)" "$(v certs.$c.key keyvalue)"; done
+      printf '  k8sserviceaccount:\n    key: %s\n' "$(v certs.k8sserviceaccount.key keyvalue)"
+      printf '  os:\n    crt: %s\n    key: %s\n' "$(v certs.os.crt "$ca")" "$(v certs.os.key keyvalue)"
+    } > "$out"
+    [ -z "${STUB_GEN_FAILS:-}" ] || { echo "error: gen secrets failed" >&2; exit 1; } ;;
+  *"gen config"*)
+    log "$@"
+    f=$(arg --with-secrets)
+    grep -q SENTINEL-NOT-A-KEY-4b1e "$f" || { echo "error: not a secrets bundle" >&2; exit 1; }
+    out=$(arg -o)
+    printf 'context: orrery\ncontexts:\n  orrery:\n    key: SENTINEL-NOT-A-KEY-4b1e\n' > "$out"
+    [ -z "${STUB_GENCFG_FAILS:-}" ] || { echo "error: gen config failed" >&2; exit 1; } ;;
+  *" rotate-ca "*)
+    log "$@"
+    # the real command prints the old and new CAs and keys on stdout: the script must never show them
+    b=$(printf '%s' SENTINEL-NOT-A-KEY-4b1e | base64 -w0)
+    printf 'generating new Talos CA\nold:\n  crt: SENTINEL-NOT-A-KEY-4b1e\n  key: |\n    %s%s\nnew:\n  client-key: SENTINEL-NOT-A-KEY-4b1e\n    %s%s\n' "$b" "$b" "$b" "$b"
+    # STUB_ROTATE_SLEEP=N: the command takes N seconds and records when it returned
+    [ -z "${STUB_ROTATE_SLEEP:-}" ] || sleep "$STUB_ROTATE_SLEEP"
+    out=$(arg --output)
+    printf 'context: orrery\ncontexts:\n  orrery:\n    ca: %s\n    key: SENTINEL-NOT-A-KEY-4b1e\n' "$(base64 -w0 < "${STUB_OS_CA:?}")" > "$out"
+    [ -z "${STUB_ROTATE_FAILS:-}" ] || { echo "error: rotate-ca failed" >&2; exit 1; }
+    date -u +%Y-%m-%dT%H:%M:%SZ > "$BATS_TEST_TMPDIR/rotate-ca.end" ;;
+  *" kubeconfig "*)
+    log "$@"
+    umask > "$BATS_TEST_TMPDIR/umask.kubeconfig"
+    printf 'new kubeconfig\n' > "$last" ;;
+  *" config endpoint "* | *" config node "*) log "$@" ;;
+  *" version"*)
+    [ -z "${STUB_VERSION_FAILS:-}" ] || { log "$@"; echo "error: unauthorized" >&2; exit 1; }
+    if [ -n "${STUB_NEWCONFIG_VERSION_FAILS:-}" ] && [[ "$*" == *"${XDG_RUNTIME_DIR:-/nonexistent}"* ]]; then log "$@"; echo "error: unauthorized" >&2; exit 1; fi
+    for ip in ${STUB_NEWCONFIG_VERSION_FAILS_ON:-}; do
+      if [[ "$*" == *"--nodes $ip "* && "$*" == *"${XDG_RUNTIME_DIR:-/nonexistent}"* ]]; then log "$@"; echo "error: connection refused" >&2; exit 1; fi
+    done
+    exec "$(dirname "$(readlink -f "$0")")/../talosctl" "$@" ;;
+  *) exec "$(dirname "$(readlink -f "$0")")/../talosctl" "$@" ;;
+esac
+exit 0

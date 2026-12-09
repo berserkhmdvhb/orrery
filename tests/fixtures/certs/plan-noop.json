@@ -1,0 +1,30 @@
+{
+ "resource_changes": [
+  {
+   "address": "talos_machine_secrets.this",
+   "mode": "managed",
+   "type": "talos_machine_secrets",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {},
+    "after": {},
+    "after_unknown": {}
+   }
+  },
+  {
+   "address": "data.talos_machine_configuration.worker",
+   "mode": "data",
+   "type": "data",
+   "change": {
+    "actions": [
+     "read"
+    ],
+    "before": {},
+    "after": {},
+    "after_unknown": {}
+   }
+  }
+ ]
+}

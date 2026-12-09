@@ -1,0 +1,26 @@
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig get pods -A -o json
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig get deployments,replicasets,daemonsets,statefulsets -A -o json
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig -n kube-system rollout restart daemonset/cilium
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig -n kube-system rollout status daemonset/cilium --timeout=5m
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig -n kube-system rollout restart deployment/cilium-operator
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig -n kube-system rollout status deployment/cilium-operator --timeout=5m
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig -n kube-system rollout restart deployment/coredns
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig -n kube-system rollout status deployment/coredns --timeout=5m
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig -n kube-system rollout restart deployment/snapshot-controller
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig -n kube-system rollout status deployment/snapshot-controller --timeout=5m
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig -n kyverno rollout restart deployment/kyverno-admission-controller
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig -n kyverno rollout status deployment/kyverno-admission-controller --timeout=5m
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig -n argocd rollout restart deployment/argocd-server
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig -n argocd rollout status deployment/argocd-server --timeout=5m
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig -n argocd rollout restart statefulset/argocd-application-controller
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig -n argocd rollout status statefulset/argocd-application-controller --timeout=5m
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig -n cnpg-system rollout restart deployment/cnpg-cloudnative-pg
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig -n cnpg-system rollout status deployment/cnpg-cloudnative-pg --timeout=5m
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig -n monitoring delete pod prometheus-monitoring-prometheus-0 --wait=true
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig -n monitoring wait --for=create pod/prometheus-monitoring-prometheus-0 --timeout=5m
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig -n monitoring wait --for=condition=Ready pod/prometheus-monitoring-prometheus-0 --timeout=5m
+kubectl-cnpg --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig restart app-db -n app
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig -n app get pods -l cnpg.io/cluster=app-db -o json
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig -n app get cluster.postgresql.cnpg.io app-db -o json
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig get pods -A -o json
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig get deployments,replicasets,daemonsets,statefulsets -A -o json

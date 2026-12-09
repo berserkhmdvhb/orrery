@@ -1,0 +1,4 @@
+#!/bin/bash
+# kubectl-cnpg stub for tests/certs.bats: records argv.
+printf 'kubectl-cnpg %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+exit 0

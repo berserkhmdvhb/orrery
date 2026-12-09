@@ -1,0 +1,10 @@
+#!/bin/bash
+# openssl stub for tests/certs.bats: `s_client` prints the PEM file named by STUB_SERVING_CERT (no network), and logs the -connect target;
+# everything else is the real openssl.
+if [ "${1:-}" = s_client ]; then
+  printf 'openssl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+  [ -z "${STUB_SERVING_HANGS:-}" ] || exec sleep 30
+  cat "$STUB_SERVING_CERT"
+  exit 0
+fi
+exec /usr/bin/openssl "$@"

@@ -1,0 +1,5 @@
+#!/bin/bash
+# age-keygen stub for tests/certs.bats: `-y KEY` prints the recipient of the stub identity.
+printf 'age-keygen %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+[ "$1" = -y ] && grep -q 'AGE-SECRET-KEY-STUBSECRET' "$2" && { echo age1stubrecipient; exit 0; }
+echo "error: no identity in $2" >&2; exit 1
