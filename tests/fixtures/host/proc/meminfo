@@ -3,3 +3,4 @@ MemFree:         1000000 kB
 MemAvailable:   33554432 kB
 SwapTotal:       8388608 kB
 SwapFree:        4194304 kB
+Shmem:           2097152 kB

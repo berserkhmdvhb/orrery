@@ -43,7 +43,7 @@ help:
 	  reboot "Reboot one node, drained, the database primary moved off first (make reboot NODE=orrery-cp1)" \
 	  capacity "Read-only: allocatable, requests and use per node; do all requests fit with any one node down? (needs the cluster)" \
 	  host-watch "Sample the laptop's memory, swap, pressure and VM memory every 5 s until Ctrl-C (make host-watch INTERVAL=5 OUT=file)" \
-	  host-report "Read-only: the laptop's budget for the VMs from a watch file (make host-report FILE=... MARGIN=10)" \
+	  host-report "Read-only: the laptop's budget for the VMs from a watch file (make host-report FILE=... MARGIN=10 SCRATCH=8)" \
 	  upgrade-k8s "Upgrade Kubernetes with talosctl upgrade-k8s, after a dry run (make upgrade-k8s VERSION=v1.36.7)" \
 	  image "Fetch the Talos image into the cache, pinned by sha256" \
 	  machines-up "Preflight, then tofu apply the libvirt machines (asks to confirm)" \
@@ -129,8 +129,8 @@ host-watch:
 	@scripts/host.sh watch$(if $(INTERVAL), --interval $(INTERVAL))$(if $(OUT), --out $(OUT))
 
 host-report:
-	@test -n "$(FILE)" || { echo "usage: make host-report FILE=<watch file> [MARGIN=<GiB>]" >&2; exit 2; }
-	@scripts/host.sh report "$(FILE)"$(if $(MARGIN), --margin-gib $(MARGIN))
+	@test -n "$(FILE)" || { echo "usage: make host-report FILE=<watch file> [MARGIN=<GiB>] [SCRATCH=<GiB>]" >&2; exit 2; }
+	@scripts/host.sh report "$(FILE)"$(if $(MARGIN), --margin-gib $(MARGIN))$(if $(SCRATCH), --scratch-gib $(SCRATCH))
 
 image:
 	@scripts/image.sh

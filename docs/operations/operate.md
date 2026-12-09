@@ -656,13 +656,13 @@ make host-report FILE=~/.local/state/orrery/host/watch-<date>-<time>.tsv
 
 - **lowest MemAvailable** and when: the moment the host came closest to running out; **peak used** is RAM minus MemAvailable at its worst.
 - **peak VM RSS sum** and each VM's peak: what QEMU holds in RAM for the guests.
-- **host's own peak**: the most (used - the VMs) in any one sample: the desktop, the browser, `/tmp` in RAM, the page cache that cannot be dropped.
-- **scratch peak**: the most used on `/tmp` (a tmpfs lives in RAM; set `ORRERY_HOST_TMP` to measure another filesystem).
+- **host's own peak**: the most, in any one sample, of used minus the VMs minus the scratch that sits in RAM (the desktop, the browser, the page cache that cannot be dropped).
+- **scratch reserve**: when the scratch filesystem (`/tmp`, or `ORRERY_HOST_TMP`) is a tmpfs it lives in RAM or swap, so its peak use is reserved separately; otherwise it is 0 (`scratch not RAM-backed`). `--scratch-gib N` (`SCRATCH=N` on `make host-report`) sets the reserve instead, for example a planned cap, and the report says so.
 - **swap-in** and **swap-out**: MiB in total and the highest 60 s average in MiB/s (4 KiB pages). Swap-out of cold pages is normal; swap-in is the host waiting for its memory back.
 - **memory pressure** some and full, **cpu pressure** some: the highest 10 s average, the share of time tasks stalled (`/proc/pressure`).
-- **VM budget = RAM - host peak - scratch peak - margin**, then divided by 3 nodes. The margin defaults to 10 % of RAM rounded up to a whole GiB. The node size is chosen from this number.
+- **VM budget = RAM - host peak - scratch reserve - margin**, then divided by 3 nodes. The scratch is taken out of the host peak and reserved on its own because it can peak at a different time from the rest of the host's use, and counting it in both would take it twice. The margin defaults to 10 % of RAM rounded up to a whole GiB. The node size is chosen from this number.
 
-Checks: `✗ no sustained swap-in` when swap-in averages above 1 MiB/s over any 60 s; `✗ no full memory pressure` when `full` is above 1 % over any 10 s; a `warning:` when memory `some` is above 10 % over any 10 s. A ✗ means the VMs were too big for the laptop during that run: the budget is not safe, lower the node memory and measure again. A file with fewer than 2 samples is refused: let the watch run longer.
+Checks: `✗ no sustained swap-in` when swap-in averages above 1 MiB/s over any 60 s; `✗ no full memory pressure` when `full` is above 1 % over any 10 s; a `warning:` when memory `some` is above 10 % over any 10 s. A ✗ means the VMs were too big for the laptop during that run: the budget is not safe, lower the node memory and measure again. A file with fewer than 2 samples is refused: let the watch run longer. The host peak is only as good as the period measured: measure over a normal working session (browser, editor, builds), not an idle one, or the budget will be too generous.
 
 ## Add a node, remove a node, make a node bigger
 

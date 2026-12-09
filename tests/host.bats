@@ -18,15 +18,17 @@ setup() {
 
 report() { run --separate-stderr "${HOST}" report "${FX}/report/$1.tsv" "${@:2}"; }
 
-@test "watch --count 2 --interval 0 writes the header and two lines of 14 columns, and prints the path" {
+@test "watch --count 2 --interval 0 writes the header and two lines of 16 columns, and prints the path" {
   out="${BATS_TEST_TMPDIR}/w.tsv"
   run --separate-stderr "${HOST}" watch --count 2 --interval 0 --out "${out}"
   [ "${status}" -eq 0 ]
   [ "${output}" = "${out}" ]
   [ "$(wc -l <"${out}")" -eq 3 ]
   [ "$(head -n 1 "${out}" | cut -f 1)" = epoch ]
-  [ "$(awk -F'\t' '{print NF}' "${out}" | sort -u)" = 14 ]
+  [ "$(awk -F'\t' '{print NF}' "${out}" | sort -u)" = 16 ]
   # meminfo, vmstat, loadavg and the pressure totals of the fixture
+  [ "$(sed -n 2p "${out}" | cut -f 15)" = 2097152 ]
+  [ "$(sed -n 2p "${out}" | cut -f 16)" = "$(df -k --output=fstype "${BATS_TEST_TMPDIR}" | awk 'NR==2{print $1}')" ]
   [ "$(sed -n 2p "${out}" | cut -f 2-11)" = "$(printf '67108864\t33554432\t8388608\t4194304\t1000\t2000\t500\t70\t9000\t0.52')" ]
 }
 
@@ -41,7 +43,9 @@ report() { run --separate-stderr "${HOST}" report "${FX}/report/$1.tsv" "${@:2}"
 @test "the tmp column is the used KiB of the scratch filesystem" {
   out="${BATS_TEST_TMPDIR}/w.tsv"
   "${HOST}" watch --count 1 --out "${out}" >/dev/null 2>&1
-  [ "$(sed -n 2p "${out}" | cut -f 12)" = "$(df -Pk "${BATS_TEST_TMPDIR}" | awk 'NR==2{print $3}')" ]
+  # the file itself and other tests move the figure a little: within 1 MiB
+  d=$(($(sed -n 2p "${out}" | cut -f 12) - $(df -Pk "${BATS_TEST_TMPDIR}" | awk 'NR==2{print $3}')))
+  [ "${d#-}" -lt 1024 ]
 }
 
 @test "SIGTERM ends a watch cleanly with a complete file" {
@@ -52,7 +56,7 @@ report() { run --separate-stderr "${HOST}" report "${FX}/report/$1.tsv" "${@:2}"
   kill -TERM "${pid}"
   wait "${pid}"
   [ "$(wc -l <"${out}")" -eq 2 ]
-  [ "$(tail -n 1 "${out}" | awk -F'\t' '{print NF}')" -eq 14 ]
+  [ "$(tail -n 1 "${out}" | awk -F'\t' '{print NF}')" -eq 16 ]
 }
 
 @test "watch refuses an interval that is not a number" {
@@ -70,8 +74,8 @@ report() { run --separate-stderr "${HOST}" report "${FX}/report/$1.tsv" "${@:2}"
   [[ "${output}" == *"peak VM RSS sum:    24.0 GiB"* ]]
   [[ "${output}" == *"orrery-cp1        14.0 GiB"* ]]
   [[ "${output}" == *"orrery-cp2        10.0 GiB"* ]]
-  [[ "${output}" == *"host's own peak:    16.0 GiB"* ]]
-  [[ "${output}" == *"scratch peak:       3.0 GiB"* ]]
+  [[ "${output}" == *"host's own peak:    15.0 GiB"* ]]
+  [[ "${output}" == *"scratch reserve:    3.0 GiB (tmpfs: RAM or swap backed)"* ]]
   [[ "${output}" == *"swap-in:            3.9 MiB, highest 60 s rate 0.065 MiB/s"* ]]
   [[ "${output}" == *"swap-out:           7.8 MiB, highest 60 s rate 0.130 MiB/s"* ]]
   [[ "${output}" == *"some 5.00 %, full 0.50 %"* ]]
@@ -81,11 +85,26 @@ report() { run --separate-stderr "${HOST}" report "${FX}/report/$1.tsv" "${@:2}"
   [[ "${stderr}" == *"✓ 2 checks passed"* ]]
 }
 
-@test "report: the budget is RAM - host peak - scratch peak - margin, the margin 10 % of RAM rounded up to a whole GiB by default" {
+@test "report: the tmpfs scratch is counted once: the host peak leaves it out (min of tmp and Shmem), the reserve is its peak" {
+  # used 40 - VMs 24 - tmp 1 = 15 at the peak (the tmp peak of 3 is in another sample); reserve 3; margin ceil(6.4) = 7
   report ok
-  [[ "${output}" == *"VM budget = RAM - host peak - scratch peak - margin = 38.0 GiB, 12.7 GiB per node for 3 nodes"* ]]
+  [[ "${output}" == *"VM budget = RAM - host peak - scratch reserve - margin = 39.0 GiB, 13.0 GiB per node for 3 nodes"* ]]
+  [[ "${output}" == *"(64.0 - 15.0 - 3.0 - 7)"* ]]
   report ok --margin-gib 4
-  [[ "${output}" == *"VM budget = RAM - host peak - scratch peak - margin = 41.0 GiB, 13.7 GiB per node for 3 nodes"* ]]
+  [[ "${output}" == *"= 42.0 GiB, 14.0 GiB per node for 3 nodes"* ]]
+}
+
+@test "report: a scratch that is not a tmpfs reserves nothing and takes nothing out of the host peak" {
+  report not-tmpfs
+  [[ "${output}" == *"scratch not RAM-backed (ext4): 0"* ]]
+  [[ "${output}" == *"host's own peak:    16.0 GiB"* ]]
+  [[ "${output}" == *"= 41.0 GiB, 13.7 GiB per node for 3 nodes"* ]]
+}
+
+@test "report: --scratch-gib replaces the reserve and says so" {
+  report ok --scratch-gib 5
+  [[ "${output}" == *"scratch reserve:    5.0 GiB (set by --scratch-gib; the tmp peak was 3.0 GiB, tmpfs)"* ]]
+  [[ "${output}" == *"= 37.0 GiB, 12.3 GiB per node for 3 nodes"* ]]
 }
 
 @test "report: a sustained swap-in (over 1 MiB/s for 60 s) fails with exit 1" {
