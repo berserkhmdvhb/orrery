@@ -26,8 +26,9 @@ A record is one exercise, written as course material for a learner who has never
 | [addons-cloudnative-pg.md](addons-cloudnative-pg.md) | step 5: CloudNativePG and the template app's database |
 | [app.md](app.md) | step 5: the template app through the Gateway, its log and its trace |
 | [02-three-control-planes.md](02-three-control-planes.md) | step 6: three control planes behind a shared VIP, growing a running cluster, and the network that must not be replaced |
-| [app-disruption.md](app-disruption.md) | step 5: a request probe, the app under a worker drain, the network policies, the memory |
+| [03-upgrades.md](03-upgrades.md) | step 6: rolling Talos and Kubernetes upgrades and reboots with the app serving |
 | [04-sizing.md](04-sizing.md) | step 6: the nodes sized from the laptop's measured budget, and every request from measurement |
+| [app-disruption.md](app-disruption.md) | step 5: a request probe, the app under a worker drain, the network policies, the memory |
 
 The runbook that ties them together is [end-to-end.md](../docs/operations/end-to-end.md); `tests/docs.bats` checks that every record
 has the sections above.
