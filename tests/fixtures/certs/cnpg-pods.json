@@ -41,6 +41,12 @@
        }
       }
      }
+    ],
+    "conditions": [
+     {
+      "type": "Ready",
+      "status": "True"
+     }
     ]
    }
   },
@@ -83,6 +89,12 @@
         "startedAt": "2099-01-01T00:00:00Z"
        }
       }
+     }
+    ],
+    "conditions": [
+     {
+      "type": "Ready",
+      "status": "True"
      }
     ]
    }

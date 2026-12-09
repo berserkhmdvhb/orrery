@@ -55,6 +55,15 @@ set -- "${ARGS[@]}"
 sub="${1:-}"
 case "${sub}" in
   check | bundle | import | rotate | regain) [[ $# -eq 1 ]] || usage_error "${sub} takes no argument" ;;
+  restart)
+    SINCE=""
+    if [[ $# -eq 3 && "$2" == --since ]]; then
+      SINCE="$3"
+      [[ "${SINCE}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || usage_error "--since takes an RFC3339 UTC time like 2026-12-10T09:30:00Z"
+    elif [[ $# -ne 1 ]]; then
+      usage_error "restart takes only --since TIME"
+    fi
+    ;;
   '') usage_error "a subcommand is required" ;;
   *) usage_error "unknown subcommand: $1" ;;
 esac
@@ -70,11 +79,16 @@ BUNDLE="${conf_dir}/talos-secrets.yaml.age"
 TC=(talosctl --talosconfig "${TCFG}")
 
 # The plaintext (a private directory under $XDG_RUNTIME_DIR) and the temporary names next to their targets are removed on EXIT, INT and TERM.
-PLAIN="" PART=""
+PLAIN="" PART="" RDIR=""
 scrub() { rm -rf -- "${PLAIN:-}" "${PART:-}"; }
-trap 'scrub; _on_exit' EXIT
-trap 'scrub; exit 130' INT
-trap 'scrub; exit 143' TERM
+# scrub_all: also the directory of rotate (the rotate-ca output and the saved plan), which lives across bundle and import.
+scrub_all() {
+  scrub
+  rm -rf -- "${RDIR:-}"
+}
+trap 'scrub_all; _on_exit' EXIT
+trap 'scrub_all; exit 130' INT
+trap 'scrub_all; exit 143' TERM
 
 # decline TEXT: one ✗ line, the result line, exit 1: nothing has changed yet.
 decline() {
@@ -113,6 +127,13 @@ b64_report() {
     report "$1" < <(base64 -d <<<"$2" 2>/dev/null || true)
   fi
 }
+# kube_hostport: host:port of the API server in the kubeconfig.
+kube_hostport() {
+  local server
+  server=$(yq -r '.clusters[0].cluster.server' "${KCFG}")
+  server="${server#*://}"
+  printf '%s' "${server%%/*}"
+}
 do_check() {
   need_cmd yq openssl base64 timeout
   need_file "${TCFG}"
@@ -124,10 +145,8 @@ do_check() {
   b64_report "Talos client certificate" "$(yq -r "${q}crt" "${TCFG}")"
   b64_report "Kubernetes CA" "$(yq -r '.clusters[0].cluster."certificate-authority-data"' "${KCFG}")"
   b64_report "Kubernetes client certificate" "$(yq -r '.users[0].user."client-certificate-data"' "${KCFG}")"
-  local server hostport host
-  server=$(yq -r '.clusters[0].cluster.server' "${KCFG}")
-  hostport="${server#*://}"
-  hostport="${hostport%%/*}"
+  local hostport host
+  hostport=$(kube_hostport)
   host="${hostport%%:*}"
   report "API server serving certificate" < <(timeout "${CERT_TIMEOUT:-10}" openssl s_client -connect "${hostport}" -servername "${host}" </dev/null 2>/dev/null || true)
   summary
@@ -249,8 +268,32 @@ do_import() {
 }
 
 # --- rotate -----------------------------------------------------------------------------------------------------------------
+# redact FILE: what is safe to show of a command's output: no key or certificate lines, no PEM markers, no run of 40 or more base64
+# characters; at most the last 20 lines.
+redact() {
+  { grep -vE '^[[:space:]]*(crt|key|ca|cert|client-key|client-certificate|certificate-authority-data|client-key-data|client-certificate-data):|-----(BEGIN|END)' "$1" || true; } |
+    sed -E 's/[A-Za-z0-9+\/=]{40,}/<redacted>/g' | tail -n 20
+}
+# The plan gate: jq over `tofu show -json`. It prints one line per resource change: OK or BAD, the address and the actions (names only, never a
+# value), and one CNT line per action word that changes something.
+# shellcheck disable=SC2016 # jq variables
+GATE_JQ='
+def changed: (.change.before // {}) as $b | (.change.after // {}) as $a | (.change.after_unknown // {}) as $u
+  | ([$b, $a] | map(keys) | add | unique) | map(select(($b[.] != $a[.]) or ($u[.] == true)));
+.resource_changes[]? | . as $r | $r.change.actions as $a
+  | (if $a == ["no-op"] or ($r.mode == "data" and $a == ["read"]) then true
+     elif $r.address == "talos_machine_secrets.this" then false
+     elif $r.address == "talos_machine_bootstrap.this" then ($a == ["update"] and ($r | changed) == ["client_configuration"])
+     elif ($r.address | test("^talos_machine_configuration_apply\\.node(\\[.*\\])?$")) then $a == ["update"]
+     elif $r.address == "talos_cluster_kubeconfig.this" then ($a == ["update"] or $a == ["delete", "create"] or $a == ["create", "delete"])
+     else false end) as $ok
+  | "\(if $ok then "OK" else "BAD" end)\t\($r.address)\t\($a | join(","))",
+    ($a[] | select(IN("create", "update", "delete")) | "CNT\t\(.)")
+'
+# headers FILE-TEXT: the resource header lines of a plan, never an attribute value.
+plan_headers() { { grep -E '^ *# .*(will be |must be replaced)' <<<"$1" || true; } | sed 's/^ *//; s/^/  /' >&2; }
 do_rotate() {
-  need_cmd talosctl age age-keygen yq tofu
+  need_cmd talosctl age age-keygen yq tofu jq kubectl kubectl-cnpg
   # Everything the steps after rotate-ca need is checked first: a rotated cluster with the old CAs in the bundle and the state is the failure to avoid.
   need_key
   need_runtime
@@ -259,52 +302,187 @@ do_rotate() {
   [[ -f "${STATE_FILE}" ]] || decline "${STATE_FILE} is missing: there is no talos state to put the new secrets into; nothing was changed"
   load_nodes
   first_cp
+  local rotate_start rc=0
+  rotate_start=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  RDIR=$(mktemp -d "${XDG_RUNTIME_DIR}/orrery-certs.XXXXXX")
   step "keep the old configs (the drill proves they are refused, then deletes them)"
   run cp -p -- "${TCFG}" "${TCFG}.pre-rotate"
   run cp -p -- "${KCFG}" "${KCFG}.pre-rotate"
   run chmod 600 "${TCFG}.pre-rotate" "${KCFG}.pre-rotate"
-  step "rotate the Talos and Kubernetes CAs"
-  if ! (umask 077 && run "${TC[@]}" --nodes "${FIRST_IP}" --endpoints "${FIRST_IP}" rotate-ca --dry-run=false --talos=true --kubernetes=true \
-    --with-docs=false --with-examples=false --control-plane-nodes "${csv}" --output "${state_dir}/talosconfig.new"); then
-    decline "talosctl rotate-ca failed; nothing after it ran. ${TCFG}.pre-rotate and ${KCFG}.pre-rotate are the configs from before. If ${state_dir}/talosconfig.new exists, the cluster may accept only it now: try talosctl --talosconfig ${state_dir}/talosconfig.new version before running rotate again."
+  step "rotate the Talos and Kubernetes CAs (rotate-ca prints CA keys: its output goes to a private file and is never shown)"
+  show "${TC[@]}" --nodes "${FIRST_IP}" --endpoints "${FIRST_IP}" rotate-ca --dry-run=false --talos=true --kubernetes=true \
+    --with-docs=false --with-examples=false --control-plane-nodes "${csv}" --output "${state_dir}/talosconfig.new" ">" "${RDIR}/rotate-ca.out" "2>&1"
+  if ! dry; then
+    (umask 077 && "${TC[@]}" --nodes "${FIRST_IP}" --endpoints "${FIRST_IP}" rotate-ca --dry-run=false --talos=true --kubernetes=true \
+      --with-docs=false --with-examples=false --control-plane-nodes "${csv}" --output "${state_dir}/talosconfig.new" >"${RDIR}/rotate-ca.out" 2>&1) || rc=$?
   fi
+  if [[ "${rc}" -ne 0 ]]; then
+    fail "talosctl rotate-ca failed; nothing after it ran. ${TCFG}.pre-rotate and ${KCFG}.pre-rotate are the configs from before. If ${state_dir}/talosconfig.new exists, the cluster may accept only it now: try talosctl --talosconfig ${state_dir}/talosconfig.new version before running rotate again. Its last output lines, without keys and certificates:"
+    redact "${RDIR}/rotate-ca.out" | sed 's/^/  /' >&2
+    summary
+  fi
+  ok "talosctl rotate-ca finished (its output, which holds CA keys, was not printed)"
   run mv -- "${state_dir}/talosconfig.new" "${TCFG}"
   run chmod 600 "${TCFG}"
   step "fetch the kubeconfig again (the Kubernetes CA changed)"
   (umask 077 && run "${TC[@]}" --nodes "${FIRST_IP}" --endpoints "${FIRST_IP}" kubeconfig --force --merge=false "${KCFG}")
   run chmod 600 "${KCFG}"
   ok "the CAs are rotated; the new talosconfig and kubeconfig are in place"
+  # The in-cluster clients first: Pods started before the rotation keep the old CA in memory. A later step that stops leaves a healed cluster.
+  do_restart "${rotate_start}"
   do_bundle
   do_import
-  step "plan of the talos root (never applied here)"
-  show "${here}/tofu.sh" talos plan -input=false -no-color "${NODES_VAR[@]}"
+  step "plan of the talos root, saved in the runtime directory; it applies only if it passes the gate"
+  local plan="${RDIR}/talos.plan"
+  show "${here}/tofu.sh" talos plan -input=false -no-color "-out=${plan}" "${NODES_VAR[@]}"
   if dry; then
     summary "dry run: nothing was changed"
     exit 0
   fi
-  local out line add chg del
-  out=$("${here}/tofu.sh" talos plan -input=false -no-color "${NODES_VAR[@]}" 2>&1) || decline "tofu plan of the talos root failed (its output is not printed)"
-  if grep -q '^No changes' <<<"${out}"; then
-    add=0 chg=0 del=0
-  elif grep -qE '^Plan: [0-9]+ to add' <<<"${out}"; then
-    line=$(grep -E '^Plan: [0-9]+ to add' <<<"${out}")
-    add=$(sed -n 's/^Plan: \([0-9]*\) to add.*/\1/p' <<<"${line}")
-    chg=$(sed -n 's/.* \([0-9]*\) to change.*/\1/p' <<<"${line}")
-    del=$(sed -n 's/.* \([0-9]*\) to destroy.*/\1/p' <<<"${line}")
-    [[ -n "${add}" && -n "${chg}" && -n "${del}" ]] || decline "the plan of the talos root is not understood: do not apply; read it by hand"
-  elif grep -q '^Changes to Outputs' <<<"${out}"; then
-    decline "talos plan after the rotation: no resource changes, but outputs change"
-  else
-    decline "the plan of the talos root is not understood: do not apply; read it by hand"
+  "${here}/tofu.sh" talos plan -input=false -no-color "-out=${plan}" "${NODES_VAR[@]}" >/dev/null 2>&1 || decline "tofu plan of the talos root failed (its output is not printed)"
+  local gate bad add chg del
+  gate=$("${here}/tofu.sh" talos show -json "${plan}" 2>/dev/null | jq -r "${GATE_JQ}") || decline "the saved plan of the talos root cannot be read (its content is not printed)"
+  bad=$(awk -F'\t' '$1 == "BAD" {print "  " $2 " would " $3}' <<<"${gate}")
+  add=$(grep -c $'^CNT\tcreate$' <<<"${gate}" || true)
+  chg=$(grep -c $'^CNT\tupdate$' <<<"${gate}" || true)
+  del=$(grep -c $'^CNT\tdelete$' <<<"${gate}" || true)
+  if [[ -n "${bad}" ]]; then
+    fail "talos plan after the rotation is outside the gate (${add} to add, ${chg} to change, ${del} to destroy); nothing was applied. Not allowed:"
+    printf '%s\n' "${bad}" >&2
+    summary
   fi
-  if [[ "${add}${chg}${del}" == 000 ]]; then
-    pass "talos plan after the rotation: ${add} to add, ${chg} to change, ${del} to destroy"
-  else
-    fail "talos plan after the rotation: ${add} to add, ${chg} to change, ${del} to destroy"
-    # Only the resource header lines, never an attribute value: the drill needs to see which resources change.
-    grep -E '^ *# .*(will be |must be replaced)' <<<"${out}" | sed 's/^ *//; s/^/  /' >&2 || true
+  pass "talos plan after the rotation: ${add} to add, ${chg} to change, ${del} to destroy"
+  if [[ "${add}${chg}${del}" != 000 ]]; then
+    confirm "This applies the saved plan of the talos root (${add} to add, ${chg} to change, ${del} to destroy), all inside the gate."
+    run "${here}/tofu.sh" talos apply "${plan}"
+    local out
+    out=$("${here}/tofu.sh" talos plan -input=false -no-color "${NODES_VAR[@]}" 2>&1) || decline "tofu plan of the talos root failed (its output is not printed)"
+    if grep -q '^No changes' <<<"${out}"; then
+      pass "the talos root plans no changes after the apply"
+    else
+      fail "the talos root still plans changes after the apply"
+      plan_headers "${out}"
+    fi
   fi
-  summary "the CAs are rotated and the bundle is re-imported"
+  summary "the CAs are rotated, the Pods restarted, the bundle re-imported and the talos root applied"
+}
+
+# --- restart ----------------------------------------------------------------------------------------------------------------
+# serving_since: the notBefore of the API server's serving certificate, as an RFC3339 UTC time (the default of restart --since).
+serving_since() {
+  local hostport nb
+  hostport=$(kube_hostport)
+  nb=$(timeout "${CERT_TIMEOUT:-10}" openssl s_client -connect "${hostport}" -servername "${hostport%%:*}" </dev/null 2>/dev/null | openssl x509 -noout -startdate 2>/dev/null | sed -n 's/^notBefore=//p' || true)
+  [[ -n "${nb}" ]] || decline "the API server's serving certificate cannot be read: give --since TIME"
+  date -u -d "${nb}" +%Y-%m-%dT%H:%M:%SZ
+}
+# The Pods to restart: every Pod in phase Running that mounts a projected service-account token and whose containers all started before
+# $since, with its owner worked out. Lines: SKIP<TAB>ns/pod<TAB>reason, and RESTART<TAB>ns<TAB>kind<TAB>name<TAB>mode<TAB>pods, one per owner,
+# in the order of the restarts: kube-system first (Cilium, its operator, CoreDNS, the rest), then the other namespaces by name.
+# shellcheck disable=SC2016 # jq variables
+RESTART_JQ='
+($wl[0].items | map({key: "\(.kind)/\(.metadata.namespace)/\(.metadata.name)", value: .}) | from_entries) as $w
+| def owner: (.metadata.ownerReferences // [])[0];
+def token: any(.spec.volumes[]?; (.projected.sources[]? | has("serviceAccountToken")));
+def starts: [.status.containerStatuses[]? | .state.running.startedAt // empty];
+def stale: (.status.phase == "Running") and (starts | length > 0) and all(starts[]; . < $since);
+def hasowner($k; $ns; $n): (($w["\($k)/\($ns)/\($n)"].metadata.ownerReferences // []) | length) > 0;
+[.items[] | select(token) | select(stale or .status.phase != "Running") | . as $p | ($p | owner) as $o | $p.metadata.namespace as $ns
+   | (if $o == null then {skip: "no owner (nothing recreates a bare Pod)"}
+      elif $o.kind == "Node" then {skip: "static (mirror) Pod owned by a Node"}
+      elif $p.status.phase != "Running" then {skip: "completed Pod (phase \($p.status.phase))"}
+      elif ($o.kind | IN("InstanceManager", "EngineImage", "ShareManager")) then {skip: "owned by the Longhorn \($o.kind) \($o.name): it hosts volume engines, and the longhorn-manager restart covers it"}
+      elif $o.kind == "Job" then {skip: "owned by a Job"}
+      elif $o.kind == "Cluster" and ($o.apiVersion | startswith("postgresql.cnpg.io/")) then {kind: "Cluster", name: $o.name, mode: "cnpg"}
+      elif ($o.kind | IN("DaemonSet", "StatefulSet")) then {kind: $o.kind, name: $o.name, mode: (if hasowner($o.kind; $ns; $o.name) then "delete" else "rollout" end)}
+      elif $o.kind == "ReplicaSet" then
+        ((($w["ReplicaSet/\($ns)/\($o.name)"].metadata.ownerReferences // [])[0]) // null) as $d
+        | if $d != null and $d.kind == "Deployment" then {kind: "Deployment", name: $d.name, mode: (if hasowner("Deployment"; $ns; $d.name) then "delete" else "rollout" end)}
+          else {skip: "ReplicaSet without a Deployment"} end
+      else {skip: "owner kind \($o.kind) has no restart mechanism here"} end) + {ns: $ns, pod: $p.metadata.name}] as $all
+| ($all[] | select(.skip) | "SKIP\t\(.ns)/\(.pod)\t\(.skip)"),
+  ($all | map(select(.skip | not)) | group_by([.ns, .kind, .name])
+   | map({ns: .[0].ns, kind: .[0].kind, name: .[0].name, mode: .[0].mode, pods: (map(.pod) | sort | join(","))})
+   | sort_by([(if .ns == "kube-system" then 0 else 1 end),
+              (if .ns == "kube-system" then ({"cilium": 0, "cilium-operator": 1, "coredns": 2}[.name] // 3) else 0 end), .ns, .kind, .name])
+   | .[] | "RESTART\t\(.ns)\t\(.kind)\t\(.name)\t\(.mode)\t\(.pods)")
+'
+restart_plan() { # SINCE
+  local pods wl
+  pods=$("${KC[@]}" get pods -A -o json) || return 1
+  wl=$("${KC[@]}" get deployments,replicasets,daemonsets,statefulsets -A -o json) || return 1
+  jq -r --arg since "$1" --slurpfile wl <(printf '%s' "${wl}") "${RESTART_JQ}" <<<"${pods}"
+}
+# cnpg_healthy NS NAME SINCE: every instance Pod restarted, Ready, and the Cluster reports healthy with all its instances ready.
+cnpg_healthy() {
+  jq -e -s --arg since "$3" '
+    .[0] as $p | .[1] as $c
+    | ($c.status.phase == "Cluster in healthy state") and ($c.status.readyInstances == $c.spec.instances)
+      and (($p.items | length) == $c.spec.instances)
+      and all($p.items[]; ([.status.containerStatuses[]? | .state.running.startedAt // empty] | (length > 0 and all(.[]; . >= $since)))
+              and ([.status.conditions[]? | select(.type == "Ready") | .status] == ["True"]))' \
+    <("${KC[@]}" -n "$1" get pods -l "cnpg.io/cluster=$2" -o json) <("${KC[@]}" -n "$1" get cluster.postgresql.cnpg.io "$2" -o json) >/dev/null
+}
+# do_restart SINCE: restart what holds the old Kubernetes CA in memory, owner by owner, in order. A step that fails is a ✗ and the next owner goes on.
+do_restart() {
+  local since="$1" plan line kind lk ns name mode pods pod deadline after
+  need_cmd kubectl kubectl-cnpg jq
+  need_file "${KCFG}"
+  KC=(kubectl --kubeconfig "${KCFG}")
+  step "restart the Pods that started before ${since} and use the API's service-account token"
+  plan=$(restart_plan "${since}") || {
+    fail "the Pods and workloads of the cluster cannot be read with ${KCFG}: nothing was restarted"
+    return 0
+  }
+  while IFS=$'\t' read -r kind ns name mode pods; do
+    case "${kind}" in
+      SKIP) info "skipped ${ns}: ${name}" ;;
+    esac
+  done < <(awk -F'\t' '$1 == "SKIP"' <<<"${plan}")
+  while IFS=$'\t' read -r line ns kind name mode pods; do
+    [[ "${line}" == RESTART ]] || continue
+    lk="${kind,,}"
+    case "${mode}" in
+      rollout)
+        run "${KC[@]}" -n "${ns}" rollout restart "${lk}/${name}"
+        run "${KC[@]}" -n "${ns}" rollout status "${lk}/${name}" --timeout=5m || fail "${lk}/${name} in ${ns}: the rollout did not finish"
+        ;;
+      delete)
+        # Owned by an operator (Prometheus, Alertmanager): a rollout restart would fight it. One Pod at a time, each replacement Ready first.
+        for pod in ${pods//,/ }; do
+          run "${KC[@]}" -n "${ns}" delete pod "${pod}" --wait=true
+          if [[ "${lk}" == statefulset ]]; then
+            run "${KC[@]}" -n "${ns}" wait --for=create "pod/${pod}" --timeout=5m || fail "${pod} in ${ns}: no replacement appeared"
+            run "${KC[@]}" -n "${ns}" wait --for=condition=Ready "pod/${pod}" --timeout=5m || fail "${pod} in ${ns}: the replacement is not Ready"
+          else
+            run "${KC[@]}" -n "${ns}" rollout status "${lk}/${name}" --timeout=5m || fail "${lk}/${name} in ${ns}: the rollout did not finish"
+          fi
+        done
+        ;;
+      cnpg)
+        # CloudNativePG 1.30.2 (gitops/values/cnpg.yaml): `kubectl cnpg restart CLUSTER` is a rolling restart, replicas first, then the primary
+        # by switchover. https://cloudnative-pg.io/documentation/1.30/kubectl-plugin/#restart (rolling updates: .../rolling_update/)
+        run kubectl-cnpg --kubeconfig "${KCFG}" restart "${name}" -n "${ns}"
+        if ! dry; then
+          deadline=$((SECONDS + 600))
+          until cnpg_healthy "${ns}" "${name}" "${since}"; do
+            if [[ "${SECONDS}" -ge "${deadline}" ]]; then
+              fail "Cluster ${name} in ${ns} is not healthy with every instance restarted and ready after 10 minutes"
+              break
+            fi
+            sleep "${CERT_RESTART_POLL:-5}"
+          done
+        fi
+        ;;
+    esac
+  done < <(awk -F'\t' '$1 == "RESTART"' <<<"${plan}")
+  dry && return 0
+  after=$(restart_plan "${since}" | awk -F'\t' '$1 == "RESTART" {print $6}' | tr ',\n' ' ' || true)
+  if [[ -n "${after// /}" ]]; then
+    fail "Pods still older than ${since} after the restarts: ${after}"
+  else
+    ok "no Pod that uses the API's token is older than ${since}"
+  fi
 }
 
 # --- regain -----------------------------------------------------------------------------------------------------------------
@@ -361,6 +539,12 @@ case "${sub}" in
     confirm "This replaces talos_machine_secrets.this in the talos root's state with the bundle (the state is copied to talos.tfstate.pre-import first)."
     do_import
     summary "the bundle is imported"
+    ;;
+  restart)
+    [[ -n "${SINCE}" ]] || SINCE=$(serving_since)
+    confirm "This restarts every workload whose Pods started before ${SINCE} and use the API's service-account token (Cilium, CoreDNS, Argo CD, the monitoring stack, the database operator and others, one owner at a time)."
+    do_restart "${SINCE}"
+    summary "the API clients are restarted"
     ;;
   rotate)
     confirm "This rotates the Talos and Kubernetes CAs of the cluster: every talosconfig and kubeconfig made before it stops working."

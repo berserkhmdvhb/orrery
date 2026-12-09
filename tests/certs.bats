@@ -398,6 +398,7 @@ B64S() { printf '%s' "${SENTINEL}" | base64 -w0; }
 
 @test "rotate: rotate-ca's stdout (it prints CA keys) never reaches the terminal, on success; one ✓ line instead" {
   run "${CERTS}" rotate
+  echo "${output}"
   [ "${status}" -eq 0 ]
   no_sentinel
   [[ "${output}" != *"$(B64S)"* && "${output}" != *"generating new Talos CA"* && "${output}" != *BEGIN* ]]

@@ -33,6 +33,14 @@ locals {
 # By-hand step 2: talosctl gen secrets.
 resource "talos_machine_secrets" "this" {
   talos_version = local.talos_version
+
+  # `make talos-secrets-import` (scripts/certs.sh) imports the bundle after a CA rotation. The provider's ImportState (v0.12.0,
+  # pkg/talos/talos_machine_secrets_resource.go) sets talos_version to "v1.3", so the next plan would update this resource in place, and
+  # the framework would mark the computed machine_secrets and client_configuration unknown. The secrets are generated once and never
+  # regenerated, so the version contract has no later effect: the difference is ignored.
+  lifecycle {
+    ignore_changes = [talos_version]
+  }
 }
 
 # By-hand step 3: talosctl gen config (one controlplane and one worker config).

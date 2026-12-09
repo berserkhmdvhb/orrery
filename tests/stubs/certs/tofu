@@ -11,7 +11,7 @@ case " $* " in
     # a plan with -out=FILE saves a stand-in plan file (the real one holds secrets) and prints nothing; the plan after the apply prints
     # STUB_PLAN2_OUT (default: no changes)
     case "$*" in
-      *" -out="*) f="${*#*-out=}"; printf 'PLANFILE\n' > "${f%% *}" ;;
+      *" -out="*) all="$*"; f="${all#*-out=}"; printf 'PLANFILE\n' > "${f%% *}" ;;
       *) printf '%s\n' "${STUB_PLAN2_OUT:-No changes. Your infrastructure matches the configuration.}" ;;
     esac ;;
   *" show "*)
