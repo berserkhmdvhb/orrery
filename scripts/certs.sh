@@ -14,6 +14,7 @@ Usage: scripts/certs.sh [-q] check
        scripts/certs.sh [-q] bundle
        scripts/certs.sh [-q] import
        scripts/certs.sh [-q] rotate
+       scripts/certs.sh [-q] restart [--since TIME]
        scripts/certs.sh [-q] regain
        scripts/certs.sh -h
 
@@ -29,9 +30,21 @@ bundle   write ~/.config/orrery/talos-secrets.yaml.age (mode 600) from the machi
 import   put the bundle into the talos root's state: copy the state file to talos.tfstate.pre-import, decrypt the bundle, then
          tofu state rm and tofu import of talos_machine_secrets.this. Asks to confirm. If the import fails after the state rm, the state
          has no machine secrets: do not plan or apply the talos root; run it again, or restore talos.tfstate.pre-import.
-rotate   talosctl rotate-ca for the Talos and Kubernetes CAs on every control plane: checks that the talosconfig answers, keeps
-         talosconfig.pre-rotate and kubeconfig.pre-rotate (mode 600), rotates, installs the new talosconfig, fetches the kubeconfig
-         again, then runs bundle and import and a tofu plan of the talos root (✓ with 0 changes). It never applies. Asks to confirm.
+rotate   talosctl rotate-ca for the Talos and Kubernetes CAs on every control plane: checks the key, the runtime directory, the state file and
+         that the talosconfig answers, keeps talosconfig.pre-rotate and kubeconfig.pre-rotate (mode 600), rotates (its output holds CA keys:
+         it goes to a private file, and only a ✓, or on failure its last lines without keys, certificates or base64, are shown), installs the
+         new talosconfig and fetches the kubeconfig again. Then restart (below), bundle and import, and a tofu plan of the talos root saved
+         in $XDG_RUNTIME_DIR. A gate reads that plan (addresses and actions only): talos_machine_secrets.this no-op; talos_machine_bootstrap.this
+         no-op or an update of client_configuration only; talos_machine_configuration_apply.node[*] no-op or update; talos_cluster_kubeconfig.this
+         no-op, update or replace; data sources read. Anything else is ✗, naming it, and nothing is applied. Inside the gate it prints the
+         counts, asks to confirm, applies that exact saved plan, and a second plan must say No changes. Asks to confirm first.
+restart  restart what holds the old Kubernetes CA in memory: every Pod in phase Running that mounts a service-account token and whose
+         containers all started before TIME (--since, RFC3339 UTC; default: the notBefore of the API server's serving certificate; rotate passes
+         its own start). Skipped, with the reason listed: static Pods, Longhorn InstanceManager/EngineImage/ShareManager Pods, completed Job Pods,
+         Pods with no owner. In order: Cilium, its operator, CoreDNS, the rest of kube-system, then the other namespaces by name. Each owner once:
+         kubectl rollout restart and rollout status for a Deployment, DaemonSet or StatefulSet nobody owns; one Pod at a time, each replacement
+         ready, for one an operator owns (Prometheus); kubectl cnpg restart for a CloudNativePG Cluster, then until it is healthy. Afterwards a
+         Pod still older than TIME is ✗. Asks to confirm.
 regain   a new talosconfig from the bundle (talosctl gen config orrery https://<vip>:6443 --with-secrets), its endpoints and node set,
          checked with talosctl version, then installed with mode 600. Refuses when a talosconfig exists (move it away first). Asks to confirm.
 
@@ -46,6 +59,7 @@ Examples:
   make certs
   make talos-bundle
   make certs-rotate
+  make certs-restart SINCE=2026-12-10T09:30:00Z
   make talosconfig-regain
 EOS
   help_common

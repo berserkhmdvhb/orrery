@@ -15,7 +15,7 @@ ifdef UPGRADE_START
 export ORRERY_PINS_DIR := $(CURDIR)/image/upgrade-start
 endif
 
-.PHONY: help tools secrets actions scripts rules tofu check addons-verify addons-lock render-cilium render-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status backup-keygen etcd-snapshot etcd-recover certs talos-bundle talos-secrets-import certs-rotate talosconfig-regain ca-cert probe upgrade-talos upgrade-k8s reboot capacity host-watch host-report image machines-up machines-down cluster-up cluster-down up down stop start status
+.PHONY: help tools secrets actions scripts rules tofu check addons-verify addons-lock render-cilium render-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status backup-keygen etcd-snapshot etcd-recover certs talos-bundle talos-secrets-import certs-rotate certs-restart talosconfig-regain ca-cert probe upgrade-talos upgrade-k8s reboot capacity host-watch host-report image machines-up machines-down cluster-up cluster-down up down stop start status
 
 help:
 	@printf 'Available Makefile commands:\n'
@@ -43,7 +43,8 @@ help:
 	  certs "Read-only: each certificate's subject and expiry (✗ under CERT_MIN_DAYS, default 30); never a key or a body" \
 	  talos-bundle "Write the Talos secrets bundle (the CAs) from a control plane, age-encrypted, to ~/.config/orrery/talos-secrets.yaml.age" \
 	  talos-secrets-import "Ask to confirm, then replace talos_machine_secrets.this in the talos root's state with the bundle" \
-	  certs-rotate "Ask to confirm, then rotate the Talos and Kubernetes CAs, re-import the bundle and plan the talos root (never applies)" \
+	  certs-rotate "Ask to confirm, then rotate the Talos and Kubernetes CAs, restart the Pods that use the API, re-import the bundle, and apply the talos root's plan only if it passes the gate" \
+	  certs-restart "Ask to confirm, then restart the Pods that started before SINCE (RFC3339 UTC; default: the API serving certificate's notBefore) and use the API's token" \
 	  talosconfig-regain "Ask to confirm, then make a new talosconfig from the encrypted bundle (refuses when one exists)" \
 	  ca-cert "Write the lab CA certificate (public only) to ~/.local/state/orrery/orrery-ca.crt" \
 	  probe "Send five requests a second through the Gateway for DURATION seconds and show each second (make probe DURATION=300)" \
@@ -134,6 +135,9 @@ talos-secrets-import:
 
 certs-rotate:
 	@scripts/certs.sh rotate
+
+certs-restart:
+	@scripts/certs.sh restart $(if $(SINCE),--since $(SINCE))
 
 talosconfig-regain:
 	@scripts/certs.sh regain
