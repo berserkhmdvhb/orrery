@@ -317,7 +317,6 @@ do_rotate() {
   load_nodes
   first_cp
   local rotate_start rc=0
-  rotate_start=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   RDIR=$(mktemp -d "${XDG_RUNTIME_DIR}/orrery-certs.XXXXXX")
   step "keep the old configs (the drill proves they are refused, then deletes them)"
   run cp -p -- "${TCFG}" "${TCFG}.pre-rotate"
@@ -336,6 +335,8 @@ do_rotate() {
     summary
   fi
   ok "talosctl rotate-ca finished (its output, which holds CA keys, was not printed)"
+  # After rotate-ca: a Pod that restarted during the rotation, before kube-root-ca.crt held the final CA, must be restarted too.
+  rotate_start=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   run mv -- "${state_dir}/talosconfig.new" "${TCFG}"
   run chmod 600 "${TCFG}"
   step "fetch the kubeconfig again (the Kubernetes CA changed)"
@@ -400,18 +401,23 @@ RESTART_JQ='
 def token: any(.spec.volumes[]?; (.projected.sources[]? | has("serviceAccountToken")));
 def starts: [.status.containerStatuses[]? | .state.running.startedAt // empty];
 def stale: (.status.phase == "Running") and (starts | length > 0) and all(starts[]; . < $since);
+def lhowner($k; $ns; $n): (($w["\($k)/\($ns)/\($n)"].metadata.ownerReferences // [])[0]) | if . != null and (.apiVersion | startswith("longhorn.io/")) then . else null end;
 def hasowner($k; $ns; $n): (($w["\($k)/\($ns)/\($n)"].metadata.ownerReferences // []) | length) > 0;
-[.items[] | select(token) | select(stale or .status.phase != "Running") | . as $p | ($p | owner) as $o | $p.metadata.namespace as $ns
+[.items[] | select(.metadata.deletionTimestamp == null) | select(token) | select(stale or .status.phase != "Running") | . as $p | ($p | owner) as $o | $p.metadata.namespace as $ns
    | (if $o == null then {skip: "no owner (nothing recreates a bare Pod)"}
       elif $o.kind == "Node" then {skip: "static (mirror) Pod owned by a Node"}
-      elif $p.status.phase != "Running" then {skip: "completed Pod (phase \($p.status.phase))"}
+      elif $p.status.phase != "Running" then {skip: "not running (phase \($p.status.phase))"}
       elif ($o.kind | IN("InstanceManager", "EngineImage", "ShareManager")) then {skip: "owned by the Longhorn \($o.kind) \($o.name): it hosts volume engines, and the longhorn-manager restart covers it"}
       elif $o.kind == "Job" then {skip: "owned by a Job"}
       elif $o.kind == "Cluster" and ($o.apiVersion | startswith("postgresql.cnpg.io/")) then {kind: "Cluster", name: $o.name, mode: "cnpg"}
+      elif ($o.kind | IN("DaemonSet", "StatefulSet")) and (lhowner($o.kind; $ns; $o.name) != null) then
+        {skip: "managed by Longhorn'"'"'s \(lhowner($o.kind; $ns; $o.name).kind) \(lhowner($o.kind; $ns; $o.name).name)"}
       elif ($o.kind | IN("DaemonSet", "StatefulSet")) then {kind: $o.kind, name: $o.name, mode: (if hasowner($o.kind; $ns; $o.name) then "delete" else "rollout" end)}
       elif $o.kind == "ReplicaSet" then
         ((($w["ReplicaSet/\($ns)/\($o.name)"].metadata.ownerReferences // [])[0]) // null) as $d
-        | if $d != null and $d.kind == "Deployment" then {kind: "Deployment", name: $d.name, mode: (if hasowner("Deployment"; $ns; $d.name) then "delete" else "rollout" end)}
+        | if $d != null and $d.kind == "Deployment" and (lhowner("Deployment"; $ns; $d.name) != null) then
+            {skip: "managed by Longhorn'"'"'s \(lhowner("Deployment"; $ns; $d.name).kind) \(lhowner("Deployment"; $ns; $d.name).name)"}
+          elif $d != null and $d.kind == "Deployment" then {kind: "Deployment", name: $d.name, mode: (if hasowner("Deployment"; $ns; $d.name) then "delete" else "rollout" end)}
           else {skip: "ReplicaSet without a Deployment"} end
       else {skip: "owner kind \($o.kind) has no restart mechanism here"} end) + {ns: $ns, pod: $p.metadata.name}] as $all
 | ($all[] | select(.skip) | "SKIP\t\(.ns)/\(.pod)\t\(.skip)"),
