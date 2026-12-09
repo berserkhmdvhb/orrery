@@ -168,7 +168,7 @@ prometheus-node-exporter:
   resources:
     requests:
       cpu: 10m
-      memory: 48Mi # C2: 24 h p95 32 MiB, above its 32Mi request; 1.5 x rounded up to 16 MiB = 48Mi (limit stays 64Mi)
+      memory: 48Mi # C2: 24 h p95 32.4 MiB, above its 32Mi request; 1.1 x p95 rounded up to 16 MiB = 48Mi (limit stays 64Mi)
     limits:
       memory: 64Mi
 

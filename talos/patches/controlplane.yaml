@@ -35,7 +35,7 @@ extraArgs:
 # k8stemplates/resources.go and apiserver.go, controller-manager.go in v1.14.7). The controller manager's default was 256Mi.
 resources:
   requests:
-    memory: 128Mi
+    memory: 192Mi # C2: 24 h p95 173 MiB (the v1.35.11 leader during the build); 1.1 x p95 rounded up to 16 MiB (it was 128Mi). No limit.
 ---
 # kube-apiserver: Talos v1.14 reference, KubeAPIServerConfig `resources`. The default request is 512Mi; the working set is 1.6-1.7 GiB
 # on every node, so the scheduler saw about 1.2 GiB of room per node that was not there. No limit: an OOM kill of an API server
@@ -50,6 +50,9 @@ apiVersion: v1alpha1
 kind: KubeSchedulerConfig
 extraArgs:
   bind-address: 0.0.0.0
+resources:
+  requests:
+    memory: 96Mi # C2: 24 h p95 79 MiB; 1.1 x p95 rounded up to 16 MiB (Talos's default was 64Mi). No limit.
 ---
 # The shared VIP: the control planes elect its owner through etcd (Talos v1.14, Networking > Virtual (shared) IP, Layer2VIPConfig;
 # the older machine.network.interfaces[].vip is the legacy form). ens3 is the node's one NIC on orrery-net.

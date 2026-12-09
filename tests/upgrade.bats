@@ -303,3 +303,10 @@ writes() { calls | grep -E ' (drain|uncordon|upgrade|upgrade-k8s|promote|label) 
   [ -n "${stderr}" ]
   while IFS= read -r l; do [[ "${l}" =~ ^[0-9]{2}:[0-9]{2}:[0-9]{2}Z\  ]]; done <<<"${stderr}"
 }
+
+@test "the stamp is UTC whatever the caller's TZ (Pacific/Kiritimati is UTC+14)" {
+  before="$(date -u +%H:%M)"
+  TZ=Pacific/Kiritimati run bash -c 'source "$1/scripts/lib/common.sh"; stamp_output; echo x' _ "${ROOT}"
+  after="$(date -u +%H:%M)"
+  [[ "${output:0:5}" == "${before}" || "${output:0:5}" == "${after}" ]]
+}

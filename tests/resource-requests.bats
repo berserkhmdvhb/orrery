@@ -18,8 +18,12 @@ cpmem() { yq "select(.kind == \"$1\") | .resources.requests.memory" "${ROOT}/tal
   [ "$(cpmem KubeAPIServerConfig)" = 1728Mi ]
 }
 
-@test "kube-controller-manager requests 128Mi (p95 124Mi), through its document" {
-  [ "$(cpmem KubeControllerManagerConfig)" = 128Mi ]
+@test "kube-controller-manager requests 192Mi (C2 p95 173Mi), through its document" {
+  [ "$(cpmem KubeControllerManagerConfig)" = 192Mi ]
+}
+
+@test "kube-scheduler requests 96Mi (C2 p95 79Mi), through its document" {
+  [ "$(cpmem KubeSchedulerConfig)" = 96Mi ]
 }
 
 @test "the control plane documents keep Talos's default CPU request (only memory is set)" {

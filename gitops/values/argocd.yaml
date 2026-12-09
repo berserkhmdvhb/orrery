@@ -45,7 +45,7 @@ controller:
   resources:
     requests:
       # settled p95 (62 min, 2026-12-09, `task-2-debug-results-10.md`) replaces K1's 1 h figure: request = p95 rounded up to 16 MiB, limit never lowered: 644Mi -> 656Mi (it was above its request).
-      cpu: 100m
+      cpu: 115m # C2: 24 h CPU p95 102 m; 1.1 x p95 rounded up to 5 m (it was 100m)
       memory: 656Mi
     limits:
       memory: 1528Mi

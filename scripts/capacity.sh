@@ -114,8 +114,8 @@ prom_ok=1
     prom 'quantile_over_time(0.95, rate(container_cpu_usage_seconds_total{container!="",container!="POD"}[5m])[24h:1m])' >"${work}/cpu.raw"
 } 2>/dev/null || prom_ok=0
 if [[ "${prom_ok}" == 1 ]]; then
-  # One value per container (namespace, pod, container): the highest of its series. A restarted container, or a static or StatefulSet Pod
-  # re-created under the same name, leaves its old series in the 24 h window; summing them would count one container twice.
+  # One verdict per container (namespace, pod, container), by its highest series. A restarted container, or a static or StatefulSet Pod
+  # re-created under the same name, leaves its old series in the 24 h window; the old container's use is real use of the same workload.
   reduce_max() { # SCALE FILE: namespace, pod, container, highest value x SCALE, age (from age.raw)
     awk -F'\t' -v scale="$1" 'FNR == NR { age[$1 "\t" $2 "\t" $3] = $4; next }
       { k = $1 "\t" $2 "\t" $3; if (!(k in mx)) ord[++n] = k; if (!(k in mx) || $4 + 0 > mx[k]) mx[k] = $4 + 0 }
