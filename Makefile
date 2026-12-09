@@ -48,7 +48,7 @@ help:
 	  talosconfig-regain "Ask to confirm, then make a new talosconfig from the encrypted bundle (refuses when one exists)" \
 	  ca-cert "Write the lab CA certificate (public only) to ~/.local/state/orrery/orrery-ca.crt" \
 	  probe "Send five requests a second through the Gateway for DURATION seconds and show each second (make probe DURATION=300)" \
-	  writer "Insert five rows a second into the app database from a Pod for DURATION seconds and show each second (make writer DURATION=300)" \
+	  writer "Insert five rows a second into the app database from a Pod for DURATION seconds and show each second; AVOID=<nodes, space separated> keeps it off those nodes (make writer DURATION=300)" \
 	  writer-verify "Read-only: count the acknowledged writes of a writer run that the table lacks (make writer-verify FILE=<.acks>)" \
 	  upgrade-talos "Upgrade Talos node by node, drained, one at a time (make upgrade-talos VERSION=v1.14.7)" \
 	  reboot "Reboot one node, drained, the database primary moved off first (make reboot NODE=orrery-cp1)" \
@@ -151,7 +151,7 @@ probe:
 	@scripts/probe.sh run "$(DURATION)"
 
 writer:
-	@scripts/writer.sh run "$(DURATION)"
+	@scripts/writer.sh run "$(DURATION)" $(addprefix --avoid ,$(AVOID))
 
 writer-verify:
 	@scripts/writer.sh verify "$(FILE)"

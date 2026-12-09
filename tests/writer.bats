@@ -21,6 +21,7 @@ setup() {
   export NO_COLOR=1 TZ=UTC STUB_URI="${URI}" PGURI="${URI}"
   export STUB_LOG="${BATS_TEST_TMPDIR}/log"
   unset CI GITHUB_ACTIONS DRY_RUN
+  export WRITER_GRACE=0 # a stub log that ends early is not retried for 30 s
   # Second 0: 5 acks. Second 1: 2 acks, 3 fails. Second 2: nothing. Second 3: 5 acks. Second 4 is past a 4 s window.
   cat > "${STUB_LOG}" <<'EOS'
 ack 1 1700000000.010
@@ -65,7 +66,8 @@ acks_file() { ls "${HOME}"/.local/state/orrery/drills/writer-*.acks; }
 }
 
 @test "3600 is the largest SECONDS" {
-  run "${W}" run 3600 2>&1
+  DRY_RUN=1 run "${W}" run 3600
+  [ "${status}" -eq 0 ]
   [[ "${output}" != *"SECONDS must be"* ]]
 }
 
@@ -299,7 +301,7 @@ mkacks() { { echo "${RID}"; seq "$1" "$2"; } > "${BATS_TEST_TMPDIR}/w.acks"; }
 
 @test "a stream that never comes back: the warning says where the log ended, the result is still printed" {
   sed -n '1,9p' "${STUB_LOG}" > "${BATS_TEST_TMPDIR}/log1"
-  WRITER_GRACE=0 STUB_LOG="${BATS_TEST_TMPDIR}/log1" run -1 "${W}" run 4
+  STUB_LOG="${BATS_TEST_TMPDIR}/log1" run -1 "${W}" run 4
   [[ "${output}" == *"the log ended after 2 s of 4"* ]]
   [[ "${output}" == *"✗ 7 acknowledged, 2 failed;"* ]]
 }

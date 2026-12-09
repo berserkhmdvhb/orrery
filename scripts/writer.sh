@@ -10,7 +10,7 @@ usage() {
   cat <<'EOS'
 writer.sh: insert numbered rows into the app database from a Pod and show which fail (a lab script: it needs the cluster).
 
-Usage: scripts/writer.sh run SECONDS
+Usage: scripts/writer.sh run SECONDS [--avoid NODE]...
        scripts/writer.sh verify FILE
        scripts/writer.sh -h
 
@@ -25,12 +25,17 @@ Usage: scripts/writer.sh run SECONDS
                insert or short second. The Pod is deleted when the run ends, and on INT and TERM.
                The acknowledged numbers are saved, the run id on the first line, to
                ~/.local/state/orrery/drills/writer-<run id>.acks (mode 600); its path is the last line.
+               --avoid NODE (repeatable) keeps the Pod off that node (required nodeAffinity, hostname NotIn): the node a drill
+               powers off must not hold the writer. The node it landed on is reported once it runs.
+               If the log stream ends before the window does (an API outage), it is resumed with --since-time every 2 s, up to
+               30 s after the window; lines already seen are skipped. WRITER_GRACE (default 30) is that extra time in seconds.
   verify FILE  read the run id and the numbers from a .acks file, count how many are missing from the table writer_drill
                (a read-only query on the primary, kubectl cnpg psql), and name the first 10. Exit 0 when none is missing, else 1.
 
 Needs ~/.local/state/orrery/kubeconfig. DRY_RUN=1 prints the commands that change something (the ▶ lines).
 Examples:
   make writer DURATION=300
+  make writer DURATION=300 AVOID="node-a node-b"
   make writer-verify FILE=~/.local/state/orrery/drills/writer-20261210t101500z-ab12.acks
 EOS
   help_common
@@ -39,7 +44,16 @@ parse_args "$@"
 set -- "${ARGS[@]}"
 case "${1:-}" in
   run)
-    [[ $# -eq 2 && "$2" =~ ^[1-9][0-9]{0,3}$ && "$2" -le 3600 ]] || usage_error "SECONDS must be a positive integer, at most 3600"
+    [[ $# -ge 2 && "$2" =~ ^[1-9][0-9]{0,3}$ && "$2" -le 3600 ]] || usage_error "SECONDS must be a positive integer, at most 3600"
+    avoid=()
+    shift 2
+    while [[ $# -gt 0 ]]; do
+      [[ "$1" == --avoid && $# -ge 2 ]] || usage_error "unexpected argument: $1 (only --avoid NODE follows SECONDS)"
+      [[ ${#2} -le 253 && "$2" =~ ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$ ]] || usage_error "--avoid: ${2:-(empty)} is not a DNS-1123 node name"
+      avoid+=("$2")
+      shift 2
+    done
+    set -- "${ARGS[@]:0:2}"
     ;;
   verify) [[ $# -eq 2 && -n "$2" ]] || usage_error "verify needs one FILE" ;;
   '') usage_error "a subcommand is required: run SECONDS, or verify FILE" ;;
@@ -85,6 +99,7 @@ if [[ "$1" == verify ]]; then
 fi
 
 secs=$2
+grace=${WRITER_GRACE:-30}
 need_cmd timeout date od
 need_file "${KCFG}"
 run_id="$(date -u +%Y%m%dt%H%M%Sz)-$(od -An -N2 -tx1 /dev/urandom | tr -d ' \n')"
@@ -114,6 +129,21 @@ while :; do
 done
 EOS
 
+affinity=''
+if ((${#avoid[@]} > 0)); then
+  affinity="  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: kubernetes.io/hostname
+                operator: NotIn
+                values: [$(
+    IFS=,
+    printf '%s' "${avoid[*]}"
+  )]
+"
+fi
 body="          ${loop//$'\n'/$'\n          '}" # the loop, indented under `args: - |`
 manifest() {
   cat <<EOF
@@ -126,7 +156,7 @@ metadata:
     orrery.io/db-client: "true"
 spec:
   restartPolicy: Never
-  automountServiceAccountToken: false
+${affinity}  automountServiceAccountToken: false
   securityContext:
     runAsNonRoot: true
     seccompProfile:
@@ -188,6 +218,9 @@ fi
 step "wait for ${pod} to run (60 s)"
 run "${KC[@]}" wait --for=jsonpath='{.status.phase}'=Running "pod/${pod}" -n "${ns}" --timeout=60s
 
+node="$("${KC[@]}" get pod "${pod}" -n "${ns}" -o jsonpath='{.spec.nodeName}')"
+info "the writer runs on ${node}"
+
 mkdir -p "${state_dir}/drills"
 (umask 077 && printf '%s\n' "${run_id}" >"${acks}")
 chmod 600 "${acks}"
@@ -214,29 +247,51 @@ emit_second() {
 }
 
 # Lines are read for the log's own clock: the first line opens the window, and the first line at or after its end closes it.
-# Anything else in the log (not ack or fail) is ignored, never printed.
-while read -r kind n ts; do
-  [[ "${kind}" =~ ^(ack|fail)$ && "${n}" =~ ^[0-9]+$ && "${ts}" =~ ^[0-9]+\.[0-9]{3}$ ]] || continue
-  s=${ts%.*}
-  if [[ -z "${t0}" ]]; then
-    t0=${s}
-    cur=${s}
+# Anything else in the log (not ack or fail) is ignored, never printed. A stream that ends before the window closes (the API
+# server moved) is resumed from the second of the last line, every 2 s until the deadline; numbers already seen are skipped.
+reconnects=0 window_closed=0 last_n=0 last_s='' since=''
+deadline=$((EPOCHSECONDS + secs + grace))
+while ((window_closed == 0 && EPOCHSECONDS < deadline)); do
+  logs_args=(-f "${pod}" -n "${ns}")
+  if ((reconnects > 0)); then
+    printf -v stamp '%(%H:%M:%S)T' "${EPOCHSECONDS}"
+    warn "log stream reconnected at ${stamp}"
   fi
-  ((s < t0 + secs)) || break
-  ((s >= cur)) || s=${cur}
-  while ((cur < s)); do
-    emit_second
-    a=0
-    cur=$((cur + 1))
-  done
-  if [[ "${kind}" == ack ]]; then
-    a=$((a + 1))
-    total_ack=$((total_ack + 1))
-    printf '%s\n' "${n}" >>"${acks}"
-  else
-    total_fail=$((total_fail + 1))
-  fi
-done < <(timeout $((secs + 30)) "${KC[@]}" logs -f "${pod}" -n "${ns}" 2>/dev/null)
+  [[ -z "${since}" ]] || logs_args+=("--since-time=${since}")
+  while read -r kind n ts; do
+    [[ "${kind}" =~ ^(ack|fail)$ && "${n}" =~ ^[0-9]+$ && "${ts}" =~ ^[0-9]+\.[0-9]{3}$ ]] || continue
+    ((n > last_n)) || continue
+    s=${ts%.*}
+    if [[ -z "${t0}" ]]; then
+      t0=${s}
+      cur=${s}
+    fi
+    if ((s >= t0 + secs)); then
+      window_closed=1
+      break
+    fi
+    last_n=${n}
+    ((s >= cur)) || s=${cur}
+    last_s=${s}
+    while ((cur < s)); do
+      emit_second
+      a=0
+      cur=$((cur + 1))
+    done
+    if [[ "${kind}" == ack ]]; then
+      a=$((a + 1))
+      total_ack=$((total_ack + 1))
+      printf '%s\n' "${n}" >>"${acks}"
+    else
+      total_fail=$((total_fail + 1))
+    fi
+  done < <(timeout $((deadline - EPOCHSECONDS > 1 ? deadline - EPOCHSECONDS : 1)) "${KC[@]}" logs "${logs_args[@]}" 2>/dev/null)
+  ((window_closed == 0)) || break
+  [[ -z "${last_s}" ]] || TZ=UTC printf -v since '%(%Y-%m-%dT%H:%M:%SZ)T' "${last_s}"
+  ((EPOCHSECONDS + 2 < deadline)) || break
+  sleep 2
+  reconnects=$((reconnects + 1))
+done
 [[ -n "${t0}" ]] || die "the log of ${pod} held no ack or fail line"
 emit_second
 ((cur - t0 + 1 >= secs)) || warn "the log ended after $((cur - t0 + 1)) s of ${secs}"
