@@ -1158,3 +1158,37 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno logs deploy/kyv
 **Cause.** The pinned image (`image/talos-version`) is used when a node is created; a later change of the pin does not touch a running node (`machines/main.tf` ignores it on purpose, so `make up` never replaces a disk). Nodes built with `UPGRADE_START=1` start one patch behind on purpose.
 
 **Fix.** `make upgrade-talos VERSION=<the pin>`: one node at a time, drained, the app serving. Read the version of every node: `.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n 10.231.0.11,10.231.0.12,10.231.0.13 version | grep -E 'Tag|NODE'`.
+
+## A node is stuck unmounting EPHEMERAL during a reboot
+
+**Symptom.** After `make reboot` or an upgrade the node never comes back; its console shows `failed to unmount "EPHEMERAL"`.
+
+**Cause.** A `talosctl logs -k -f` stream of a static Pod (kube-apiserver) keeps the Pod's log file open in Talos's init, so the volume stays busy ([records/03-upgrades.md](../../records/03-upgrades.md)).
+
+**Fix.** Reset the machine: `scripts/virt.sh reset orrery-cp<N>`. It is a power reset; check afterwards that the node is Ready and every etcd member answers (`make status`).
+
+**Prevent.** Stream no `-k` logs across a reboot. Read kubelet and etcd with `talosctl logs kubelet` or `etcd` without `-k`, or from Loki.
+
+## The L2 handoff fails: `the L2 lease ... is still held by <node>`
+
+**Symptom.** `make reboot`, `make upgrade-talos` or `nodes.sh remove` stops before the drain with ✗ naming a lease `cilium-l2announce-...` still held by the node.
+
+**Meaning.** The node was labelled `orrery.lab/maintenance`, and no other node took over the Gateway's address within `ORRERY_L2_TIMEOUT` (30 s). Nothing was drained.
+
+**Check.** The leases: `kubectl -n kube-system get leases -o custom-columns=N:.metadata.name,H:.spec.holderIdentity | grep cilium-l2announce`. The policy: `kubectl get ciliuml2announcementpolicy orrery-l2 -o yaml`; its `nodeSelector` must select the control planes and exclude only `orrery.lab/maintenance`. Another node must be Ready and run a Cilium agent.
+
+**Fix.** Correct the policy (it is in `gitops/cilium-config/l2-policy.yaml`) and re-run. Clear a left label: `kubectl label node <node> orrery.lab/maintenance-`. Also uncordon it if the run stopped after the drain: `kubectl uncordon <node>`.
+
+## Argo CD does not roll a changed chart
+
+**Symptom.** After `make gitops-up` the Application is Synced but the Pods still run the old template.
+
+**Fix.** Hard refresh it: `kubectl -n argocd annotate application <name> argocd.argoproj.io/refresh=hard --overwrite`, then wait for the rollout.
+
+## Spread Pods pile onto one node
+
+**Symptom.** Replicas with a hard `topologySpreadConstraints` end 2/1/0 across nodes after a rollout or restart.
+
+**Cause.** Without `matchLabelKeys: [pod-template-hash]` the old ReplicaSet's Pods count in the skew while the new Pods are placed.
+
+**Fix.** Every hard spread on a Deployment carries `matchLabelKeys: [pod-template-hash]` (see `gitops/values/kyverno.yaml`); sync, then check `kubectl -n <ns> get pods -o wide`.
