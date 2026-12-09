@@ -1,0 +1,15 @@
+talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 version
+talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 rotate-ca --dry-run=false --talos=true --kubernetes=true --with-docs=false --with-examples=false --control-plane-nodes 10.231.0.11,10.231.0.12,10.231.0.13 --output <TMP>/home/.local/state/orrery/talosconfig.new
+talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 kubeconfig --force --merge=false <TMP>/home/.local/state/orrery/kubeconfig
+talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 version
+age-keygen -y <TMP>/home/.config/orrery/backup-age.key
+talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 read /system/state/config.yaml
+talosctl gen secrets --from-controlplane-config <PLAIN>/machine.yaml -o <PLAIN>/secrets.yaml
+age -r age1stubrecipient -o <PART> <PLAIN>/secrets.yaml
+age -d -i <TMP>/home/.config/orrery/backup-age.key -o <PLAIN>/secrets.yaml <TMP>/home/.config/orrery/talos-secrets.yaml.age
+tofu -chdir=<REPO>/scripts/../talos init -input=false -backend-config=path=<TMP>/home/.local/state/orrery/talos.tfstate
+tofu -chdir=<REPO>/scripts/../talos state rm talos_machine_secrets.this
+tofu -chdir=<REPO>/scripts/../talos init -input=false -backend-config=path=<TMP>/home/.local/state/orrery/talos.tfstate
+tofu -chdir=<REPO>/scripts/../talos import -var nodes_file=<REPO>/tests/fixtures/nodes-etcd.json talos_machine_secrets.this <PLAIN>/secrets.yaml
+tofu -chdir=<REPO>/scripts/../talos init -input=false -backend-config=path=<TMP>/home/.local/state/orrery/talos.tfstate
+tofu -chdir=<REPO>/scripts/../talos plan -input=false -no-color -var nodes_file=<REPO>/tests/fixtures/nodes-etcd.json
