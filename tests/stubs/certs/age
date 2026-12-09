@@ -1,0 +1,17 @@
+#!/bin/bash
+# age stub for tests/certs.bats: records argv. Encrypting (-r RECIPIENT -o OUT FILE) writes the age header and a marker, never the input's bytes.
+# Decrypting (-d -i KEY -o OUT FILE) needs the stub identity and writes a fake secrets bundle. STUB_AGE_FAILS=1: exit 1 after writing half.
+printf 'age %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+args=("$@")
+arg() { local i; for i in "${!args[@]}"; do [ "${args[$i]}" != "$1" ] || { echo "${args[$((i + 1))]}"; return; }; done; }
+out=$(arg -o)
+case "$*" in
+  "-d "* | *" -d "*)
+    grep -q 'AGE-SECRET-KEY-STUBSECRET' "$(arg -i)" || { echo "error: no identity matched" >&2; exit 1; }
+    printf 'secrets:\n  token: SENTINEL-NOT-A-KEY-4b1e\n' > "$out" ;;
+  *)
+    [ "$(arg -r)" = "age1stubrecipient" ] || { echo "error: bad recipient" >&2; exit 1; }
+    printf 'age-encryption.org/v1\n-> X25519 stub\nCIPHERTEXT\n' > "$out" ;;
+esac
+[ -z "${STUB_AGE_FAILS:-}" ] || { echo "error: age failed" >&2; exit 1; }
+exit 0

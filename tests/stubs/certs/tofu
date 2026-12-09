@@ -1,0 +1,12 @@
+#!/bin/bash
+# tofu stub for tests/certs.bats: records argv. For `import ADDR FILE` it needs FILE to hold the sentinel; STUB_IMPORT_FAILS=1 fails. `plan`
+# prints STUB_PLAN_OUT (default: no changes). The state passphrase never reaches the log.
+printf 'tofu %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+case " $* " in
+  *" import "*)
+    f="${*: -1}"
+    grep -q SENTINEL-NOT-A-KEY-4b1e "$f" || { echo "error: not a secrets bundle" >&2; exit 1; }
+    [ -z "${STUB_IMPORT_FAILS:-}" ] || { echo "error: import failed" >&2; exit 1; } ;;
+  *" plan "*) printf '%s\n' "${STUB_PLAN_OUT:-No changes. Your infrastructure matches the configuration.}" ;;
+esac
+exit 0

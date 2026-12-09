@@ -1,0 +1,354 @@
+#!/usr/bin/env bats
+# shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
+
+bats_require_minimum_version 1.5.0
+
+# scripts/certs.sh: certificate dates (check), the encrypted secrets bundle (bundle), its re-import into the talos root's state (import), CA
+# rotation (rotate) and a new talosconfig from the bundle (regain), with stubs for talosctl, age, tofu and openssl (tests/stubs/certs).
+# The certificates of `check` are made here, with the real openssl, in the test's own directory: none is committed. The stub `read` returns a
+# fake machine config holding SENTINEL-NOT-A-KEY-4b1e. Review Focus 5: when age, talosctl or tofu fail, the stubbed $XDG_RUNTIME_DIR is empty
+# afterwards, no temporary file is left next to the bundle, and the sentinel is in neither stdout nor stderr. The call sequences of rotate and
+# regain are pinned by tests/golden/certs-rotate.calls and certs-regain.calls.
+
+SENTINEL=SENTINEL-NOT-A-KEY-4b1e
+
+setup() {
+  ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
+  CERTS="${ROOT}/scripts/certs.sh"
+  export PATH="${BATS_TEST_DIRNAME}/stubs/certs:${BATS_TEST_DIRNAME}/stubs:${PATH}"
+  unset CI GITHUB_ACTIONS DRY_RUN NO_COLOR CERT_MIN_DAYS
+  export ORRERY_YES=1 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
+  export ORRERY_NODES="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json"
+  export HOME="${BATS_TEST_TMPDIR}/home"
+  export XDG_RUNTIME_DIR="${BATS_TEST_TMPDIR}/run"
+  STATE="${HOME}/.local/state/orrery"
+  CONF="${HOME}/.config/orrery"
+  KEY="${CONF}/backup-age.key"
+  BUNDLE="${CONF}/talos-secrets.yaml.age"
+  mkdir -p "${STATE}" "${CONF}" "${XDG_RUNTIME_DIR}"
+  chmod 700 "${XDG_RUNTIME_DIR}"
+  printf '# created: stub\nAGE-SECRET-KEY-STUBSECRET\n' > "${KEY}"
+  printf 'fixture-pass\n' > "${CONF}/state-passphrase"
+  chmod 600 "${KEY}" "${CONF}/state-passphrase"
+  printf 'context: orrery\ncontexts:\n  orrery:\n    key: OLD-%s\n' "${SENTINEL}" > "${STATE}/talosconfig"
+  printf 'old kubeconfig\n' > "${STATE}/kubeconfig"
+  printf 'encrypted tfstate stand-in\n' > "${STATE}/talos.tfstate"
+  chmod 600 "${STATE}/talosconfig" "${STATE}/kubeconfig" "${STATE}/talos.tfstate"
+  printf 'age-encryption.org/v1\n-> X25519 stub\nOLDCIPHERTEXT\n' > "${BUNDLE}"
+  chmod 600 "${BUNDLE}"
+  : > "${BATS_TEST_TMPDIR}/calls"
+}
+
+calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
+norm() {
+  sed -e "s#${XDG_RUNTIME_DIR}/orrery-certs\.[A-Za-z0-9]*#<PLAIN>#g" -e "s#${CONF}/\.talos-secrets\.[A-Za-z0-9]*#<PART>#g" \
+    -e "s#${BATS_TEST_TMPDIR}#<TMP>#g" -e "s#${ROOT}#<REPO>#g"
+}
+golden() {
+  local f="${BATS_TEST_DIRNAME}/golden/$1"
+  if [ -n "${UPDATE_GOLDEN:-}" ]; then norm > "${f}"; return 0; fi
+  norm | diff -u "${f}" -
+}
+# (A bare `! cmd` in a test body never fails it, so the negations are functions.)
+no_call() { ! calls | grep -qE "$@"; }
+no_plaintext() { [ -z "$(ls -A "${XDG_RUNTIME_DIR}")" ]; }
+no_leftover() { [ -z "$(find "${CONF}" "${STATE}" -name '.talos-secrets.*' -o -name '*.part')" ]; }
+no_sentinel() { [[ "${output}" != *"${SENTINEL}"* ]]; }
+# a failed run leaves no plaintext and no temporary file, and prints no secret
+clean_failure() { [ "${status}" -ne 0 ]; no_plaintext; no_leftover; no_sentinel; }
+# run_with VAR CMD...: run CMD with VAR=1 in the environment, into status and output (run would only keep the last of several in a loop)
+run_with() {
+  local v="$1"
+  shift
+  env "${v}=1" "$@" > "${BATS_TEST_TMPDIR}/out" 2>&1 && status=0 || status=$?
+  output="$(cat "${BATS_TEST_TMPDIR}/out")"
+  echo "${v}: ${output}"
+}
+vip() { sed -n '/^variable "vip"/,/^}/p' "${ROOT}/talos/variables.tf" | sed -n 's/^ *default *= *"\([^"]*\)".*/\1/p'; }
+
+# mkcerts: a Talos CA, a Talos client certificate (10 days), a Kubernetes CA, a client certificate and the API server's serving certificate
+# (400 days each), a fixture talosconfig and kubeconfig, and the base64 of each certificate in B64[]. Keys stay in the test's directory.
+mkcerts() {
+  local d="${BATS_TEST_TMPDIR}/pki" n days spec
+  mkdir -p "${d}"
+  B64=()
+  for spec in talos-ca:400 talos-client:10 k8s-ca:400 k8s-client:400 k8s-serving:400; do
+    n="${spec%%:*}" days="${spec##*:}"
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days "${days}" -subj "/CN=${n}" -keyout "${d}/${n}.key" -out "${d}/${n}.crt" 2> /dev/null
+    B64+=("$(base64 -w0 < "${d}/${n}.crt")")
+  done
+  printf 'context: orrery\ncontexts:\n  orrery:\n    endpoints: [10.231.0.11]\n    ca: %s\n    crt: %s\n    key: %s\n' \
+    "${B64[0]}" "${B64[1]}" "$(printf '%s' "${SENTINEL}" | base64 -w0)" > "${STATE}/talosconfig"
+  printf 'apiVersion: v1\nclusters:\n- name: orrery\n  cluster:\n    server: https://%s:6443\n    certificate-authority-data: %s\nusers:\n- name: admin\n  user:\n    client-certificate-data: %s\n    client-key-data: %s\n' \
+    "$(vip)" "${B64[2]}" "${B64[3]}" "$(printf '%s' "${SENTINEL}" | base64 -w0)" > "${STATE}/kubeconfig"
+  export STUB_SERVING_CERT="${d}/k8s-serving.crt"
+}
+
+# --- check ------------------------------------------------------------------------------------------------------------------
+
+@test "check: one line per certificate, ✗ for the one expiring in 10 days, ✓ for the rest, exit 1" {
+  mkcerts
+  run "${CERTS}" check
+  echo "${output}"
+  [ "${status}" -eq 1 ]
+  [ "$(grep -c '^✗ talos-client' <<< "${output}")" -eq 0 ]
+  [ "$(grep -c '✗ .*talos-client.*, not after ' <<< "${output}")" -eq 1 ]
+  [ "$(grep -c '✓ .*, not after ' <<< "${output}")" -eq 4 ]
+  [ "$(grep -c '✗ .*, not after ' <<< "${output}")" -eq 1 ]
+  for n in talos-ca k8s-ca k8s-client k8s-serving; do grep -qE "✓ .*${n}.*, not after .* \(39[0-9]|40[0-9] days\)" <<< "${output}"; done
+  grep -qE '✗ .*talos-client.*, not after .* \((9|10) days\)' <<< "${output}"
+  calls | grep -q "^openssl s_client .*$(vip):6443"
+}
+
+@test "check: no line holds BEGIN, a key, or a 40-character run of any certificate's base64" {
+  mkcerts
+  run "${CERTS}" check
+  [ "${status}" -eq 1 ]
+  [[ "${output}" != *BEGIN* ]]
+  no_sentinel
+  [[ "${output}" != *"$(printf '%s' "${SENTINEL}" | base64 -w0)"* ]]
+  local b i
+  for b in "${B64[@]}"; do
+    for ((i = 0; i + 40 <= ${#b}; i += 1)); do
+      [[ "${output}" != *"${b:i:40}"* ]]
+    done
+  done
+}
+
+@test "check: exit 0 when every certificate is further out than CERT_MIN_DAYS" {
+  mkcerts
+  CERT_MIN_DAYS=5 run "${CERTS}" check
+  [ "${status}" -eq 0 ]
+  [ "$(grep -c '✓ .*, not after ' <<< "${output}")" -eq 5 ]
+}
+
+@test "check is read-only: no confirmation, no call that changes anything" {
+  mkcerts
+  unset ORRERY_YES
+  run "${CERTS}" check
+  [ "${status}" -eq 1 ]
+  no_call '^(age|tofu|talosctl) '
+}
+
+# --- bundle -----------------------------------------------------------------------------------------------------------------
+
+@test "bundle: the machine config of a control plane, a secrets bundle from it, age to the recipient, a 600 file, no plaintext left" {
+  run "${CERTS}" bundle
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+  [ "$(head -n 1 "${BUNDLE}")" = "age-encryption.org/v1" ]
+  [ "$(stat -c %a "${BUNDLE}")" = 600 ]
+  no_plaintext
+  no_leftover
+  no_sentinel
+  calls | grep -q "^talosctl --talosconfig ${STATE}/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 read /system/state/config.yaml"
+  calls | grep -q '^talosctl gen secrets --from-controlplane-config '
+  calls | grep -q '^age -r age1stubrecipient -o '
+  no_call '^age -d'
+}
+
+@test "bundle keeps the previous bundle as .prev with mode 600" {
+  run "${CERTS}" bundle
+  [ "${status}" -eq 0 ]
+  [ "$(stat -c %a "${BUNDLE}.prev")" = 600 ]
+  grep -q OLDCIPHERTEXT "${BUNDLE}.prev"
+  ! grep -q OLDCIPHERTEXT "${BUNDLE}"
+}
+
+@test "bundle refuses without the backup key: ✗ with the hint, exit 1, nothing read" {
+  rm "${KEY}"
+  run "${CERTS}" bundle
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗"*"make backup-keygen"* ]]
+  no_call '^(talosctl|age) '
+  grep -q OLDCIPHERTEXT "${BUNDLE}"
+}
+
+@test "bundle: a failing age, gen secrets or read leaves no plaintext, no temporary file, no new bundle, and prints no secret" {
+  local f
+  for f in STUB_AGE_FAILS STUB_GEN_FAILS STUB_READ_FAILS; do
+    run_with "${f}" "${CERTS}" bundle
+    clean_failure
+    grep -q OLDCIPHERTEXT "${BUNDLE}"
+    [ ! -e "${BUNDLE}.prev" ]
+  done
+}
+
+# --- import -----------------------------------------------------------------------------------------------------------------
+
+@test "import: a copy of the state as .pre-import (600), decrypt, state rm, import from the plaintext, the plaintext removed" {
+  run "${CERTS}" import
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+  cmp "${STATE}/talos.tfstate" "${STATE}/talos.tfstate.pre-import"
+  [ "$(stat -c %a "${STATE}/talos.tfstate.pre-import")" = 600 ]
+  no_plaintext
+  no_sentinel
+  [ "$(calls | grep -c '^tofu .* state rm talos_machine_secrets.this$')" -eq 1 ]
+  calls | grep -q "^tofu .* import .*talos_machine_secrets.this ${XDG_RUNTIME_DIR}/orrery-certs\..*/secrets.yaml$"
+  rm_at=$(calls | grep -n ' state rm ' | cut -d: -f1)
+  import_at=$(calls | grep -n ' import ' | cut -d: -f1)
+  [ "${rm_at}" -lt "${import_at}" ]
+}
+
+@test "import: a failing tofu import after state rm says ✗ do not plan or apply, names .pre-import, exits 1, leaves no plaintext" {
+  STUB_IMPORT_FAILS=1 run "${CERTS}" import
+  echo "${output}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ the state has no machine secrets now: do not plan or apply the talos root"* ]]
+  [[ "${output}" == *"make talos-secrets-import"* && "${output}" == *"talos.tfstate.pre-import"* ]]
+  [ -f "${STATE}/talos.tfstate.pre-import" ]
+  no_plaintext
+  no_sentinel
+}
+
+@test "import: a failing decrypt stops before the state is touched" {
+  STUB_AGE_FAILS=1 run "${CERTS}" import
+  clean_failure
+  no_call ' state rm '
+  no_call ' import '
+}
+
+# --- regain -----------------------------------------------------------------------------------------------------------------
+
+@test "regain: gen config from the bundle for the VIP, endpoints and node set, version checked, then installed with mode 600" {
+  mv "${STATE}/talosconfig" "${BATS_TEST_TMPDIR}/lost"
+  run "${CERTS}" regain
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+  [ -f "${STATE}/talosconfig" ]
+  [ "$(stat -c %a "${STATE}/talosconfig")" = 600 ]
+  no_plaintext
+  no_leftover
+  no_sentinel
+  calls | grep -q "^talosctl gen config orrery https://$(vip):6443 --with-secrets ${XDG_RUNTIME_DIR}/orrery-certs\..*/secrets.yaml -t talosconfig -o "
+  calls | grep -q -- ' config endpoint 10.231.0.11 10.231.0.12 10.231.0.13$'
+  calls | grep -q -- ' config node 10.231.0.11$'
+}
+
+@test "regain refuses when the talosconfig exists, and changes nothing" {
+  before=$(sha256sum "${STATE}/talosconfig")
+  run "${CERTS}" regain
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"move it away first"* ]]
+  [ "$(sha256sum "${STATE}/talosconfig")" = "${before}" ]
+  no_call '^(talosctl|age) '
+}
+
+@test "regain: a failing age, gen config or version with the new config installs no talosconfig, leaves no plaintext, prints no secret" {
+  local f
+  mv "${STATE}/talosconfig" "${BATS_TEST_TMPDIR}/lost"
+  for f in STUB_AGE_FAILS STUB_GENCFG_FAILS STUB_NEWCONFIG_VERSION_FAILS; do
+    run_with "${f}" "${CERTS}" regain
+    clean_failure
+    [ ! -e "${STATE}/talosconfig" ]
+  done
+}
+
+# --- rotate -----------------------------------------------------------------------------------------------------------------
+
+@test "rotate: pre-rotate copies (600), rotate-ca with --dry-run=false and --output, new configs in place (600), bundle, import, a plan with no changes" {
+  run "${CERTS}" rotate
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+  local f
+  for f in talosconfig kubeconfig; do
+    [ "$(stat -c %a "${STATE}/${f}.pre-rotate")" = 600 ]
+    [ "$(stat -c %a "${STATE}/${f}")" = 600 ]
+  done
+  grep -q "OLD-${SENTINEL}" "${STATE}/talosconfig.pre-rotate"
+  [ "$(cat "${STATE}/kubeconfig.pre-rotate")" = "old kubeconfig" ]
+  [ "$(cat "${STATE}/kubeconfig")" = "new kubeconfig" ]
+  ! grep -q "OLD-" "${STATE}/talosconfig"
+  [ ! -e "${STATE}/talosconfig.new" ]
+  no_plaintext
+  no_leftover
+  no_sentinel
+  calls | grep -q -- "rotate-ca --dry-run=false --talos=true --kubernetes=true --with-docs=false --with-examples=false --control-plane-nodes 10.231.0.11,10.231.0.12,10.231.0.13 --output ${STATE}/talosconfig.new"
+  [ "$(head -n 1 "${BUNDLE}")" = "age-encryption.org/v1" ]
+  ! grep -q OLDCIPHERTEXT "${BUNDLE}"
+  [[ "${output}" == *"✓ "*"0 to add, 0 to change, 0 to destroy"* ]]
+}
+
+@test "rotate: a plan with changes is ✗ with its counts, exit 1" {
+  STUB_PLAN_OUT='Plan: 1 to add, 2 to change, 3 to destroy.' run "${CERTS}" rotate
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ "*"1 to add, 2 to change, 3 to destroy"* ]]
+}
+
+@test "rotate refuses when the current talosconfig does not answer, before anything changes" {
+  STUB_VERSION_FAILS=1 run "${CERTS}" rotate
+  [ "${status}" -ne 0 ]
+  [ ! -e "${STATE}/talosconfig.pre-rotate" ]
+  no_call 'rotate-ca'
+}
+
+@test "rotate: a failing rotate-ca, age, gen secrets or tofu import leaves no plaintext, no temporary file, and prints no secret" {
+  local f
+  for f in STUB_ROTATE_FAILS STUB_AGE_FAILS STUB_GEN_FAILS STUB_IMPORT_FAILS; do
+    run_with "${f}" "${CERTS}" rotate
+    clean_failure
+    rm -f "${STATE:?}/talosconfig.pre-rotate" "${STATE:?}/kubeconfig.pre-rotate" "${STATE:?}/talosconfig.new"
+  done
+}
+
+@test "rotate: DRY_RUN=1 prints the rotate-ca command and runs none that changes anything" {
+  DRY_RUN=1 run "${CERTS}" rotate
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"▶ "*"rotate-ca --dry-run=false"* ]]
+  no_call 'rotate-ca'
+  no_call '^(age|tofu) '
+  [ ! -e "${STATE}/talosconfig.pre-rotate" ]
+}
+
+# --- goldens ----------------------------------------------------------------------------------------------------------------
+
+@test "golden: the call sequence of rotate" {
+  run "${CERTS}" rotate
+  [ "${status}" -eq 0 ]
+  golden certs-rotate.calls < "${BATS_TEST_TMPDIR}/calls"
+}
+
+@test "golden: the call sequence of regain" {
+  mv "${STATE}/talosconfig" "${BATS_TEST_TMPDIR}/lost"
+  run "${CERTS}" regain
+  [ "${status}" -eq 0 ]
+  golden certs-regain.calls < "${BATS_TEST_TMPDIR}/calls"
+}
+
+# --- refusals and usage -----------------------------------------------------------------------------------------------------
+
+@test "rotate, import and regain refuse without a confirmation (exit 2) and change nothing" {
+  unset ORRERY_YES
+  mv "${STATE}/talosconfig" "${BATS_TEST_TMPDIR}/lost"
+  local s
+  for s in rotate import regain; do
+    run "${CERTS}" "${s}" < /dev/null
+    echo "${s}: ${output}"
+    [ "${status}" -eq 2 ]
+    no_call '^(age|tofu) '
+    no_call ' (rotate-ca|gen|kubeconfig) '
+    [ ! -e "${STATE}/talosconfig" ]
+  done
+}
+
+@test "rotate, import, regain, bundle and check refuse under CI=true (exit 2)" {
+  local s
+  for s in rotate import regain bundle check; do
+    CI=true run "${CERTS}" "${s}"
+    echo "${s}: ${output}"
+    [ "${status}" -eq 2 ]
+    [[ "${output}" == *"lab script"* ]]
+  done
+  no_call '^(age|tofu|talosctl) '
+}
+
+@test "certs.sh: -h exits 0, an unknown subcommand and a missing one exit 2" {
+  run "${CERTS}" -h
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"Usage: scripts/certs.sh"* ]]
+  run "${CERTS}" frobnicate
+  [ "${status}" -eq 2 ]
+  run "${CERTS}"
+  [ "${status}" -eq 2 ]
+}

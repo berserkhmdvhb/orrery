@@ -1,0 +1,46 @@
+#!/bin/bash
+# talosctl stub for tests/certs.bats: records argv. `read` prints a fake machine config holding SENTINEL-NOT-A-KEY-4b1e (a value that must never
+# reach the output or a file left behind). `gen secrets --from-controlplane-config F -o OUT` needs F to hold it and writes it to OUT;
+# `gen config ... --with-secrets F -o OUT` writes a fake talosconfig. `rotate-ca` writes its --output, `kubeconfig` its path argument.
+# STUB_READ_FAILS, STUB_GEN_FAILS, STUB_GENCFG_FAILS, STUB_ROTATE_FAILS: exit 1 (after writing half of any output). STUB_VERSION_FAILS=1: `version`
+# fails; STUB_NEWCONFIG_VERSION_FAILS=1: it fails with a talosconfig whose path ends in /talosconfig under the runtime dir. Anything else goes
+# to tests/stubs/talosctl (which logs it).
+args=("$@")
+arg() { local i; for i in "${!args[@]}"; do [ "${args[$i]}" != "$1" ] || { echo "${args[$((i + 1))]}"; return; }; done; }
+last="${args[$((${#args[@]} - 1))]}"
+log() { printf 'talosctl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"; }
+case "$*" in
+  *" read /system/state/config.yaml"*)
+    log "$@"
+    [ -z "${STUB_READ_FAILS:-}" ] || { echo "error: read failed" >&2; exit 1; }
+    printf 'machine:\n  token: SENTINEL-NOT-A-KEY-4b1e\n' ;;
+  *"gen secrets"*)
+    log "$@"
+    f=$(arg --from-controlplane-config)
+    grep -q SENTINEL-NOT-A-KEY-4b1e "$f" || { echo "error: not a machine config" >&2; exit 1; }
+    out=$(arg -o)
+    printf 'secrets:\n  token: SENTINEL-NOT-A-KEY-4b1e\n' > "$out"
+    [ -z "${STUB_GEN_FAILS:-}" ] || { echo "error: gen secrets failed" >&2; exit 1; } ;;
+  *"gen config"*)
+    log "$@"
+    f=$(arg --with-secrets)
+    grep -q SENTINEL-NOT-A-KEY-4b1e "$f" || { echo "error: not a secrets bundle" >&2; exit 1; }
+    out=$(arg -o)
+    printf 'context: orrery\ncontexts:\n  orrery:\n    key: SENTINEL-NOT-A-KEY-4b1e\n' > "$out"
+    [ -z "${STUB_GENCFG_FAILS:-}" ] || { echo "error: gen config failed" >&2; exit 1; } ;;
+  *" rotate-ca "*)
+    log "$@"
+    out=$(arg --output)
+    printf 'context: orrery\ncontexts:\n  orrery:\n    key: SENTINEL-NOT-A-KEY-4b1e\n' > "$out"
+    [ -z "${STUB_ROTATE_FAILS:-}" ] || { echo "error: rotate-ca failed" >&2; exit 1; } ;;
+  *" kubeconfig "*)
+    log "$@"
+    printf 'new kubeconfig\n' > "$last" ;;
+  *" config endpoint "* | *" config node "*) log "$@" ;;
+  *" version"*)
+    [ -z "${STUB_VERSION_FAILS:-}" ] || { log "$@"; echo "error: unauthorized" >&2; exit 1; }
+    if [ -n "${STUB_NEWCONFIG_VERSION_FAILS:-}" ] && [[ "$*" == *"${XDG_RUNTIME_DIR:-/nonexistent}"* ]]; then log "$@"; echo "error: unauthorized" >&2; exit 1; fi
+    exec "$(dirname "$0")/../talosctl" "$@" ;;
+  *) exec "$(dirname "$0")/../talosctl" "$@" ;;
+esac
+exit 0
