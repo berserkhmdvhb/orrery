@@ -94,5 +94,11 @@ cilium:
   # an OOM kill of the agent takes the node's networking with it. CPU is left to the chart.
   resources:
     requests:
+      cpu: 150m # p95 0.131 cores over the A runs (records/03-upgrades.md, "The Gateway's CPU"), rounded up to 50m
       memory: 1664Mi
+  # The Gateway's data path. With no request it had the minimum cpu.weight and stalled while a drain's reschedule wave saturated its node.
+  envoy:
+    resources:
+      requests:
+        cpu: 50m # p95 0.016 cores over the A runs, rounded up to 50m
   # The operator's own request is under `operator:` above (p95 171Mi, rounded up to 64 MiB).

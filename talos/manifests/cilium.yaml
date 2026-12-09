@@ -21697,6 +21697,7 @@ spec:
               - /cni-uninstall.sh
         resources:
           requests:
+            cpu: 150m
             memory: 1664Mi
         ports:
         - name: health
@@ -22170,6 +22171,9 @@ spec:
         - name: KUBERNETES_SERVICE_PORT
           value: "7445"
         
+        resources:
+          requests:
+            cpu: 50m
         ports:
         - name: envoy-metrics
           containerPort: 9964
