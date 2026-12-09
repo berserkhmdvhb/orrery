@@ -142,7 +142,7 @@ DaemonSet otel-agent-agent opentelemetry-collector 496Mi 704Mi
 Deployment otel-cluster opentelemetry-collector 256Mi 344Mi
 StatefulSet loki loki 448Mi 600Mi
 Deployment cert-manager-cainjector cert-manager-cainjector 128Mi 192Mi
-DaemonSet longhorn-manager longhorn-manager 224Mi null
+DaemonSet longhorn-manager longhorn-manager 272Mi null
 ROWS
   # The template app (resources named app-your-service-name-*, from the render of the Application app)
   local app='select(.metadata.name | test("^app-your-service-name"))' img n=0

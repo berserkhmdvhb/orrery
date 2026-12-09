@@ -12,13 +12,14 @@ defaultSettings:
   # request: 1.1 x the highest 24 h p95 of phase B (task 2b), rounded up to 16 MiB, where the old one was below it (attacher 40Mi,
   # liveness probe 31Mi, registrar 18Mi) and kept elsewhere; limit: max(peak x 1.5 rounded up to 16 MiB, the old limit): attacher peak 82Mi,
   # provisioner 84, resizer 76, snapshotter 76, plugin 29, liveness probe 31, registrar 19. CPU request 5m each (p95 0.2 to 3m).
+  # C2: 24 h p95 76 to 84 MiB for the four sidecars that were below it (attacher 82, provisioner 84, resizer 76, snapshotter 76): request 96Mi each, limits kept at 128Mi.
   # A change restarts them, which is harmless on an idle cluster.
   systemManagedCSIComponentsResourceLimits: |
     {
-      "csi-attacher": {"requests": {"cpu": "5m", "memory": "48Mi"}, "limits": {"memory": "128Mi"}},
-      "csi-provisioner": {"requests": {"cpu": "5m", "memory": "50Mi"}, "limits": {"memory": "128Mi"}},
-      "csi-resizer": {"requests": {"cpu": "5m", "memory": "45Mi"}, "limits": {"memory": "128Mi"}},
-      "csi-snapshotter": {"requests": {"cpu": "5m", "memory": "40Mi"}, "limits": {"memory": "128Mi"}},
+      "csi-attacher": {"requests": {"cpu": "5m", "memory": "96Mi"}, "limits": {"memory": "128Mi"}},
+      "csi-provisioner": {"requests": {"cpu": "5m", "memory": "96Mi"}, "limits": {"memory": "128Mi"}},
+      "csi-resizer": {"requests": {"cpu": "5m", "memory": "96Mi"}, "limits": {"memory": "128Mi"}},
+      "csi-snapshotter": {"requests": {"cpu": "5m", "memory": "96Mi"}, "limits": {"memory": "128Mi"}},
       "longhorn-csi-plugin": {"requests": {"cpu": "5m", "memory": "34Mi"}, "limits": {"memory": "68Mi"}},
       "node-driver-registrar": {"requests": {"cpu": "5m", "memory": "32Mi"}, "limits": {"memory": "32Mi"}},
       "longhorn-liveness-probe": {"requests": {"cpu": "5m", "memory": "48Mi"}, "limits": {"memory": "48Mi"}}
@@ -34,10 +35,11 @@ longhornManager:
   # now p95 rounded up to 64 MiB (records/03-upgrades.md, "Requests match reality").
   # settled p95 (62 min, 2026-12-09, `task-2-debug-results-10.md`) replaces K1's 1 h figure: request = p95 rounded up to 16 MiB, limit never lowered: 176Mi, 192Mi here because the p95 was read as a whole number.
   # Then 24 h (phase B, task 2b): memory p95 202Mi, so 1.1 x p95 rounded up to 16 MiB = 224Mi; CPU p95 19.9m, so 25m.
+  # C2: 24 h p95 237 MiB, so 272Mi.
   resources:
     requests:
       cpu: 25m
-      memory: 224Mi
+      memory: 272Mi
 longhornGlobalManager:
   # Measured 23 MiB (max over 30 minutes of the real run) + 25 %; then 24 h (phase B, task 2b): memory p95 30.2Mi, so 48Mi; CPU p95 5.8m, so 10m.
   resources:

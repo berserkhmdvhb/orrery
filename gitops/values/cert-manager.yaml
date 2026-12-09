@@ -14,10 +14,10 @@ startupapicheck:
 replicaCount: 1
 resources:
   requests:
-    cpu: 10m # kept: the 24 h CPU p95 came from a stuck Pod instance (open item), not a sizing need
-    memory: 48Mi # 24 h p95 42.9Mi (phase B, task 2b), above the old 32Mi: 1.1 x p95 rounded up to 16 MiB
+    cpu: 25m # C2: 24 h CPU p95 22 m, rounded up to 5 m (it was 10m)
+    memory: 64Mi # C2: 24 h p95 52 MiB, 1.1 x p95 rounded up to 16 MiB (phase B: 42.9Mi, 48Mi)
   limits:
-    memory: 80Mi # peak 46.5Mi x 1.5 rounded up to 16 MiB
+    memory: 96Mi # was 80Mi (peak 46.5Mi x 1.5 rounded up to 16 MiB); raised with the request
 
 webhook:
   replicaCount: 1

@@ -31,18 +31,18 @@ cpmem() { yq "select(.kind == \"$1\") | .resources.requests.memory" "${ROOT}/tal
 # cgroup (the chart's own commented example for the agent suggests 4Gi; values.yaml `resources`, Cilium 1.20.5).
 ciliumres() { yq "select(.kind == \"$1\" and .metadata.name == \"$2\") | .spec.template.spec.containers[] | select(.name == \"$3\") | .resources$4" "${ROOT}/talos/manifests/cilium.yaml"; }
 
-@test "the Cilium agent requests 1664Mi (p95 1636Mi) and has no limit" {
-  [ "$(ciliumres DaemonSet cilium cilium-agent .requests.memory)" = 1664Mi ]
+@test "the Cilium agent requests 544Mi (p95 492Mi) and has no limit" {
+  [ "$(ciliumres DaemonSet cilium cilium-agent .requests.memory)" = 544Mi ]
   [ "$(ciliumres DaemonSet cilium cilium-agent .limits)" = null ]
 }
 
 # CPU: the Gateway's data path (cilium-envoy) had no CPU request, so under cgroup v2 it got the minimum cpu.weight and starved when a drain's
 # reschedule wave saturated its node (records/03-upgrades.md, "The Gateway's CPU"). Requests are the p95 of the A runs' CPU use, rounded up to 50m.
-@test "cilium-envoy requests 50m of CPU and 96Mi (p95 95.5Mi), the agent 150m (p95 0.016 and 0.131 cores, rounded up to 50m)" {
+@test "cilium-envoy requests 50m of CPU and 112Mi (p95 98Mi), the agent 150m (p95 0.016 and 0.131 cores, rounded up to 50m)" {
   [ "$(ciliumres DaemonSet cilium-envoy cilium-envoy .requests.cpu)" = 50m ]
-  [ "$(ciliumres DaemonSet cilium-envoy cilium-envoy .requests.memory)" = 96Mi ]
+  [ "$(ciliumres DaemonSet cilium-envoy cilium-envoy .requests.memory)" = 112Mi ]
   [ "$(ciliumres DaemonSet cilium cilium-agent .requests.cpu)" = 150m ]
-  [ "$(ciliumres DaemonSet cilium cilium-agent .requests.memory)" = 1664Mi ]
+  [ "$(ciliumres DaemonSet cilium cilium-agent .requests.memory)" = 544Mi ]
 }
 
 @test "the Cilium operator requests 160Mi and 10m (settled p95 151Mi, CPU p95 6.7m) and has no limit" {
@@ -65,8 +65,10 @@ csi() { yq ".defaultSettings.systemManagedCSIComponentsResourceLimits | from_jso
   [ "$(csi longhorn-csi-plugin limits.memory)" = 68Mi ]
 }
 
-@test "the CSI sidecars whose p95 was above their request got 1.1 x p95: attacher 48Mi, liveness probe 48Mi, registrar 32Mi; every sidecar has a 5m CPU request" {
-  [ "$(csi csi-attacher requests.memory)" = 48Mi ]
+@test "the CSI sidecars whose p95 was above their request got 1.1 x p95: attacher, provisioner, resizer and snapshotter 96Mi (C2), liveness probe 48Mi, registrar 32Mi; every sidecar has a 5m CPU request" {
+  for c in csi-attacher csi-provisioner csi-resizer csi-snapshotter; do
+    [ "$(csi "${c}" requests.memory)" = 96Mi ]
+  done
   [ "$(csi longhorn-liveness-probe requests.memory)" = 48Mi ]
   [ "$(csi node-driver-registrar requests.memory)" = 32Mi ]
   for c in csi-attacher csi-provisioner csi-resizer csi-snapshotter longhorn-csi-plugin node-driver-registrar longhorn-liveness-probe; do

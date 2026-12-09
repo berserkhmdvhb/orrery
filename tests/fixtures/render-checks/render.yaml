@@ -237,4 +237,4 @@ spec:
         - name: longhorn-manager
           resources:
             requests:
-              memory: 224Mi
+              memory: 272Mi

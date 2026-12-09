@@ -60,7 +60,7 @@ repoServer:
   resources:
     requests:
       cpu: 50m
-      memory: 128Mi
+      memory: 192Mi # C2: 24 h p95 173 MiB, 1.1 x p95 rounded up to 16 MiB; it was 128Mi (limit 512Mi is above max(288Mi, current) and stays)
     limits:
       memory: 512Mi
 redis:
