@@ -1,0 +1,8 @@
+#!/bin/bash
+# psql stub for tests/writer.bats: the insert of row n fails when n is in STUB_PSQL_FAIL (space separated); everything else succeeds.
+# It prints the connection string (a sentinel) to stdout and stderr, as a careless psql could, so a test can show the loop never passes it on.
+printf 'psql %s\n' "$*" >> "$BATS_TEST_TMPDIR/psql-calls"
+echo "stub psql saw ${1:-}"; echo "stub psql saw ${1:-}" >&2
+n="$(grep -o 'values ([^,]*, [0-9]*' <<< "$*" | grep -o '[0-9]*$' || true)"
+[ -z "${n}" ] || case " ${STUB_PSQL_FAIL:-} " in *" ${n} "*) exit 2 ;; esac
+exit 0

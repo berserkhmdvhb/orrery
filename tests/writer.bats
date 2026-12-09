@@ -1,0 +1,248 @@
+#!/usr/bin/env bats
+# shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
+
+# scripts/writer.sh: run SECONDS applies a Pod that inserts five rows a second, reads its log and prints a line per second; verify FILE
+# counts the acknowledged numbers missing from the table. kubectl, kubectl-cnpg and psql are the stubs of tests/stubs/writer: nothing
+# here touches a cluster. The stub log has fixed timestamps (1700000000 is 22:13:20 UTC), so the lines are exact.
+
+bats_require_minimum_version 1.5.0
+
+URI='postgresql://app:SENTINEL-pw-123@app-db-rw.app:5432/service_template'
+RID='20261210t101500z-ab12'
+
+setup() {
+  ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
+  W="${ROOT}/scripts/writer.sh"
+  export PATH="${ROOT}/tests/stubs/writer:${ROOT}/.tools/bin:${PATH}"
+  export HOME="${BATS_TEST_TMPDIR}/home"
+  mkdir -p "${HOME}/.local/state/orrery"
+  : > "${HOME}/.local/state/orrery/kubeconfig"
+  : > "${BATS_TEST_TMPDIR}/calls"
+  export NO_COLOR=1 TZ=UTC STUB_URI="${URI}" PGURI="${URI}"
+  export STUB_LOG="${BATS_TEST_TMPDIR}/log"
+  unset CI GITHUB_ACTIONS DRY_RUN
+  # Second 0: 5 acks. Second 1: 2 acks, 3 fails. Second 2: nothing. Second 3: 5 acks. Second 4 is past a 4 s window.
+  cat > "${STUB_LOG}" <<'EOS'
+ack 1 1700000000.010
+ack 2 1700000000.210
+ack 3 1700000000.410
+ack 4 1700000000.610
+ack 5 1700000000.810
+ack 6 1700000001.010
+ack 7 1700000001.210
+fail 8 1700000001.410
+fail 9 1700000001.610
+fail 10 1700000001.810
+ack 11 1700000003.010
+ack 12 1700000003.210
+ack 13 1700000003.410
+ack 14 1700000003.610
+ack 15 1700000003.810
+ack 16 1700000004.010
+EOS
+}
+
+acks_file() { ls "${HOME}"/.local/state/orrery/drills/writer-*.acks; }
+
+# --- usage -------------------------------------------------------------------------------------------------------------------
+
+@test "-h and --help print the usage and exit 0" {
+  run "${W}" -h
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"Usage: scripts/writer.sh run SECONDS"* && "${output}" == *"verify FILE"* ]]
+  run "${W}" --help
+  [ "${status}" -eq 0 ]
+}
+
+@test "a missing, zero, non-numeric or too large SECONDS is a usage error, exit 2, and nothing runs" {
+  local a
+  for a in "" 0 abc 3601 -5 1.5; do
+    if [[ -z "${a}" ]]; then run -2 "${W}" run; else run -2 "${W}" run "${a}"; fi
+    [ "${status}" -eq 2 ]
+    [[ "${output}" == *"Usage: scripts/writer.sh"* ]]
+  done
+  [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
+}
+
+@test "3600 is the largest SECONDS" {
+  run "${W}" run 3600 2>&1
+  [[ "${output}" != *"SECONDS must be"* ]]
+}
+
+@test "make writer without DURATION prints the usage and exits 2; the targets are in make help" {
+  run make -C "${ROOT}" writer
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"Usage: scripts/writer.sh"* ]]
+  run make -C "${ROOT}" writer-verify
+  [ "${status}" -eq 2 ]
+  run make -C "${ROOT}" -n writer DURATION=30
+  [[ "${output}" == *"scripts/writer.sh run"*"30"* ]]
+  run make -C "${ROOT}" -n writer-verify FILE=x.acks
+  [[ "${output}" == *"scripts/writer.sh verify"*"x.acks"* ]]
+  run make -C "${ROOT}" help
+  [[ "${output}" == *"writer "* && "${output}" == *"writer-verify"* ]]
+}
+
+# --- run ---------------------------------------------------------------------------------------------------------------------
+
+@test "run prints a line per second: 5 acks is ✓ 5/5, 2 acks ✗ 2/5, a second with none ✗ 0/5" {
+  run -1 "${W}" run 4
+  [[ "${output}" == *"✓ 22:13:20 5/5"* ]]
+  [[ "${output}" == *"✗ 22:13:21 2/5"* ]]
+  [[ "${output}" == *"✗ 22:13:22 0/5"* ]]
+  [[ "${output}" == *"✓ 22:13:23 5/5"* ]]
+  [[ "${output}" != *"22:13:24"* ]]
+}
+
+@test "the result line has the acknowledged and failed counts and the longest failed run with its start" {
+  run -1 "${W}" run 4
+  [[ "${output}" == *"✗ 12 acknowledged, 3 failed; longest failed run 2 s from 22:13:21"* ]]
+}
+
+@test "a clean run ends ✓ and exits 0" {
+  printf 'ack 1 1700000000.0\nack 2 1700000000.2\nack 3 1700000000.4\nack 4 1700000000.6\nack 5 1700000000.8\n' > "${STUB_LOG}"
+  run "${W}" run 1
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓ 22:13:20 5/5"* ]]
+  [[ "${output}" == *"✓ 5 acknowledged, 0 failed; longest failed run 0 s"* ]]
+}
+
+@test "lines that are not ack or fail are never printed" {
+  printf 'FATAL password authentication failed for user app\nack 1 1700000000.0\n' > "${STUB_LOG}"
+  run -1 "${W}" run 1
+  [[ "${output}" != *"FATAL"* ]]
+}
+
+@test "the acks file: the run id first, then the acknowledged numbers, mode 600, and its path is printed" {
+  run -1 "${W}" run 4
+  f="$(acks_file)"
+  [ "$(stat -c %a "${f}")" = 600 ]
+  [[ "$(head -n 1 "${f}")" =~ ^[0-9]{8}t[0-9]{6}z-[0-9a-f]{4}$ ]]
+  [ "$(tail -n +2 "${f}" | paste -sd' ')" = "1 2 3 4 5 6 7 11 12 13 14 15" ]
+  [[ "${output}" == *"${f}"* ]]
+  [[ "${f}" == *"writer-$(head -n 1 "${f}").acks" ]]
+}
+
+@test "the Pod: name, namespace, label, the allowlisted image, restricted securityContext, limits and PGURI from the Secret" {
+  run -1 "${W}" run 4
+  m="${BATS_TEST_TMPDIR}/manifest"
+  id="$(head -n 1 "$(acks_file)")"
+  [ "$(yq '.kind' "${m}")" = Pod ]
+  [ "$(yq '.metadata.name' "${m}")" = "writer-${id}" ]
+  [ "$(yq '.metadata.namespace' "${m}")" = app ]
+  [ "$(yq '.metadata.labels["orrery.io/db-client"]' "${m}")" = true ]
+  [ "$(yq '.spec.automountServiceAccountToken' "${m}")" = false ]
+  [ "$(yq '.spec.restartPolicy' "${m}")" = Never ]
+  [ "$(yq '.spec.securityContext.runAsNonRoot' "${m}")" = true ]
+  [ "$(yq '.spec.securityContext.seccompProfile.type' "${m}")" = RuntimeDefault ]
+  [ "$(yq '.spec.containers[0].securityContext.allowPrivilegeEscalation' "${m}")" = false ]
+  [ "$(yq '.spec.containers[0].securityContext.readOnlyRootFilesystem' "${m}")" = true ]
+  [ "$(yq '.spec.containers[0].securityContext.capabilities.drop[0]' "${m}")" = ALL ]
+  [ "$(yq '.spec.containers[0].securityContext.runAsUser' "${m}")" -gt 0 ]
+  [ "$(yq '.spec.containers[0].resources.requests | keys | join(",")' "${m}")" = cpu,memory ]
+  [ "$(yq '.spec.containers[0].resources.limits | keys | join(",")' "${m}")" = cpu,memory ]
+  [ "$(yq '.spec.containers[0].env[] | select(.name == "PGURI") | .valueFrom.secretKeyRef.name' "${m}")" = app-db-app ]
+  [ "$(yq '.spec.containers[0].env[] | select(.name == "PGURI") | .valueFrom.secretKeyRef.key' "${m}")" = uri ]
+  [ "$(yq '.spec.containers[0].env[] | select(.name == "PGURI") | has("value")' "${m}")" = false ]
+}
+
+@test "the Pod's image is the postgres entry of the app-images allowlist, by digest" {
+  run -1 "${W}" run 4
+  img="$(yq '.spec.containers[0].image' "${BATS_TEST_TMPDIR}/manifest")"
+  [[ "${img}" =~ ^postgres@sha256:[0-9a-f]{64}$ ]]
+  grep -qF "'repository': '${img%@*}'" "${ROOT}/gitops/policies/app-images.yaml"
+  grep -qF "'digest': '${img#*@}'" "${ROOT}/gitops/policies/app-images.yaml"
+}
+
+@test "the script applies the Pod, waits for Running, follows its log with --kubeconfig, and deletes the Pod at the end" {
+  run -1 "${W}" run 4
+  kc="${HOME}/.local/state/orrery/kubeconfig"
+  grep -q "^kubectl --kubeconfig ${kc} apply -f -" "${BATS_TEST_TMPDIR}/calls"
+  grep -q "^kubectl --kubeconfig ${kc} .*wait .*condition=Ready\|^kubectl --kubeconfig ${kc} .*wait .*Running" "${BATS_TEST_TMPDIR}/calls"
+  grep -q "^kubectl --kubeconfig ${kc} .*logs -f .*writer-" "${BATS_TEST_TMPDIR}/calls"
+  [ "$(grep -c '^kubectl' "${BATS_TEST_TMPDIR}/calls")" -eq "$(grep -c "^kubectl --kubeconfig ${kc} " "${BATS_TEST_TMPDIR}/calls")" ]
+  tail -n 1 "${BATS_TEST_TMPDIR}/calls" | grep -q "delete pod writer-.* -n app"
+}
+
+@test "the database URI never appears in the output or the files, and no Secret is read" {
+  run -1 "${W}" run 4
+  [[ "${output}" != *SENTINEL* ]]
+  ! grep -rq SENTINEL "${HOME}" "${BATS_TEST_TMPDIR}/manifest" "${BATS_TEST_TMPDIR}/calls"
+  ! grep -qi 'secret' "${BATS_TEST_TMPDIR}/calls"
+}
+
+@test "a TERM during the run deletes the Pod and exits 143" {
+  STUB_LOG_HANG=1 "${W}" run 30 > "${BATS_TEST_TMPDIR}/out" 2>&1 &
+  pid=$!
+  for _ in $(seq 100); do grep -q ' logs ' "${BATS_TEST_TMPDIR}/calls" && break; sleep 0.1; done
+  kill -TERM "${pid}"
+  rc=0
+  wait "${pid}" || rc=$?
+  [ "${rc}" -eq 143 ]
+  grep -q 'delete pod writer-' "${BATS_TEST_TMPDIR}/calls"
+}
+
+@test "DRY_RUN=1 prints the commands and starts nothing" {
+  DRY_RUN=1 run "${W}" run 4
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"apply"* ]]
+  [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
+}
+
+# --- the loop inside the Pod -------------------------------------------------------------------------------------------------
+
+@test "the container's loop prints ack or fail with the row number and a unix time with milliseconds, and never the URI" {
+  run -1 "${W}" run 4
+  yq '.spec.containers[0].command' "${BATS_TEST_TMPDIR}/manifest" | grep -q '^- sh$\|^- /bin/sh$'
+  yq '.spec.containers[0].args[0]' "${BATS_TEST_TMPDIR}/manifest" > "${BATS_TEST_TMPDIR}/loop.sh"
+  : > "${BATS_TEST_TMPDIR}/psql-calls"
+  RUN="${RID}" STUB_PSQL_FAIL="2" run timeout 1.3 sh "${BATS_TEST_TMPDIR}/loop.sh"
+  [[ "${lines[0]}" =~ ^ack\ 1\ [0-9]{10}\.[0-9]{3}$ ]]
+  [[ "${lines[1]}" =~ ^fail\ 2\ [0-9]{10}\.[0-9]{3}$ ]]
+  [[ "${lines[2]}" =~ ^ack\ 3\  ]]
+  [ "${#lines[@]}" -le 8 ]
+  [[ "${output}" != *SENTINEL* ]]
+  grep -q 'create table if not exists writer_drill (run text not null, n bigint not null, at timestamptz not null default now(), primary key (run, n))' "${BATS_TEST_TMPDIR}/psql-calls"
+  grep -q "insert into writer_drill (run, n) values ('${RID}', 1)" "${BATS_TEST_TMPDIR}/psql-calls"
+}
+
+# --- verify ------------------------------------------------------------------------------------------------------------------
+
+mkacks() { { echo "${RID}"; seq "$1" "$2"; } > "${BATS_TEST_TMPDIR}/w.acks"; }
+
+@test "verify: nothing missing is ✓ and exit 0, by a read-only query in the cluster" {
+  mkacks 1 5
+  seq 1 5 > "${BATS_TEST_TMPDIR}/present"
+  STUB_PRESENT="${BATS_TEST_TMPDIR}/present" run "${W}" verify "${BATS_TEST_TMPDIR}/w.acks"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓ all 5 acknowledged writes are in the table"* ]]
+  grep -q "^kubectl-cnpg --kubeconfig ${HOME}/.local/state/orrery/kubeconfig psql app-db -n app -- .*select n from writer_drill where run = '${RID}'" "${BATS_TEST_TMPDIR}/calls"
+  ! grep -qiE 'insert|update|delete|drop|alter|truncate' "${BATS_TEST_TMPDIR}/calls"
+}
+
+@test "verify: 3 missing is ✗, names them, exit 1" {
+  mkacks 1 6
+  printf '1\n3\n5\n' > "${BATS_TEST_TMPDIR}/present"
+  STUB_PRESENT="${BATS_TEST_TMPDIR}/present" run -1 "${W}" verify "${BATS_TEST_TMPDIR}/w.acks"
+  [[ "${output}" == *"✗ 3 of 6 acknowledged writes are missing"* ]]
+  [[ "${output}" == *"2 4 6"* ]]
+}
+
+@test "verify names at most the first 10 missing numbers" {
+  mkacks 1 20
+  : > "${BATS_TEST_TMPDIR}/present"
+  STUB_PRESENT="${BATS_TEST_TMPDIR}/present" run -1 "${W}" verify "${BATS_TEST_TMPDIR}/w.acks"
+  [[ "${output}" == *"✗ 20 of 20 acknowledged writes are missing"* ]]
+  [[ "${output}" == *"1 2 3 4 5 6 7 8 9 10"* ]]
+  [[ "${output}" != *" 11"* ]]
+}
+
+@test "verify: a missing file, no argument, or a file that is not a writer acks file is refused before any query" {
+  run -2 "${W}" verify
+  run -1 "${W}" verify "${BATS_TEST_TMPDIR}/nope"
+  printf 'x; drop table writer_drill\n1\n' > "${BATS_TEST_TMPDIR}/bad"
+  run -2 "${W}" verify "${BATS_TEST_TMPDIR}/bad"
+  printf '%s\n1; drop\n' "${RID}" > "${BATS_TEST_TMPDIR}/bad"
+  run -2 "${W}" verify "${BATS_TEST_TMPDIR}/bad"
+  [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
+}

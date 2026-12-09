@@ -1,0 +1,5 @@
+#!/bin/bash
+# kubectl-cnpg stub for tests/writer.bats: records argv; `psql` answers with the numbers in the file STUB_PRESENT, one per line.
+printf 'kubectl-cnpg %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+case "$*" in *" psql "*) [ -z "${STUB_PRESENT:-}" ] || cat "${STUB_PRESENT}" ;; esac
+exit 0

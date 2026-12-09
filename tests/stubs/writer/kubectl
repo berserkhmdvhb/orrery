@@ -1,0 +1,14 @@
+#!/bin/bash
+# kubectl stub for tests/writer.bats: records argv (calls) and the manifest read by `-f -` (manifest). `logs` prints the file STUB_LOG
+# (or, with STUB_LOG_HANG=1, sleeps); `get secret` prints the sentinel STUB_URI, so a test can show the script never reads a Secret.
+in=""
+case " $* " in *" -f - "*) in=$(cat) ;; esac
+printf 'kubectl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+case " $* " in *" -f - "*) printf '%s\n' "$in" > "$BATS_TEST_TMPDIR/manifest" ;; esac
+case "$*" in
+  *" get secret"*) printf '%s\n' "${STUB_URI:-}"; exit 0 ;;
+  *" logs "*)
+    if [ -n "${STUB_LOG_HANG:-}" ]; then exec sleep 8; fi
+    cat "${STUB_LOG:?}" ;;
+esac
+exit 0
