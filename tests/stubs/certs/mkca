@@ -1,0 +1,7 @@
+#!/bin/bash
+# mkca DIR: a test-time CA with the real openssl: DIR/os-ca.crt (PEM) and DIR/talosconfig, a fixture talosconfig whose current context carries
+# that CA (base64) and fake client fields. Nothing here is committed; the key stays in DIR.
+set -e
+mkdir -p "$1"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 400 -subj "/CN=os-ca-$$-$RANDOM" -keyout "$1/ca.key" -out "$1/os-ca.crt" 2> /dev/null
+printf 'context: orrery\ncontexts:\n  orrery:\n    endpoints: [10.231.0.11]\n    ca: %s\n    crt: ZmFrZQ==\n    key: OLD-SENTINEL-NOT-A-KEY-4b1e\n' "$(base64 -w0 < "$1/os-ca.crt")" > "$1/talosconfig"

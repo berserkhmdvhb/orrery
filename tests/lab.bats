@@ -23,6 +23,8 @@ setup() {
   export PATH="${BATS_TEST_TMPDIR}/certs-stubs:${PATH}" XDG_RUNTIME_DIR="${BATS_TEST_TMPDIR}/run"
   printf '# created: stub\nAGE-SECRET-KEY-STUBSECRET\n' > "${HOME}/.config/orrery/backup-age.key"
   chmod 600 "${HOME}/.config/orrery/backup-age.key"
+  "${BATS_TEST_DIRNAME}/stubs/certs/mkca" "${BATS_TEST_TMPDIR}/os"
+  export STUB_OS_CA="${BATS_TEST_TMPDIR}/os/os-ca.crt" STUB_TALOSCONFIG_FILE="${BATS_TEST_TMPDIR}/os/talosconfig"
   : > "${BATS_TEST_TMPDIR}/calls"
 }
 

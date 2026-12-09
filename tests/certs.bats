@@ -5,8 +5,8 @@ bats_require_minimum_version 1.5.0
 
 # scripts/certs.sh: certificate dates (check), the encrypted secrets bundle (bundle), its re-import into the talos root's state (import), CA
 # rotation (rotate) and a new talosconfig from the bundle (regain), with stubs for talosctl, age, tofu and openssl (tests/stubs/certs).
-# The certificates of `check` are made here, with the real openssl, in the test's own directory: none is committed. The stub `read` returns a
-# fake machine config holding SENTINEL-NOT-A-KEY-4b1e. Review Focus 5: when age, talosctl or tofu fail, the stubbed $XDG_RUNTIME_DIR is empty
+# The certificates of `check` are made here, with the real openssl, in the test's own directory: none is committed. The stub `get machineconfig` returns a
+# resource whose .spec holds SENTINEL-NOT-A-KEY-4b1e. Review Focus 5: when age, talosctl or tofu fail, the stubbed $XDG_RUNTIME_DIR is empty
 # afterwards, no temporary file is left next to the bundle, and the sentinel is in neither stdout nor stderr. The call sequences of rotate and
 # regain are pinned by tests/golden/certs-rotate.calls and certs-regain.calls.
 
@@ -30,7 +30,10 @@ setup() {
   printf '# created: stub\nAGE-SECRET-KEY-STUBSECRET\n' > "${KEY}"
   printf 'fixture-pass\n' > "${CONF}/state-passphrase"
   chmod 600 "${KEY}" "${CONF}/state-passphrase"
-  printf 'context: orrery\ncontexts:\n  orrery:\n    key: OLD-%s\n' "${SENTINEL}" > "${STATE}/talosconfig"
+  # a test-time CA: the bundle the stub `gen secrets` writes carries it as certs.os.crt, and the fixture talosconfig as its ca
+  "${BATS_TEST_DIRNAME}/stubs/certs/mkca" "${BATS_TEST_TMPDIR}/os"
+  export STUB_OS_CA="${BATS_TEST_TMPDIR}/os/os-ca.crt"
+  cp "${BATS_TEST_TMPDIR}/os/talosconfig" "${STATE}/talosconfig"
   printf 'old kubeconfig\n' > "${STATE}/kubeconfig"
   printf 'encrypted tfstate stand-in\n' > "${STATE}/talos.tfstate"
   chmod 600 "${STATE}/talosconfig" "${STATE}/kubeconfig" "${STATE}/talos.tfstate"
@@ -150,7 +153,7 @@ mkcerts() {
   no_plaintext
   no_leftover
   no_sentinel
-  calls | grep -q "^talosctl --talosconfig ${STATE}/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 read /system/state/config.yaml"
+  calls | grep -q "^talosctl --talosconfig ${STATE}/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 get machineconfig v1alpha1 -o yaml"
   calls | grep -q '^talosctl gen secrets --from-controlplane-config '
   calls | grep -q '^age -r age1stubrecipient -o '
   no_call '^age -d'
@@ -170,6 +173,39 @@ mkcerts() {
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"✗"*"make backup-keygen"* ]]
   no_call '^(talosctl|age) '
+  grep -q OLDCIPHERTEXT "${BUNDLE}"
+}
+
+BUNDLE_FIELDS="cluster.id cluster.secret secrets.bootstraptoken secrets.secretboxencryptionsecret trustdinfo.token certs.etcd.crt certs.etcd.key
+  certs.k8s.crt certs.k8s.key certs.k8saggregator.crt certs.k8saggregator.key certs.k8sserviceaccount.key certs.os.crt certs.os.key"
+
+@test "bundle: each of the 14 fields missing is ✗ naming the field, nothing written, no plaintext, no secret" {
+  local f
+  for f in ${BUNDLE_FIELDS}; do
+    STUB_GEN_MISSING="${f}" run "${CERTS}" bundle
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *"✗ the bundle made from orrery-cp1 is incomplete or does not match the talosconfig's CA: nothing was written"* ]]
+    [[ "${output}" == *"${f}"* ]]
+    no_plaintext
+    no_leftover
+    no_sentinel
+    no_call '^age -r'
+    grep -q OLDCIPHERTEXT "${BUNDLE}"
+    [ ! -e "${BUNDLE}.prev" ]
+  done
+}
+
+@test "bundle: a certs.os.crt that is not the talosconfig's CA is ✗, nothing written, no plaintext" {
+  "${BATS_TEST_DIRNAME}/stubs/certs/mkca" "${BATS_TEST_TMPDIR}/other"
+  STUB_OS_CA="${BATS_TEST_TMPDIR}/other/os-ca.crt" run "${CERTS}" bundle
+  echo "${output}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ the bundle made from orrery-cp1 is incomplete or does not match the talosconfig's CA: nothing was written"* ]]
+  [[ "${output}" == *"certs.os.crt"* ]]
+  no_plaintext
+  no_leftover
+  no_sentinel
+  no_call '^age -r'
   grep -q OLDCIPHERTEXT "${BUNDLE}"
 }
 
@@ -350,7 +386,7 @@ mkcerts() {
   [[ "${output}" == *"${STATE}/talosconfig.pre-rotate"* && "${output}" == *"${STATE}/kubeconfig.pre-rotate"* ]]
   [[ "${output}" == *"talosctl --talosconfig ${STATE}/talosconfig.new version"* ]]
   no_call '^(age|tofu) '
-  no_call ' (kubeconfig|read) '
+  no_call ' (kubeconfig|get) '
   no_sentinel
 }
 

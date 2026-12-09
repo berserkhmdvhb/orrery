@@ -151,6 +151,8 @@ certs_env() {
   mkdir -p "${XDG_RUNTIME_DIR}" "${HOME}/.local/state/orrery"
   printf '# created: stub\nAGE-SECRET-KEY-STUBSECRET\n' > "${HOME}/.config/orrery/backup-age.key"
   chmod 600 "${HOME}/.config/orrery/backup-age.key"
+  "${BATS_TEST_DIRNAME}/stubs/certs/mkca" "${BATS_TEST_TMPDIR}/os"
+  export STUB_OS_CA="${BATS_TEST_TMPDIR}/os/os-ca.crt" STUB_TALOSCONFIG_FILE="${BATS_TEST_TMPDIR}/os/talosconfig"
 }
 
 @test "cluster up: tofu apply, then the two client files, then the encrypted secrets bundle" {
