@@ -28,7 +28,7 @@ cilium:
     hostLegacyRouting: false
     # Tuning (decision 11): each item stays only if `cilium status` shows it active and the connectivity test passes.
     datapathMode: netkit
-    # Map sizing stays at the chart defaults (distributed LRU off, mapDynamicSizeRatio 0.0025). At 10 GiB nodes the tuning guide's
+    # Map sizing stays at the chart defaults (distributed LRU off, mapDynamicSizeRatio 0.0025). At 11 GiB nodes the tuning guide's
     # pairing (distributed LRU, ratio 0.08) sized the connection-tracking, NAT, neighbour and reverse-socket maps at 8 % of node RAM:
     # about 1.36 GiB of kernel memory (vmalloc) per agent, charged to its cgroup and growing with node RAM, for a map pressure under 0.6 %.
   bandwidthManager:

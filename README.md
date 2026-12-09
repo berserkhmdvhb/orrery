@@ -19,7 +19,7 @@ libvirt, `talos/` for the cluster). Both read one node map and the pins in `imag
 - Always pass `--kubeconfig` and `--talosconfig`. Never use `~/.kube/config` or `~/.talos/config`.
 - The VMs' VNC consoles listen on 127.0.0.1 only; open one with `virt-viewer --connect qemu:///system orrery-cp1`.
 - No sudo, ever.
-- `make up` and `make start` refuse when free memory is below 4 GiB plus the node memory (10 GiB per node; 34 GiB for all three, 14 GiB for one more on a running cluster; `ORRERY_MIN_FREE_GIB` overrides).
+- `make up` and `make start` refuse when free memory is below 4 GiB plus the node memory (11 GiB per node; 37 GiB for all three, 15 GiB for one more on a running cluster; `ORRERY_MIN_FREE_GIB` overrides).
 
 ## One-time setup (owner)
 
