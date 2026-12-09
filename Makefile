@@ -15,7 +15,7 @@ ifdef UPGRADE_START
 export ORRERY_PINS_DIR := $(CURDIR)/image/upgrade-start
 endif
 
-.PHONY: help tools secrets actions scripts rules tofu check addons-verify addons-lock render-cilium render-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status backup-keygen etcd-snapshot etcd-recover certs talos-bundle talos-secrets-import certs-rotate certs-restart talosconfig-regain ca-cert probe upgrade-talos upgrade-k8s reboot capacity host-watch host-report image machines-up machines-down cluster-up cluster-down up down stop start status
+.PHONY: help tools secrets actions scripts rules tofu check addons-verify addons-lock render-cilium render-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status backup-keygen etcd-snapshot etcd-recover certs talos-bundle talos-secrets-import certs-rotate certs-restart talosconfig-regain ca-cert probe writer writer-verify upgrade-talos upgrade-k8s reboot capacity host-watch host-report image machines-up machines-down cluster-up cluster-down up down stop start status
 
 help:
 	@printf 'Available Makefile commands:\n'
@@ -48,6 +48,8 @@ help:
 	  talosconfig-regain "Ask to confirm, then make a new talosconfig from the encrypted bundle (refuses when one exists)" \
 	  ca-cert "Write the lab CA certificate (public only) to ~/.local/state/orrery/orrery-ca.crt" \
 	  probe "Send five requests a second through the Gateway for DURATION seconds and show each second (make probe DURATION=300)" \
+	  writer "Insert five rows a second into the app database from a Pod for DURATION seconds and show each second (make writer DURATION=300)" \
+	  writer-verify "Read-only: count the acknowledged writes of a writer run that the table lacks (make writer-verify FILE=<.acks>)" \
 	  upgrade-talos "Upgrade Talos node by node, drained, one at a time (make upgrade-talos VERSION=v1.14.7)" \
 	  reboot "Reboot one node, drained, the database primary moved off first (make reboot NODE=orrery-cp1)" \
 	  capacity "Read-only: allocatable, requests and use per node; do all requests fit with any one node down? (needs the cluster)" \
@@ -147,6 +149,12 @@ ca-cert:
 
 probe:
 	@scripts/probe.sh run "$(DURATION)"
+
+writer:
+	@scripts/writer.sh run "$(DURATION)"
+
+writer-verify:
+	@scripts/writer.sh verify "$(FILE)"
 
 # VERSION is not quoted: an empty one reaches the script as a missing argument, which prints the usage and exits 2.
 upgrade-talos:

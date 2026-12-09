@@ -1,0 +1,253 @@
+#!/usr/bin/env bash
+# A database write loop: five inserts a second from a Pod in `app`, a line per second, a result line, and a check that no acknowledged
+# write was lost. It measures what a database client sees while a node dies, as probe.sh does for an HTTP client.
+# It never reads the database Secret: the Pod does, through secretKeyRef. Stdout is the data (the per-second lines and the result).
+set -Eeuo pipefail
+# shellcheck source=lib/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+
+usage() {
+  cat <<'EOS'
+writer.sh: insert numbered rows into the app database from a Pod and show which fail (a lab script: it needs the cluster).
+
+Usage: scripts/writer.sh run SECONDS
+       scripts/writer.sh verify FILE
+       scripts/writer.sh -h
+
+  run SECONDS  start the Pod writer-<run id> in namespace app (label orrery.io/db-client=true, the allowlisted postgres image;
+               the connection string comes from the Secret app-db-app by secretKeyRef) and follow its log for SECONDS (1 to 3600).
+               The Pod starts one insert every 200 ms (the next at once after a slow one), one psql process each, and logs
+               `ack N <unix time>` once psql has returned success after the commit, or `fail N <unix time>`.
+               One line per second of the log's clock:
+                 ✓ 22:13:20 5/5
+                 ✗ 22:13:21 2/5
+               then the result line: acknowledged, failed, and the longest run of failed seconds with its start. Exit 1 on any failed
+               insert or short second. The Pod is deleted when the run ends, and on INT and TERM.
+               The acknowledged numbers are saved, the run id on the first line, to
+               ~/.local/state/orrery/drills/writer-<run id>.acks (mode 600); its path is the last line.
+  verify FILE  read the run id and the numbers from a .acks file, count how many are missing from the table writer_drill
+               (a read-only query on the primary, kubectl cnpg psql), and name the first 10. Exit 0 when none is missing, else 1.
+
+Needs ~/.local/state/orrery/kubeconfig. DRY_RUN=1 prints the commands that change something (the ▶ lines).
+Examples:
+  make writer DURATION=300
+  make writer-verify FILE=~/.local/state/orrery/drills/writer-20261210t101500z-ab12.acks
+EOS
+  help_common
+}
+parse_args "$@"
+set -- "${ARGS[@]}"
+case "${1:-}" in
+  run)
+    [[ $# -eq 2 && "$2" =~ ^[1-9][0-9]{0,3}$ && "$2" -le 3600 ]] || usage_error "SECONDS must be a positive integer, at most 3600"
+    ;;
+  verify) [[ $# -eq 2 && -n "$2" ]] || usage_error "verify needs one FILE" ;;
+  '') usage_error "a subcommand is required: run SECONDS, or verify FILE" ;;
+  *) usage_error "unknown subcommand: $1" ;;
+esac
+need_cmd kubectl
+require_lab cluster
+state_dir="${HOME}/.local/state/orrery"
+KCFG="${state_dir}/kubeconfig"
+ns=app
+
+if [[ "$1" == verify ]]; then
+  need_cmd kubectl-cnpg sort comm
+  file=$2
+  [[ -f "${file}" ]] || die "${file} is missing"
+  need_file "${KCFG}"
+  mapfile -t lines <"${file}"
+  run_id=${lines[0]:-}
+  [[ "${run_id}" =~ ^[0-9]{8}t[0-9]{6}z-[0-9a-f]{4}$ ]] || die "${file} is not a writer acks file: its first line is not a run id" 2
+  acked=("${lines[@]:1}")
+  ((${#acked[@]} > 0)) || die "${file} holds no acknowledged numbers" 2
+  for n in "${acked[@]}"; do
+    [[ "${n}" =~ ^[0-9]+$ ]] || die "${file} is not a writer acks file: a line is not a number" 2
+  done
+  dir="$(mktemp -d)"
+  cleanup_add "${dir}"
+  # Read-only: the numbers the table holds for this run. The comparison is done here, so the query stays one fixed line.
+  present="$(kubectl-cnpg --kubeconfig "${KCFG}" psql app-db -n "${ns}" -- -d service_template -qAt \
+    -c "select n from writer_drill where run = '${run_id}'")"
+  printf '%s\n' "${acked[@]}" | LC_ALL=C sort -u >"${dir}/acked"
+  { [[ -z "${present}" ]] || printf '%s\n' "${present}"; } | LC_ALL=C sort -u >"${dir}/present"
+  mapfile -t missing < <(LC_ALL=C comm -23 "${dir}/acked" "${dir}/present" | sort -n)
+  total=$(wc -l <"${dir}/acked")
+  _SUMMARIZED=1
+  if ((${#missing[@]} == 0)); then
+    printf '✓ all %s acknowledged writes are in the table\n' "${total}"
+    exit 0
+  fi
+  more=''
+  ((${#missing[@]} <= 10)) || more=' ...'
+  printf '✗ %s of %s acknowledged writes are missing: %s%s\n' "${#missing[@]}" "${total}" "${missing[*]:0:10}" "${more}"
+  exit 1
+fi
+
+secs=$2
+need_cmd timeout date od
+need_file "${KCFG}"
+run_id="$(date -u +%Y%m%dt%H%M%Sz)-$(od -An -N2 -tx1 /dev/urandom | tr -d ' \n')"
+pod="writer-${run_id}"
+acks="${state_dir}/drills/writer-${run_id}.acks"
+KC=(kubectl --kubeconfig "${KCFG}")
+# The allowlisted client image: the entry `postgres` of the `allowed` variable in gitops/policies/app-images.yaml (repository postgres,
+# digest sha256:f2f9..., the template chart's postgresql.clientImage); a Pod spells it repository@digest.
+image=postgres@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+
+# What the Pod runs (POSIX sh). One psql process per insert, so a broken connection never hides a lost write; `ack` is printed only
+# after psql returned success. connect_timeout 1 (libpq treats less than 2 as 2), statement_timeout 1 s on the server, and `timeout`
+# bounds a psql whose server went away mid-insert. Its output is discarded: only ack and fail lines reach the log, never the URI.
+read -r -d '' loop <<'EOS' || true
+ts() { date +%s.%3N; }
+ms() { date +%s%3N; }
+q() { PGCONNECT_TIMEOUT=1 PGOPTIONS='-c statement_timeout=1000' timeout -k 1 1.5 psql "$PGURI" -X -q -c "$1" >/dev/null 2>&1; }
+until q 'create table if not exists writer_drill (run text not null, n bigint not null, at timestamptz not null default now(), primary key (run, n))'; do sleep 1; done
+n=0
+next=$(ms)
+while :; do
+  n=$((n + 1))
+  if q "insert into writer_drill (run, n) values ('$RUN', $n)"; then echo "ack $n $(ts)"; else echo "fail $n $(ts)"; fi
+  next=$((next + 200))
+  cur=$(ms)
+  if [ "$next" -gt "$cur" ]; then sleep "$(printf '0.%03d' $((next - cur)))"; else next=$cur; fi
+done
+EOS
+
+body="          ${loop//$'\n'/$'\n          '}" # the loop, indented under `args: - |`
+manifest() {
+  cat <<EOF
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ${pod}
+  namespace: ${ns}
+  labels:
+    orrery.io/db-client: "true"
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: writer
+      image: ${image}
+      command: [sh, -c]
+      args:
+        - |
+${body}
+      env:
+        - name: RUN
+          value: "${run_id}"
+        - name: HOME
+          value: /tmp
+        - name: PGURI
+          valueFrom:
+            secretKeyRef:
+              name: app-db-app
+              key: uri
+      securityContext:
+        runAsUser: 999
+        runAsGroup: 999
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+      resources:
+        requests: {cpu: 10m, memory: 32Mi}
+        limits: {cpu: 200m, memory: 64Mi}
+      volumeMounts:
+        - {name: tmp, mountPath: /tmp}
+  volumes:
+    - name: tmp
+      emptyDir: {sizeLimit: 16Mi}
+EOF
+}
+
+started=0
+# shellcheck disable=SC2329 # called by the traps below
+pod_delete() {
+  [[ "${started}" == 1 ]] || return 0
+  started=0
+  run "${KC[@]}" delete pod "${pod}" -n "${ns}" --ignore-not-found --wait=false || true
+}
+trap 'pod_delete; _on_exit' EXIT
+trap 'pod_delete; exit 130' INT
+trap 'pod_delete; exit 143' TERM
+
+banner "writer" "run ${run_id}, ${secs} s"
+started=1
+run "${KC[@]}" apply -f - <<<"$(manifest)"
+if dry; then
+  started=0
+  summary "dry run: nothing started"
+  exit 0
+fi
+step "wait for ${pod} to run (60 s)"
+run "${KC[@]}" wait --for=jsonpath='{.status.phase}'=Running "pod/${pod}" -n "${ns}" --timeout=60s
+
+mkdir -p "${state_dir}/drills"
+(umask 077 && printf '%s\n' "${run_id}" >"${acks}")
+chmod 600 "${acks}"
+info "following ${pod} for ${secs} s; the acknowledged numbers go to ${acks}"
+
+total_ack=0 total_fail=0 a=0 cur='' t0='' bad=0 run_len=0 longest=0 run_start='' longest_start=''
+# emit_second: the line of second ${cur} with ${a} acks, and the failed-run tally.
+emit_second() {
+  local stamp
+  printf -v stamp '%(%H:%M:%S)T' "${cur}"
+  if ((a >= 5)); then
+    printf '✓ %s 5/5\n' "${stamp}"
+    run_len=0
+  else
+    printf '✗ %s %s/5\n' "${stamp}" "${a}"
+    bad=1
+    ((run_len > 0)) || run_start=${stamp}
+    run_len=$((run_len + 1))
+    if ((run_len > longest)); then
+      longest=${run_len}
+      longest_start=${run_start}
+    fi
+  fi
+}
+
+# Lines are read for the log's own clock: the first line opens the window, and the first line at or after its end closes it.
+# Anything else in the log (not ack or fail) is ignored, never printed.
+while read -r kind n ts; do
+  [[ "${kind}" =~ ^(ack|fail)$ && "${n}" =~ ^[0-9]+$ && "${ts}" =~ ^[0-9]+\.[0-9]{3}$ ]] || continue
+  s=${ts%.*}
+  if [[ -z "${t0}" ]]; then
+    t0=${s}
+    cur=${s}
+  fi
+  ((s < t0 + secs)) || break
+  ((s >= cur)) || s=${cur}
+  while ((cur < s)); do
+    emit_second
+    a=0
+    cur=$((cur + 1))
+  done
+  if [[ "${kind}" == ack ]]; then
+    a=$((a + 1))
+    total_ack=$((total_ack + 1))
+    printf '%s\n' "${n}" >>"${acks}"
+  else
+    total_fail=$((total_fail + 1))
+  fi
+done < <(timeout $((secs + 30)) "${KC[@]}" logs -f "${pod}" -n "${ns}" 2>/dev/null)
+[[ -n "${t0}" ]] || die "the log of ${pod} held no ack or fail line"
+emit_second
+((cur - t0 + 1 >= secs)) || warn "the log ended after $((cur - t0 + 1)) s of ${secs}"
+
+_SUMMARIZED=1
+if ((total_fail > 0 || bad == 1)); then
+  printf '✗ %s acknowledged, %s failed; longest failed run %s s from %s\n' "${total_ack}" "${total_fail}" "${longest}" "${longest_start:-none}"
+  rc=1
+else
+  printf '✓ %s acknowledged, 0 failed; longest failed run 0 s\n' "${total_ack}"
+  rc=0
+fi
+printf 'acknowledged numbers: %s\n' "${acks}"
+exit "${rc}"
