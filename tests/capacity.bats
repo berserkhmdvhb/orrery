@@ -275,3 +275,21 @@ rss() { jq --arg p "$1" --argjson v "$(($2 * 1048576))" '{status, data: {resultT
   [ "${status}" -eq 1 ]
   [[ "${stderr}" == *"✗ requests cover the p95 of use: app/heavy-1 heavy asks 100 MiB and its p95 is 150 MiB"* ]]
 }
+
+# The allowance follows the RSS rule: allow POD MiB sets the working-set p95 of the allowed instance manager (allowance 320 MiB per node).
+allow() { d="${BATS_TEST_TMPDIR}/fx"; cp -r "${BATS_TEST_DIRNAME}/fixtures/capacity/allowance" "${d}"; p95 instance-manager-1 "$1"; sed -i 's/8192000Ki/8294400Ki/' "${d}/nodes.json"; } # the nodes get room for the allowances too
+
+@test "an allowed component with a working set above its allowance but an RSS p95 below it is a ✓ with the page cache note" {
+  allow 400; rss instance-manager-1 200
+  STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" == *"✓ instance-manager-1 instance-manager has no request and uses 200 MiB (RSS p95): allowed 320 MiB per node (Longhorn creates these Pods itself"*"; working set p95 400 MiB, the rest page cache"* ]]
+  [[ "${stderr}" != *"✗"* ]]
+}
+
+@test "an allowed component with an RSS p95 above its allowance is a ✗ naming the memory in use (RSS p95)" {
+  allow 400; rss instance-manager-1 350
+  STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"✗ instance-manager-1 instance-manager uses 350 MiB of memory in use (RSS p95), over its allowance of 320 MiB per node"* ]]
+}

@@ -33,7 +33,8 @@ set its containers use now. Then two checks:
 
 A component whose Pods cannot carry a memory request (Longhorn's instance manager) is listed in capacity/unrequested.tsv (namespace,
 container, MiB per node, measured, reason; ORRERY_CAPACITY_UNREQUESTED names another file): its allowance counts for each node that
-keeps its Pod in check 1, and in check 2 it is a known ✓ with the reason, unless it uses more than the allowance.
+keeps its Pod in check 1, and in check 2 it is a known ✓ with the reason, unless it uses more than the allowance. The allowance is compared
+with the RSS p95, like a request, or with the working set when there is no RSS series.
 
 Pods that are not Running or Pending hold no room and are left out. An init container counts only when it is larger than all the
 containers together (the Kubernetes rule for a Pod's effective request).
@@ -173,8 +174,9 @@ awk -F'\t' '
     if ($5 < 3600) { young++; next }
     seen++
     if (req[k] == 0 && ($1 "/" $3) in allow) {
-      if ($4 <= allow[$1 "/" $3]) printf "OKA\t%s %s has no request and uses %.0f MiB: allowed %s MiB per node (%s)\n", $2, $3, $4, allow[$1 "/" $3], why[$1 "/" $3]
-      else printf "OVER\t%s %s uses %.0f MiB, over its allowance of %s MiB per node\n", $2, $3, $4, allow[$1 "/" $3]
+      a = allow[$1 "/" $3]; u = (k in rss) ? rss[k] : $4; r = (k in rss) ? " (RSS p95)" : ""
+      if (u > a) printf "OVER\t%s %s uses %.0f MiB%s, over its allowance of %s MiB per node\n", $2, $3, u, (k in rss) ? " of memory in use (RSS p95)" : "", a
+      else printf "OKA\t%s %s has no request and uses %.0f MiB%s: allowed %s MiB per node (%s)%s\n", $2, $3, u, r, a, why[$1 "/" $3], ((k in rss) && $4 > a) ? sprintf("; working set p95 %.0f MiB, the rest page cache", $4) : ""
       next }
     if ($5 < amin || amin == 0) amin = $5; if ($5 > amax) amax = $5
     if (k in rss) {
