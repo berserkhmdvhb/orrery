@@ -1164,7 +1164,7 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno logs deploy/kyv
 
 **Check.** `make capacity`: a ✗ on "all requests fit" or a node near 100 % of its allocatable by requests. The pressure on the node: `.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n <ip> read /proc/pressure/memory` (`full avg10` above 0.10 for more than 10 s is a squeeze; the lab's normal is 0.00) and `read /proc/meminfo | grep -E 'MemAvailable|MemFree'`.
 
-**Cause.** Memory requests that understate use (the Cilium agent asked for 0 and used 1.6 GiB; kube-apiserver asked for 512Mi and used 1.7 GiB) let the scheduler pack a node to its limit; when the page cache that holds the running binaries is squeezed, the kernel's reclaim burned about 2 of 4 cores and starved containerd, the kubelet and the Pods. Evidence: `.superpowers/sdd/2026-12-08-orrery-step-6-plan/task-2-debug-results-2.md` to `-4.md`.
+**Cause.** Memory requests that understate use (the Cilium agent asked for 0 and used 1.6 GiB; kube-apiserver asked for 512Mi and used 1.7 GiB) let the scheduler pack a node to its limit; when the page cache that holds the running binaries is squeezed, the kernel's reclaim burned about 2 of 4 cores and starved containerd, the kubelet and the Pods. Evidence: [records/03-upgrades.md](../../records/03-upgrades.md) and [records/04-sizing.md](../../records/04-sizing.md).
 
 **Fix.** Keep requests at the p95 of the working set (the rule and the table are in [records/03-upgrades.md](../../records/03-upgrades.md)), the reserves in `talos/patches/kubelet.yaml` (`kubeReserved`, `systemReserved`), and run `make capacity` after any change. A component that cannot carry a request goes in `capacity/unrequested.tsv`. Eviction thresholds are Task 9's.
 
