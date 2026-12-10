@@ -31,6 +31,11 @@
     echo "${r}: ${output}"
     [ "${status}" -eq 0 ]
   done
+  # Drill B 2026-12-10: both components carry the HTTP/2 health-check variables in the rendered control plane config.
+  for k in KubeControllerManagerConfig KubeSchedulerConfig; do
+    [ "$(yq "select(.kind == \"${k}\") | .env.HTTP2_READ_IDLE_TIMEOUT_SECONDS" "${d}/controlplane.yaml")" = 10 ]
+    [ "$(yq "select(.kind == \"${k}\") | .env.HTTP2_PING_TIMEOUT_SECONDS" "${d}/controlplane.yaml")" = 5 ]
+  done
 }
 
 @test "the log destinations are in the patches and still validate: json_lines to 127.0.0.1 for services, KmsgLogConfig for the kernel" {

@@ -30,6 +30,12 @@ apiVersion: v1alpha1
 kind: KubeControllerManagerConfig
 extraArgs:
   bind-address: 0.0.0.0
+# Drill B 2026-12-10: after cp1 died, the controller manager on cp3 read its lease through KubePrism and failed until T0+53 s (the takeover),
+# NotReady came at T0+104 s. client-go's HTTP/2 health check (apimachinery util/net/http.go, readIdleTimeoutSeconds and
+# pingTimeoutSeconds) defaults to 30 s idle + 15 s ping before it drops a dead connection; 10 s + 5 s drops it within 15 s.
+env:
+  HTTP2_READ_IDLE_TIMEOUT_SECONDS: "10"
+  HTTP2_PING_TIMEOUT_SECONDS: "5"
 # Memory requests that match use (records/03-upgrades.md, "Requests match reality"; tests/resource-requests.bats): p95 of the working
 # set over the lab's history, rounded up to 64 MiB. Setting only memory keeps Talos's default CPU request (200m, 50m:
 # k8stemplates/resources.go and apiserver.go, controller-manager.go in v1.14.7). The controller manager's default was 256Mi.
@@ -50,6 +56,10 @@ apiVersion: v1alpha1
 kind: KubeSchedulerConfig
 extraArgs:
   bind-address: 0.0.0.0
+# Same drill and numbers as the controller manager's env above: its leader election reads through KubePrism too.
+env:
+  HTTP2_READ_IDLE_TIMEOUT_SECONDS: "10"
+  HTTP2_PING_TIMEOUT_SECONDS: "5"
 resources:
   requests:
     memory: 96Mi # C2: 24 h p95 79 MiB; 1.1 x p95 rounded up to 16 MiB (Talos's default was 64Mi). No limit.
