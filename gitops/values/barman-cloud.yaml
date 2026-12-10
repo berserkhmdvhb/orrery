@@ -1,0 +1,22 @@
+# Barman Cloud plugin values, read by the barman-cloud Application. Everything not set here is the chart's default (plugin-barman-cloud 0.9.0).
+
+# Plugin v0.16.0 (2026-11-09: the newest release at least 7 days old on 2026-12-10; it needs CloudNativePG >= 1.30 and cert-manager).
+# Both images by digest of the multi-arch index (tag@digest, as the CloudNativePG operator image in cnpg.yaml). The sidecar is injected
+# into every instance Pod of the database, so the image policy of namespace app allowlists this exact string
+# (gitops/policies/app-images.yaml). No cosign signature is published for either image (cosign verify: "no signatures found").
+image:
+  tag: v0.16.0@sha256:6404a416718bd7aad943c67a25a7bb20d0558b43edfeab0bf167f013ca435882
+sidecarImage:
+  tag: v0.16.0@sha256:c669259e20ed1e11fad821f735c396c19d929985aa05b9544b13ecc8b5a386d0
+
+# One replica: the chart's Deployment can only Recreate (the operator does not support a rolling update of a plugin yet). The database
+# keeps running while it restarts; only a backup or a WAL push in that minute waits and retries.
+replicaCount: 1
+
+# A first guess for a Go gRPC server that holds no data (the neighbouring operator: 62 Mi peak). To be re-measured live.
+resources:
+  requests:
+    cpu: 10m
+    memory: 64Mi
+  limits:
+    memory: 128Mi

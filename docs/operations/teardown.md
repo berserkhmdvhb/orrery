@@ -143,3 +143,8 @@ What stays, and why:
 - `~/.cache/orrery`: the downloaded image, so the next build needs no download. Delete it only to free
   space (`rm -rf ~/.cache/orrery`); `make image` fetches it again and checks it against the pin.
 - `~/.config/orrery/state-passphrase`: never delete it while a state file exists.
+- The Cloudflare R2 bucket and its API token: **they stay.** `make gitops-down` deletes the ObjectStore and the Secret from the cluster
+  (they live in namespace `app`), never the bucket, so the backups survive a teardown and a rebuild can restore from them.
+  `~/.config/orrery/backup-s3.env` stays too (mode 600, never
+  in the repository). To delete the backups, empty and delete the bucket and revoke the token in the Cloudflare dashboard (owner).
+
