@@ -380,3 +380,29 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Lesson:** before a timeout protects something, take the distribution (every renewal of every survivor over several drills), not the one run that fits. A passing drill says nothing about its tail.
 - **Record:** [07](07-dead-nodes.md).
 - **Lodestar:** applies as a review rule for every repo (any threshold set from one measurement). No code change.
+
+### Working set counts page cache charged to the first reader
+- **Happened:**
+  - Per container the working set over-reads up to 9 times (hubble-ui backend 76 MiB against RSS 8), and it drops when the kernel reclaims the cache; a replacement Pod reads a third.
+  - 13 of 27 containers failed the 24 h request check on it.
+- **Lesson:** size requests from RSS, and use the working set for the over-request (lowering) side only.
+- **Record:** [04](04-sizing.md).
+- **Lodestar:** P3 capacity guidance for GKE. The VerticalPodAutoscaler recommends from the working set, so its memory recommendations over-read the same way; review them against RSS.
+
+### A drill inside the measurement window sets the p95
+- **Happened:** the lost-node drill ran 3 h inside a 24 h window. That is 12 % of the samples, more than the 5 % tail the p95 ignores, so the drill set the p95 of the cilium-agent and the app backend.
+- **Lesson:** measure outside drills, or read the hours.
+- **Record:** [04](04-sizing.md).
+- **Lodestar:** capacity reviews exclude incident and load-test windows.
+
+### The lowering warning looks at current replicas only
+- **Happened:** otel-cluster reads 31 MiB now, but a replaced Pod ran at 206 MiB within the window. The warning would have invited a cut to 48 MiB.
+- **Status:** not fixed here; an OPEN item.
+- **Record:** [04](04-sizing.md).
+- **Lodestar:** any right-sizing tool must judge a workload's replaced Pods too.
+
+### Prometheus holds 178k head series, half from the API server job
+- **Happened:** 177,974 head series, 90,075 from the API server job. The four biggest names are API server and etcd histogram buckets. RSS p95 is about 1 GiB.
+- **Status:** a series cut is an OPEN item.
+- **Record:** [04](04-sizing.md).
+- **Lodestar:** a cardinality budget for the platform's Prometheus; drop histogram buckets no rule or dashboard uses.

@@ -76,3 +76,38 @@ Phase D, from a clean host: `make up` 175 s, `gitops-up` 490 s, `upgrade-talos` 
 - Requests are raised from any window of at least 1 h, but lowered only from 24 h. A request at exactly the p95 flips the check on the next run's noise, so the formula adds 10 %.
 - Size to the worst host measurement you have, not today's: the host's own use and the scratch vary by day.
 - The one-node-down fit is arithmetic over requests, not over use. When a request changes, redo the sum instead of a rebuild.
+
+## The 24 h review (2026-12-10)
+
+The lowering review that "Open items" promised ran after a full day. The first run of `make capacity` over 24 h failed 13 of 27 containers: each had a working set p95 above its memory request.
+
+**Method.** `make capacity` after a day, then, for each failing container, three Prometheus queries through the API server's proxy: `container_memory_working_set_bytes`, `container_memory_rss` and `container_memory_cache` (the p95 over 24 h, and over the last 11 h). Values in MiB, the highest among a workload's Pods (current and replaced):
+
+| Container | Request | WS p95, 24 h | WS p95, last 11 h | RSS p95, 24 h | WS now | RSS now |
+|---|---|---|---|---|---|---|
+| kube-system/hubble-ui backend | 48 | 76 | 76 | 8 | 24 | 8 |
+| kube-system/hubble-relay | 48 | 82 | 82 | 12 | 29 | 12 |
+| cert-manager controller | 64 | 86 | 86 | 25 | 32 | 24 |
+| argocd-redis redis | 48 | 72 | 72 | 31 | 27 | 24 |
+| argocd-server | 128 | 129 | 129 | 30 | 68 | 27 |
+| coredns | 70 | 94 | 94 | 20 | 25 | 19 |
+| cilium-agent | 544 | 562 | 561 | 170 | 334 | 165 |
+| grafana | 768 | 990 | 937 | 262 | 385 | 254 |
+| app backend | 176 | 171 | 171 | 86 | 98 | 85 |
+| prometheus | 896 | 1359 | 1274 | 1002 | 1164 | 941 |
+
+**Two causes.**
+- *Page cache charged to the first reader.* The working set counts active page cache. The kernel charges it to the first Pod that read a file, and can reclaim it. One Grafana Pod read 989 MiB: 261 of RSS and 796 of cache. Minutes later the same containers read 24 to 68 MiB.
+- *A drill inside the window.* The lost-node drill ran about 02:00 to 05:00Z. The cilium-agent Pods read 476 to 565 MiB then and 233 to 323 after; the app backend 167 to 171 then and 84 to 98 after.
+
+Summed over the cluster the working set is about 10.9 GiB (cp1 1298, cp2 3944, cp3 5619 MiB) against 20.8 GiB of requests (allocatable 9556 MiB per node). Raising every request to its working set p95 would add about 1.75 GiB, and the cluster would no longer fit with one node down (about 19.4 GiB of 19.1).
+
+**What changed.** A request covers the container's RSS, the anonymous memory the kernel cannot reclaim without swap. So `make capacity` now fails on the RSS p95 and only warns when the working set alone is over the request (a container with no RSS series is judged on its working set).
+- Prometheus is the exception: its cache is its own TSDB and an eviction costs a WAL replay, so its request covers its working set: 896Mi to 1408Mi, limit 1400Mi to 2096Mi (1.5 x the 1395 MiB peak, rounded up to 16). It holds 177,974 head series, half from the API server job.
+- Argo CD application-controller: CPU request 115m to 215m (p95 194 m, in the drill's reconciles), limit 1528Mi to 1552Mi (RSS peak 1028 MiB x 1.5).
+- CPU requests, from the 24 h p95: app database 50m to 80m (70 m), otel-agent 35m to 45m (37 m), cilium-agent 150m to 210m (186 m), longhorn-global-manager 10m to 15m (10 m).
+- With these, one node down needs about 18.2 GiB of 19.1.
+
+**Why nothing was lowered.** Replaced Pods ran higher than the current ones: otel-cluster 206 MiB then, 31 now; prometheus-operator up to 102; cilium-operator up to 165; longhorn-manager up to 228. The lowering warning looks at current replicas only, so it would have invited a cut to 48 MiB for otel-cluster. That gap is an open item.
+
+**To remember.** Size a request from the RSS, and use the working set for the lowering side only. Measure outside drills, or read the hours: 3 h of a drill in 24 h is 12 %, more than the 5 % tail the p95 ignores.
