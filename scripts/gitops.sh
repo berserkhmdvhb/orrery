@@ -280,7 +280,10 @@ backup_secret() {
 # The ObjectStore, field by field as the CRD of plugin v0.16.0 has them (tests/fixtures/schemas/objectstore_v1.json, kubeconform -strict).
 # The two AWS_* variables are the plugin docs' workaround for S3-compatible stores (web/docs/object_stores.md, "checksum"): without them
 # the SDK's default checksums are refused by R2. The sidecar runs in every instance Pod, so it gets requests and a memory limit like every
-# long-running container (records/04-sizing.md); the values are a first size, to be set from its measured use after the first backups.
+# long-running container (records/04-sizing.md). Measured in the restore drill of 2026-12-10 (records/10-point-in-time-restore.md): steady
+# about 52 MiB with page cache; peak 175 MiB on the standby that ran the base backup (cgroup memory.peak: Prometheus's 30 s scrape missed
+# it); CPU p95 7m, bursts about 100m (no CPU limit). Request = 1.1 x the steady figure, rounded up; the limit is 2.9x the peak, because the
+# peak was measured on a tiny database. Re-measure when the database grows.
 backup_objectstore_yaml() {
   S3_ENDPOINT="${BK[S3_ENDPOINT]}" S3_BUCKET="${BK[S3_BUCKET]}" yq -n '
     .apiVersion = "barmancloud.cnpg.io/v1" | .kind = "ObjectStore" | .metadata.name = "app-db-r2" | .metadata.namespace = "app" |
@@ -291,7 +294,7 @@ backup_objectstore_yaml() {
     .spec.configuration.s3Credentials.secretAccessKey = {"name": "app-db-backup-s3", "key": "ACCESS_SECRET_KEY"} |
     .spec.configuration.s3Credentials.region = {"name": "app-db-backup-s3", "key": "REGION"} |
     .spec.configuration.wal.compression = "gzip" | .spec.configuration.data.compression = "gzip" |
-    .spec.instanceSidecarConfiguration.resources = {"requests": {"cpu": "50m", "memory": "128Mi"}, "limits": {"memory": "512Mi"}} |
+    .spec.instanceSidecarConfiguration.resources = {"requests": {"cpu": "10m", "memory": "64Mi"}, "limits": {"memory": "512Mi"}} |
     .spec.instanceSidecarConfiguration.env = [
       {"name": "AWS_REQUEST_CHECKSUM_CALCULATION", "value": "when_required"},
       {"name": "AWS_RESPONSE_CHECKSUM_VALIDATION", "value": "when_required"}]'
