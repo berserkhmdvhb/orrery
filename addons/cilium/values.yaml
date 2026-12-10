@@ -106,6 +106,13 @@ cilium:
   operator:
     prometheus:
       enabled: true # operator metrics on port 9963
+    # Drill B 2026-12-10: the agents and the operator reach the API through KubePrism like the controller manager did, which waited
+    # 53 s for a dead API server's connection; client-go's HTTP/2 health check (30 s idle + 15 s ping by default) drops it within 15 s at 10 s + 5 s.
+    extraEnv:
+      - name: HTTP2_READ_IDLE_TIMEOUT_SECONDS
+        value: "10"
+      - name: HTTP2_PING_TIMEOUT_SECONDS
+        value: "5"
     # Memory request that matches use (see the block at the end of this file): D p95 170 MiB, 1.1 x p95 rounded up to 16 MiB. CPU p95 6.7m (24 h, phase B).
     resources:
       requests:
@@ -114,6 +121,14 @@ cilium:
 
   # BIG TCP stays off (virtio NICs are not supported).
   rollOutCiliumPods: true
+
+  # Drill B 2026-12-10: the agents and the operator reach the API through KubePrism like the controller manager did, which waited
+  # 53 s for a dead API server's connection; client-go's HTTP/2 health check (30 s idle + 15 s ping by default) drops it within 15 s at 10 s + 5 s.
+  extraEnv:
+    - name: HTTP2_READ_IDLE_TIMEOUT_SECONDS
+      value: "10"
+    - name: HTTP2_PING_TIMEOUT_SECONDS
+      value: "5"
 
   # --- Memory requests that match use (records/03-upgrades.md, "Requests match reality"; tests/resource-requests.bats) ---
   # The chart sets none (`resources: {}`; its commented example for the agent is requests 512Mi, limit 4Gi). The agent's BPF maps are

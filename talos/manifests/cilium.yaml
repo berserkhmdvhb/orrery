@@ -21667,6 +21667,10 @@ spec:
           value: "1"
         - name: KUBE_CLIENT_BACKOFF_DURATION
           value: "120"
+        - name: HTTP2_READ_IDLE_TIMEOUT_SECONDS
+          value: "10"
+        - name: HTTP2_PING_TIMEOUT_SECONDS
+          value: "5"
         lifecycle:
           postStart:
             exec:
@@ -21805,6 +21809,10 @@ spec:
           value: "localhost"
         - name: KUBERNETES_SERVICE_PORT
           value: "7445"
+        - name: HTTP2_READ_IDLE_TIMEOUT_SECONDS
+          value: "10"
+        - name: HTTP2_PING_TIMEOUT_SECONDS
+          value: "5"
         volumeMounts:
         - name: tmp
           mountPath: /tmp
@@ -21897,6 +21905,10 @@ spec:
           value: "localhost"
         - name: KUBERNETES_SERVICE_PORT
           value: "7445"
+        - name: HTTP2_READ_IDLE_TIMEOUT_SECONDS
+          value: "10"
+        - name: HTTP2_PING_TIMEOUT_SECONDS
+          value: "5"
         terminationMessagePolicy: FallbackToLogsOnError
         securityContext:
           seLinuxOptions:
@@ -22341,6 +22353,10 @@ spec:
           value: "localhost"
         - name: KUBERNETES_SERVICE_PORT
           value: "7445"
+        - name: HTTP2_READ_IDLE_TIMEOUT_SECONDS
+          value: "10"
+        - name: HTTP2_PING_TIMEOUT_SECONDS
+          value: "5"
         ports:
         - name: health
           containerPort: 9234
