@@ -279,7 +279,8 @@ backup_secret() {
 }
 # The ObjectStore, field by field as the CRD of plugin v0.16.0 has them (tests/fixtures/schemas/objectstore_v1.json, kubeconform -strict).
 # The two AWS_* variables are the plugin docs' workaround for S3-compatible stores (web/docs/object_stores.md, "checksum"): without them
-# the SDK's default checksums are refused by R2.
+# the SDK's default checksums are refused by R2. The sidecar runs in every instance Pod, so it gets requests and a memory limit like every
+# long-running container (records/04-sizing.md); the values are a first size, to be set from its measured use after the first backups.
 backup_objectstore_yaml() {
   S3_ENDPOINT="${BK[S3_ENDPOINT]}" S3_BUCKET="${BK[S3_BUCKET]}" yq -n '
     .apiVersion = "barmancloud.cnpg.io/v1" | .kind = "ObjectStore" | .metadata.name = "app-db-r2" | .metadata.namespace = "app" |
@@ -290,6 +291,7 @@ backup_objectstore_yaml() {
     .spec.configuration.s3Credentials.secretAccessKey = {"name": "app-db-backup-s3", "key": "ACCESS_SECRET_KEY"} |
     .spec.configuration.s3Credentials.region = {"name": "app-db-backup-s3", "key": "REGION"} |
     .spec.configuration.wal.compression = "gzip" | .spec.configuration.data.compression = "gzip" |
+    .spec.instanceSidecarConfiguration.resources = {"requests": {"cpu": "50m", "memory": "128Mi"}, "limits": {"memory": "512Mi"}} |
     .spec.instanceSidecarConfiguration.env = [
       {"name": "AWS_REQUEST_CHECKSUM_CALCULATION", "value": "when_required"},
       {"name": "AWS_RESPONSE_CHECKSUM_VALIDATION", "value": "when_required"}]'
