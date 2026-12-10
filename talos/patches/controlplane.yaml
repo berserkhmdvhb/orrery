@@ -30,6 +30,11 @@ apiVersion: v1alpha1
 kind: KubeControllerManagerConfig
 extraArgs:
   bind-address: 0.0.0.0
+  # Drills A, B and B2 (2026-12-10): the dead node's Pods, CoreDNS and the database's primary only left the endpoints at NotReady, and the grace
+  # was 50 s (the upstream default since v1.32; 40 s before). In B2 the survivors' kubelet Lease renewals never gapped more than 10.4 s (renewals
+  # every 10 s). Since 9918128 a controller manager with a stalled connection loses leadership after its 10 s renew deadline, not after 45 s,
+  # so the worst case for a false NotReady is about 10 s + 10.4 s, roughly 20 s, against 30 s.
+  node-monitor-grace-period: 30s
 # Drill B 2026-12-10: after cp1 died, the controller manager on cp3 read its lease through KubePrism and failed until T0+53 s (the takeover),
 # NotReady came at T0+104 s. client-go's HTTP/2 health check (apimachinery util/net/http.go, readIdleTimeoutSeconds and
 # pingTimeoutSeconds) defaults to 30 s idle + 15 s ping before it drops a dead connection; 10 s + 5 s drops it within 15 s.
