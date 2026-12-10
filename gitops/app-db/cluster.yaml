@@ -57,14 +57,8 @@ spec:
       # max_connections is far below the default 100.
       shared_buffers: 64MB
       max_connections: "50"
-    # Synchronous replication: with two instances a commit waits for the standby while it is up, so a lost primary loses no
-    # acknowledged write. dataDurability preferred lets the primary go on alone when no standby is up, rather than blocking
-    # writes (required would). Not combined with the legacy minSyncReplicas/maxSyncReplicas.
-    # https://cloudnative-pg.io/documentation/1.30/replication/#synchronous-replication
-    synchronous:
-      method: any
-      number: 1
-      dataDurability: preferred
+  # Replication stays asynchronous (no postgresql.synchronous), by decision: the node-loss drill found no acknowledged write lost
+  # (records/09-lost-storage-node.md). Synchronous any/1/preferred had no measured cost, but the rule kept it only if async lost writes.
   # Backups: WAL archiving and base backups go to the object store app-db-r2 (Cloudflare R2) through the Barman Cloud plugin
   # (gitops/apps/templates/barman-cloud.yaml). The ObjectStore and its Secret are made by `scripts/gitops.sh up` from
   # ~/.config/orrery/backup-s3.env, not by git: until they exist archiving fails and WAL piles up in pg_wal (the alert

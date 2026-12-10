@@ -1280,9 +1280,9 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "$(yq '.spec.primaryUpdateMethod + " " + .spec.primaryUpdateStrategy' "${f}")" = "switchover unsupervised" ]
 }
 
-@test "the Cluster app-db: synchronous replication, any 1 standby, durability preferred, and no legacy min/maxSyncReplicas" {
+@test "the Cluster app-db: replication is asynchronous (no postgresql.synchronous, no min/maxSyncReplicas), by decision" {
   f="${ROOT}/gitops/app-db/cluster.yaml"
-  [ "$(yq '.spec.postgresql.synchronous.method + " " + .spec.postgresql.synchronous.number + " " + .spec.postgresql.synchronous.dataDurability' "${f}")" = "any 1 preferred" ]
+  [ "$(yq '.spec.postgresql.synchronous' "${f}")" = null ]
   [ "$(yq '.spec.minSyncReplicas' "${f}")" = null ]
   [ "$(yq '.spec.maxSyncReplicas' "${f}")" = null ]
 }
