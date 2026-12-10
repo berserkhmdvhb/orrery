@@ -1549,6 +1549,30 @@ missing; Argo CD is not changed). Expired token: [rotate it](operate.md#back-up-
 by itself once archiving works.
 
 
+## The Cluster says it cannot proceed to reconciliation due to an error while interacting with plugins
+
+**Symptom.** `kubectl --kubeconfig "$K" -n app get clusters.postgresql.cnpg.io app-db` shows the phase "Cluster cannot proceed to reconciliation due
+to an error while interacting with plugins", and the operator log has `Error loading plugins ... connection error`. A primary that is down is
+not replaced.
+
+**Cause.** A plugin the Cluster uses (the Barman Cloud plugin) is unreachable, so the operator does not reconcile the Cluster, and so does not
+fail over either. Measured on 2026-12-10 with one plugin Pod on the node that lost power: failover waited for Kubernetes to evict that Pod
+(300 s), and the app was down 403 s.
+
+**Check.**
+
+```
+K=~/.local/state/orrery/kubeconfig
+kubectl --kubeconfig "$K" -n cnpg-system get pods -l app.kubernetes.io/name=plugin-barman-cloud -o wide
+kubectl --kubeconfig "$K" -n cnpg-system logs deployment/cnpg-cloudnative-pg --tail=50
+```
+
+*Expected when healthy:* two plugin Pods `Running` on different nodes, and no `Error loading plugins` in the operator log.
+
+**Fix.** The plugin runs two replicas on different nodes (`gitops/values/barman-cloud.yaml`) with a PodDisruptionBudget, so one down node leaves a
+plugin to answer. If a node is down, the replacement Pod comes up after the eviction (about 5 minutes) and the Cluster resumes by itself. The chart
+uses `Recreate`, so an upgrade of the plugin takes both Pods down briefly.
+
 ## `kubectl get backup` says NotFound or shows Longhorn's backups
 
 **Symptom.** After you took a database backup, `kubectl -n app get backup app-db-manual-1 -w` says `NotFound`, or lists nothing or other objects, while the
