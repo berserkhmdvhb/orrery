@@ -108,8 +108,9 @@ The plugin Pod's guess of 64Mi/128Mi in `gitops/values/barman-cloud.yaml` holds 
 **Not measured.** The backup's size: neither the plugin nor CloudNativePG reports it in the Backup status, and listing the bucket needs the owner's credentials; the
 database is small (2 to 3 WAL segments of data).
 
-**Open.** The owner checks in the Cloudflare dashboard that `orrery/app-db/wals/` holds only the timeline-5 folder `0000000500000000`: the restore promoted to timeline 6,
-so any write by it would show as a `00000006...` folder. Until then "nothing landed under app-db's path" is shown by the restored cluster's configuration and counters, not by the bucket.
+**Confirmed in the bucket.** The owner checked in the Cloudflare dashboard (2026-12-10, 08:06 UTC) that `orrery/app-db/wals/` holds only the timeline-5 folder
+`0000000500000000`. The restore promoted to timeline 6, so any write by it would have shown as a `00000006...` folder: there is none, and the restore wrote nothing under app-db's path.
+The restored cluster's configuration and counters (no archiver plugin, the no-op `wal-archive`) say the same.
 
 **A flaky test.** The writer's timing test ("the loop is open: a stalled attempt does not delay the next...") failed once under load during a CI-parity run and passed when rerun; the test is unchanged.
 
