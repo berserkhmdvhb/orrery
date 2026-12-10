@@ -1549,6 +1549,32 @@ missing; Argo CD is not changed). Expired token: [rotate it](operate.md#back-up-
 by itself once archiving works.
 
 
+## WAL archiving fails after a rebuild: Expected empty archive
+
+**Symptom.** After `make down` and `make up`, the alert `DatabaseWalArchivingFailing` fires and the first Backup fails. The plugin sidecar logs
+`Expected empty archive`.
+
+**Cause.** The ObjectStore `app-db-r2` pointed at a path that already held the previous build's WAL. The new `app-db` has the same server name, and
+CloudNativePG and the plugin refuse a first WAL into a non-empty archive. `make gitops-up` now writes a path per build,
+`s3://<bucket>/orrery/<build id>`; this happens only with an ObjectStore made by an older script.
+
+**Check.**
+
+```
+K=~/.local/state/orrery/kubeconfig
+kubectl --kubeconfig "$K" get namespace kube-system -o jsonpath='{.metadata.uid}' | cut -c1-8
+kubectl --kubeconfig "$K" -n app get objectstores.barmancloud.cnpg.io app-db-r2 -o jsonpath='{.spec.configuration.destinationPath}'
+kubectl --kubeconfig "$K" -n app exec app-db-1 -c postgres -- psql -d service_template -qAt -c "select failed_count, last_failed_wal from pg_stat_archiver"
+kubectl --kubeconfig "$K" -n app logs app-db-1 -c plugin-barman-cloud --tail=20
+```
+
+*Expected when healthy:* the `destinationPath` ends in `/orrery/<the build id>`, `failed_count` stays the same between two looks, and the log has no
+`Expected empty archive`.
+
+**Fix.** `make gitops-up` writes the per-build path into the ObjectStore; archiving then starts by itself. Never set the annotation
+`cnpg.io/skipEmptyWalArchiveCheck`: it would mix two builds' WAL in one archive. Never delete in the bucket: older builds' paths are for restores.
+
+
 ## The Cluster says it cannot proceed to reconciliation due to an error while interacting with plugins
 
 **Symptom.** `kubectl --kubeconfig "$K" -n app get clusters.postgresql.cnpg.io app-db` shows the phase "Cluster cannot proceed to reconciliation due
