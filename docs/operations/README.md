@@ -20,7 +20,7 @@ cd ~/Documents/projects/k8s/repo/orrery
 
 | Category | Page | Use it to |
 |---|---|---|
-| **End to end** | [end-to-end.md](end-to-end.md) | the whole path in order: prerequisites, checks, the cluster, GitOps, each add-on verified, day to day, changes, teardown |
+| **End to end** | [end-to-end.md](end-to-end.md) | the whole path in order: prerequisites, checks, the cluster, GitOps, each add-on and step 6's checks verified, day to day, changes, teardown; timed from a fresh clone on 2026-12-10 ([timings](end-to-end.md#timings)) |
 | Setup | [setup.md](setup.md) | prepare the workstation once |
 | Build | [build.md](build.md) | fetch the image, create the network, pool, volumes and three VMs, then the Talos cluster |
 | Build, by hand | [Talos by hand](../../records/01-build-by-hand-then-from-code.md) | build the Talos cluster with `talosctl` alone (Part A) |
