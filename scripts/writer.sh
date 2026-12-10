@@ -14,7 +14,7 @@ Usage: scripts/writer.sh run SECONDS [--avoid NODE]...
        scripts/writer.sh verify FILE
        scripts/writer.sh -h
 
-  run SECONDS  start the Pod writer-<run id> in namespace app (label orrery.io/db-client=true, the allowlisted postgres image;
+  run SECONDS  start the Pod writer-<run id> in namespace app (label orrery.io/db-client=true, the Cluster app-db's own image (its imageName);
                PGUSER and PGPASSWORD come by secretKeyRef from the Cluster app-db's bootstrap Secret, PGHOST is its -rw Service)
                and follow its log for SECONDS (1 to 3600). A Pod that is not Running in 60 s, or whose container waits with an
                error reason, ends the run with its phase, the reason, the message and its last 3 events.
@@ -67,19 +67,19 @@ state_dir="${HOME}/.local/state/orrery"
 KCFG="${state_dir}/kubeconfig"
 ns=app
 
-# cluster_conf: the bootstrap Secret's name and the database of the Cluster app-db (dry: placeholders, nothing is read).
-bootstrap_secret='' database=''
+# cluster_conf: the bootstrap Secret's name, the database and the image of the Cluster app-db (dry: placeholders, nothing is read).
+bootstrap_secret='' database='' image=''
 cluster_conf() {
   local out=''
   if dry; then
-    bootstrap_secret=bootstrap-secret database=app
+    bootstrap_secret=bootstrap-secret database=app image=cluster-image
     return 0
   fi
   out="$(kubectl --kubeconfig "${KCFG}" get cluster.postgresql.cnpg.io app-db -n "${ns}" \
-    -o jsonpath='{.spec.bootstrap.initdb.secret.name} {.spec.bootstrap.initdb.database}' 2>/dev/null)" || out=''
-  read -r bootstrap_secret database <<<"${out}" || true
+    -o jsonpath='{.spec.bootstrap.initdb.secret.name}|{.spec.bootstrap.initdb.database}|{.spec.imageName}' 2>/dev/null)" || out=''
+  IFS='|' read -r bootstrap_secret database image <<<"${out}" || true
   database=${database:-app} # CloudNativePG's default database
-  [[ "${bootstrap_secret}" =~ ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$ && "${database}" =~ ^[A-Za-z0-9_]+$ ]] ||
+  [[ "${bootstrap_secret}" =~ ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$ && "${database}" =~ ^[A-Za-z0-9_]+$ && "${image}" =~ ^[a-z0-9][a-zA-Z0-9./_:@-]*$ ]] ||
     die "cannot read the Cluster app-db's bootstrap secret"
 }
 
@@ -125,23 +125,30 @@ run_id="$(date -u +%Y%m%dt%H%M%Sz)-$(od -An -N2 -tx1 /dev/urandom | tr -d ' \n')
 pod="writer-${run_id}"
 acks="${state_dir}/drills/writer-${run_id}.acks"
 KC=(kubectl --kubeconfig "${KCFG}")
-# The allowlisted client image: the entry `postgres` of the `allowed` variable in gitops/policies/app-images.yaml (repository postgres,
-# digest sha256:f2f9..., the template chart's postgresql.clientImage); a Pod spells it repository@digest.
-image=postgres@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+# The image is the database's own (the Cluster's imageName: Debian, GNU coreutils, psql), read by cluster_conf; app-images allows it for `app`.
+# (The allowlisted `postgres` image has a busybox date with no milliseconds.)
 
 # What the Pod runs (POSIX sh). One psql process per insert, so a broken connection never hides a lost write; `ack` is printed only
 # after psql returned success. PGCONNECT_TIMEOUT=1 (libpq treats less than 2 as 2), statement_timeout 1 s on the server, and `timeout`
-# bounds a psql whose server went away mid-insert. Its output is discarded: only ack and fail lines reach the log, never the password.
+# bounds a psql whose server went away mid-insert. Each line is stamped with the attempt's scheduled start (a slipped schedule restarts
+# at the actual time), so a healthy second always holds 5 attempts; the create table is retried for 30 s, each failure logged. Its output is discarded: only ack and fail lines reach the log, never the password.
 read -r -d '' loop <<'EOS' || true
-ts() { date +%s.%3N; }
+case "$(date +%3N)" in [0-9][0-9][0-9]) ;; *) echo "error clock"; exit 3 ;; esac
 ms() { date +%s%3N; }
+fmt() { printf '%d.%03d' $(($1 / 1000)) $(($1 % 1000)); }
 q() { PGOPTIONS='-c statement_timeout=1000' timeout -k 1 1.5 psql -X -q -c "$1" >/dev/null 2>&1; }
-until q 'create table if not exists writer_drill (run text not null, n bigint not null, at timestamptz not null default now(), primary key (run, n))'; do sleep 1; done
+end=$(($(date +%s) + 30))
+until err=$(timeout -k 1 5 psql -X -q -c 'create table if not exists writer_drill (run text not null, n bigint not null, at timestamptz not null default now(), primary key (run, n))' 2>&1 >/dev/null); do
+  echo "setup-fail $(printf '%s\n' "$err" | head -n 1 | sed 's/password=.*//' | cut -c1-200)"
+  [ "$(date +%s)" -lt "$end" ] || { echo "error setup"; exit 4; }
+  sleep 1
+done
 n=0
 next=$(ms)
 while :; do
   n=$((n + 1))
-  if q "insert into writer_drill (run, n) values ('$RUN', $n)"; then echo "ack $n $(ts)"; else echo "fail $n $(ts)"; fi
+  start=$next
+  if q "insert into writer_drill (run, n) values ('$RUN', $n)"; then echo "ack $n $(fmt "$start")"; else echo "fail $n $(fmt "$start")"; fi
   next=$((next + 200))
   cur=$(ms)
   if [ "$next" -gt "$cur" ]; then sleep "$(printf '0.%03d' $((next - cur)))"; else next=$cur; fi
@@ -301,7 +308,8 @@ emit_second() {
 # Lines are read for the log's own clock: the first line opens the window, and the first line at or after its end closes it.
 # Anything else in the log (not ack or fail) is ignored, never printed. A stream that ends before the window closes (the API
 # server moved) is resumed from the second of the last line, every 2 s until the deadline; numbers already seen are skipped.
-reconnects=0 window_closed=0 last_n=0 last_s='' since=''
+declare -A seen_setup=()
+last_setup='' counted=0 reconnects=0 window_closed=0 last_n=0 last_s='' since=''
 deadline=$((EPOCHSECONDS + secs + grace))
 while ((window_closed == 0 && EPOCHSECONDS < deadline)); do
   logs_args=(-f "${pod}" -n "${ns}")
@@ -311,40 +319,50 @@ while ((window_closed == 0 && EPOCHSECONDS < deadline)); do
   fi
   [[ -z "${since}" ]] || logs_args+=("--since-time=${since}")
   while read -r kind n ts; do
+    if [[ "${kind}" == error && "${n}" == clock ]]; then die "✗ the writer image's date has no milliseconds"; fi
+    if [[ "${kind}" == setup-fail ]]; then
+      last_setup="${n} ${ts}"
+      [[ -n "${seen_setup[${last_setup}]:-}" ]] || warn "setup-fail: ${last_setup}"
+      seen_setup[${last_setup}]=1
+      continue
+    fi
     [[ "${kind}" =~ ^(ack|fail)$ && "${n}" =~ ^[0-9]+$ && "${ts}" =~ ^[0-9]+\.[0-9]{3}$ ]] || continue
     ((n > last_n)) || continue
     s=${ts%.*}
-    if [[ -z "${t0}" ]]; then
+    if [[ -z "${t0}" ]]; then # a first second that starts late holds fewer than 5 attempts: the window starts at the next one
       t0=${s}
-      cur=${s}
+      ((10#${ts#*.} < 200)) || t0=$((s + 1))
+      cur=${t0}
     fi
+    last_n=${n}
+    last_s=${s}
     if ((s >= t0 + secs)); then
       window_closed=1
       break
     fi
-    last_n=${n}
-    ((s >= cur)) || s=${cur}
-    last_s=${s}
-    while ((cur < s)); do
-      emit_second
-      a=0
-      cur=$((cur + 1))
-    done
     if [[ "${kind}" == ack ]]; then
-      a=$((a + 1))
       total_ack=$((total_ack + 1))
       printf '%s\n' "${n}" >>"${acks}"
     else
       total_fail=$((total_fail + 1))
     fi
-  done < <(timeout $((deadline - EPOCHSECONDS > 1 ? deadline - EPOCHSECONDS : 1)) "${KC[@]}" logs "${logs_args[@]}" 2>/dev/null)
+    ((s >= t0)) || continue
+    counted=1
+    ((s >= cur)) || s=${cur}
+    while ((cur < s)); do
+      emit_second
+      a=0
+      cur=$((cur + 1))
+    done
+    [[ "${kind}" != ack ]] || a=$((a + 1))
+  done < <(timeout $((deadline - EPOCHSECONDS > 1 ? deadline - EPOCHSECONDS : 1)) "${KC[@]}" logs "${logs_args[@]}" 2>/dev/null || true)
   ((window_closed == 0)) || break
   [[ -z "${last_s}" ]] || TZ=UTC printf -v since '%(%Y-%m-%dT%H:%M:%SZ)T' "${last_s}"
   ((EPOCHSECONDS + 2 < deadline)) || break
   sleep 2
   reconnects=$((reconnects + 1))
 done
-[[ -n "${t0}" ]] || die "the log of ${pod} held no ack or fail line"
+((counted == 1)) || die "✗ the log of ${pod} held no ack or fail line${last_setup:+; the last setup-fail: ${last_setup}}"
 emit_second
 ((cur - t0 + 1 >= secs)) || warn "the log ended after $((cur - t0 + 1)) s of ${secs}"
 
