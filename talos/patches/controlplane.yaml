@@ -27,8 +27,8 @@ podSubnets:
 # CoreDNS is no longer Talos's: gitops/coredns (the Argo CD Application coredns) owns it since task 5c3, with three replicas on a hard spread.
 # Disabled here, Talos stops rendering its bootstrap manifests 11-core-dns and 11-core-dns-svc. The node's manifest controller only creates and
 # applies what is rendered and deletes nothing (Talos v1.14.7, internal/app/machined/pkg/controllers/k8s/manifest_apply.go), so the live
-# objects stay. `talosctl upgrade-k8s` prunes objects of Talos's inventory that it no longer renders: run it with --manifests-no-prune
-# (docs/operations/operate.md), or it deletes CoreDNS.
+# objects stay. `talosctl upgrade-k8s` prunes what Talos's inventory (ConfigMap kube-system/talos-bootstrap-manifests-inventory) lists and it no
+# longer renders, so the six CoreDNS keys are removed from that ConfigMap once, right after this is applied (docs/operations/operate.md).
 apiVersion: v1alpha1
 kind: KubeCoreDNSConfig
 enabled: false

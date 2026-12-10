@@ -747,7 +747,22 @@ make upgrade-k8s VERSION=v1.36.7
 
 It prints the plan (`talosctl upgrade-k8s --dry-run`), asks, then upgrades the control plane components, the kubelets and the bootstrap manifests. The API stays up (three control planes behind the VIP); the app sees no failed request. One minor at a time. It skips a cluster already at VERSION. The same command (`talosctl upgrade-k8s --from V --to V`) is how a changed Cilium manifest reaches a running cluster: see [build.md](build.md#6-the-network-cilium-comes-with-make-up).
 
-It passes `--manifests-no-prune`: CoreDNS is disabled in Talos's config (Argo CD owns it, `gitops/coredns`), so without the flag `talosctl upgrade-k8s` deletes its objects. Any direct call of `talosctl upgrade-k8s` (for example the Cilium sync in [build.md](build.md)) needs the flag too.
+**One-time, when CoreDNS moved to Argo CD (task 5c3).** Talos keeps an inventory of the bootstrap objects it applied (ConfigMap `kube-system/talos-bootstrap-manifests-inventory`, one key per object). `talosctl upgrade-k8s` deletes every inventory object that Talos no longer renders, and CoreDNS is no longer rendered (`KubeCoreDNSConfig` `enabled: false`). Removing the annotation does not help (an empty one is still pruned) and `--manifests-no-prune` leaves the keys in. So after the config with `enabled: false` is applied, remove the six keys once, then check that a plain dry run lists no delete:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+K=~/.local/state/orrery/kubeconfig
+kubectl --kubeconfig "$K" -n kube-system patch configmap talos-bootstrap-manifests-inventory --type json -p '[
+ {"op":"remove","path":"/data/_system__coredns_rbac.authorization.k8s.io_ClusterRole"},
+ {"op":"remove","path":"/data/_system__coredns_rbac.authorization.k8s.io_ClusterRoleBinding"},
+ {"op":"remove","path":"/data/kube-system_coredns__ConfigMap"},
+ {"op":"remove","path":"/data/kube-system_coredns__ServiceAccount"},
+ {"op":"remove","path":"/data/kube-system_coredns_apps_Deployment"},
+ {"op":"remove","path":"/data/kube-system_kube-dns__Service"}]'
+.tools/bin/talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.11 -e 10.231.0.11 upgrade-k8s --from v1.36.7 --to v1.36.7 --dry-run | grep -i -E 'delete|coredns|kube-dns'
+```
+
+*Expected:* the last command prints nothing. Before the patch it lists a delete for each CoreDNS object: never run a real `upgrade-k8s` in that state.
 
 *Expected:* ends `✓ every node runs Kubernetes v1.36.7`, the probe 0 s of ✗.
 

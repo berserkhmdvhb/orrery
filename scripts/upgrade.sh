@@ -152,12 +152,10 @@ else
   confirm "This upgrades Kubernetes to ${version} on the whole cluster (talosctl upgrade-k8s)."
   stamp_output
   ip=$(ip_of "$(head -n 1 <<<"${cps}")")
-  # --manifests-no-prune: CoreDNS is disabled in Talos's config (gitops/coredns owns it), so Talos's inventory still lists its objects
-  # but no longer renders them, and upgrade-k8s would prune (delete) them: Talos v1.14.7, go-kubernetes ssa Apply, calculatePruneObjects.
   step "plan (dry run)"
-  run "${TC[@]}" --nodes "${ip}" --endpoints "${ip}" upgrade-k8s --to "${version#v}" --manifests-no-prune --dry-run
+  run "${TC[@]}" --nodes "${ip}" --endpoints "${ip}" upgrade-k8s --to "${version#v}" --dry-run
   step "upgrade"
-  run "${TC[@]}" --nodes "${ip}" --endpoints "${ip}" upgrade-k8s --to "${version#v}" --manifests-no-prune
+  run "${TC[@]}" --nodes "${ip}" --endpoints "${ip}" upgrade-k8s --to "${version#v}"
   all_new() { ! nodes_table | awk '{print $4}' | grep -qvx "${version}"; }
   wait_for "every Node reports ${version}" all_new
   summary "Kubernetes ${version} runs on every node"

@@ -273,7 +273,7 @@ apply, and `--dry-run` first shows the diff. `make upgrade-k8s` skips a cluster 
 
 ```
 .tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n 10.231.0.11 -e 10.231.0.11 \
-  upgrade-k8s --from v1.36.7 --to v1.36.7 --manifests-no-prune --dry-run
+  upgrade-k8s --from v1.36.7 --to v1.36.7 --dry-run
 ```
 
 *Expected:* only the Cilium objects you changed show a diff (`< unchanged` for the rest). Run it again without `--dry-run`: the Cilium

@@ -1,2 +1,2 @@
-talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 upgrade-k8s --to 1.36.7 --manifests-no-prune --dry-run
-talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 upgrade-k8s --to 1.36.7 --manifests-no-prune
+talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 upgrade-k8s --to 1.36.7 --dry-run
+talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 upgrade-k8s --to 1.36.7
