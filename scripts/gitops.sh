@@ -284,11 +284,15 @@ backup_secret() {
 # about 52 MiB with page cache; peak 175 MiB on the standby that ran the base backup (cgroup memory.peak: Prometheus's 30 s scrape missed
 # it); CPU p95 7m, bursts about 100m (no CPU limit). Request = 1.1 x the steady figure, rounded up; the limit is 2.9x the peak, because the
 # peak was measured on a tiny database. Re-measure when the database grows.
+# The archive path holds the build id (the first 8 characters of the kube-system UID, which changes only when the cluster is rebuilt):
+# a new app-db after `make down` and `make up` would meet the previous build's WAL under one fixed path, and CloudNativePG and the
+# plugin refuse a first WAL into a non-empty archive ("Expected empty archive"). Never skip that check
+# (cnpg.io/skipEmptyWalArchiveCheck) and never delete in the bucket: older builds' paths stay, for restores.
 backup_objectstore_yaml() {
-  S3_ENDPOINT="${BK[S3_ENDPOINT]}" S3_BUCKET="${BK[S3_BUCKET]}" yq -n '
+  S3_ENDPOINT="${BK[S3_ENDPOINT]}" S3_BUCKET="${BK[S3_BUCKET]}" BUILD_ID="${BUILD_ID}" yq -n '
     .apiVersion = "barmancloud.cnpg.io/v1" | .kind = "ObjectStore" | .metadata.name = "app-db-r2" | .metadata.namespace = "app" |
     .spec.retentionPolicy = "7d" |
-    .spec.configuration.destinationPath = "s3://" + strenv(S3_BUCKET) + "/orrery" |
+    .spec.configuration.destinationPath = "s3://" + strenv(S3_BUCKET) + "/orrery/" + strenv(BUILD_ID) |
     .spec.configuration.endpointURL = strenv(S3_ENDPOINT) |
     .spec.configuration.s3Credentials.accessKeyId = {"name": "app-db-backup-s3", "key": "ACCESS_KEY_ID"} |
     .spec.configuration.s3Credentials.secretAccessKey = {"name": "app-db-backup-s3", "key": "ACCESS_SECRET_KEY"} |
@@ -306,6 +310,10 @@ backup_objectstore() {
   fi
   need_file "${BACKUP_S3}" 600 "the R2 credentials for the database backups"
   backup_read
+  BUILD_ID="$(k get namespace kube-system -o jsonpath='{.metadata.uid}')" || die "could not read the kube-system namespace UID, the source of the build id in the backup path"
+  BUILD_ID="${BUILD_ID:0:8}"
+  [[ -n "${BUILD_ID}" ]] || die "the kube-system namespace UID is empty, so there is no build id for the backup path (s3://<bucket>/orrery/<build id>)"
+  info "backup build id ${BUILD_ID}: WAL and base backups go to <bucket>/orrery/${BUILD_ID}"
   step "making the Secret app-db-backup-s3 and the ObjectStore app-db-r2 from ${BACKUP_S3} (not printed)"
   app_namespace | apply_ssa
   backup_secret | apply_masked
