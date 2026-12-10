@@ -763,7 +763,8 @@ created once with the plugin sidecar (the template names the plugin in `external
 normal. Look at the rows, and compare them with the source's:
 
 ```
-R="select count(*), max(n) from writer_drill where at <= '${T}'::timestamptz"
+RUN=$(head -n 1 <the .acks file the writer printed>)   # the run id: compare one run, its numbers n start at 1
+R="select count(*), max(n) from writer_drill where run = '${RUN}' and at <= '${T}'::timestamptz"
 kubectl --kubeconfig "$K" -n app exec app-db-restore-1 -c postgres -- psql -d service_template -qAt -c "$R"
 q "$R"      # the source: the same two numbers, unless its rows were deleted: take them before the delete
 ```
