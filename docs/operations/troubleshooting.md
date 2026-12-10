@@ -1472,3 +1472,47 @@ kubectl --kubeconfig "$K" -n kyverno get endpointslices -l kubernetes.io/service
 *Expected:* one node `NotReady` or just lost, an admission Pod on it, and its address still in the EndpointSlice until NotReady.
 
 **Fix.** Wait for NotReady and retry; nothing needs changing. Do not set Kyverno's `--webhookTimeout` lower: it is global and would also cut the image-verification calls. A line `Failed calling webhook, failing open monitor-webhooks.kyverno.svc` is harmless: that webhook has failurePolicy Ignore, sees only Kyverno's own `kyverno-health` Lease, and fires once while a Kyverno Pod is on a dead node.
+
+## A node reports DiskPressure
+
+**Symptom.** `kubectl describe node` shows `DiskPressure True` (`KubeletHasDiskPressure`) and the taint `node.kubernetes.io/disk-pressure:NoSchedule`; a Pod shows `Evicted` (`The node was low on resource: ephemeral-storage`); new Pods are not placed on the node, and a debug Pod there is evicted at once.
+
+**Cause.** The kubelet's hard thresholds on the node's one filesystem: `imagefs.available` 15 % and `nodefs.available` 10 % (the numbers are in the Event: `Threshold quantity: 9007949772` is 8.4 GiB on this 56 GiB disk, so 15 % fired first). `/var` (EPHEMERAL) holds etcd, the kubelet's Pod directories (`emptyDir`, logs) and containerd's images. The kubelet evicts the Pods that use the most ephemeral storage above their request first.
+
+**Check.**
+
+```
+K=~/.local/state/orrery/kubeconfig; T=~/.local/state/orrery/talosconfig; N=<node>; NIP=<its IP>
+kubectl --kubeconfig "$K" describe node "$N" | sed -n '/^Taints/,/^Unschedulable/p;/Conditions/,/Addresses/p'
+kubectl --kubeconfig "$K" get events -A --field-selector reason=Evicted
+kubectl --kubeconfig "$K" get --raw /api/v1/nodes/$N/proxy/stats/summary | python3 -c 'import json,sys;f=json.load(sys.stdin)["node"]["fs"];print(f["availableBytes"]/2**30,"GiB free of",f["capacityBytes"]/2**30)'
+talosctl --talosconfig "$T" -n $NIP logs kubelet | grep eviction_manager
+talosctl --talosconfig "$T" -n $NIP usage /var -d1
+talosctl --talosconfig "$T" -n $NIP etcd status
+```
+
+*Expected:* the condition and the taint; the Evicted Pod and its Event; free space near the threshold; `eviction_manager` lines `must evict pod(s) to reclaim` and `pod is evicted successfully`; the biggest directory under `lib` (the Pod directories) or `log`; etcd answering with its DB size.
+
+**Fix.** Delete or fix what fills the disk (the Pod that writes, a runaway log), then wait: the condition and the taint clear 5 minutes after the free space is back, not at once. Do not delete files under `/var/lib/etcd`. etcd and the API server were not touched in the drill ([records/12-node-pressure.md](../../records/12-node-pressure.md)); if they are, the node's reserve (`ephemeral-storage` in `talos/patches/kubelet.yaml`) or the thresholds need a change, with a test.
+
+## A node stalls on memory but stays Ready
+
+**Symptom.** For tens of seconds some requests through the Gateway fail with timeouts (`000`, curl 28) and database writes fail, while `kubectl get nodes` shows every node `Ready` and `MemoryPressure False`. A Pod on one node has exit code 137.
+
+**Cause.** A Pod that grows without a limit squeezes the node: reclaim of the page cache stalls every task on it, so Pods there miss their probes and answers, but the kubelet's own threshold (`memory.available<100Mi`) is not reached. Talos's OOM controller (`runtime.OOMController`) reads the stall (memory PSI `full` `avg10` above 5) and kills the BestEffort cgroup with the most memory. Pods on the other nodes are fine; the stalled node is `Ready`, so nothing reroutes until the kill.
+
+**Check.**
+
+```
+K=~/.local/state/orrery/kubeconfig; T=~/.local/state/orrery/talosconfig; NIP=<the node's IP>
+talosctl --talosconfig "$T" -n $NIP dmesg | grep -iE 'OOM controller|SIGKILL to cgroup|victim'
+talosctl --talosconfig "$T" -n $NIP read /proc/pressure/memory
+talosctl --talosconfig "$T" -n $NIP read /proc/meminfo | grep -E 'MemAvailable|^Cached'
+talosctl --talosconfig "$T" -n $NIP logs kubelet | grep eviction_manager
+kubectl --kubeconfig "$K" get pods -A --field-selector spec.nodeName=<node> -o wide | grep -v Running
+kubectl --kubeconfig "$K" get pod <pod> -n <ns> -o jsonpath='{.status.containerStatuses[0].state}{"\n"}'
+```
+
+*Expected:* the three `[talos]` lines with the cgroup of the Pod (`.../kubepods/besteffort/pod<uid>`); `full total` (microseconds) much higher than before the event; no `eviction_manager` line; the Pod `terminated` with `exitCode: 137`. A kernel `Out of memory` line would mean the controller was too late.
+
+**Fix.** Give the Pod a request and a limit (the app path has them; a BestEffort Pod has neither and is the first victim). Check that etcd and the API server answered meanwhile: `talosctl etcd status` on all three nodes and `kubectl get --raw /readyz` through each node. Measured in [records/12-node-pressure.md](../../records/12-node-pressure.md): 24 s of partial failures through the Gateway, 0 for etcd and the API.

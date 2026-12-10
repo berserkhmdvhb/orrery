@@ -33,6 +33,7 @@ A record is one exercise, written as course material for a learner who has never
 | [07-dead-nodes.md](07-dead-nodes.md) | step 6: control-plane nodes lost without warning, six drills with the probe and a database writer, the mechanisms behind each delay, and the fixes |
 | [08-dns-policy.md](08-dns-policy.md) | step 6: a default-deny egress policy that breaks DNS, diagnosed with Hubble and fixed with a rule to kube-dns |
 | [11-refused-images.md](11-refused-images.md) | step 6: `make admission-check`, five dry runs that show which rule of the image policy refuses each image |
+| [12-node-pressure.md](12-node-pressure.md) | step 6: a full disk and then memory pressure on one node, debugged the Talos way: the evictions, Talos's OOM controller, and what etcd, the API and the app saw |
 | [findings.md](findings.md) | the lab's most useful surprises, one short entry each, with what applies to Lodestar (a log, not an exercise) |
 | [app-disruption.md](app-disruption.md) | step 5: a request probe, the app under a worker drain, the network policies, the memory |
 

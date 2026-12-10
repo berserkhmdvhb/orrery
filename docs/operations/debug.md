@@ -82,6 +82,38 @@ start; the same two commands are in
 [the `admission-create` entry](troubleshooting.md#the-monitoring-sync-loops-on-the-admission-create-hook-job). If it still waits,
 `make gitops-down`, `make down` and a new build is the last resort, and the teardown works with a half-synced Application.
 
+## Node debugging the Talos way
+
+A Talos node has no shell and no SSH. Everything you would read on a Linux host is read with `talosctl`, through the Talos API, so it works even when the kubelet or the Pod network does not. Set once (the node IPs are `.11`, `.12` and `.13`):
+
+```
+K=~/.local/state/orrery/kubeconfig; T=~/.local/state/orrery/talosconfig; NIP=10.231.0.11
+```
+
+| You want | Command | What it shows |
+|---|---|---|
+| the kernel's and Talos's own log | `talosctl --talosconfig "$T" -n $NIP dmesg \| tail -50` | `[talos]` lines (OOM controller, config applies), kernel errors; a full disk leaves **no** line here |
+| the kubelet's log | `talosctl --talosconfig "$T" -n $NIP logs kubelet \| grep eviction_manager` | which threshold fired, the ranking of the Pods, the Pod it evicted |
+| the mounts | `talosctl --talosconfig "$T" -n $NIP get mounts` | `EPHEMERAL` (`/var`, shared by etcd, the kubelet and containerd) and the Longhorn disk |
+| disk use by directory | `talosctl --talosconfig "$T" -n $NIP usage /var -d1` | where the bytes are (`lib`, `log`) |
+| etcd | `talosctl --talosconfig "$T" -n $NIP etcd status` | DB size, leader, errors, per member |
+| memory and stall | `talosctl --talosconfig "$T" -n $NIP read /proc/meminfo` and `read /proc/pressure/memory` | `MemAvailable`; PSI `some` and `full` (`total` is microseconds of stall since boot) |
+| the kubelet's own limits | `kubectl --kubeconfig "$K" get --raw /api/v1/nodes/<node>/proxy/configz` | `evictionHard`, `evictionSoft`, `kubeReserved`, `systemReserved` as the kubelet runs them |
+| free space as the kubelet sees it | `kubectl --kubeconfig "$K" get --raw /api/v1/nodes/<node>/proxy/stats/summary` | `node.fs.availableBytes`, `node.memory.availableBytes` |
+| the node's conditions | `kubectl --kubeconfig "$K" describe node <node>` | `DiskPressure`, `MemoryPressure`, the taints, the Events |
+
+A privileged debug Pod is for what `talosctl` cannot show (a shell, `du` of a Pod's directory):
+
+```
+kubectl --kubeconfig "$K" debug node/<node> -n <ns> --profile=sysadmin --image=busybox:1.37.0 -it -- sh
+# the node's root is at /host: df -h /host/var; du -xsh /host/var/lib/etcd
+```
+
+Two cautions measured in [records/12-node-pressure.md](../../records/12-node-pressure.md):
+
+- **Under `DiskPressure` the kubelet evicts the debug Pod at once** (`The node had condition: [DiskPressure]`): use `talosctl` while the condition holds, and the Pod after it clears. The condition holds for 5 minutes after the space comes back (`evictionPressureTransitionPeriod`).
+- **A memory squeeze does not set `MemoryPressure`.** Talos's OOM controller kills a BestEffort cgroup on a stall (PSI `full`) before the kubelet's 100 MiB threshold; look for `OOM controller triggered` in `dmesg`, and read the PSI totals before and after. See [A node stalls on memory but stays Ready](troubleshooting.md#a-node-stalls-on-memory-but-stays-ready) and [A node reports DiskPressure](troubleshooting.md#a-node-reports-diskpressure).
+
 ## A node's logs are missing
 
 The alert `LogPipelineSilent` fires for a node when its `otel-agent` accepted no log records for 10 minutes (or reports no metrics).
