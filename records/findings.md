@@ -300,6 +300,14 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Record:** [07](07-dead-nodes.md), [troubleshooting](../docs/operations/troubleshooting.md#a-fresh-build-has-no-dns-argo-cd-cannot-reach-the-repository).
 - **Lodestar:** n/a on GKE (kube-dns is managed). **Open** for P3: any component Argo CD itself depends on needs a bootstrap step in the infra repo.
 
+### A fail-closed webhook stalls creates for 10 s while its Pod's node is dead
+- **Expected:** with three admission-controller replicas, losing one node would not be seen by the API.
+- **Happened:** until the node was NotReady, the Service still listed the dead Pod. A call that picked it waited the webhook's 10 s timeout, then was refused (`failing closed ivpol.mutate.kyverno.svc-fail`, A2 03:49:27; Longhorn's `validator.longhorn.io`, B3 04:10:53). Kyverno's `monitor-webhooks`, suspected first, was harmless: it sees only Kyverno's own health Lease and failed open once (B3 04:10:33).
+- **Cause:** endpoints stay until NotReady (about 50 s after the takeover), and a webhook's timeout is 10 s whatever the replica count.
+- **Lesson:** a fail-closed webhook adds 10 s to each affected request for as long as a dead endpoint is listed. Scope such a webhook narrowly (here the policy matches only namespace `app`). Do not shorten the global `--webhookTimeout`: it would cut the image-verification calls, which fail closed and do registry lookups.
+- **Record:** [07](07-dead-nodes.md), [troubleshooting](../docs/operations/troubleshooting.md#pod-creates-fail-with-failing-closed-and-a-10-s-timeout-while-a-node-is-down).
+- **Lodestar:** open to check, partly. The template ships example Kyverno policies (`deploy/policies/kyverno-verify-images.yaml` and `kyverno-deny-image-aliases.yaml`, both `failurePolicy: Fail`), but its chart does not install Kyverno; the infra repo (OpenTofu GKE and Cloudflare) has no Kyverno or webhook of its own. Whether a Lodestar cluster runs them depends on the cluster that installs them, and I cannot tell from these repos. A cluster that installs those policies should scope them to the app namespaces and spread the replicas over nodes, as here.
+
 ## Checks and evidence
 
 ### A linter passed while checking nothing

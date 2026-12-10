@@ -1,0 +1,47 @@
+#!/bin/bash
+# kubectl stub for scripts/drill.sh images: records argv (calls) and the manifest of each dry run (stdin), answers the two reads and the five
+# dry runs with the wording Kyverno 1.20 gave live (2026-12-10). STUB_WRONG=unsigned|other|signature|tag|backend flips that case's answer
+# (tag: the returned image stays a tag); STUB_SWAP=1 gives the first case the signature rule's message; STUB_REASON=other makes the
+# refusals carry another message; STUB_NO_BACKEND / STUB_NO_KYVERNO make a read fail.
+in=""
+case " $* " in *" -f - "*) in=$(cat) ;; esac
+printf 'kubectl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+[ -z "$in" ] || printf '%s\n' "$in" >> "$BATS_TEST_TMPDIR/stdin"
+allow='Error from server: error when creating "STDIN": admission webhook "ivpol.validate.kyverno.svc-fail" denied the request: Policy app-images failed: an image outside ghcr.io/lodestar-platform/fullstack_template/ must be in the allowlist of the policy app-images, by repository and digest'
+sig='Error from server: error when creating "STDIN": admission webhook "ivpol.validate.kyverno.svc-fail" denied the request: Policy app-images failed: an image of ghcr.io/lodestar-platform/fullstack_template/ must be referenced by digest and carry a valid keyless signature from reusable-build.yml of a release tag; verification details: image "x", attestor "template": failed to verify cosign signatures: no matching attestations'
+case "$*" in
+  *"get deploy -n app"*)
+    [ -z "${STUB_NO_BACKEND:-}" ] || { echo "stub: not found" >&2; exit 1; }
+    echo "ghcr.io/lodestar-platform/fullstack_template/backend@sha256:ee72e2e70bcba86ff35bbed97953459df3891ce11bbe3d06f30321ac4737ddc3" ;;
+  *"get pods -n kyverno"*)
+    [ -z "${STUB_NO_KYVERNO:-}" ] || { echo "stub: not found" >&2; exit 1; }
+    echo "reg.kyverno.io/kyverno/kyverno@sha256:9de49c5416ea536f00a205527197ac048abdf32c5a75d633cd9afff8928f359d" ;;
+  *"--dry-run=server"*)
+    case "$in" in
+      *"backend@sha256:ee72e2e7"*) c=backend ;;
+      *"backend@sha256:"*) c=signature ;;
+      *"backend:latest"*) c=tag ;;
+      *"image: busybox@"*) c=unsigned ;;
+      *"reg.kyverno.io/kyverno/kyverno@"*) c=other ;;
+      *) echo "stub: unknown manifest" >&2; exit 1 ;;
+    esac
+    refuse=1
+    case "$c" in backend | tag) refuse=0 ;; esac
+    [ "$c" = tag ] || [ "${STUB_WRONG:-}" != "$c" ] || refuse=$((1 - refuse))
+    if [ "$refuse" = 1 ]; then
+      if [ -n "${STUB_REASON:-}" ]; then
+        echo 'Error from server (Forbidden): pods "admission-check" is forbidden: violates PodSecurity "restricted:latest"' >&2
+      elif [ "$c" = signature ] || { [ "$c" = unsigned ] && [ -n "${STUB_SWAP:-}" ]; }; then
+        echo "$sig" >&2
+      else
+        echo "$allow" >&2
+      fi
+      exit 1
+    fi
+    # the returned object's image: a tag is pinned by mutateDigest, unless the case is flipped
+    case "$c" in
+      tag) if [ "${STUB_WRONG:-}" = tag ]; then echo "ghcr.io/lodestar-platform/fullstack_template/backend:latest"; else echo "ghcr.io/lodestar-platform/fullstack_template/backend:latest@sha256:ee72e2e70bcba86ff35bbed97953459df3891ce11bbe3d06f30321ac4737ddc3"; fi ;;
+      *) echo "image-admitted-$c" ;;
+    esac ;;
+esac
+exit 0

@@ -661,6 +661,16 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno get pods
 repository and digest (with the reason) into `allowed`, run `make check`, and push. The record
 [addons-kyverno.md](../../records/addons-kyverno.md) has the admit and refuse commands.
 
+To check that the policy still refuses what it must, without creating anything:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+make admission-check
+```
+
+*Expected:* five `✓` lines (two refused by the allowlist rule, one by the signature rule, the template's backend admitted by tag and by digest) and `✓ 5 checks passed`. A `✗` names the case and
+gives Kyverno's answer. See [records/11-refused-images.md](../../records/11-refused-images.md). A network policy that broke DNS in a namespace: [troubleshooting](troubleshooting.md#dns-times-out-after-a-network-policy-change).
+
 ## The app's database (CloudNativePG)
 
 `gitops-up` creates the credentials once (never printed): the Secrets `app-db-credentials` (for the database's first user) and `app-secrets` (the
