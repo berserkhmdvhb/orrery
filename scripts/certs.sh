@@ -88,6 +88,8 @@ state_dir="${HOME}/.local/state/orrery"
 conf_dir="${HOME}/.config/orrery"
 TCFG="${state_dir}/talosconfig"
 KCFG="${state_dir}/kubeconfig"
+# kubectl plugins (kubectl-cnpg) shell out to a plain kubectl, which ignores --kubeconfig: no tool may fall back to the default cluster.
+export KUBECONFIG="${KCFG}" TALOSCONFIG="${TCFG}"
 STATE_FILE="${state_dir}/talos.tfstate"
 KEY="${conf_dir}/backup-age.key"
 BUNDLE="${conf_dir}/talos-secrets.yaml.age"
