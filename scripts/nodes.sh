@@ -69,6 +69,8 @@ node="$2"
 require_lab
 
 state_dir="${HOME}/.local/state/orrery"
+# kubectl plugins (kubectl-cnpg) shell out to a plain kubectl, which ignores --kubeconfig: no tool may fall back to the default cluster.
+export KUBECONFIG="${state_dir}/kubeconfig" TALOSCONFIG="${state_dir}/talosconfig"
 KC=(kubectl --kubeconfig "${state_dir}/kubeconfig")
 CNPG=(kubectl-cnpg --kubeconfig "${state_dir}/kubeconfig")
 TC=(talosctl --talosconfig "${state_dir}/talosconfig")

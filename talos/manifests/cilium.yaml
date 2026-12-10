@@ -20440,9 +20440,9 @@ data:
   vtep-mac: ""
   # Enable L2 announcements
   enable-l2-announcements: "true"
-  l2-announcements-lease-duration: "15s"
-  l2-announcements-renew-deadline: "10s"
-  l2-announcements-retry-period: "2s"
+  l2-announcements-lease-duration: "5s"
+  l2-announcements-renew-deadline: "3s"
+  l2-announcements-retry-period: "1s"
 
   packetization-layer-pmtud-mode: "blackhole"
   procfs: "/host/proc"
@@ -21579,7 +21579,7 @@ spec:
         prometheus.io/port: "9962"
         prometheus.io/scrape: "true"
         # ensure pods roll when configmap updates
-        cilium.io/cilium-configmap-checksum: "c209a122267710889afb280bb56cb5c618ac791d2e48b664c9031da0c0deb5c3"
+        cilium.io/cilium-configmap-checksum: "217bdc56834a0e03eb26a9f1d9cd83a97ab89d9fd083fdb3be60b4eff2669f1b"
         kubectl.kubernetes.io/default-container: cilium-agent
       labels:
         k8s-app: cilium
@@ -21667,6 +21667,10 @@ spec:
           value: "1"
         - name: KUBE_CLIENT_BACKOFF_DURATION
           value: "120"
+        - name: HTTP2_READ_IDLE_TIMEOUT_SECONDS
+          value: "10"
+        - name: HTTP2_PING_TIMEOUT_SECONDS
+          value: "5"
         lifecycle:
           postStart:
             exec:
@@ -21805,6 +21809,10 @@ spec:
           value: "localhost"
         - name: KUBERNETES_SERVICE_PORT
           value: "7445"
+        - name: HTTP2_READ_IDLE_TIMEOUT_SECONDS
+          value: "10"
+        - name: HTTP2_PING_TIMEOUT_SECONDS
+          value: "5"
         volumeMounts:
         - name: tmp
           mountPath: /tmp
@@ -21897,6 +21905,10 @@ spec:
           value: "localhost"
         - name: KUBERNETES_SERVICE_PORT
           value: "7445"
+        - name: HTTP2_READ_IDLE_TIMEOUT_SECONDS
+          value: "10"
+        - name: HTTP2_PING_TIMEOUT_SECONDS
+          value: "5"
         terminationMessagePolicy: FallbackToLogsOnError
         securityContext:
           seLinuxOptions:
@@ -22341,6 +22353,10 @@ spec:
           value: "localhost"
         - name: KUBERNETES_SERVICE_PORT
           value: "7445"
+        - name: HTTP2_READ_IDLE_TIMEOUT_SECONDS
+          value: "10"
+        - name: HTTP2_PING_TIMEOUT_SECONDS
+          value: "5"
         ports:
         - name: health
           containerPort: 9234

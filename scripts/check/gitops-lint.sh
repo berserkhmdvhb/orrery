@@ -16,7 +16,7 @@ Usage: scripts/check/gitops-lint.sh [-q]
        scripts/check/gitops-lint.sh -h
 
   1. gitops/apps rendered with helm template, then kubeconform -strict
-  2. gitops/cilium-config, gitops/gateway, gitops/monitors and gitops/root.yaml with kubeconform -strict
+  2. gitops/cilium-config, gitops/coredns, gitops/gateway, gitops/monitors and gitops/root.yaml with kubeconform -strict
   3. every chart-backed Application rendered from its locked archive and valueFiles (scripts/addons.sh render-apps), then
      kubeconform (the CustomResourceDefinition kind itself has no schema in either location: it is skipped, the CRs are checked)
   4. the collector configs validated with the pinned otelcol binaries and the StatefulSet PVC retention checked (check/render.sh)
@@ -47,10 +47,10 @@ conform() {
 }
 # The floors: the fewest resources kubeconform must find in each step. A render that silently shrinks (or a file kubeconform ignores:
 # it reads only *.yaml, *.yml and *.json, and says "0 resource found in 0 file") then fails instead of passing on nothing.
-# To update after a deliberate change, read the real counts from the ✓ lines of `make gitops-lint` (19, 32 and 427 on 2026-12-08; the 427 holds the 80 CRDs kubeconform skips)
+# To update after a deliberate change, read the real counts from the ✓ lines of `make gitops-lint` (20, 40 and 427 on 2026-12-10, after CoreDNS came in; the 427 holds the 80 CRDs kubeconform skips)
 # and set the floors to them.
-FLOOR_APPS=19
-FLOOR_DIRS=32
+FLOOR_APPS=20
+FLOOR_DIRS=40
 FLOOR_RENDER=427
 FLOOR_POLICY_TESTS=8
 
@@ -83,7 +83,7 @@ a="$(mktemp --suffix=.yaml)"
 cleanup_add "${a}"
 apps_chart() { helm template apps gitops/apps --set repoURL=https://example.invalid/repo.git >"${a}" && conform "${a}"; }
 step_check "gitops/apps (rendered)" "${FLOOR_APPS}" apps_chart
-step_check "gitops/cilium-config, gitops/gateway, gitops/policies, gitops/app-db, gitops/app-extra, gitops/cnpg-extra, gitops/monitors, gitops/root.yaml" "${FLOOR_DIRS}" conform gitops/cilium-config gitops/gateway gitops/policies/*.yaml gitops/app-db gitops/app-extra gitops/cnpg-extra gitops/monitors gitops/root.yaml
+step_check "gitops/cilium-config, gitops/coredns, gitops/gateway, gitops/policies, gitops/app-db, gitops/app-extra, gitops/cnpg-extra, gitops/monitors, gitops/root.yaml" "${FLOOR_DIRS}" conform gitops/cilium-config gitops/coredns gitops/gateway gitops/policies/*.yaml gitops/app-db gitops/app-extra gitops/cnpg-extra gitops/monitors gitops/root.yaml
 
 t="$(mktemp --suffix=.yaml)"
 cleanup_add "${t}"
@@ -190,7 +190,7 @@ policy_tests() {
   fi
 }
 policy_tests gitops/policies/tests "${FLOOR_POLICY_TESTS}"
-render_checks "${t}" gitops/cilium-config/*.yaml gitops/cnpg-extra/*.yaml
+render_checks "${t}" gitops/cilium-config/*.yaml gitops/coredns/*.yaml gitops/cnpg-extra/*.yaml
 # Every container of every shipped workload has a memory request or is on the allowlist (capacity/no-memory-request.tsv); the allowlist may not
 # hold a line that matches nothing.
 if "${here}/requests.sh" --strict "${t}" talos/manifests/cilium.yaml gitops/*/*.yaml; then pass "memory and CPU requests (every container, or the allowlists)"; else fail "memory and CPU requests (see above)"; fi

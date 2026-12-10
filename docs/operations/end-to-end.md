@@ -113,11 +113,11 @@ make gitops-up
 
 It checks the key and the Grafana password file, pulls and verifies the Argo CD chart, installs Argo CD, creates the repository
 Secret, applies the root Application, then waits (up to `GITOPS_TIMEOUT`, 1200 s) until every Application is Synced and Healthy.
-The waves: `longhorn` first (-1); then `argocd`, `cilium-config`, `monitoring`, `loki`, `tempo`, `otel-agent`, `otel-cluster`,
+The waves: `longhorn` first (-1); then `argocd`, `cilium-config`, `coredns`, `monitoring`, `loki`, `tempo`, `otel-agent`, `otel-cluster`,
 `cert-manager`, `cnpg` and `kyverno` (0); then `monitors`, `gateway` and `policies` (1); `app-db`, the database (2); and `app` (3). It
 also creates the two database Secrets `app-db-credentials` and `app-secrets` in namespace `app` (never printed; a second run keeps them). Detail: [build.md, section 8](build.md#8-argo-cd-installed-once-then-self-managed).
 
-*Expected:* `✓ every Application is Synced and Healthy`. A fresh cluster pulls every image and starts Longhorn, so this takes about 7 to 8 minutes (449 s measured; up to 12 on a busy machine); the wait allows 20.
+*Expected:* on a fresh build the first lines include `==> bootstrapping CoreDNS from gitops/coredns` and `✓ bootstrapped CoreDNS: 1 ready kube-dns endpoint(s)` (a cluster that already has CoreDNS prints neither; the step is [build.md, section 8](build.md#8-argo-cd-installed-once-then-self-managed)); then `✓ every Application is Synced and Healthy`. A fresh cluster pulls every image and starts Longhorn, so this takes about 7 to 8 minutes (449 s measured; up to 12 on a busy machine); the wait allows 20.
 A second run ends in about 10 s (it keeps the database Secrets). See
 [troubleshooting](troubleshooting.md#make-gitops-up-times-out-or-gitops-down-leaves-applications).
 
@@ -126,7 +126,7 @@ make gitops-status
 kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd get applications
 ```
 
-*Expected:* the 17 Applications `app`, `app-db`, `argocd`, `cert-manager`, `cilium-config`, `cnpg`, `gateway`, `kyverno`, `loki`,
+*Expected:* the 18 Applications `app`, `app-db`, `argocd`, `cert-manager`, `cilium-config`, `cnpg`, `coredns`, `gateway`, `kyverno`, `loki`,
 `longhorn`, `monitoring`, `monitors`, `otel-agent`, `otel-cluster`, `policies`, `root` and `tempo`, each `Synced` and `Healthy`; nothing `OutOfSync`. Otherwise:
 [an Application is stuck OutOfSync](troubleshooting.md#an-application-is-stuck-outofsync) and
 [gitops-up times out](troubleshooting.md#make-gitops-up-times-out-or-gitops-down-leaves-applications).

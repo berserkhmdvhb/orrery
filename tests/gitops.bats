@@ -81,6 +81,32 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   calls | grep -E 'apply --server-side --field-manager=argocd-controller .*-f -'
 }
 
+# A fresh cluster has no CoreDNS (Talos's coreDNS is disabled; gitops/coredns owns it), and Argo CD cannot resolve github.com without it.
+@test "up on a cluster with no coredns Deployment applies gitops/coredns server-side as argocd-controller, before Argo CD, and waits for an endpoint" {
+  STUB_NO_COREDNS=1 run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"bootstrapped CoreDNS"* ]]
+  n="$(calls | grep -n -- 'apply --server-side --field-manager=argocd-controller -f '"${GITOPS_ROOT}"'/gitops/coredns' | head -1 | cut -d: -f1)"
+  a="$(calls | grep -n -- 'apply --server-side --field-manager=argocd-controller -f -' | head -1 | cut -d: -f1)"
+  [ -n "${n}" ] && [ -n "${a}" ] && [ "${n}" -lt "${a}" ]
+  calls | grep -q 'get endpointslices'
+  [ "$(calls | grep ' apply ' | grep -c -- '--force-conflicts')" = 1 ]
+}
+
+@test "up with the coredns Deployment present applies nothing of gitops/coredns and says nothing about it" {
+  run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  [[ "$(calls)" != *"gitops/coredns"* ]]
+  [[ "${output}" != *CoreDNS* ]]
+}
+
+@test "up fails with ✗ and exit 1 when no kube-dns endpoint is ready within the bound" {
+  STUB_NO_COREDNS=1 STUB_DNS_NOT_READY=1 GITOPS_DNS_TIMEOUT=1 run "${GITOPS}" up
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗"*"kube-dns"* ]]
+  [[ "$(calls)" != *"field-manager=argocd-controller -f -"* ]]
+}
+
 @test "up applies everything server-side, so no last-applied annotation can hold the key" {
   run "${GITOPS}" up
   [ "${status}" -eq 0 ]
@@ -539,7 +565,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 }
 
 @test "every Application has an explicit sync wave, and each is the wave its dependencies need" {
-  declare -A want=([longhorn]=-1 [argocd]=0 [cilium-config]=0 [monitoring]=0 [loki]=0 [tempo]=0 [otel-agent]=0 [otel-cluster]=0 [monitors]=1 [cert-manager]=0 [gateway]=1 [kyverno]=0 [policies]=1 [cnpg]=0 [app-db]=2 [app]=3)
+  declare -A want=([longhorn]=-1 [argocd]=0 [cilium-config]=0 [coredns]=0 [monitoring]=0 [loki]=0 [tempo]=0 [otel-agent]=0 [otel-cluster]=0 [monitors]=1 [cert-manager]=0 [gateway]=1 [kyverno]=0 [policies]=1 [cnpg]=0 [app-db]=2 [app]=3)
   n=0
   for f in "${ROOT}"/gitops/apps/templates/*.yaml; do
     [ "$(yq '.kind' "${f}" | head -1)" = Application ] || continue
@@ -1162,12 +1188,40 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [[ "$(yq '.image.tag' "${v}")" == 1.30.2@sha256:* ]]
 }
 
-@test "a PDB keeps one CoreDNS running: minAvailable 1 on k8s-app kube-dns in kube-system, deployed by cilium-config (platform allows kube-system)" {
-  f="${ROOT}/gitops/cilium-config/coredns-pdb.yaml"
-  [ "$(yq '.apiVersion + " " + .kind + " " + .metadata.name + " " + .metadata.namespace + " " + .spec.minAvailable + " " + .spec.selector.matchLabels["k8s-app"]' "${f}")" = "policy/v1 PodDisruptionBudget coredns kube-system 1 kube-dns" ]
-  [ "$(yq '.spec.destination.namespace' "${ROOT}/gitops/apps/templates/cilium-config.yaml")" = kube-system ]
-  [ "$(yq '.spec.project' "${ROOT}/gitops/apps/templates/cilium-config.yaml")" = platform ]
+# CoreDNS (task 5c3): moved from Talos's bootstrap manifests into gitops/coredns, three replicas on a hard spread.
+@test "coredns: one PDB (maxUnavailable 1 on k8s-app kube-dns, kube-system) in gitops/coredns, none left in cilium-config" {
+  f="${ROOT}/gitops/coredns/pdb.yaml"
+  [ "$(yq '.apiVersion + " " + .kind + " " + .metadata.name + " " + .metadata.namespace + " " + .spec.maxUnavailable + " " + .spec.selector.matchLabels["k8s-app"] + " " + (.spec.minAvailable // "none")' "${f}")" = "policy/v1 PodDisruptionBudget coredns kube-system 1 kube-dns none" ]
+  [ ! -e "${ROOT}/gitops/cilium-config/coredns-pdb.yaml" ]
+  # the live PDB's minAvailable came from a client-side apply, which a server-side apply does not remove: replace it
+  [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-options"]' "${f}")" = Replace=true ]
+  # exactly one PodDisruptionBudget selects k8s-app=kube-dns in the whole gitops tree
+  [ "$(yq -N 'select(.kind == "PodDisruptionBudget" and .metadata.namespace == "kube-system" and .spec.selector.matchLabels["k8s-app"] == "kube-dns") | .metadata.name' "${ROOT}"/gitops/*/*.yaml | grep -c .)" -eq 1 ]
+}
+
+@test "coredns: the Application deploys gitops/coredns into kube-system, project platform, sync wave 0, ServerSideApply, automated" {
+  a="${ROOT}/gitops/apps/templates/coredns.yaml"
+  [ "$(yq '.spec.source.path + " " + .spec.destination.namespace + " " + .spec.project + " " + .metadata.annotations["argocd.argoproj.io/sync-wave"]' "${a}")" = "gitops/coredns kube-system platform 0" ]
+  [ "$(yq '.spec.syncPolicy.syncOptions | contains(["ServerSideApply=true"])' "${a}")" = true ]
+  [ "$(yq '.spec.syncPolicy.automated.prune + " " + .spec.syncPolicy.automated.selfHeal' "${a}")" = "true true" ]
   [ "$(yq 'select(.metadata.name == "platform") | .spec.destinations[].namespace | select(. == "kube-system")' "${ROOT}/gitops/apps/templates/projects.yaml")" = kube-system ]
+}
+
+@test "coredns: the Deployment keeps Talos's identity (name, labels, selector, image, Corefile) with 3 replicas and the plan's hard spread" {
+  f="${ROOT}/gitops/coredns/deployment.yaml"
+  [ "$(yq '.metadata.name + " " + .metadata.namespace + " " + .spec.replicas + " " + .spec.selector.matchLabels["k8s-app"] + " " + .spec.template.metadata.labels["k8s-app"]' "${f}")" = "coredns kube-system 3 kube-dns kube-dns" ]
+  # the multi-arch index digest of v1.14.7 (the registry's, and the live Pods' imageID)
+  [ "$(yq '.spec.template.spec.containers[0].image' "${f}")" = registry.k8s.io/coredns/coredns:v1.14.7@sha256:7efd3c635b03efd68c4e8398fc45f0d993d0e9ab016f72c1cefb0fd6d01aa286 ]
+  [ "$(yq '.spec.template.spec.topologySpreadConstraints | length' "${f}")" = 1 ]
+  [ "$(yq '.spec.template.spec.topologySpreadConstraints[0] | .maxSkew + " " + .topologyKey + " " + .whenUnsatisfiable + " " + .labelSelector.matchLabels["k8s-app"] + " " + (.matchLabelKeys | join(","))' "${f}")" = "1 kubernetes.io/hostname DoNotSchedule kube-dns pod-template-hash" ]
+  [ "$(yq '.spec.template.spec.containers[0].resources.requests.memory + " " + .spec.template.spec.containers[0].resources.requests.cpu' "${f}")" = "70Mi 100m" ]
+  # the Corefile Talos v1.14.7 creates: the forward and cache plugins, and the health check with its lameduck
+  c="$(yq '.data.Corefile' "${ROOT}/gitops/coredns/configmap.yaml")"
+  [[ "${c}" == *"kubernetes cluster.local in-addr.arpa ip6.arpa"* && "${c}" == *"lameduck 5s"* && "${c}" == *"forward . /etc/resolv.conf"* ]]
+}
+
+@test "coredns: every object Talos created is in gitops/coredns (ServiceAccount, ClusterRole, ClusterRoleBinding, ConfigMap, Deployment, Service, PDB)" {
+  [ "$(yq -N '.kind + "/" + .metadata.name' "${ROOT}"/gitops/coredns/*.yaml | LC_ALL=C sort | tr '\n' ' ')" = "ClusterRole/system:coredns ClusterRoleBinding/system:coredns ConfigMap/coredns Deployment/coredns PodDisruptionBudget/coredns Service/kube-dns ServiceAccount/coredns " ]
 }
 
 @test "cnpg: two operator replicas spread over the hostnames, a PDB of minAvailable 1 from gitops/cnpg-extra, a memory request and limit and no CPU limit, a PodMonitor" {

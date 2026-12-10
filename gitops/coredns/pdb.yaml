@@ -1,0 +1,19 @@
+# CoreDNS's PodDisruptionBudget, the only one for k8s-app=kube-dns (two would make every eviction fail: "more than one PodDisruptionBudget").
+# With three replicas one per node, maxUnavailable 1 lets a drain evict one at a time and keeps two answering; minAvailable 1 (the old
+# value, for two replicas) would allow two at once. Before it, a drain of the node that held both replicas left the cluster without DNS for
+# 8 s (records/app-disruption.md, test C). Moved here from gitops/cilium-config in task 5c3, when the Deployment came into GitOps.
+# Replace=true: the live PDB has minAvailable 1, set by a client-side apply (field manager argocd-controller, operation Update). A server-side apply
+# does not remove a field another operation set, so it would send both fields and be refused ("minAvailable and maxUnavailable cannot be both
+# set", checked with a server-side dry run, 2026-12-10). Replacing the object swaps the field and keeps the name (a PDB's spec is mutable).
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: coredns
+  namespace: kube-system
+  annotations:
+    argocd.argoproj.io/sync-options: Replace=true
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      k8s-app: kube-dns

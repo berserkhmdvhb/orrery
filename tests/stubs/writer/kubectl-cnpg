@@ -1,0 +1,5 @@
+#!/bin/bash
+# kubectl-cnpg stub for tests/writer.bats: the writer must never call it (the plugin shells out to a plain kubectl, which ignores
+# --kubeconfig). It records the call and fails.
+printf 'kubectl-cnpg %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+exit 1

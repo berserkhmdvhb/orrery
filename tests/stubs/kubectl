@@ -85,6 +85,12 @@ case "$*" in
   *"get nodes"*) printf '%s\n' "NAME STATUS ROLES" "orrery-cp1 NotReady control-plane" ;;
   *"wait --for=condition=Ready node"*)
     [ -z "${STUB_NODES_NOT_READY:-}" ] || { echo "error: timed out waiting for the condition on nodes/orrery-cp1" >&2; exit 1; } ;;
+  *"get deployment coredns"*)
+    # STUB_NO_COREDNS: a fresh cluster (Talos no longer creates CoreDNS), so gitops.sh up bootstraps it before Argo CD.
+    [ -n "${STUB_NO_COREDNS:-}" ] || echo deployment.apps/coredns ;;
+  *"get endpointslices"*)
+    # The ready flags of the kube-dns endpoints, one per line; STUB_DNS_NOT_READY: none is ready.
+    [ -n "${STUB_DNS_NOT_READY:-}" ] && echo false || echo true ;;
   *"get --raw /readyz"*) [ -z "${STUB_API_DOWN:-}" ] || { echo "stub: connection refused" >&2; exit 1; } ;;
   *"get pv "*) # the stub cannot run a jsonpath filter: it reports the PVs only when the filter selects by the Longhorn CSI driver
     case "$*" in *'spec.csi.driver=="driver.longhorn.io"'*) printf '%s' "${STUB_PV_LEFT:-}" ;; esac ;;
@@ -96,6 +102,7 @@ case "$*" in
       printf '%s\n' "${STUB_APPS:-root Synced Healthy
 argocd Synced Healthy
 cilium-config Synced Healthy
+coredns Synced Healthy
 longhorn Synced Healthy
 monitoring Synced Healthy
 monitors Synced Healthy

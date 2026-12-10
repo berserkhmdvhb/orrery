@@ -666,3 +666,9 @@ order() { # TEXT1 TEXT2: the first call matching TEXT1 comes before the first ma
   run "${CERTS}"
   [ "${status}" -eq 2 ]
 }
+
+@test "restart: kubectl-cnpg, which shells out to a plain kubectl, sees the orrery KUBECONFIG and TALOSCONFIG, not the caller's" {
+  KUBECONFIG=/some/other/cluster TALOSCONFIG=/some/other/talos restart
+  [ "${status}" -eq 0 ]
+  [ "$(sort -u "${BATS_TEST_TMPDIR}/cnpg-env")" = "KUBECONFIG=${HOME}/.local/state/orrery/kubeconfig TALOSCONFIG=${HOME}/.local/state/orrery/talosconfig" ]
+}

@@ -48,14 +48,16 @@ cilium:
       create: "true"
   l2announcements:
     enabled: true
-    # talosctl upgrade-k8s's kubelet step restarts every node's kube-apiserver within about 8 s; the 5 s default renew deadline then
-    # dropped the Gateway's L2 lease for about 3 s. 10 s and 15 s are the client-go / kube-controller-manager defaults; a dead holder
-    # still fails over after 15 s.
-    leaseDuration: 15s
-    leaseRenewDeadline: 10s
-    leaseRetryPeriod: 2s
+    # History: talosctl upgrade-k8s's kubelet step restarts every node's kube-apiserver within about 8 s; the 5 s default renew deadline
+    # then dropped the Gateway's L2 lease for about 3 s, so 15 s / 10 s / 2 s (the client-go / kube-controller-manager defaults) were chosen.
+    # Drill B 2026-12-10: with those, a dead holder meant the probe failed 5 of 5 every second from T0 to T0+17 s and the lease moved to
+    # cp3 at T0+19 s. Now 5 s / 3 s / 1 s: the lease moves within about 5 s. Accepted trade-off: the upgrade-k8s apiserver restart
+    # (about 8 s) can drop the lease for about 5 s; a short gap there costs less than 19 s when a node dies. Re-measure at the next upgrade.
+    leaseDuration: 5s
+    leaseRenewDeadline: 3s
+    leaseRetryPeriod: 1s
   # External IPs need no setting: with kubeProxyReplacement they are always on (this chart has no externalIPs value).
-  # Cilium's L2 sizing: QPS = services / leaseRenewDeadline (10 s); the pool holds 40 addresses, so 4; this leaves room.
+  # Cilium's L2 sizing: QPS = services / leaseRenewDeadline (3 s); the pool holds 40 addresses, so about 14 at most; qps 20 still leaves room.
   k8sClientRateLimit:
     qps: 20
     burst: 40
@@ -103,6 +105,13 @@ cilium:
   operator:
     prometheus:
       enabled: true # operator metrics on port 9963
+    # Drill B 2026-12-10: the agents and the operator reach the API through KubePrism like the controller manager did, which waited
+    # 53 s for a dead API server's connection; client-go's HTTP/2 health check (30 s idle + 15 s ping by default) drops it within 15 s at 10 s + 5 s.
+    extraEnv:
+      - name: HTTP2_READ_IDLE_TIMEOUT_SECONDS
+        value: "10"
+      - name: HTTP2_PING_TIMEOUT_SECONDS
+        value: "5"
     # Memory request that matches use (see the block at the end of this file): D p95 170 MiB, 1.1 x p95 rounded up to 16 MiB. CPU p95 6.7m (24 h, phase B).
     resources:
       requests:
@@ -111,6 +120,14 @@ cilium:
 
   # BIG TCP stays off (virtio NICs are not supported).
   rollOutCiliumPods: true
+
+  # Drill B 2026-12-10: the agents and the operator reach the API through KubePrism like the controller manager did, which waited
+  # 53 s for a dead API server's connection; client-go's HTTP/2 health check (30 s idle + 15 s ping by default) drops it within 15 s at 10 s + 5 s.
+  extraEnv:
+    - name: HTTP2_READ_IDLE_TIMEOUT_SECONDS
+      value: "10"
+    - name: HTTP2_PING_TIMEOUT_SECONDS
+      value: "5"
 
   # --- Memory requests that match use (records/03-upgrades.md, "Requests match reality"; tests/resource-requests.bats) ---
   # The chart sets none (`resources: {}`; its commented example for the agent is requests 512Mi, limit 4Gi). The agent's BPF maps are

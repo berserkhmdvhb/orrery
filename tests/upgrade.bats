@@ -310,3 +310,9 @@ writes() { calls | grep -E ' (drain|uncordon|upgrade|upgrade-k8s|promote|label) 
   after="$(date -u +%H:%M)"
   [[ "${output:0:5}" == "${before}" || "${output:0:5}" == "${after}" ]]
 }
+
+@test "kubectl-cnpg sees the orrery KUBECONFIG and TALOSCONFIG, not the caller's" {
+  KUBECONFIG=/some/other/cluster TALOSCONFIG=/some/other/talos run "${UPGRADE}" talos v1.14.7
+  [ "${status}" -eq 0 ]
+  [ "$(sort -u "${BATS_TEST_TMPDIR}/cnpg-env")" = "KUBECONFIG=${HOME}/.local/state/orrery/kubeconfig TALOSCONFIG=${HOME}/.local/state/orrery/talosconfig" ]
+}

@@ -720,6 +720,25 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig uncordon <worker>
 
 CloudNativePG switches the primary over by itself when its node is cordoned. The backend, frontend and the standby database instance that were on the worker stay Pending until the uncordon (spread and required anti-affinity); then the standby rejoins as a replica. Expect failed seconds in the probe: see [records/app-disruption.md](../../records/app-disruption.md) for the first measurement.
 
+### The database write loop, and checking that no acknowledged write was lost
+
+The probe sees what users see. To see what the database itself acknowledged, use the writer. It is a Pod in `app` that runs in the Cluster's own image, connects to `app-db-rw` with the bootstrap credentials through `secretKeyRef` (never printed), and starts one insert every 200 ms (an open loop: a slow insert never delays the next). A write is acknowledged only once its `psql` returned success, so every acknowledged row was committed.
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+make writer DURATION=300 AVOID=<node>
+make writer-verify FILE=<the .acks file the writer printed>
+```
+
+`AVOID` keeps the writer off a node you are about to stop (a node affinity `NotIn`); leave it out otherwise.
+
+*Expected:*
+- **While it runs:** one line per second, `✓ HH:MM:SS 5/5`, or `✗ HH:MM:SS 3/5` for a second in which some inserts failed (local time). The writer reconnects to its log if the stream breaks, and dedupes the lines it has already seen.
+- **At the end:** a result line with the acknowledged and failed counts and the longest failed run, then `acknowledged numbers: …/writer-<run>.acks` (`~/.local/state/orrery/drills/`, mode 600). The Pod is deleted.
+- **From `writer-verify`:** `✓ all N acknowledged writes are in the table`. It reads `writer_drill` on the current primary through `kubectl exec` (never `kubectl cnpg psql`, which runs a plain `kubectl exec` that ignores `--kubeconfig` and reaches the default cluster). It exits 1 if any acknowledged write is missing.
+
+`make writer` exits 1 when any second failed, which is expected during a drill. It stops at once with the reason when its Pod cannot start: the waiting reason, its message and the last 3 events. The table `writer_drill (run, n, at)` keeps one row per insert; it is small (300 s is 1500 rows) and drill-only.
+
 ## Upgrade Talos
 
 Rolls every node to a new Talos version, one at a time, drained, with the app serving. Before it touches anything it refuses (✗, nothing changed) when a node is NotReady, an etcd member is unhealthy, an Argo CD Application is not Healthy, or VERSION is a downgrade or more than one minor ahead. Run `make capacity` first: a ✗ there means a drained node would leave Pods Pending.
@@ -746,6 +765,23 @@ make upgrade-k8s VERSION=v1.36.7
 ```
 
 It prints the plan (`talosctl upgrade-k8s --dry-run`), asks, then upgrades the control plane components, the kubelets and the bootstrap manifests. The API stays up (three control planes behind the VIP); the app sees no failed request. One minor at a time. It skips a cluster already at VERSION. The same command (`talosctl upgrade-k8s --from V --to V`) is how a changed Cilium manifest reaches a running cluster: see [build.md](build.md#6-the-network-cilium-comes-with-make-up).
+
+**One-time, when CoreDNS moved to Argo CD (task 5c3).** Talos keeps an inventory of the bootstrap objects it applied (ConfigMap `kube-system/talos-bootstrap-manifests-inventory`, one key per object). `talosctl upgrade-k8s` deletes every inventory object that Talos no longer renders, and CoreDNS is no longer rendered (`KubeCoreDNSConfig` `enabled: false`). Removing the annotation does not help (an empty one is still pruned) and `--manifests-no-prune` leaves the keys in. So after the config with `enabled: false` is applied, remove the six keys once, then check that a plain dry run lists no delete:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+K=~/.local/state/orrery/kubeconfig
+kubectl --kubeconfig "$K" -n kube-system patch configmap talos-bootstrap-manifests-inventory --type json -p '[
+ {"op":"remove","path":"/data/_system__coredns_rbac.authorization.k8s.io_ClusterRole"},
+ {"op":"remove","path":"/data/_system__coredns_rbac.authorization.k8s.io_ClusterRoleBinding"},
+ {"op":"remove","path":"/data/kube-system_coredns__ConfigMap"},
+ {"op":"remove","path":"/data/kube-system_coredns__ServiceAccount"},
+ {"op":"remove","path":"/data/kube-system_coredns_apps_Deployment"},
+ {"op":"remove","path":"/data/kube-system_kube-dns__Service"}]'
+.tools/bin/talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.11 -e 10.231.0.11 upgrade-k8s --from v1.36.7 --to v1.36.7 --dry-run | grep -i -E 'delete|coredns|kube-dns'
+```
+
+*Expected:* the last command prints nothing. Before the patch it lists a delete for each CoreDNS object: never run a real `upgrade-k8s` in that state.
 
 *Expected:* ends `✓ every node runs Kubernetes v1.36.7`, the probe 0 s of ✗.
 

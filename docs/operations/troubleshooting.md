@@ -632,6 +632,23 @@ documentation), and every Application has an `argocd.argoproj.io/sync-wave` anno
 
 **Fix.** The script's temp files are `mktemp --suffix=.yaml`, and `step_check` fails when kubeconform found fewer resources than the step's floor or prints no summary. The floors are `FLOOR_APPS=11`, `FLOOR_DIRS=12` and `FLOOR_RENDER=258` in `scripts/check/gitops-lint.sh`. After a deliberate change in the number of resources, read the real counts from the `✓` lines of `make gitops-lint` and set the floors to them.
 
+## A fresh build has no DNS: Argo CD cannot reach the repository
+
+**Symptom.** `make gitops-up` stops with `✗ no ready kube-dns endpoint 120s after applying gitops/coredns`, or Argo CD's `repo-server` logs `Unable to resolve` / `no such host` for `github.com` and no Application ever syncs, on a cluster just built by `make up`.
+
+**Cause.** Talos no longer creates CoreDNS (`KubeCoreDNSConfig` `enabled: false`), and Argo CD needs DNS to fetch the repository that holds CoreDNS. `gitops-up` breaks the loop by applying `gitops/coredns/` itself when the Deployment is missing.
+
+**Check.**
+
+```
+K=~/.local/state/orrery/kubeconfig
+kubectl --kubeconfig "$K" -n kube-system get deployment,pods -l k8s-app=kube-dns -o wide
+kubectl --kubeconfig "$K" -n kube-system get endpointslices -l kubernetes.io/service-name=kube-dns
+kubectl --kubeconfig "$K" -n kube-system describe pods -l k8s-app=kube-dns | tail -20
+```
+
+**Fix.** Pods `Pending`: the nodes are not Ready or Cilium is not up (see [Nodes stay NotReady: no CNI](#nodes-stay-notready-no-cni)); fix that and run `make gitops-up` again (it keeps what exists). Pods `ImagePullBackOff`: the nodes cannot reach `registry.k8s.io`. If the Deployment exists and is Ready, the cause is elsewhere: see the next entry.
+
 ## `make gitops-up` times out, or `gitops-down` leaves Applications
 
 **Symptom.** `gitops.sh: not Synced and Healthy after 1200s:` followed by lines like `cilium-config (OutOfSync/Missing)`, or

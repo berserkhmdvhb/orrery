@@ -325,3 +325,20 @@ template_fixture() { # a gitops app that uses the template chart, locked
   [ "$(yq -N 'select(.kind == "Service" and .metadata.name == "hubble-relay") | .spec.type' "${RENDER}")" = ClusterIP ]
   [ -z "$(yq -N 'select(.kind == "Service" and (.spec.type == "LoadBalancer" or .spec.type == "NodePort")) | .metadata.name' "${RENDER}")" ]
 }
+
+@test "the render carries the 5 s / 3 s / 1 s L2 lease (drill B 2026-12-10: the Gateway address moved after 19 s)" {
+  cm() { yq -N 'select(.kind == "ConfigMap" and .metadata.name == "cilium-config") | .data["'"$1"'"]' "${RENDER}"; }
+  [ "$(cm l2-announcements-lease-duration)" = 5s ]
+  [ "$(cm l2-announcements-renew-deadline)" = 3s ]
+  [ "$(cm l2-announcements-retry-period)" = 1s ]
+}
+
+@test "the Cilium agent and operator carry the HTTP/2 health-check variables (drill B 2026-12-10)" {
+  for w in "DaemonSet cilium" "Deployment cilium-operator"; do
+    # shellcheck disable=SC2086
+    set -- ${w}
+    e="$(yq -N 'select(.kind == "'"$1"'" and .metadata.name == "'"$2"'") | .spec.template.spec.containers[0].env[] | select(.name | test("^HTTP2_")) | .name + "=" + .value' "${RENDER}")"
+    [[ "${e}" == *HTTP2_READ_IDLE_TIMEOUT_SECONDS=10* ]]
+    [[ "${e}" == *HTTP2_PING_TIMEOUT_SECONDS=5* ]]
+  done
+}

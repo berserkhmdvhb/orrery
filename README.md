@@ -56,6 +56,8 @@ Keep a copy somewhere safe: without it the encrypted state cannot be read.
 | `make gitops-down` | Asks you to confirm, then removes the Applications, Argo CD, their namespaces, CRDs and webhook configurations |
 | `make ca-cert` | Writes the lab CA certificate to `~/.local/state/orrery/orrery-ca.crt`, for `curl --cacert` against `https://app.orrery.test` |
 | `make probe DURATION=30` | Sends five requests a second through the Gateway and prints one line per second; exits 1 on any failure |
+| `make writer DURATION=30` | Starts a Pod in `app` that inserts five rows a second into the database and prints one line per second and a result line; saves the acknowledged numbers under `~/.local/state/orrery/drills/`; exits 1 on any failed insert |
+| `make writer-verify FILE=<.acks>` | Read-only: counts the acknowledged writes of a writer run that the table `writer_drill` lacks; exits 1 if any |
 | `make secrets`, `actions`, `scripts`, `rules`, `tofu` | The individual gates |
 
 CI runs the same through `make tools check`. Pins are in `tools/pins.tsv`; `image/talos-version` and
@@ -67,5 +69,5 @@ the newest minor that both Talos v1.14 and Cilium 1.20 list as supported (see `d
 The template app now runs on the lab: its chart (4.5.2) is the Application `app`, behind a Gateway at `https://app.orrery.test`, with its
 database in CloudNativePG (`app-db`, two instances), cert-manager for the lab CA, and Kyverno allowing only signed or allowlisted images in
 `app`. `make gitops-up` makes the database credentials once; `make probe` measures the app, and a worker drain proves it
-([records/app-disruption.md](records/app-disruption.md)). `make gitops-up` installs 17 Applications; a rebuild from a fresh clone takes
+([records/app-disruption.md](records/app-disruption.md)). `make gitops-up` installs 18 Applications; a rebuild from a fresh clone takes
 about 590 s ([timings](docs/operations/end-to-end.md#timings)).
