@@ -21,7 +21,7 @@ The script sends five server-side dry runs (`kubectl create --dry-run=server`, i
 | 4 | the template's backend by tag (`backend:latest`) | admitted, and the returned object's image is pinned to `@sha256:` |
 | 5 | the template's backend by the digest in its live Deployment | admitted |
 
-`ORRERY_UNSIGNED_TEMPLATE_DIGEST=sha256:...` names another digest for case 3; set empty, the case is skipped with a printed reason.
+`ORRERY_SIGNATURE_CASE_DIGEST=sha256:...` names another digest for case 3; set empty, the case is skipped with a printed reason.
 
 ## Expected
 

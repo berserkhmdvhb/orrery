@@ -15,7 +15,7 @@ setup() {
   : > "${HOME}/.local/state/orrery/kubeconfig"
   : > "${BATS_TEST_TMPDIR}/calls"
   export NO_COLOR=1
-  unset CI GITHUB_ACTIONS DRY_RUN STUB_WRONG STUB_SWAP STUB_REASON STUB_NO_BACKEND STUB_NO_KYVERNO ORRERY_UNSIGNED_TEMPLATE_DIGEST
+  unset CI GITHUB_ACTIONS DRY_RUN STUB_WRONG STUB_SWAP STUB_REASON STUB_NO_BACKEND STUB_NO_KYVERNO ORRERY_SIGNATURE_CASE_DIGEST
 }
 
 @test "every case as it must be: five ✓, each naming its rule, exit 0" {
@@ -86,15 +86,15 @@ setup() {
 }
 
 @test "no digest for the template's path: the case is skipped with its reason, and is not counted" {
-  ORRERY_UNSIGNED_TEMPLATE_DIGEST='' run --separate-stderr "${D}" images
+  ORRERY_SIGNATURE_CASE_DIGEST='' run --separate-stderr "${D}" images
   [ "${status}" -eq 0 ]
-  [[ "${stderr}" == *"– skipped: "*"without publishing an unsigned image to the owner's registry (needs their approval)"* ]]
+  [[ "${stderr}" == *"– skipped: "*"without a release signature (a main-branch build qualifies), and publishing one to the owner's registry needs their approval"* ]]
   [[ "${stderr}" == *"4 checks passed"* ]]
   [ "$(grep -c -- '--dry-run=server' "${BATS_TEST_TMPDIR}/calls")" -eq 4 ]
 }
 
-@test "a bad ORRERY_UNSIGNED_TEMPLATE_DIGEST is a usage error" {
-  ORRERY_UNSIGNED_TEMPLATE_DIGEST=nope run --separate-stderr "${D}" images
+@test "a bad ORRERY_SIGNATURE_CASE_DIGEST is a usage error" {
+  ORRERY_SIGNATURE_CASE_DIGEST=nope run --separate-stderr "${D}" images
   [ "${status}" -eq 2 ]
 }
 

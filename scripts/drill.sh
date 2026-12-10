@@ -18,7 +18,7 @@ Usage: scripts/drill.sh images
             2. Kyverno's own image (signed by another identity) by digest            refused by the allowlist; the identity rule
                                                                                       is not reached
             3. a digest inside the template's path, signed by a main-branch build   refused by the signature rule
-               (ORRERY_UNSIGNED_TEMPLATE_DIGEST=sha256:... names another; set empty to skip the case, printed with its reason)
+               (ORRERY_SIGNATURE_CASE_DIGEST=sha256:... names another; set empty to skip the case, printed with its reason)
             4. the template's backend by tag (backend:latest)                        admitted, and the returned object's image is
                                                                                       pinned to @sha256: (mutateDigest)
             5. the template's backend by the digest in its live Deployment           admitted
@@ -50,9 +50,10 @@ unsigned='busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd
 tmpl=ghcr.io/lodestar-platform/fullstack_template/backend
 # A real build of the template's path whose signature is from reusable-build.yml at refs/heads/main, not a release tag (found 2026-12-10 with
 # `cosign tree` and the anonymous tags list: tag 0.0.0-main-e52985f). Policy rule 2 wants a release tag, so this digest is refused by it.
-# Empty (ORRERY_UNSIGNED_TEMPLATE_DIGEST=) skips the case: a path with no such image can only be exercised by publishing an unsigned image.
-sigdigest="${ORRERY_UNSIGNED_TEMPLATE_DIGEST-sha256:00314c82686b85c59a4a0ae5d491d42e33fe8fcdf493c93551871f6174c867aa}"
-[[ -z "${sigdigest}" || "${sigdigest}" =~ ^sha256:[0-9a-f]{64}$ ]] || usage_error "ORRERY_UNSIGNED_TEMPLATE_DIGEST must be sha256:<64 hex> or empty"
+# Empty (ORRERY_SIGNATURE_CASE_DIGEST=) skips the case. Without a digest in the path that lacks a release signature, the rule can only be
+# exercised by publishing one to the owner's registry.
+sigdigest="${ORRERY_SIGNATURE_CASE_DIGEST-sha256:00314c82686b85c59a4a0ae5d491d42e33fe8fcdf493c93551871f6174c867aa}"
+[[ -z "${sigdigest}" || "${sigdigest}" =~ ^sha256:[0-9a-f]{64}$ ]] || usage_error "ORRERY_SIGNATURE_CASE_DIGEST must be sha256:<64 hex> or empty"
 # The stable parts of Kyverno 1.20's two refusals: the allowlist rule and the signature rule of the policy app-images.
 r_allow='must be in the allowlist of the policy app-images'
 r_sig='carry a valid keyless signature from reusable-build.yml of a release tag'
@@ -132,7 +133,7 @@ check "Kyverno's own image (signed by another identity) by digest" "${kyverno}" 
 if [[ -n "${sigdigest}" ]]; then
   check "a digest of the template's path signed by a main-branch build" "${tmpl}@${sigdigest}" signature "" ""
 else
-  info "– skipped: a digest inside the template's path that the signature rule refuses; none is set, and the path cannot be exercised without publishing an unsigned image to the owner's registry (needs their approval)"
+  info "– skipped: a digest inside the template's path that the signature rule refuses; none is set; it needs a digest in that path without a release signature (a main-branch build qualifies), and publishing one to the owner's registry needs their approval"
 fi
 check "the template's backend by tag" "${tmpl}:latest" pinned "mutateDigest pinned it" ""
 check "the template's backend by digest" "${backend}" admitted "" ""
