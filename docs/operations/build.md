@@ -419,9 +419,12 @@ installs them), so a wrong component name fails the PR check instead of crash-lo
 
 ### Database backups need a file before `make gitops-up` (owner, once)
 
-The database's backups go to a Cloudflare R2 bucket through the Barman Cloud plugin (`gitops/apps/templates/barman-cloud.yaml`). The bucket
-and its credentials are not in Git: `gitops-up` reads `~/.config/orrery/backup-s3.env` (mode 600, lines
-`S3_ENDPOINT=https://<account id>.r2.cloudflarestorage.com`, `S3_BUCKET=...`, `S3_ACCESS_KEY_ID=...`, `S3_SECRET_ACCESS_KEY=...`; read as text,
-never run) and makes the Secret `app-db-backup-s3` and the ObjectStore `app-db-r2` in namespace `app` from it, after the plugin's CRD exists.
-Create the file **before** `make gitops-up` on a fresh build. Without it `gitops-up` prints `⚠ ... backups are not configured until the file exists`
-and goes on; run `make gitops-up` again once the file is there (it adds only what is missing).
+The database archives its WAL and takes a daily base backup to a Cloudflare R2 bucket, through the Barman Cloud plugin
+(`gitops/apps/templates/barman-cloud.yaml`). The bucket and its credentials are not in Git: `gitops-up` reads
+`~/.config/orrery/backup-s3.env` (mode 600, lines `S3_ENDPOINT=https://<account id>.r2.cloudflarestorage.com`, `S3_BUCKET=...`,
+`S3_ACCESS_KEY_ID=...`, `S3_SECRET_ACCESS_KEY=...`; read as text, never run) and makes the Secret `app-db-backup-s3` and the ObjectStore
+`app-db-r2` in namespace `app` from it, after the plugin's CRD exists. Create the file **before** `make gitops-up` on a fresh build:
+the Cluster `app-db` names that ObjectStore, so without it `gitops-up` prints `⚠ ... WAL archiving will fail until the file exists` and
+WAL piles up in `pg_wal` until the alert `DatabaseWalArchivingFailing` fires ([troubleshooting.md](troubleshooting.md#wal-archiving-fails-the-objectstore-or-its-secret-is-missing)).
+The bucket and token steps are in [operate.md](operate.md#back-up-and-restore-the-database-cloudflare-r2).
+

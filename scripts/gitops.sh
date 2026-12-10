@@ -21,8 +21,8 @@
 # The database's backups go to Cloudflare R2 through the Barman Cloud plugin. Their credentials live in ~/.config/orrery/backup-s3.env
 # (mode 600; KEY=value lines S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY; read as text, never sourced). When it
 # exists, `up` makes the Secret app-db-backup-s3 and the ObjectStore app-db-r2 in namespace app from it, after the root Application (the
-# plugin Application brings the ObjectStore CRD), through stdin, never printed. Without it `up` says so: backups are not configured
-# until the file exists and `up` has run.
+# plugin Application brings the ObjectStore CRD), through stdin, never printed. Without it `up` says so: the Cluster archives WAL
+# through that ObjectStore, so archiving fails until the file exists and `up` has run.
 #
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
@@ -298,7 +298,7 @@ backup_objectstore_yaml() {
 }
 backup_objectstore() {
   if [[ ! -e "${BACKUP_S3}" ]]; then
-    info "⚠ ${BACKUP_S3} does not exist: no backup Secret and no ObjectStore are made, so backups are not configured until the file exists and up has run again (docs/operations/build.md)"
+    info "⚠ ${BACKUP_S3} does not exist: no backup Secret and no ObjectStore are made, so WAL archiving will fail until the file exists and up has run again (docs/operations/build.md)"
     return 0
   fi
   need_file "${BACKUP_S3}" 600 "the R2 credentials for the database backups"
