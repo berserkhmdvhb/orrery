@@ -22,9 +22,10 @@ spec:
   # smartShutdownTimeout + 10 s within the kubelet's window. Seconds; CloudNativePG v1.30.2 docs/src/instance_manager.md, "Shutdown control".
   smartShutdownTimeout: 5
   # Rolling updates: with the default primaryUpdateMethod (restart) the primary restarted in place and no replica was promoted
-  # meanwhile, so the app got 503 for 32 s (records/06-certificates.md, Task 4's measurement). With switchover the operator first
-  # updates the standby, then promotes it and restarts the old primary as the new standby. unsupervised (the default, written out)
-  # lets the operator do this by itself.
+  # meanwhile, so the app got 503 for 32 s (records/06-certificates.md). With switchover the operator first updates the standby, then
+  # promotes it and restarts the old primary as the new standby: a rolling restart's failed probe seconds went from 16 to 7, and
+  # the writer's from 21 to 7, with no acknowledged write lost (records/09-lost-storage-node.md). unsupervised (the default, written
+  # out) lets the operator do this by itself.
   primaryUpdateStrategy: unsupervised
   primaryUpdateMethod: switchover
   affinity:

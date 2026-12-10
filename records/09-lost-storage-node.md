@@ -81,7 +81,7 @@ After the rejoin: coredns 2 on cp2, 1 on cp3, 0 on cp1, and kyverno-admission-co
 
 ## Time taken
 
-Recovery from the cut, run 3 (the runbook as written): T0 to everything healthy 15 min 19 s. From the VM start: etcd 3 voting members +22 s, Node Ready +68 s, Longhorn disk schedulable +150 s, every Application Synced and Healthy +150 s. Runs 1 and 2 took 20 min 51 s and 19 min 54 s, with F1 to F3 still open. The application was down 403 s, 100 s and 71 s.
+Recovery from the cut, run 3 (the runbook as written): T0 to everything healthy 15 min 19 s. From the VM start: etcd 3 voting members +22 s, Node Ready +68 s, Longhorn disk schedulable +150 s, every Application Synced and Healthy +150 s. Run 1 took 20 min 51 s, with F1 to F3 open; run 2 took 19 min 54 s, with F1 fixed and the taint used, but before the final order of the Longhorn steps (F2) was known. The application was down 403 s, 100 s and 71 s.
 
 ## What to remember
 

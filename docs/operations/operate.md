@@ -1031,7 +1031,7 @@ kubectl --kubeconfig "$K" get volumeattachments.storage.k8s.io -o custom-columns
 **4. Destroy the lost database instance** and wait for two streaming instances (CloudNativePG builds a new one on another node from the primary, 40 to 100 s). If the lost node held the primary, wait for the new primary first (`kubectl --kubeconfig "$K" -n app get clusters.postgresql.cnpg.io app-db`):
 
 ```
-KUBECONFIG="$K" kubectl-cnpg destroy app-db <N> -n app
+kubectl cnpg destroy app-db <N> -n app --kubeconfig "$K"
 kubectl --kubeconfig "$K" -n app get clusters.postgresql.cnpg.io app-db -o jsonpath='{.status.phase} ready={.status.readyInstances}/{.status.instances} primary={.status.currentPrimary}{"\n"}'
 PRIMARY=$(kubectl --kubeconfig "$K" -n app get clusters.postgresql.cnpg.io app-db -o jsonpath='{.status.currentPrimary}')
 kubectl --kubeconfig "$K" -n app exec "$PRIMARY" -c postgres -- psql -qAtX -c "select count(*) from pg_stat_replication where state='streaming'"
@@ -1116,7 +1116,7 @@ kubectl --kubeconfig "$K" get deployments.apps -A -o json | jq -r '.items[] | se
 done
 ```
 
-*Expected:* each Deployment's Pods spread so that no node holds two more than another one. For one that is skewed (2 on one node, 0 on another), delete one Pod on the overloaded node and wait for the rollout; the PodDisruptionBudgets keep the rest serving. Do one Deployment at a time:
+*Expected:* each Deployment's Pods spread so that no node holds more than one Pod more than another (`maxSkew: 1`). For one that is skewed (2 on one node, 0 on another), delete one Pod on the overloaded node and wait for the rollout; the PodDisruptionBudgets keep the rest serving. Do one Deployment at a time:
 
 ```
 kubectl --kubeconfig "$K" -n <namespace> get pods -l <selector> -o wide
