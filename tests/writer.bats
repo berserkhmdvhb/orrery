@@ -365,7 +365,7 @@ msof() { local t=${1#* }; t=${t#* }; echo $((10#${t%.*} * 1000 + 10#${t#*.})); }
 @test "the loop stamps each attempt with its scheduled start: exactly 200 ms apart, attempt n at start + 200 (n-1)" {
   runloop 1.6
   [ "${#lines[@]}" -ge 6 ]
-  mapfile -t sorted < <(printf '%s\n' "${lines[@]}" | sort -k2 -n)
+  mapfile -t sorted < <(printf '%s\n' "${lines[@]}" | grep -E '^(ack|fail) ' | sort -k2 -n)
   local i
   for ((i = 1; i < ${#sorted[@]}; i++)); do
     [ $(($(msof "${sorted[i]}") - $(msof "${sorted[i - 1]}"))) -eq 200 ]
