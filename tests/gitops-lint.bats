@@ -98,7 +98,7 @@ policy_script() {
   policy_script "policy_tests '${ROOT}/gitops/policies/tests' 99"
   run "${BATS_TEST_TMPDIR}/p.sh"
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"✗"*8*99* ]]
+  [[ "${output}" == *"✗"*": 10 tests ran, at least 99 expected"* ]]
 }
 
 @test "gitops-lint runs the kyverno test step on gitops/policies/tests, with a floor variable, and lints the policy files" {
