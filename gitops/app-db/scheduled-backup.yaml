@@ -1,6 +1,7 @@
 # The daily base backup of app-db, through the Barman Cloud plugin, into the ObjectStore app-db-r2 (see cluster.yaml). Retention (7 days,
 # base backups and the WAL between them) is the ObjectStore's retentionPolicy. CloudNativePG's cron has six fields, seconds first:
-# 03:17:00 UTC, away from the hour marks. backupOwnerReference: self, so deleting a Backup object never deletes the ScheduledBackup.
+# 03:17:00 UTC, away from the hour marks. backupOwnerReference: self: the ScheduledBackup owns the Backup objects it makes, so they show
+# under it in Argo CD and deleting it garbage-collects them. Only the objects: the backups in R2 follow the ObjectStore's retentionPolicy.
 apiVersion: postgresql.cnpg.io/v1
 kind: ScheduledBackup
 metadata:
