@@ -146,8 +146,9 @@ render_checks() {
       "$(yq "select(.kind == \"PodDisruptionBudget\" and .metadata.name == \"cnpg-cloudnative-pg\") | .spec.selector.matchLabels[\"${d}\"]" "${files[@]}" 2>/dev/null | grep -v '^---$' | head -n 1 || true)" \
       "select(.kind == \"Deployment\" and .metadata.name == \"cnpg-cloudnative-pg\") | .spec.template.metadata.labels[\"${d}\"]"
   done
-  # Memory requests that match use, and limits above the peak (records/03-upgrades.md, "Requests match reality"): the request is the p95 of
-  # the working set over the lab's history rounded up to 64 MiB (kept where it was within the rule), the limit max(peak x 1.5, the old limit).
+  # Memory requests that match use, and limits above the peak (records/03-upgrades.md, "Requests match reality"): the request is 1.1 x the p95,
+  # rounded up to 16 MiB (the p95 of the RSS since the 24 h review, records/04-sizing.md, "The 24 h review"; Prometheus: of its working set; before it, of the working
+  # set), the limit max(peak x 1.5, the old limit).
   # Prometheus is a custom resource (the operator makes its StatefulSet); the rest are the charts' workloads.
   want "Prometheus's memory request" 1408Mi 'select(.kind == "Prometheus") | .spec.resources.requests.memory'
   want "Prometheus's memory limit" 2096Mi 'select(.kind == "Prometheus") | .spec.resources.limits.memory'

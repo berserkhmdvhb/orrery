@@ -40,7 +40,7 @@ prometheus:
     # eviction costs a WAL replay: 1408Mi. Limit = 1.5 x the peak, rounded up to 16 MiB: 2096Mi.
     resources:
       requests:
-        # Kept at 896Mi on purpose (the p95 62 min after a build was 610Mi): Prometheus holds 2 to 3 h of samples in memory before it compacts them, so a young p95 understates it. Lowered only from a window of at least a day (records/03-upgrades.md, "Requests from the settled data").
+        # Lowered only from a window of at least a day with no drill in it (records/03-upgrades.md, "Requests from the settled data"): Prometheus holds 2 to 3 h of samples in memory before it compacts them, so a young p95 understates it (the p95 62 min after a build was 610Mi).
         cpu: 100m
         memory: 1408Mi
       limits:

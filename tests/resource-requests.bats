@@ -41,8 +41,8 @@ ciliumres() { yq "select(.kind == \"$1\" and .metadata.name == \"$2\") | .spec.t
 }
 
 # CPU: the Gateway's data path (cilium-envoy) had no CPU request, so under cgroup v2 it got the minimum cpu.weight and starved when a drain's
-# reschedule wave saturated its node (records/03-upgrades.md, "The Gateway's CPU"). Requests are the p95 of the A runs' CPU use, rounded up to 50m.
-@test "cilium-envoy requests 50m of CPU and 112Mi (p95 98Mi), the agent 210m (p95 0.016 cores, rounded up to 50m; the agent's 24 h p95 is 186 m)" {
+# reschedule wave saturated its node (records/03-upgrades.md, "The Gateway's CPU"). Requests are the p95 of the A runs' CPU use, rounded up to 50m; the agent's has been 1.1 x its 24 h p95, rounded up to 5 m, since the 24 h review (records/04-sizing.md).
+@test "cilium-envoy requests 50m of CPU and 112Mi (p95 98Mi), the agent 210m (its 24 h CPU p95 186 m x 1.1, rounded up to 5 m)" {
   [ "$(ciliumres DaemonSet cilium-envoy cilium-envoy .requests.cpu)" = 50m ]
   [ "$(ciliumres DaemonSet cilium-envoy cilium-envoy .requests.memory)" = 112Mi ]
   [ "$(ciliumres DaemonSet cilium cilium-agent .requests.cpu)" = 210m ]
