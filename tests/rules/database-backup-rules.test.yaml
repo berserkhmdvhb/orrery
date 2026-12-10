@@ -1,0 +1,106 @@
+# promtool unit tests for gitops/monitors/database-backup-rules.yaml (run by scripts/check/rules.sh, so by make check).
+rule_files:
+  - database-backup-rules.yaml
+evaluation_interval: 1m
+tests:
+  - name: DatabaseWalArchivingFailing is quiet while archiving works (the failure counter stays flat, no WAL waits)
+    interval: 1m
+    input_series:
+      - series: 'cnpg_pg_stat_archiver_failed_count{namespace="app",pod="app-db-1"}'
+        values: "3x40"
+      - series: 'cnpg_collector_pg_wal_archive_status{namespace="app",pod="app-db-1",value="ready"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: DatabaseWalArchivingFailing
+        exp_alerts: []
+
+  - name: DatabaseWalArchivingFailing fires when the failure counter keeps rising (an expired or revoked token, a missing ObjectStore)
+    interval: 1m
+    input_series:
+      - series: 'cnpg_pg_stat_archiver_failed_count{namespace="app",pod="app-db-1"}'
+        values: "0+1x40"
+      - series: 'cnpg_collector_pg_wal_archive_status{namespace="app",pod="app-db-1",value="ready"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: DatabaseWalArchivingFailing
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: DatabaseWalArchivingFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: app
+              pod: app-db-1
+            exp_annotations:
+              summary: "WAL archiving of the database app/app-db-1 is failing"
+              description: "PostgreSQL's archiver failed to push a WAL file in the last 15 minutes, or WAL files wait to be archived. Backups and point-in-time recovery are stale until it works. See docs/operations/troubleshooting.md, 'WAL archiving fails: the ObjectStore or its Secret is missing'."
+
+  - name: DatabaseWalArchivingFailing fires on a backlog of WAL files waiting even when no failure is counted
+    interval: 1m
+    input_series:
+      - series: 'cnpg_pg_stat_archiver_failed_count{namespace="app",pod="app-db-1"}'
+        values: "3x40"
+      - series: 'cnpg_collector_pg_wal_archive_status{namespace="app",pod="app-db-1",value="ready"}'
+        values: "12x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: DatabaseWalArchivingFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: app
+              pod: app-db-1
+            exp_annotations:
+              summary: "WAL archiving of the database app/app-db-1 is failing"
+              description: "PostgreSQL's archiver failed to push a WAL file in the last 15 minutes, or WAL files wait to be archived. Backups and point-in-time recovery are stale until it works. See docs/operations/troubleshooting.md, 'WAL archiving fails: the ObjectStore or its Secret is missing'."
+
+  - name: DatabaseBackupTooOld is quiet when the last backup is 10 hours old
+    interval: 1h
+    input_series:
+      # the plugin's own metric (barman_cloud_cloudnative_pg_io_*): the cnpg_collector one is not set for plugins. The series holds t = 0.
+      - series: 'barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="app",pod="app-db-1"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 10h
+        alertname: DatabaseBackupTooOld
+        exp_alerts: []
+
+  - name: DatabaseBackupTooOld fires when the last backup is older than 26 hours, once it has held for 30 minutes
+    interval: 30m
+    input_series:
+      - series: 'barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="app",pod="app-db-1"}'
+        values: "0x120"
+    alert_rule_test:
+      - eval_time: 26h
+        alertname: DatabaseBackupTooOld
+        exp_alerts: []
+      - eval_time: 28h
+        alertname: DatabaseBackupTooOld
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: app
+            exp_annotations:
+              summary: "The database in namespace app has no backup newer than 26 hours"
+              description: "No successful base backup in 26 hours, or no backup metric at all. The daily ScheduledBackup is failing, or the object store cannot be written. See docs/operations/troubleshooting.md, 'WAL archiving fails: the ObjectStore or its Secret is missing'."
+
+  - name: DatabaseBackupTooOld fires when the backup metric is missing altogether (no backup was ever taken, or the plugin does not export it)
+    interval: 1m
+    input_series:
+      - series: 'up{namespace="monitoring"}'
+        values: "1x200"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: DatabaseBackupTooOld
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: DatabaseBackupTooOld
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: app
+            exp_annotations:
+              summary: "The database in namespace app has no backup newer than 26 hours"
+              description: "No successful base backup in 26 hours, or no backup metric at all. The daily ScheduledBackup is failing, or the object store cannot be written. See docs/operations/troubleshooting.md, 'WAL archiving fails: the ObjectStore or its Secret is missing'."
