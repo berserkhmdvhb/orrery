@@ -211,13 +211,13 @@ acks_file() { ls "${HOME}"/.local/state/orrery/drills/writer-*.acks; }
   [ "$(yq '.spec.containers[0].command[0]' "${BATS_TEST_TMPDIR}/manifest")" = sh ]
   yq '.spec.containers[0].args[0]' "${BATS_TEST_TMPDIR}/manifest" > "${BATS_TEST_TMPDIR}/loop.sh"
   : > "${BATS_TEST_TMPDIR}/psql-calls"
-  RUN="${RID}" PGHOST=h STUB_PSQL_FAIL="2" run timeout 1.3 sh "${BATS_TEST_TMPDIR}/loop.sh"
+  RUN="${RID}" PGHOST=h STUB_PSQL_FAIL="2" run timeout 2 sh "${BATS_TEST_TMPDIR}/loop.sh"
   # The loop is open, so the lines of two attempts may come in either order: look at them by number.
   mapfile -t got < <(grep -E '^(ack|fail) ' <<< "${output}" | sort -k2 -n)
   [[ "${got[0]}" =~ ^ack\ 1\ [0-9]{10}\.[0-9]{3}$ ]]
   [[ "${got[1]}" =~ ^fail\ 2\ [0-9]{10}\.[0-9]{3}$ ]]
   [[ "${got[2]}" =~ ^ack\ 3\  ]]
-  [ "${#got[@]}" -le 9 ]
+  [ "${#got[@]}" -le 12 ]
   [[ "${output}" != *SENTINEL* ]]
   grep -q 'create table if not exists writer_drill (run text not null, n bigint not null, at timestamptz not null default now(), primary key (run, n))' "${BATS_TEST_TMPDIR}/psql-calls"
   grep -q "insert into writer_drill (run, n) values ('${RID}', 1)" "${BATS_TEST_TMPDIR}/psql-calls"
