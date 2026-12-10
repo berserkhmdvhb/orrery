@@ -1275,6 +1275,11 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "$(yq '.spec.resources.limits.cpu' "${f}")" = null ]
 }
 
+@test "the Cluster app-db: a rolling update switches over to the standby (primaryUpdateMethod switchover), unsupervised" {
+  f="${ROOT}/gitops/app-db/cluster.yaml"
+  [ "$(yq '.spec.primaryUpdateMethod + " " + .spec.primaryUpdateStrategy' "${f}")" = "switchover unsupervised" ]
+}
+
 @test "the Cluster is scraped through a PodMonitor of our own: enablePodMonitor is deprecated in CloudNativePG 1.30" {
   [ "$(yq '.spec.monitoring.enablePodMonitor' "${ROOT}/gitops/app-db/cluster.yaml")" = null ]
   f="${ROOT}/gitops/app-db/podmonitor.yaml"
