@@ -136,7 +136,7 @@ gitops.sh: This deletes every Application, the Longhorn volumes (their data) and
 down.sh: ORRERY_YES=1: confirmed: This destroys the Talos cluster state and the libvirt machines (the VMs, their disks and the network).
 ══ cluster down ══
 ▶ .../scripts/tofu.sh talos destroy
-Destroy complete! Resources: 6 destroyed.
+Destroy complete! Resources: 7 destroyed.
 ▶ rm -f ~/.local/state/orrery/talosconfig ~/.local/state/orrery/kubeconfig
 ✓ the cluster state is destroyed (2s)
 ══ machines down ══

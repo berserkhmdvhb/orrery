@@ -352,7 +352,7 @@ scripts/status.sh --check
   test volumes first. *Expected at the end:* `✓ no CRD of longhorn.io, monitoring.coreos.com, ... or argoproj.io remains`, `✓ no webhook configuration matching cert-manager|longhorn-webhook|kyverno|cnpg remains`
   and `✓ 2 checks passed`; a `⚠` line names an orphan it removed.
 - `make down` (asks you to type `yes`, then tofu asks twice): destroys the `talos/` state and removes `talosconfig` and
-  `kubeconfig` (6 resources), then the network, pool, volumes (the `-data` ones too) and the three VMs (13 resources). 8 s
+  `kubeconfig` (7 resources), then the network, pool, volumes (the `-data` ones too) and the three VMs (13 resources). 8 s
   (3 s and 5 s).
 - `scripts/status.sh --check`: `✓ no orrery- domains`, `✓ no orrery- leftovers`, `✓ 2 checks passed`, exit 0.
 
