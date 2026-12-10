@@ -1221,7 +1221,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 }
 
 @test "coredns: every object Talos created is in gitops/coredns (ServiceAccount, ClusterRole, ClusterRoleBinding, ConfigMap, Deployment, Service, PDB)" {
-  [ "$(yq -N '.kind + "/" + .metadata.name' "${ROOT}"/gitops/coredns/*.yaml | sort | tr '\n' ' ')" = "ClusterRoleBinding/system:coredns ClusterRole/system:coredns ConfigMap/coredns Deployment/coredns PodDisruptionBudget/coredns ServiceAccount/coredns Service/kube-dns " ]
+  [ "$(yq -N '.kind + "/" + .metadata.name' "${ROOT}"/gitops/coredns/*.yaml | LC_ALL=C sort | tr '\n' ' ')" = "ClusterRole/system:coredns ClusterRoleBinding/system:coredns ConfigMap/coredns Deployment/coredns PodDisruptionBudget/coredns Service/kube-dns ServiceAccount/coredns " ]
 }
 
 @test "cnpg: two operator replicas spread over the hostnames, a PDB of minAvailable 1 from gitops/cnpg-extra, a memory request and limit and no CPU limit, a PodMonitor" {
