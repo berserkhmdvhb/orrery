@@ -6,10 +6,10 @@ case " $* " in *" -f - "*) in=$(cat) ;; esac
 printf 'kubectl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
 case " $* " in *" -f - "*) printf '%s\n' "$in" > "$BATS_TEST_TMPDIR/manifest" ;; esac
 case "$*" in
-  # The Cluster: "<bootstrap secret> <database>", or (STUB_CLUSTER_EMPTY) a Cluster without the field, or (STUB_CLUSTER_FAILS) an error.
+  # The Cluster: "<bootstrap secret>|<database>|<imageName>", or (STUB_CLUSTER_EMPTY) a Cluster without the field, or (STUB_CLUSTER_FAILS) an error.
   *" get cluster"*)
     [ -z "${STUB_CLUSTER_FAILS:-}" ] || { echo 'stub: clusters not found' >&2; exit 1; }
-    if [ -n "${STUB_CLUSTER_EMPTY:-}" ]; then echo ' '; else echo 'app-db-credentials service_template'; fi
+    if [ -n "${STUB_CLUSTER_EMPTY:-}" ]; then echo '||'; else echo 'app-db-credentials|service_template|ghcr.io/cloudnative-pg/postgresql:16.16-202611300810-minimal-trixie@sha256:6b2642e8a327036affcd89b5844a774621131b346119634b777bc49dc329c716'; fi
     exit 0 ;;
   *" get events"*) if [ -n "${STUB_EVENTS:-}" ]; then cat "${STUB_EVENTS}"; else echo '{"items":[]}'; fi; exit 0 ;;
   # The Pod, as JSON: the file STUB_POD, or a Running Pod on STUB_NODE.
@@ -20,6 +20,7 @@ case "$*" in
   *" logs "*)
     if [ -n "${STUB_LOG_HANG:-}" ]; then exec sleep 8; fi
     # The first stream is STUB_LOG; a later one is STUB_LOG2 (nothing when unset: the API never came back).
-    if [ "$(grep -c ' logs ' "$BATS_TEST_TMPDIR/calls")" -le 1 ]; then cat "${STUB_LOG:?}"; elif [ -n "${STUB_LOG2:-}" ]; then cat "${STUB_LOG2}"; fi ;;
+    if [ "$(grep -c ' logs ' "$BATS_TEST_TMPDIR/calls")" -le 1 ]; then cat "${STUB_LOG:?}"; elif [ -n "${STUB_LOG2:-}" ]; then cat "${STUB_LOG2}"; fi
+    exit "${STUB_LOGS_RC:-0}" ;;
 esac
 exit 0

@@ -1,8 +1,17 @@
 #!/bin/bash
-# psql stub for tests/writer.bats: the insert of row n fails when n is in STUB_PSQL_FAIL (space separated); everything else succeeds.
-# It prints its first argument and PGPASSWORD (a sentinel) to stdout and stderr, as a careless psql could, so a test can show the loop never passes them on.
+# psql stub for tests/writer.bats. The insert of row n fails when n is in STUB_PSQL_FAIL (space separated) and takes 3 s (so `timeout`
+# kills it) when n is in STUB_PSQL_SLOW. With STUB_PSQL_SETUP_FAIL the create table fails with an error line that holds a password.
+# An insert prints its first argument and PGPASSWORD (a sentinel) to stdout and stderr, as a careless psql could, so a test can show
+# the loop never passes them on.
 printf 'psql %s\n' "$*" >> "$BATS_TEST_TMPDIR/psql-calls"
-echo "stub psql saw ${1:-} ${PGPASSWORD:-}"; echo "stub psql saw ${1:-} ${PGPASSWORD:-}" >&2
+if [ -n "${STUB_PSQL_SETUP_FAIL:-}" ] && [[ "$*" == *"create table"* ]]; then
+  printf 'psql: error: connection to server failed: FATAL: bad password=hunter2 given\nsecond line\n' >&2
+  exit 2
+fi
+[[ "$*" != *insert* ]] || { echo "stub psql saw ${1:-} ${PGPASSWORD:-}"; echo "stub psql saw ${1:-} ${PGPASSWORD:-}" >&2; }
 n="$(grep -o 'values ([^,]*, [0-9]*' <<< "$*" | grep -o '[0-9]*$' || true)"
-[ -z "${n}" ] || case " ${STUB_PSQL_FAIL:-} " in *" ${n} "*) exit 2 ;; esac
+if [ -n "${n}" ]; then
+  case " ${STUB_PSQL_SLOW:-} " in *" ${n} "*) sleep 3 ;; esac
+  case " ${STUB_PSQL_FAIL:-} " in *" ${n} "*) exit 2 ;; esac
+fi
 exit 0

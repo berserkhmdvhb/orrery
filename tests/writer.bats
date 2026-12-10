@@ -157,12 +157,14 @@ acks_file() { ls "${HOME}"/.local/state/orrery/drills/writer-*.acks; }
   [ "$(yq "${e}[] | select(.name == \"PGURI\") | .name" "${m}")" = "" ]
 }
 
-@test "the Pod's image is the postgres entry of the app-images allowlist, by digest" {
+@test "the Pod's image is the Cluster's imageName, allowed by the app-images policy, which accepts the manifest" {
   run -1 "${W}" run 4
   img="$(yq '.spec.containers[0].image' "${BATS_TEST_TMPDIR}/manifest")"
-  [[ "${img}" =~ ^postgres@sha256:[0-9a-f]{64}$ ]]
+  [[ "${img}" =~ ^ghcr.io/cloudnative-pg/postgresql:[^@]+@sha256:[0-9a-f]{64}$ ]]
   grep -qF "'repository': '${img%@*}'" "${ROOT}/gitops/policies/app-images.yaml"
   grep -qF "'digest': '${img#*@}'" "${ROOT}/gitops/policies/app-images.yaml"
+  run kyverno apply "${ROOT}/gitops/policies/app-images.yaml" --resource "${BATS_TEST_TMPDIR}/manifest"
+  [[ "${output}" == *"pass: 1, fail: 0"* ]]
 }
 
 @test "the script applies the Pod, waits for Running, follows its log with --kubeconfig, and deletes the Pod at the end" {
@@ -345,4 +347,74 @@ EOS
   [[ "${output}" == *"Failed: again"* && "${output}" == *"Pulled: image present"* && "${output}" != *"assigned to node-x"* ]]
   grep -q 'delete pod writer-' "${BATS_TEST_TMPDIR}/calls"
   run ! grep -q ' logs ' "${BATS_TEST_TMPDIR}/calls"
+}
+
+# --- timestamps by the schedule, setup failures, a clock without milliseconds ------------------------------------------------
+
+# runloop SECONDS: the container's script, extracted from the manifest, run for that long with the stubs.
+runloop() {
+  run -1 "${W}" run 4
+  yq '.spec.containers[0].args[0]' "${BATS_TEST_TMPDIR}/manifest" > "${BATS_TEST_TMPDIR}/loop.sh"
+  RUN="${RID}" PGHOST=h run timeout "$1" sh "${BATS_TEST_TMPDIR}/loop.sh"
+}
+msof() { local t=${1#* }; t=${t#* }; echo $((10#${t%.*} * 1000 + 10#${t#*.})); }
+
+@test "the loop stamps each attempt with its scheduled start: exactly 200 ms apart on a steady run" {
+  runloop 1.6
+  [ "${#lines[@]}" -ge 6 ]
+  local i
+  for ((i = 1; i < ${#lines[@]}; i++)); do
+    [ $(($(msof "${lines[i]}") - $(msof "${lines[i - 1]}"))) -eq 200 ]
+  done
+}
+
+@test "after a stall the schedule slips: the next attempt is stamped with its actual start, at least 1.4 s later" {
+  STUB_PSQL_SLOW=2 runloop 3
+  [[ "${lines[1]}" == "fail 2 "* && "${lines[2]}" == "ack 3 "* ]]
+  [ $(($(msof "${lines[2]}") - $(msof "${lines[1]}"))) -ge 1400 ]
+}
+
+@test "the loop's setup failures are logged as setup-fail with psql's first stderr line, minus anything after password=" {
+  STUB_PSQL_SETUP_FAIL=1 runloop 2.5
+  [[ "${lines[0]}" == "setup-fail psql: error: connection to server failed: FATAL: bad " ]]
+  [[ "${output}" != *hunter2* && "${output}" != *"second line"* ]]
+  [ "$(grep -c '^setup-fail' <<< "${output}")" -ge 2 ]
+}
+
+@test "a date without milliseconds: the loop prints error clock and exits 3" {
+  mkdir -p "${BATS_TEST_TMPDIR}/nodate"
+  printf '#!/bin/sh\ncase "$*" in *3N*) echo ;; *) exec /usr/bin/date "$@" ;; esac\n' > "${BATS_TEST_TMPDIR}/nodate/date"
+  chmod +x "${BATS_TEST_TMPDIR}/nodate/date"
+  run -1 "${W}" run 4
+  yq '.spec.containers[0].args[0]' "${BATS_TEST_TMPDIR}/manifest" > "${BATS_TEST_TMPDIR}/loop.sh"
+  RUN="${RID}" PATH="${BATS_TEST_TMPDIR}/nodate:${PATH}" run timeout 5 sh "${BATS_TEST_TMPDIR}/loop.sh"
+  [ "${status}" -eq 3 ]
+  [ "${output}" = "error clock" ]
+}
+
+@test "the client: error clock gives ✗ the writer image's date has no milliseconds, exit 1, the Pod deleted" {
+  echo 'error clock' > "${STUB_LOG}"
+  run -1 "${W}" run 4
+  [[ "${output}" == *"✗ the writer image's date has no milliseconds"* ]]
+  grep -q 'delete pod writer-' "${BATS_TEST_TMPDIR}/calls"
+}
+
+@test "the client: each distinct setup-fail message is a warning once; with no ack or fail line the ✗ names the last" {
+  printf 'setup-fail connection refused\nsetup-fail connection refused\nsetup-fail no pg_hba.conf entry\nsetup-fail no pg_hba.conf entry\n' > "${STUB_LOG}"
+  run -1 "${W}" run 4
+  [ "$(grep -c 'setup-fail: connection refused' <<< "${output}")" -eq 1 ]
+  [ "$(grep -c 'setup-fail: no pg_hba.conf entry' <<< "${output}")" -eq 2 ]
+  [[ "${output}" == *"✗"*"no ack or fail line"*"no pg_hba.conf entry"* ]]
+}
+
+@test "the client: a steady schedule at any phase is 5/5 in every whole second; a partial first second is not counted" {
+  awk 'BEGIN { for (i = 1; i <= 16; i++) printf "ack %d %.3f\n", i, 1700000000.987 + (i - 1) * 0.2 }' > "${STUB_LOG}"
+  run "${W}" run 2
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓ 22:13:21 5/5"* && "${output}" == *"✓ 22:13:22 5/5"* && "${output}" != *"✗"* && "${output}" != *"22:13:20"* ]]
+}
+
+@test "the client: a log follower that ends with exit 124 is not reported as a failed command" {
+  STUB_LOGS_RC=124 run -1 "${W}" run 4
+  [[ "${output}" != *"command failed"* ]]
 }
