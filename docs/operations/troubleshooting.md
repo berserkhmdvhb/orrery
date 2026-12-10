@@ -1411,3 +1411,64 @@ kubectl --kubeconfig "$K" -n kube-system get pdb coredns -o jsonpath='{.spec}{"\
 *Expected:* nothing printed. Any line is the problem.
 
 **Fix.** Remove the six inventory keys once: the patch in [One-time: CoreDNS moved to Argo CD](operate.md#one-time-coredns-moved-to-argo-cd-done-on-2026-12-10), then repeat the check. Removing the annotation or `--manifests-no-prune` does not remove the keys.
+
+## DNS times out after a network policy change
+
+**Symptom.** After a NetworkPolicy was applied to a namespace, a Pod there cannot resolve names: `nslookup` ends with `;; connection timed out; no servers could be reached`, `wget` says `bad address`, an app logs `Temporary failure in name resolution`. Connections by IP address still work if the policy allows them.
+
+**Cause.** A default-deny egress policy (`podSelector: {}`, `policyTypes: [Egress]`) also denies DNS, and has no rule to the kube-dns Pods on port 53. It is a timeout, not a refusal.
+
+**Check.**
+
+```
+K=~/.local/state/orrery/kubeconfig
+NS=<the namespace>; POD=<a Pod of it>
+kubectl --kubeconfig "$K" -n "$NS" get networkpolicy
+NODE=$(kubectl --kubeconfig "$K" -n "$NS" get pod "$POD" -o jsonpath='{.spec.nodeName}')
+AGENT=$(kubectl --kubeconfig "$K" -n kube-system get pod -l k8s-app=cilium --field-selector spec.nodeName="$NODE" -o name)
+kubectl --kubeconfig "$K" -n kube-system exec "$AGENT" -c cilium-agent -- hubble observe --namespace "$NS" --verdict DROPPED --last 10
+```
+
+*Expected:* a policy with `Egress` and no `egress:` rule, and lines like `drill/client:41069 (ID:22900) <> kube-system/coredns-68c8769b4f-lwm9h:53 (ID:40501) policy-verdict:none EGRESS DENIED (UDP)` to each CoreDNS Pod on port 53. Use the agent of the Pod's node: `ds/cilium` picks one at random. If Hubble is off, `cilium monitor --type drop` in the same agent shows the drops.
+
+**Fix.** Add a rule to the kube-dns Pods on port 53, UDP and TCP, in the same namespace:
+
+```
+kubectl --kubeconfig "$K" -n "$NS" apply -f - <<'EOF'
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-dns-egress}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+EOF
+kubectl --kubeconfig "$K" -n "$NS" exec "$POD" -- nslookup kubernetes.default.svc.cluster.local
+```
+
+*Expected:* the lookup answers. Measured in [records/08-dns-policy.md](../../records/08-dns-policy.md).
+
+## Pod creates fail with "failing closed" and a 10 s timeout while a node is down
+
+**Symptom.** While a node is dead (before it is NotReady), creating or updating a Pod, Deployment or Job in `app` waits 10 s and fails with `failed calling webhook "ivpol.mutate.kyverno.svc-fail" ... context deadline exceeded` (or `validator.longhorn.io` for a Longhorn object). The kube-apiserver logs `Failed calling webhook, failing closed ...`.
+
+**Cause.** The webhook's failurePolicy is Fail, and the Service still lists the dead node's admission Pod as an endpoint until the node is NotReady (about 50 s after the controller-manager takeover). A call that picks it waits the 10 s timeout. Measured: [records/07-dead-nodes.md](../../records/07-dead-nodes.md), mechanism 7.
+
+**Check.**
+
+```
+K=~/.local/state/orrery/kubeconfig
+kubectl --kubeconfig "$K" get nodes
+kubectl --kubeconfig "$K" -n kyverno get pods -l app.kubernetes.io/component=admission-controller -o wide
+kubectl --kubeconfig "$K" -n kyverno get endpointslices -l kubernetes.io/service-name=kyverno-svc
+```
+
+*Expected:* one node `NotReady` or just lost, an admission Pod on it, and its address still in the EndpointSlice until NotReady.
+
+**Fix.** Wait for NotReady and retry; nothing needs changing. Do not set Kyverno's `--webhookTimeout` lower: it is global and would also cut the image-verification calls. A line `Failed calling webhook, failing open monitor-webhooks.kyverno.svc` is harmless: that webhook has failurePolicy Ignore, sees only Kyverno's own `kyverno-health` Lease, and fires once while a Kyverno Pod is on a dead node.

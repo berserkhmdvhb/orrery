@@ -31,6 +31,8 @@ A record is one exercise, written as course material for a learner who has never
 | [05-etcd-recovery.md](05-etcd-recovery.md) | step 6: encrypted etcd snapshots, and recovery from them after a deletion and after every system disk was lost |
 | [06-certificates.md](06-certificates.md) | step 6: certificate dates, a CA rotation of the Talos and Kubernetes CAs with the app serving, and a lost talosconfig made again from an encrypted bundle |
 | [07-dead-nodes.md](07-dead-nodes.md) | step 6: control-plane nodes lost without warning, six drills with the probe and a database writer, the mechanisms behind each delay, and the fixes |
+| [08-dns-policy.md](08-dns-policy.md) | step 6: a default-deny egress policy that breaks DNS, diagnosed with Hubble and fixed with a rule to kube-dns |
+| [11-refused-images.md](11-refused-images.md) | step 6: `make admission-check`, five dry runs that show which rule of the image policy refuses each image |
 | [findings.md](findings.md) | the lab's most useful surprises, one short entry each, with what applies to Lodestar (a log, not an exercise) |
 | [app-disruption.md](app-disruption.md) | step 5: a request probe, the app under a worker drain, the network policies, the memory |
 
