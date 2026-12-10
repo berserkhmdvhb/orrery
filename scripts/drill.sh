@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Drills of the learning cluster. `images` checks that the admission policy of namespace `app` refuses what it must: four server-side
+# Drills of the learning cluster. `images` checks that the admission policy of namespace `app` refuses what it must: five server-side
 # dry runs of a Pod, nothing is created (a dry run never pulls an image either, so the images need not exist or be pullable).
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
@@ -12,17 +12,20 @@ drill.sh: drills of the learning cluster (a lab script: it needs the cluster).
 Usage: scripts/drill.sh images
        scripts/drill.sh -h
 
-  images  send four server-side dry runs of a Pod to namespace app (kubectl create --dry-run=server; nothing is created):
-            1. an unsigned image (busybox 1.37.0) by digest          must be refused
-            2. an image signed by another identity (Kyverno's own, the digest its admission Pod runs) by digest
-                                                                      must be refused
-            3. an image by tag (busybox:1.37.0)                       must be refused
-            4. the template's backend by the digest in its live Deployment   must be admitted
-          ✓ when 1 to 3 are refused with the policy app-images' allowlist message and 4 is admitted; ✗ naming the case otherwise, with
-          the answer received. Exit 1 on any ✗. The cases 1 to 3 all end in the allowlist rule: only an image of the template's repository
-          reaches the signature rule, so an image of another identity is refused one step earlier, by the allowlist.
+  images  send five server-side dry runs of a Pod to namespace app (kubectl create --dry-run=server; nothing is created), and name the
+          layer of the policy app-images that decides each one:
+            1. an unsigned public image (busybox 1.37.0) by digest                   refused by the allowlist
+            2. Kyverno's own image (signed by another identity) by digest            refused by the allowlist; the identity rule
+                                                                                      is not reached
+            3. a digest inside the template's path, signed by a main-branch build   refused by the signature rule
+               (ORRERY_UNSIGNED_TEMPLATE_DIGEST=sha256:... names another; set empty to skip the case, printed with its reason)
+            4. the template's backend by tag (backend:latest)                        admitted, and the returned object's image is
+                                                                                      pinned to @sha256: (mutateDigest)
+            5. the template's backend by the digest in its live Deployment           admitted
+          Each ✓ line names the rule that decided it, matched to the stable part of Kyverno's message; ✗ names the case and gives the
+          answer. A refusal by the other rule, or for another reason (Pod Security), is a ✗. Exit 1 on any ✗.
 
-Needs ~/.local/state/orrery/kubeconfig. DRY_RUN=1 prints the four commands (the ▶ lines) and sends none (the digests are placeholders).
+Needs ~/.local/state/orrery/kubeconfig. DRY_RUN=1 prints the five commands (the ▶ lines) and sends none (the digests are placeholders).
 Examples:
   make admission-check
 EOS2
@@ -44,8 +47,15 @@ KC=(kubectl --kubeconfig "${KCFG}")
 ns=app
 # A small public image, by digest: busybox 1.37.0's index (read from Docker Hub 2026-12-10). Not allowlisted, not the template's.
 unsigned='busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec'
-tagged='busybox:1.37.0'
-reason='must be in the allowlist of the policy app-images' # the stable part of the refusal, as Kyverno 1.20 words it
+tmpl=ghcr.io/lodestar-platform/fullstack_template/backend
+# A real build of the template's path whose signature is from reusable-build.yml at refs/heads/main, not a release tag (found 2026-12-10 with
+# `cosign tree` and the anonymous tags list: tag 0.0.0-main-e52985f). Policy rule 2 wants a release tag, so this digest is refused by it.
+# Empty (ORRERY_UNSIGNED_TEMPLATE_DIGEST=) skips the case: a path with no such image can only be exercised by publishing an unsigned image.
+sigdigest="${ORRERY_UNSIGNED_TEMPLATE_DIGEST-sha256:00314c82686b85c59a4a0ae5d491d42e33fe8fcdf493c93551871f6174c867aa}"
+[[ -z "${sigdigest}" || "${sigdigest}" =~ ^sha256:[0-9a-f]{64}$ ]] || usage_error "ORRERY_UNSIGNED_TEMPLATE_DIGEST must be sha256:<64 hex> or empty"
+# The stable parts of Kyverno 1.20's two refusals: the allowlist rule and the signature rule of the policy app-images.
+r_allow='must be in the allowlist of the policy app-images'
+r_sig='carry a valid keyless signature from reusable-build.yml of a release tag'
 
 backend='ghcr.io/lodestar-platform/fullstack_template/backend@sha256:placeholder'
 kyverno='reg.kyverno.io/kyverno/kyverno@sha256:placeholder'
@@ -83,33 +93,47 @@ spec:
 EOF
 }
 
-# check WHAT IMAGE refused|admitted: one dry run, and ✓ or ✗ against the expectation.
+# check WHAT IMAGE KIND: one dry run, and ✓ or ✗ against the expectation. KIND: allowlist or signature (refused by that rule), admitted, or
+# pinned (admitted, and the returned object's image carries @sha256:). The dry run prints the returned image (-o jsonpath).
 check() {
-  local what=$1 image=$2 want=$3 out='' rc=0
+  local what=$1 image=$2 kind=$3 out='' rc=0 rule='' other=''
   if dry; then
-    run "${KC[@]}" create --dry-run=server -f - <<<"$(manifest "${image}")"
+    run "${KC[@]}" create --dry-run=server -o jsonpath='{.spec.containers[0].image}' -f - <<<"$(manifest "${image}")"
     return 0
   fi
-  out="$("${KC[@]}" create --dry-run=server -f - 2>&1 <<<"$(manifest "${image}")")" || rc=$?
+  out="$("${KC[@]}" create --dry-run=server -o jsonpath='{.spec.containers[0].image}' -f - 2>&1 <<<"$(manifest "${image}")")" || rc=$?
   out="${out//$'\n'/ }"
-  if [[ "${want}" == refused ]]; then
+  case "${kind}" in
+    allowlist) rule=${r_allow} other=${r_sig} ;;
+    signature) rule=${r_sig} other=${r_allow} ;;
+  esac
+  if [[ -n "${rule}" ]]; then
     if ((rc == 0)); then
       fail "${what} was admitted: ${out}"
-    elif [[ "${out}" == *"${reason}"* ]]; then
-      pass "${what} is refused: ${out}"
+    elif [[ "${out}" == *"${rule}"* ]]; then
+      pass "${what} is refused by the ${kind} rule${5:+ ($5)}: ${out}"
+    elif [[ "${out}" == *"${other}"* ]]; then
+      fail "${what} was refused by the other rule, not the ${kind} rule: ${out}"
     else
       fail "${what} was refused for another reason: ${out}"
     fi
-  elif ((rc == 0)); then
-    pass "${what} is admitted: ${out}"
-  else
+  elif ((rc != 0)); then
     fail "${what} was refused: ${out}"
+  elif [[ "${kind}" == pinned && ! "${out}" =~ @sha256:[0-9a-f]{64} ]]; then
+    fail "${what} was admitted but its image is not pinned to a digest: ${out}"
+  else
+    pass "${what} is admitted${4:+ (${4})}: ${out}"
   fi
 }
 
 banner "drill images" "server-side dry runs to ${ns}"
-check "an unsigned image by digest" "${unsigned}" refused
-check "an image signed by another identity (Kyverno's own) by digest" "${kyverno}" refused
-check "an image by tag" "${tagged}" refused
-check "the template's backend by digest" "${backend}" admitted
+check "an unsigned public image by digest" "${unsigned}" allowlist "" ""
+check "Kyverno's own image (signed by another identity) by digest" "${kyverno}" allowlist "" "the identity rule is not reached"
+if [[ -n "${sigdigest}" ]]; then
+  check "a digest of the template's path signed by a main-branch build" "${tmpl}@${sigdigest}" signature "" ""
+else
+  info "– skipped: a digest inside the template's path that the signature rule refuses; none is set, and the path cannot be exercised without publishing an unsigned image to the owner's registry (needs their approval)"
+fi
+check "the template's backend by tag" "${tmpl}:latest" pinned "mutateDigest pinned it" ""
+check "the template's backend by digest" "${backend}" admitted "" ""
 if dry; then summary "dry run: nothing sent"; else summary; fi

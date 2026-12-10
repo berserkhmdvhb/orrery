@@ -50,7 +50,7 @@ help:
 	  probe "Send five requests a second through the Gateway for DURATION seconds and show each second (make probe DURATION=300)" \
 	  writer "Insert five rows a second into the app database from a Pod for DURATION seconds and show each second; AVOID=<nodes, space separated> keeps it off those nodes (make writer DURATION=300)" \
 	  writer-verify "Read-only: count the acknowledged writes of a writer run that the table lacks (make writer-verify FILE=<.acks>)" \
-	  admission-check "Four server-side dry runs to namespace app: an unsigned image, another identity's image and an image by tag must be refused, the template's backend admitted; nothing is created" \
+	  admission-check "Five server-side dry runs to namespace app, each naming the rule that decides it: three refused (allowlist, allowlist, signature), the template backend by tag and by digest admitted; nothing is created" \
 	  upgrade-talos "Upgrade Talos node by node, drained, one at a time (make upgrade-talos VERSION=v1.14.7)" \
 	  reboot "Reboot one node, drained, the database primary moved off first (make reboot NODE=orrery-cp1)" \
 	  capacity "Read-only: allocatable, requests and use per node; do all requests fit with any one node down? (needs the cluster)" \
@@ -157,7 +157,7 @@ writer:
 writer-verify:
 	@scripts/writer.sh verify "$(FILE)"
 
-# Four server-side dry runs of a Pod to `app`: nothing is created (records/11-refused-images.md).
+# Five server-side dry runs of a Pod to `app`: nothing is created (records/11-refused-images.md).
 admission-check:
 	@scripts/drill.sh images
 
