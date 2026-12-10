@@ -73,7 +73,7 @@ cap() { STUB_CAPACITY_DIR="${BATS_TEST_DIRNAME}/fixtures/capacity/$1" run --sepa
   [ "${status}" -eq 0 ]
   [[ "${stderr}" == *"warning: app/heavy heavy asks 250 MiB, 2.3 x the highest p95 of its 1 replica(s), 110 MiB"* ]]
   [[ "${stderr}" == *"✓ requests cover the p95 of use ("* ]]
-  [[ "${stderr}" == *"memory fails when the p95 is above the request and warns per workload above 1.5 x the highest p95 and 64 MiB"* ]]
+  [[ "${stderr}" == *"memory fails when the RSS p95 is above the request (the working-set p95 when there is no RSS series); it warns when only the working set is over the request, and per workload above 1.5 x the highest working-set p95 and 64 MiB"* ]]
   [[ "${stderr}" == *"history"*"h"* ]]
 }
 

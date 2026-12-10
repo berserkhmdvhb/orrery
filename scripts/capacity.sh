@@ -23,13 +23,13 @@ set its containers use now. Then two checks:
      reclaim without swap) is above its request (an under-request is what let the scheduler overcommit a node). The working set also
      counts page cache, which the kernel reclaims and charges to the first Pod that read the file, so a working set above the request
      with an RSS below it only WARNS (under node pressure the kubelet evicts that Pod first). A container with a working set but no RSS
-     series is judged on its working set, the safe fallback. Memory WARNS, once per workload (namespace, owner and container; static Pods group across
-     nodes), when the request is above 1.5 x the highest p95 among the workload's replicas and at least 64 MiB above it (an over-request
-     keeps the one-node-down sums on the safe side, and a history of hours cannot justify lowering one: that needs at least a day,
-     including an upgrade or rebuild, and a deliberate change). CPU only WARNS, per container, when the p95 of its CPU use is above its
-     CPU request (not for an allowance-file container with no CPU request: it cannot carry one). A container with under 1 h of history is not judged (–): a restart, a young cache or TSDB says nothing about steady
-     use. Without Prometheus the check is skipped. A request equal to the limit is not warned about (it is the out-of-memory line, not an
-     estimate of use).
+     series is judged on its working set, the safe fallback. Memory WARNS, once per workload (namespace, owner and container; static
+     Pods group across nodes), when the request is above 1.5 x the highest p95 among the workload's replicas and at least 64 MiB above
+     it (an over-request keeps the one-node-down sums on the safe side, and a history of hours cannot justify lowering one: that needs
+     at least a day, including an upgrade or rebuild, and a deliberate change). CPU only WARNS, per container, when the p95 of its CPU
+     use is above its CPU request (not for an allowance-file container with no CPU request: it cannot carry one). A container with under
+     1 h of history is not judged (–): a restart, a young cache or TSDB says nothing about steady use. Without Prometheus the check is
+     skipped. A request equal to the limit is not warned about (it is the out-of-memory line, not an estimate of use).
 
 A component whose Pods cannot carry a memory request (Longhorn's instance manager) is listed in capacity/unrequested.tsv (namespace,
 container, MiB per node, measured, reason; ORRERY_CAPACITY_UNREQUESTED names another file): its allowance counts for each node that
@@ -188,7 +188,7 @@ awk -F'\t' '
   END {
     for (i = 1; i <= nw; i++) { w = order[i]
       if (wreq[w] > 1.5 * wp[w] && wreq[w] - wp[w] >= 64) printf "WARN\t%s asks %.0f MiB, %.1f x the highest p95 of its %d replica(s), %.0f MiB\n", w, wreq[w], wreq[w] / wp[w], wn[w], wp[w] }
-    printf "SEEN\t%d containers checked over a history of %.1f to %.1f h (at most 24 h), %d with under 1 h of history not judged (–); memory fails when the p95 is above the request and warns per workload above 1.5 x the highest p95 and 64 MiB; CPU warns when the p95 is above the request\n", seen, amin / 3600, amax / 3600, young }' "${work}/allow.tsv" "${work}/containers.tsv" "${work}/rss.tsv" "${work}/p95.tsv" "${work}/cpu.tsv" >"${work}/off.tsv"
+    printf "SEEN\t%d containers checked over a history of %.1f to %.1f h (at most 24 h), %d with under 1 h of history not judged (–); memory fails when the RSS p95 is above the request (the working-set p95 when there is no RSS series); it warns when only the working set is over the request, and per workload above 1.5 x the highest working-set p95 and 64 MiB; CPU warns when the p95 is above the request\n", seen, amin / 3600, amax / 3600, young }' "${work}/allow.tsv" "${work}/containers.tsv" "${work}/rss.tsv" "${work}/p95.tsv" "${work}/cpu.tsv" >"${work}/off.tsv"
 bad=0
 while IFS=$'\t' read -r kind text; do
   case "${kind}" in
