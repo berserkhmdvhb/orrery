@@ -9,9 +9,20 @@ image:
 sidecarImage:
   tag: v0.16.0@sha256:c669259e20ed1e11fad821f735c396c19d929985aa05b9544b13ecc8b5a386d0
 
-# One replica: the chart's Deployment can only Recreate (the operator does not support a rolling update of a plugin yet). The database
-# keeps running while it restarts; only a backup or a WAL push in that minute waits and retries.
-replicaCount: 1
+# Two replicas, on different nodes (a hard spread). Measured on 2026-12-10 (the Task 8 drill): the one plugin Pod was on the node that lost
+# power, the CloudNativePG operator logged "Error loading plugins ... connection error" and stopped reconciling the Cluster app-db,
+# failover included, until Kubernetes evicted the Pod (300 s); the app was down 403 s instead of about a minute. The plugin runs with
+# --leader-elect, so two copies are safe, and the operator reaches it through its Service. The chart forces strategy Recreate, so an
+# upgrade of the plugin takes both Pods down briefly: accepted. The PodDisruptionBudget is gitops/barman-cloud-extra/plugin-pdb.yaml.
+replicaCount: 2
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: DoNotSchedule
+    labelSelector:
+      matchLabels:
+        app.kubernetes.io/name: plugin-barman-cloud
+        app.kubernetes.io/instance: plugin-barman-cloud
 
 # A first guess for a Go gRPC server that holds no data (the neighbouring operator: 62 Mi peak). To be re-measured live.
 resources:

@@ -152,7 +152,7 @@ rc_script() {
   run "${BATS_TEST_TMPDIR}/r.sh" "${BATS_TEST_TMPDIR}/render.yaml" "${BATS_TEST_TMPDIR}/pdbs.yaml"
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"the CloudNativePG operator's replicas: expected 2, found 1"* ]]
-  grep -q 'render_checks "${t}" gitops/cilium-config/\*.yaml gitops/coredns/\*.yaml gitops/cnpg-extra/\*.yaml' "${F}"
+  grep -q 'render_checks "${t}" gitops/cilium-config/\*.yaml gitops/coredns/\*.yaml gitops/cnpg-extra/\*.yaml gitops/barman-cloud-extra/\*.yaml' "${F}"
 }
 
 @test "render_checks names a memory request or limit that is not the recorded one (Prometheus, the Argo CD controller, Loki)" {
@@ -177,14 +177,24 @@ rc_script() {
 @test "render_checks names the Barman Cloud plugin's replicas, memory request, and an image pinned by a tag (the plugin's or the sidecar's)" {
   rc_script
   R="${BATS_TEST_TMPDIR}/render.yaml"
-  sed -i '/name: plugin-barman-cloud$/,/^---$/ {s/replicas: 1/replicas: 2/; s/memory: 64Mi/memory: 32Mi/; s/@sha256:[0-9a-f]*"/"/}' "${R}"
+  sed -i '/name: plugin-barman-cloud$/,/^---$/ {s/replicas: 2/replicas: 1/; s/memory: 64Mi/memory: 32Mi/; s/@sha256:[0-9a-f]*"/"/}' "${R}"
   sed -i 's#plugin-barman-cloud-sidecar:v0.16.0@sha256:[0-9a-f]*#plugin-barman-cloud-sidecar:v0.16.0#' "${R}"
   run "${BATS_TEST_TMPDIR}/r.sh" "${R}" "${BATS_TEST_TMPDIR}/pdbs.yaml"
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"the Barman Cloud plugin's replicas: expected 1, found 2"* ]]
+  [[ "${output}" == *"the Barman Cloud plugin's replicas: expected 2, found 1"* ]]
   [[ "${output}" == *"the memory requests of plugin-barman-cloud/barman-cloud: expected 64Mi, found 32Mi"* ]]
   [[ "${output}" == *"the plugin image ghcr.io/cloudnative-pg/plugin-barman-cloud:v0.16.0 is not pinned by @sha256:"* ]]
   [[ "${output}" == *"the plugin sidecar image ghcr.io/cloudnative-pg/plugin-barman-cloud-sidecar:v0.16.0 is not pinned by @sha256:"* ]]
+}
+
+@test "render_checks names a plugin PodDisruptionBudget whose selector is not on the plugin Pods, and a spread that is not hard" {
+  rc_script
+  sed -i '/name: plugin-barman-cloud$/,/^---$/ s/whenUnsatisfiable: DoNotSchedule/whenUnsatisfiable: ScheduleAnyway/' "${BATS_TEST_TMPDIR}/render.yaml"
+  sed -i '/name: plugin-barman-cloud$/,$ s/app.kubernetes.io\/instance: plugin-barman-cloud/app.kubernetes.io\/instance: other/' "${BATS_TEST_TMPDIR}/pdbs.yaml"
+  run "${BATS_TEST_TMPDIR}/r.sh" "${BATS_TEST_TMPDIR}/render.yaml" "${BATS_TEST_TMPDIR}/pdbs.yaml"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"the Barman Cloud plugin's topology spread: expected 1/kubernetes.io/hostname/DoNotSchedule, found 1/kubernetes.io/hostname/ScheduleAnyway"* ]]
+  [[ "${output}" == *"app.kubernetes.io/instance of the plugin Pods"* ]]
 }
 
 @test "render_checks fails on a renamed migration Job and says it is a recorded fact tied to migration.jobName: checksum" {

@@ -705,6 +705,7 @@ file, never printing a value. The file is the owner's: the bucket, an API token 
 S3 endpoint `https://<account id>.r2.cloudflarestorage.com` (region `auto`). Create it before `make gitops-up`
 (see [build.md](build.md#database-backups-need-a-file-before-make-gitops-up-owner-once)).
 The sidecar's egress is `gitops/app-db/backup-network-policy.yaml`: `*.r2.cloudflarestorage.com` on 443 only.
+The plugin runs two replicas on different nodes (hard spread, a PodDisruptionBudget of `minAvailable` 1): while no plugin answers, the operator stops reconciling the Cluster, failover included (see [the troubleshooting entry](troubleshooting.md#the-cluster-says-it-cannot-proceed-to-reconciliation-due-to-an-error-while-interacting-with-plugins)).
 
 **Check that archiving works.**
 

@@ -1623,6 +1623,23 @@ backup_docs() {
   grep -qE '^https://cloudnative-pg\.github\.io/charts plugin-barman-cloud 0\.9\.0 [0-9a-f]{64}$' "${ROOT}/addons/charts.lock"
 }
 
+@test "barman-cloud: two plugin replicas spread over the hostnames (hard), a PDB of minAvailable 1 from gitops/barman-cloud-extra whose selector is the chart's selector labels, as a third source" {
+  v="${ROOT}/gitops/values/barman-cloud.yaml"
+  [ "$(yq '.replicaCount' "${v}")" = 2 ]
+  [ "$(yq '.topologySpreadConstraints | length' "${v}")" = 1 ]
+  [ "$(yq '.topologySpreadConstraints[0] | .maxSkew + " " + .topologyKey + " " + .whenUnsatisfiable' "${v}")" = "1 kubernetes.io/hostname DoNotSchedule" ]
+  a="${ROOT}/gitops/apps/templates/barman-cloud.yaml"
+  [ "$(yq '.spec.sources | length' "${a}")" = 3 ]
+  [ "$(yq '.spec.sources[2].path' "${a}")" = gitops/barman-cloud-extra ]
+  f="${ROOT}/gitops/barman-cloud-extra/plugin-pdb.yaml"
+  [ "$(yq '.kind + " " + .metadata.namespace + " " + .spec.minAvailable' "${f}")" = "PodDisruptionBudget cnpg-system 1" ]
+  sel='.matchLabels | to_entries | sort_by(.key) | map(.key + "=" + .value) | join(",")'
+  [ "$(yq ".spec.selector | ${sel}" "${f}")" = "app.kubernetes.io/instance=plugin-barman-cloud,app.kubernetes.io/name=plugin-barman-cloud" ]
+  # the spread selects the same Pods as the PDB
+  [ "$(yq ".topologySpreadConstraints[0].labelSelector | ${sel}" "${v}")" = "$(yq ".spec.selector | ${sel}" "${f}")" ]
+  # the PDB selector against the Pods of the pinned chart's Deployment is checked by gitops-lint (render_checks), which has the chart
+}
+
 @test "barman-cloud values: both plugin images by digest, and the sidecar image is in the image policy's allowlist (the operator injects it into the instance Pods)" {
   v="${ROOT}/gitops/values/barman-cloud.yaml"
   [[ "$(yq '.image.tag' "${v}")" == v0.16.0@sha256:* ]]
