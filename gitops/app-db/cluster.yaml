@@ -45,10 +45,11 @@ spec:
   # fill, so 256 Mi stays. Working sets measured earlier (kubelet summary API, one sample 3 minutes after the first write loop): 55 Mi and 62 Mi, with shared_buffers
   # still mostly empty. The container also holds the instance manager (PID 1, a Go process) and every backend, so once the 64 MB of
   # shared_buffers fill under the app's load the working set passes 128 Mi: 256 Mi leaves room for that. The memory limit equals the
-  # request (CloudNativePG's advice for PostgreSQL: its memory is mostly shared_buffers and cannot be given back); no CPU limit.
+  # request (CloudNativePG's advice for PostgreSQL: its memory is mostly shared_buffers and cannot be given back); no CPU limit. CPU: the 24 h review
+  # (2026-12-10) measured a p95 of 70 m, so 80m.
   resources:
     requests:
-      cpu: 50m
+      cpu: 80m
       memory: 256Mi
     limits:
       memory: 256Mi

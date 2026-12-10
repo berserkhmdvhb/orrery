@@ -21704,7 +21704,7 @@ spec:
               - /cni-uninstall.sh
         resources:
           requests:
-            cpu: 150m
+            cpu: 210m
             memory: 544Mi
         ports:
         - name: health

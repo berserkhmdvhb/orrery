@@ -788,7 +788,7 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring get pod -l a
 **Cause.** The chart's example limit (256Mi) is too small while Grafana 13 starts (it installs its default plugins). In the real
 run the working set peaked at 391 MiB.
 
-**Fix.** `grafana.resources` in `gitops/values/monitoring.yaml` (request 490Mi, limit 768Mi); push, and Argo CD restarts it.
+**Fix.** `grafana.resources` in `gitops/values/monitoring.yaml` (request 768Mi, limit 1056Mi); push, and Argo CD restarts it.
 
 ## etcd has no target under Argo CD
 
@@ -1699,3 +1699,23 @@ kubectl --kubeconfig "$K" get node <node>
 *Expected when it applies:* the topology spread message, and the lost Node still listed.
 
 **Fix.** Delete the Node object (step 5 of [Recover a lost node](operate.md#recover-a-lost-node-unplanned)); the replacement schedules at once. The spread then allows 2 + 1 on the survivors, so rebalance after the node returns (step 11, and [the DNS entry](#sporadic-failed-connections-or-dns-timeouts-after-a-node-loss)).
+
+## capacity: a container's working set is over its request, but its memory in use is not
+
+**Symptom.** `make capacity` prints `warning: NAMESPACE/POD CONTAINER: working set p95 W MiB is over its request R MiB, but its memory in use (RSS p95 X MiB) is not: the rest is page cache ...`. It does not fail. (A `✗ requests cover the p95 of use ... its memory in use (RSS p95) is X MiB` line is a different case: see the Fix.)
+
+**Check.** Read the three series for one Pod from Prometheus through the API server (replace `POD`; add `[24h]` and `quantile_over_time(0.95, ...)` for the p95):
+
+```
+K=~/.local/state/orrery/kubeconfig
+for m in container_memory_working_set_bytes container_memory_rss container_memory_cache; do
+  printf '%s ' "$m"
+  kubectl --kubeconfig "$K" get --raw '/api/v1/namespaces/monitoring/services/monitoring-kube-prometheus-prometheus:9090/proxy/api/v1/query?query='"$m"'{pod="POD",container!="",container!="POD"}' | jq -r '.data.result[] | "\(.metric.container) \(.value[1] | tonumber / 1048576 | floor) MiB"'
+done
+```
+
+*Expected when it is this:* the working set is about the RSS plus the cache, and the RSS is under the request.
+
+**Cause.** The working set (`container_memory_working_set_bytes`) includes active page cache. The kernel charges that cache to the first Pod that read the file, and reclaims it under pressure. A container that read a large file once can show several times its RSS (the Grafana Pod of record 04: working set 989 MiB, RSS 261, cache 796), and a replacement Pod minutes later reads a third. Only the RSS (anonymous memory) cannot be reclaimed without swap, so the check fails on the RSS and warns on the working set.
+
+**Fix.** Nothing to raise, unless the RSS p95 is over the request. If it is (the `✗` line), set the request to 1.1 x the RSS p95, rounded up to 16 MiB, in the chart values. Prometheus is the exception: its cache is its own TSDB and an eviction costs a WAL replay, so its request covers its working set.

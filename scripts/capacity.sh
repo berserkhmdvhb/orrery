@@ -7,7 +7,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 
 usage() {
   cat <<'EOS'
-capacity.sh: what the nodes can hold, from the live cluster. Read-only (three kubectl gets, one kubelet metrics read per node and two Prometheus queries through the API server).
+capacity.sh: what the nodes can hold, from the live cluster. Read-only (three kubectl gets, one kubelet metrics read per node and four Prometheus queries through the API server).
 
 Usage: scripts/capacity.sh [-q]
        scripts/capacity.sh -h
@@ -19,14 +19,17 @@ set its containers use now. Then two checks:
      move (not DaemonSet or static Pods: those stay with their node), must not exceed the other nodes' allocatable. Memory and CPU, summed
      (it does not pack Pods: a Pod larger than any one node's room would still fail to schedule).
   2. "requests cover the p95 of use", for every container, at any size, over its life (at most 24 h, read from Prometheus through the
-     API server's proxy). Memory FAILS, per container, when the p95 of its working set is above its request (an under-request is what
-     let the scheduler overcommit a node). Memory WARNS, once per workload (namespace, owner and container; static Pods group across
-     nodes), when the request is above 1.5 x the highest p95 among the workload's replicas and at least 64 MiB above it (an over-request
-     keeps the one-node-down sums on the safe side, and a history of hours cannot justify lowering one: that needs at least a day,
-     including an upgrade or rebuild, and a deliberate change). CPU only WARNS, per container, when the p95 of its CPU use is above its
-     CPU request (not for an allowance-file container with no CPU request: it cannot carry one). A container with under 1 h of history is not judged (–): a restart, a young cache or TSDB says nothing about steady
-     use. Without Prometheus the check is skipped. A request equal to the limit is not warned about (it is the out-of-memory line, not an
-     estimate of use).
+     API server's proxy). Memory FAILS, per container, when the p95 of its memory in use (RSS, the anonymous memory the kernel cannot
+     reclaim without swap) is above its request (an under-request is what let the scheduler overcommit a node). The working set also
+     counts page cache, which the kernel reclaims and charges to the first Pod that read the file, so a working set above the request
+     with an RSS below it only WARNS (under node pressure the kubelet evicts that Pod first). A container with a working set but no RSS
+     series is judged on its working set, the safe fallback. Memory WARNS, once per workload (namespace, owner and container; static
+     Pods group across nodes), when the request is above 1.5 x the highest p95 among the workload's replicas and at least 64 MiB above
+     it (an over-request keeps the one-node-down sums on the safe side, and a history of hours cannot justify lowering one: that needs
+     at least a day, including an upgrade or rebuild, and a deliberate change). CPU only WARNS, per container, when the p95 of its CPU
+     use is above its CPU request (not for an allowance-file container with no CPU request: it cannot carry one). A container with under
+     1 h of history is not judged (–): a restart, a young cache or TSDB says nothing about steady use. Without Prometheus the check is
+     skipped. A request equal to the limit is not warned about (it is the out-of-memory line, not an estimate of use).
 
 A component whose Pods cannot carry a memory request (Longhorn's instance manager) is listed in capacity/unrequested.tsv (namespace,
 container, MiB per node, measured, reason; ORRERY_CAPACITY_UNREQUESTED names another file): its allowance counts for each node that
@@ -110,6 +113,7 @@ prom() { # PROMQL: the query's result as TSV: namespace, pod, container, value
 prom_ok=1
 {
   prom 'quantile_over_time(0.95, container_memory_working_set_bytes{container!="",container!="POD"}[24h])' >"${work}/p95.raw" &&
+    prom 'quantile_over_time(0.95, container_memory_rss{container!="",container!="POD"}[24h])' >"${work}/rss.raw" &&
     prom 'time() - container_start_time_seconds{container!="",container!="POD"}' >"${work}/age.raw" &&
     prom 'quantile_over_time(0.95, rate(container_cpu_usage_seconds_total{container!="",container!="POD"}[5m])[24h:1m])' >"${work}/cpu.raw"
 } 2>/dev/null || prom_ok=0
@@ -123,7 +127,9 @@ if [[ "${prom_ok}" == 1 ]]; then
   }
   reduce_max 0.00000095367431640625 "${work}/p95.raw" >"${work}/p95.tsv"
   reduce_max 1000 "${work}/cpu.raw" >"${work}/cpu.tsv"
+  reduce_max 0.00000095367431640625 "${work}/rss.raw" >"${work}/rss.tsv"
 else
+  : >"${work}/rss.tsv"
   : >"${work}/p95.tsv"
   : >"${work}/cpu.tsv"
   warn "Prometheus cannot be read through the API server: the use check is skipped (is the monitoring Application up?)"
@@ -159,6 +165,7 @@ done <"${work}/out.tsv"
 awk -F'\t' '
   FILENAME ~ /allow.tsv$/ { allow[$1 "/" $2] = $3; why[$1 "/" $2] = $4; next }
   FILENAME ~ /containers.tsv$/ { req[$1 "/" $2 "/" $3] = $4; lim[$1 "/" $2 "/" $3] = $5; wl[$1 "/" $2 "/" $3] = $1 "/" $7 " " $3; creq[$1 "/" $2 "/" $3] = $8; next }
+  FILENAME ~ /rss.tsv$/ { rss[$1 "/" $2 "/" $3] = $4; next }
   FILENAME ~ /cpu.tsv$/ { k = $1 "/" $2 "/" $3
     if (k in req && $5 >= 3600 && $4 > creq[k] && !(creq[k] == 0 && ($1 "/" $3) in allow)) printf "CPU\t%s/%s %s uses a CPU p95 of %.0f m, above its request of %.0f m\n", $1, $2, $3, $4, creq[k]
     next }
@@ -170,7 +177,10 @@ awk -F'\t' '
       else printf "OVER\t%s %s uses %.0f MiB, over its allowance of %s MiB per node\n", $2, $3, $4, allow[$1 "/" $3]
       next }
     if ($5 < amin || amin == 0) amin = $5; if ($5 > amax) amax = $5
-    if ($4 > req[k]) { printf "BAD\t%s/%s %s asks %.0f MiB and its p95 is %.0f MiB\n", $1, $2, $3, req[k], $4; next }
+    if (k in rss) {
+      if (rss[k] > req[k]) { printf "BAD\t%s/%s %s asks %.0f MiB and its memory in use (RSS p95) is %.0f MiB\n", $1, $2, $3, req[k], rss[k]; next }
+      if ($4 > req[k]) printf "WARN2\t%s/%s %s: working set p95 %.0f MiB is over its request %.0f MiB, but its memory in use (RSS p95 %.0f MiB) is not: the rest is page cache, which the kernel reclaims; under node pressure the kubelet evicts this Pod first\n", $1, $2, $3, $4, req[k], rss[k]
+    } else if ($4 > req[k]) { printf "BAD\t%s/%s %s asks %.0f MiB and its p95 is %.0f MiB\n", $1, $2, $3, req[k], $4; next }
     if (lim[k] > 0 && lim[k] == req[k]) next
     w = wl[k]; if (!(w in wreq)) order[++nw] = w
     if ($4 > wp[w] || !(w in wreq)) wp[w] = $4
@@ -178,12 +188,12 @@ awk -F'\t' '
   END {
     for (i = 1; i <= nw; i++) { w = order[i]
       if (wreq[w] > 1.5 * wp[w] && wreq[w] - wp[w] >= 64) printf "WARN\t%s asks %.0f MiB, %.1f x the highest p95 of its %d replica(s), %.0f MiB\n", w, wreq[w], wreq[w] / wp[w], wn[w], wp[w] }
-    printf "SEEN\t%d containers checked over a history of %.1f to %.1f h (at most 24 h), %d with under 1 h of history not judged (–); memory fails when the p95 is above the request and warns per workload above 1.5 x the highest p95 and 64 MiB; CPU warns when the p95 is above the request\n", seen, amin / 3600, amax / 3600, young }' "${work}/allow.tsv" "${work}/containers.tsv" "${work}/p95.tsv" "${work}/cpu.tsv" >"${work}/off.tsv"
+    printf "SEEN\t%d containers checked over a history of %.1f to %.1f h (at most 24 h), %d with under 1 h of history not judged (–); memory fails when the RSS p95 is above the request (the working-set p95 when there is no RSS series); it warns when only the working set is over the request, and per workload above 1.5 x the highest working-set p95 and 64 MiB; CPU warns when the p95 is above the request\n", seen, amin / 3600, amax / 3600, young }' "${work}/allow.tsv" "${work}/containers.tsv" "${work}/rss.tsv" "${work}/p95.tsv" "${work}/cpu.tsv" >"${work}/off.tsv"
 bad=0
 while IFS=$'\t' read -r kind text; do
   case "${kind}" in
     BAD) fail "requests cover the p95 of use: ${text}" && bad=1 ;;
-    WARN | CPU) warn "${text}" ;;
+    WARN | WARN2 | CPU) warn "${text}" ;;
     OKA) pass "${text}" ;;
     OVER) fail "${text}" && bad=1 ;;
     SEEN) [[ "${bad}" == 1 ]] || pass "requests cover the p95 of use (${text})" ;;

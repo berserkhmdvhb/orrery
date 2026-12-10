@@ -40,15 +40,15 @@ dex:
 # The controller was OOM-killed 5 times in the first 10 minutes of the Task 6c run (10 Applications syncing at once; kernel log:
 # anon-rss 517 MB at the 512Mi limit) although its working set peaks at 353 Mi between scrapes: request 450Mi, limit 1Gi.
 # Reboot test G2 (records/03-upgrades.md, "Requests match reality"): with CoreDNS down its retries grew the working set from 481Mi to 1015Mi, where the 1Gi limit
-# killed it: limit = peak x 1.5 (1528Mi). The request (p95 546Mi) is within the rule's 25 % and stays.
+# killed it: limit = peak x 1.5 (1528Mi). The 24 h review (2026-12-10, records/04-sizing.md): RSS peak 1028 MiB x 1.5 rounded up to 16 = 1552Mi. The request (p95 546Mi) is within the rule's 25 % and stays.
 controller:
   resources:
     requests:
       # settled p95 (62 min, 2026-12-09, `task-2-debug-results-10.md`) replaces K1's 1 h figure: request = p95 rounded up to 16 MiB, limit never lowered: 644Mi -> 656Mi (it was above its request).
-      cpu: 115m # C2: 24 h CPU p95 102 m; 1.1 x p95 rounded up to 5 m (it was 100m)
+      cpu: 215m # 24 h review (2026-12-10): CPU p95 194 m, during the lost-node drill's reconciles; 1.1 x p95 rounded up to 5 m (C2 had 102 m: 115m)
       memory: 656Mi
     limits:
-      memory: 1528Mi
+      memory: 1552Mi
 server:
   resources:
     requests:

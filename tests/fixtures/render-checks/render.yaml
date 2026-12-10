@@ -132,9 +132,9 @@ metadata:
 spec:
   resources:
     requests:
-      memory: 896Mi
+      memory: 1408Mi
     limits:
-      memory: 1400Mi
+      memory: 2096Mi
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -149,7 +149,7 @@ spec:
             requests:
               memory: 656Mi
             limits:
-              memory: 1528Mi
+              memory: 1552Mi
 ---
 apiVersion: apps/v1
 kind: Deployment
