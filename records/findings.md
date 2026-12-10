@@ -18,7 +18,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
   - containerd and the kubelet starved, and the node stalled for about 3 minutes.
 - **Lesson:** every long-running container gets memory and CPU requests from its measured use: 1.1 × the p95 of its working set. A check (`make capacity`) proves the requests still fit with any one node down.
 - **Record:** [03](03-upgrades.md), [04](04-sizing.md).
-- **Lodestar:** partly. The template sets CPU and memory requests on every container, but as fixed defaults (backend and frontend 1Gi each), not measured. Neither the infra repo nor GKE has a capacity check. **Open:** measure the app on GKE and add a one-node-down capacity check for Lodestar clusters (new OPEN item).
+- **Lodestar:** partly. The template sets CPU and memory requests on every container, but as fixed defaults (backend and frontend 1Gi each), not measured. Neither the infra repo nor GKE has a capacity check. **Open:** measure the app on GKE and add a one-node-down capacity check for Lodestar clusters (new OPEN item) (since 2026-12-10, from the RSS p95: see 'Working set counts page cache charged to the first reader').
 
 ### No CPU request starved the Gateway's Envoy
 - **Expected:** the Gateway keeps serving while a drain saturates a node's CPU.
@@ -183,13 +183,13 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 ### A ConfigMap edit never reached the Pods
 - **Cause:** environment variables are read at container start, and no checksum annotation changed.
 - **Record:** [troubleshooting](../docs/operations/troubleshooting.md).
-- **Lodestar:** already true for the ConfigMap (`checksum/config`), and template #59 added a test that keeps it. A Secret change does not roll the Pods; whether the chart renders a Secret that needs this is still to check.
+- **Lodestar:** already true for the ConfigMap (`checksum/config`), and template #59 added a test that keeps it. A Secret change does not roll the Pods. **Applied:** template PR #68 (2026-12-10: `checksum/secret` on the backend when the chart renders the Secret).
 
 ### The chart could not hand the node's IP to the backend
 - **Happened:** traces could not go to the node-local collector.
 - **Fix:** traces go through a Service instead.
 - **Record:** [app](app.md).
-- **Lodestar:** applies to the template: the chart has no downward-API `HOST_IP`. A small template improvement (open).
+- **Lodestar:** applies to the template: the chart has no downward-API `HOST_IP`. **Applied:** template PR #68 (`HOST_IP` from `status.hostIP` on the backend and the frontend).
 
 ### The readiness log hides the database error
 - **Happened:** it logs only `database_unreachable`, which slowed the drain investigation.
@@ -319,7 +319,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Cause:** endpoints stay until NotReady (about 50 s after the takeover), and a webhook's timeout is 10 s whatever the replica count.
 - **Lesson:** a fail-closed webhook adds 10 s to each affected request for as long as a dead endpoint is listed. Scope such a webhook narrowly (here the policy matches only namespace `app`). Do not shorten the global `--webhookTimeout`: it would cut the image-verification calls, which fail closed and do registry lookups.
 - **Record:** [07](07-dead-nodes.md), [troubleshooting](../docs/operations/troubleshooting.md#pod-creates-fail-with-failing-closed-and-a-10-s-timeout-while-a-node-is-down).
-- **Lodestar:** open to check, partly. The template ships example Kyverno policies (`deploy/policies/kyverno-verify-images.yaml` and `kyverno-deny-image-aliases.yaml`, both `failurePolicy: Fail`), but its chart does not install Kyverno; the infra repo (OpenTofu GKE and Cloudflare) has no Kyverno or webhook of its own. Whether a Lodestar cluster runs them depends on the cluster that installs them, and I cannot tell from these repos. A cluster that installs those policies should scope them to the app namespaces and spread the replicas over nodes, as here.
+- **Lodestar:** open to check, partly. The template ships example Kyverno policies (`deploy/policies/kyverno-verify-images.yaml` and `kyverno-deny-image-aliases.yaml`, both `failurePolicy: Fail`), but its chart does not install Kyverno; the infra repo (OpenTofu GKE and Cloudflare) has no Kyverno or webhook of its own. Whether a Lodestar cluster runs them depends on the cluster that installs them, and I cannot tell from these repos. A cluster that installs those policies should scope them to the app namespaces and spread the replicas over nodes, as here. **Applied:** template PR #68 (`wiki/admission-control.md` now covers a node that dies, not only one that is drained).
 
 ### A plugin on the database's failover path must be highly available
 - **Expected:** the Barman Cloud plugin only ships backups, so losing its node would not touch a failover.
@@ -358,7 +358,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Happened:** kubeconform reported `0 resource found` on every step. It reads only files ending in `.yaml`, `.yml` or `.json`, and the bare `mktemp` files were skipped.
 - **Fix:** `--suffix=.yaml`, and a floor on the resource count.
 - **Record:** [troubleshooting](../docs/operations/troubleshooting.md).
-- **Lodestar:** already safe. The template renders to files with a `.yaml` suffix. A floor on the resource count: to check in the template PR.
+- **Lodestar:** already safe. The template renders to files with a `.yaml` suffix. A floor on the resource count: **applied**, template PR #68 (its render-floor check, floor 27).
 
 ### Evidence that cannot fail proves nothing
 - **Happened:**
@@ -379,7 +379,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** `LC_ALL=C sort`, which passes in both. A fresh clone with `env -i`, `LC_ALL=C.UTF-8` and only CI's tools (`make tools scripts`) is now run before a push.
 - **Lesson:** run every CI step in a runner-like sandbox before calling anything green.
 - **Record:** none beyond this entry (found in the task's own PR checks).
-- **Lodestar:** **open** for the template and the deploy repos: grep their tests for a bare `sort` (and `ls`, `uniq`) that compares to a fixed string, and run the CI-parity check before each push.
+- **Lodestar:** **applied**, infra PR #51 and template PR #67: their tests no longer compare a bare `sort` (or `ls`, `uniq`) to a fixed string. Run the CI-parity check before each push.
 
 ### One sample is not a bound
 - **Happened:** the survivors' heartbeat gap was 10.4 s in one drill, so `node-monitor-grace-period` was set to 30 s. Two later drills had gaps of 37.5 s and 40.7 s. The setting was reverted to the default before it could mark a healthy node NotReady.

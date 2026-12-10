@@ -45,7 +45,7 @@ make down
 It asks you to type `yes` once (`ORRERY_YES=1 make down` answers it for an unattended run; with no terminal and no `ORRERY_YES` it refuses with
 exit 2), then runs `cluster.sh down` (destroys the talos state and removes `talosconfig` and `kubeconfig` from
 `~/.local/state/orrery`) and `machines.sh down`. OpenTofu then asks its own `yes` for each (`ORRERY_YES` does not answer that one). *Expected:* `Plan: 0 to
-add, 0 to change, 6 to destroy.` then `Destroy complete! Resources: 6 destroyed.` for the talos root, then the
+add, 0 to change, 7 to destroy.` then `Destroy complete! Resources: 7 destroyed.` for the talos root, then the
 machines output below. The talos destroy only forgets the cluster in the state: it does not wipe the nodes (the
 VMs go next). Run `make cluster-down` alone to forget the cluster but keep the VMs, and `make machines-down`
 alone for a build that has no talos state; each asks you to type `yes` on its own.

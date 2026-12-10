@@ -657,7 +657,7 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get imagevalidatingpolicie
 kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno get pods
 ```
 
-*Expected:* `app-images` with `READY true`, and five Kyverno Pods Running (two admission controllers, one of each other controller). To add a third-party image: put its
+*Expected:* `app-images` with `READY true`, and six Kyverno Pods Running (three admission controllers, one each of the background, cleanup and reports controllers). To add a third-party image: put its
 repository and digest (with the reason) into `allowed`, run `make check`, and push. The record
 [addons-kyverno.md](../../records/addons-kyverno.md) has the admit and refuse commands.
 

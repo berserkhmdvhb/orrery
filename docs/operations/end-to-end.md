@@ -9,8 +9,8 @@ export PATH="${PWD}/.tools/bin:${PATH}"
 ```
 
 (the second line puts the pinned `kubectl`, `talosctl`, `tofu` and `helm` first, for this shell only). Steps marked **Owner:** need you (sudo, a secret, a login). An agent never runs them and never prints their output.
-Times are wall-clock. Every time below is from the timed rebuild of this runbook (2026-12-08, from a fresh clone, empty libvirt, image cached,
-`~/.config/orrery` files in place, tofu's approval fed on stdin; nodes of 4 vCPU, 11 GiB each (three control plane nodes that also run workloads), 60 GiB system and 40 GiB data disks);
+Times are wall-clock. Every time below is from the timed rebuild of this runbook (2026-12-10, from a fresh clone, empty libvirt, image cached,
+`~/.config/orrery` files in place, tofu's approval fed on stdin; three control plane nodes that also run workloads, 4 vCPU and 11 GiB each, 60 GiB system and 40 GiB data disks);
 expect the same within about 20 %. The summary table is at the end.
 
 **OpenTofu's approval.** `make up` asks orrery's own confirmation for the machines plan (the guard has read it; `ORRERY_YES=1` answers), and `make up`'s Talos step, `make down` and their parts show a plan and stop at tofu's own prompt: read the plan, then
@@ -36,6 +36,9 @@ The files under `~/.config/orrery/` (the directory is mode 700). Never `cat` the
 | `state-passphrase` | encrypts the OpenTofu state and plans; back it up | 600 | **Owner:** [setup, section 3](setup.md#3-the-state-passphrase) |
 | `argocd-deploy-key`, `argocd-deploy-key.pub` | Argo CD reads this private repository, read-only | 600 | `make gitops-keygen`; **Owner:** adds the public key ([setup, section 5](setup.md#5-the-argo-cd-deploy-key)) |
 | `grafana-admin-password` | Grafana's `admin` login | 600 | `make gitops-up` on its first run |
+| `backup-age.key` | the age key that encrypts the etcd snapshots and the secrets bundle; keep a copy off this computer | 600 | `make backup-keygen`, once ([operate.md](operate.md#back-up-and-recover-etcd)) |
+| `backup-s3.env` | the R2 credentials for the database backups | 600 | **Owner:** writes it ([operate.md](operate.md#back-up-and-restore-the-database-cloudflare-r2)) |
+| `talos-secrets.yaml.age`, `talos-secrets.yaml.age.prev` | the encrypted Talos secrets bundle and its previous copy | 600 | `make up` (the bundle step; [operate.md](operate.md#the-encrypted-talos-secrets-bundle)) |
 
 ```
 make tools
@@ -55,8 +58,8 @@ make status
 
 *Expected:* each of the first three exits 0 and ends with its `✓ N checks passed` line (`gitops-lint` and `addons-verify` need
 network). `make status` prints `✓ no orrery- domains`, `✓ no orrery- leftovers`, `✓ 2 checks passed`. Anything else on a clean
-machine: [teardown.md](teardown.md#verify). Time: `make tools` 51 s (fresh clone, first install), `make check` 108 s, `make gitops-lint` 33 s,
-`make addons-verify` 12 s, `make status` 0 s.
+machine: [teardown.md](teardown.md#verify). Time: `make tools` 66 s (fresh clone, first install), `make check` 232 s, `make gitops-lint` 46 s,
+`make addons-verify` 14 s, `make status` 1 s.
 
 ## 3. The cluster
 
@@ -65,13 +68,13 @@ make up
 ```
 
 It runs the pre-flight, fetches the image (first time only), applies the `machines/` root (13 resources), then the `talos/`
-root (6), writes `talosconfig` and `kubeconfig` (mode 600) and **waits** until `/readyz` answers and all three nodes are Ready.
+root (7), writes `talosconfig` and `kubeconfig` (mode 600) and **waits** until `/readyz` answers and all three nodes are Ready.
 Read each plan, then type `yes` at both tofu prompts. Detail: [build.md](build.md#2-the-quick-way) and
 [build.md, section 5](build.md#5-from-code-the-talos-cluster).
 
-*Expected:* `Apply complete! Resources: 13 added`, `✓ the machines are up`, `Apply complete! Resources: 6 added`,
-`==> waiting for the API and 3 Ready nodes (up to 300s)`, three `condition met` lines, then `✓ the cluster is up (...)`. `make up` took
-138 s, of which `✓ the cluster is up (132s)` is the cluster part. The `✓` means usable: the checks below
+*Expected:* `Apply complete! Resources: 13 added`, `✓ the machines are up`, `Apply complete! Resources: 7 added`,
+`==> waiting for the API and 3 Ready nodes (up to 300s)`, three `condition met` lines, then `✓ the cluster is up (...)`, then `✓ the secrets bundle is written`. `make up` took
+181 s, of which `✓ the cluster is up (170s)` is the cluster part. It also writes the encrypted Talos secrets bundle to `~/.config/orrery/talos-secrets.yaml.age` (mode 600, the plaintext removed; [operate.md](operate.md#the-encrypted-talos-secrets-bundle)). The `✓` means usable: the checks below
 are confirmations, not waits.
 
 ```
@@ -114,10 +117,10 @@ make gitops-up
 It checks the key and the Grafana password file, pulls and verifies the Argo CD chart, installs Argo CD, creates the repository
 Secret, applies the root Application, then waits (up to `GITOPS_TIMEOUT`, 1200 s) until every Application is Synced and Healthy.
 The waves: `coredns` first (-2, and deleted last: Argo CD needs DNS to reach its repo-server); `longhorn` (-1); then `argocd`, `cilium-config`, `monitoring`, `loki`, `tempo`, `otel-agent`, `otel-cluster`,
-`cert-manager`, `cnpg` and `kyverno` (0); then `monitors`, `gateway` and `policies` (1); `app-db`, the database (2); and `app` (3). It
-also creates the two database Secrets `app-db-credentials` and `app-secrets` in namespace `app` (never printed; a second run keeps them). Detail: [build.md, section 8](build.md#8-argo-cd-installed-once-then-self-managed).
+`cert-manager`, `cnpg` and `kyverno` (0); then `monitors`, `gateway`, `policies` and `barman-cloud` (1); `app-db`, the database (2); and `app` (3). It
+also creates the two database Secrets `app-db-credentials` and `app-secrets` in namespace `app` (never printed; a second run keeps them), and, from the owner's `~/.config/orrery/backup-s3.env` ([operate.md](operate.md#back-up-and-restore-the-database-cloudflare-r2), [build.md](build.md#database-backups-need-a-file-before-make-gitops-up-owner-once)), the Secret `app-db-backup-s3` and the ObjectStore `app-db-r2`. Detail: [build.md, section 8](build.md#8-argo-cd-installed-once-then-self-managed).
 
-*Expected:* on a fresh build the first lines include `==> bootstrapping CoreDNS from gitops/coredns` and `✓ bootstrapped CoreDNS: 1 ready kube-dns endpoint(s)` (a cluster that already has CoreDNS prints neither; the step is [build.md, section 8](build.md#8-argo-cd-installed-once-then-self-managed)); then `✓ every Application is Synced and Healthy`. A fresh cluster pulls every image and starts Longhorn, so this takes about 7 to 8 minutes (449 s measured; up to 12 on a busy machine); the wait allows 20.
+*Expected:* on a fresh build the first lines include `==> bootstrapping CoreDNS from gitops/coredns` and `✓ bootstrapped CoreDNS: 3 ready kube-dns endpoint(s)` (a cluster that already has CoreDNS prints neither; the step is [build.md, section 8](build.md#8-argo-cd-installed-once-then-self-managed)); then `backup build id <8 hex>: WAL and base backups go to <bucket>/orrery/<id>`, `✓ made the Secret app-db-backup-s3 and the ObjectStore app-db-r2 in namespace app (not printed)`, and `✓ every Application is Synced and Healthy`. A fresh cluster pulls every image and starts Longhorn, so this takes about 13 minutes on this build (775 s measured); the wait allows 20.
 A second run ends in about 10 s (it keeps the database Secrets). See
 [troubleshooting](troubleshooting.md#make-gitops-up-times-out-or-gitops-down-leaves-applications).
 
@@ -126,7 +129,7 @@ make gitops-status
 kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd get applications
 ```
 
-*Expected:* the 18 Applications `app`, `app-db`, `argocd`, `cert-manager`, `cilium-config`, `cnpg`, `coredns`, `gateway`, `kyverno`, `loki`,
+*Expected:* the 19 Applications `app`, `app-db`, `argocd`, `barman-cloud`, `cert-manager`, `cilium-config`, `cnpg`, `coredns`, `gateway`, `kyverno`, `loki`,
 `longhorn`, `monitoring`, `monitors`, `otel-agent`, `otel-cluster`, `policies`, `root` and `tempo`, each `Synced` and `Healthy`; nothing `OutOfSync`. Otherwise:
 [an Application is stuck OutOfSync](troubleshooting.md#an-application-is-stuck-outofsync) and
 [gitops-up times out](troubleshooting.md#make-gitops-up-times-out-or-gitops-down-leaves-applications).
@@ -269,6 +272,45 @@ curl --cacert ~/.local/state/orrery/orrery-ca.crt --resolve app.orrery.test:443:
 
 The probe: `make probe DURATION=30` prints thirty `✓ HH:MM:SS 5/5` lines and `✓ 150 requests, 0 failed; 200 ×150; longest failed run 0 s`. To prove the app under a worker drain, run it for 300 s and drain the worker that holds the database primary ([operate.md](operate.md#the-request-probe-and-draining-a-worker-safely), measured in [records/app-disruption.md](../../records/app-disruption.md)).
 
+### Step 6's checks: admission, certificates, etcd, backups, capacity
+
+```
+K=~/.local/state/orrery/kubeconfig
+kubectl --kubeconfig "$K" get imagevalidatingpolicies
+kubectl --kubeconfig "$K" -n kyverno get pods
+make admission-check
+make certs
+make etcd-snapshot
+```
+
+*Expected:* `app-images` with `READY true` and six Kyverno Pods Running (three admission controllers, one each of background, cleanup and reports); `make admission-check` five `✓` lines and `✓ 5 checks passed`; `make certs` five `✓` lines (the Talos CA, the talosconfig client certificate, the Kubernetes CA, the kubeconfig client certificate and the API server serving certificate); `make etcd-snapshot` `✓ snapshot encrypted (mode 600), the plaintext removed` and the path `~/.local/state/orrery/etcd/<UTC time>.db.age`. More: [Kyverno](operate.md#kyverno-only-signed-or-allowlisted-images-run-in-app), [certificate expiry](operate.md#check-certificate-expiry), [etcd](operate.md#back-up-and-recover-etcd).
+
+The database backups ([operate.md](operate.md#back-up-and-restore-the-database-cloudflare-r2)): the build id equals the last part of the ObjectStore's path, archiving is on, and a manual Backup completes.
+
+```
+kubectl --kubeconfig "$K" get namespace kube-system -o jsonpath='{.metadata.uid}' | cut -c1-8
+kubectl --kubeconfig "$K" -n app get objectstores.barmancloud.cnpg.io app-db-r2 -o jsonpath='{.spec.configuration.destinationPath}'
+kubectl --kubeconfig "$K" -n app get cluster app-db -o jsonpath='{.status.conditions[?(@.type=="ContinuousArchiving")]}{"\n"}'
+kubectl --kubeconfig "$K" apply -f - <<'YAML'
+apiVersion: postgresql.cnpg.io/v1
+kind: Backup
+metadata: {name: app-db-manual-1, namespace: app}
+spec:
+  cluster: {name: app-db}
+  method: plugin
+  pluginConfiguration: {name: barman-cloud.cloudnative-pg.io}
+YAML
+kubectl --kubeconfig "$K" -n app get backups.postgresql.cnpg.io app-db-manual-1 -w
+```
+
+*Expected:* the 8 characters equal the last part of the path (`.../orrery/<id>`); `ContinuousArchiving` has `status: "True"`; the Backup goes `started`, then `completed` (10 s in the rebuild, on a standby). Stop the watch with Ctrl-C.
+
+```
+make capacity
+```
+
+*Expected:* three `✓ all requests fit with orrery-cpN down` and `✓ requests cover the p95 of use` (the worst one node down: 18239 of 19112 MiB). On a fresh build, containers under 1 h old are not judged: run it again after a day ([operate.md](operate.md#capacity-do-the-requests-fit-with-one-node-down)).
+
 ## 6. Day to day
 
 ```
@@ -306,18 +348,18 @@ scripts/status.sh --check
 
 - `make gitops-down` (asks you to type `yes`): deletes the root Application with cascade (Longhorn's uninstall Job runs after
   every other Application is gone), Argo CD, the namespaces `argocd`, `longhorn-system`, `monitoring`, `cert-manager`,
-  `gateway-system`, `app`, `cnpg-system` and `kyverno`, and the CRDs of every add-on. The volumes' data, the database included, is gone. 215 s. Delete your own
+  `gateway-system`, `app`, `cnpg-system` and `kyverno`, and the CRDs of every add-on. The volumes' data, the database included, is gone. 237 s. Delete your own
   test volumes first. *Expected at the end:* `✓ no CRD of longhorn.io, monitoring.coreos.com, ... or argoproj.io remains`, `✓ no webhook configuration matching cert-manager|longhorn-webhook|kyverno|cnpg remains`
   and `✓ 2 checks passed`; a `⚠` line names an orphan it removed.
 - `make down` (asks you to type `yes`, then tofu asks twice): destroys the `talos/` state and removes `talosconfig` and
-  `kubeconfig` (6 resources), then the network, pool, volumes (the `-data` ones too) and the three VMs (13 resources). 8 s
+  `kubeconfig` (7 resources), then the network, pool, volumes (the `-data` ones too) and the three VMs (13 resources). 8 s
   (3 s and 5 s).
 - `scripts/status.sh --check`: `✓ no orrery- domains`, `✓ no orrery- leftovers`, `✓ 2 checks passed`, exit 0.
 
 *Expected after all three:* nothing from `scripts/virt.sh list --all | grep orrery-`, the same for `net-list` and `pool-list`;
 the `default` network as before; `scripts/tofu.sh talos state list | wc -l` prints `0` (its init lines go to stderr, above the number); `~/.local/state/orrery` has no
 `talosconfig` or `kubeconfig`. Kept on purpose: the encrypted state files, `~/.cache/orrery`, the files under
-`~/.config/orrery`, and `~/.local/state/orrery/orrery-ca.crt` (the old cluster's lab CA: `make ca-cert` replaces it on the next build). Detail: [teardown.md](teardown.md#verify). Time: 223 s in all.
+`~/.config/orrery` (the age key `backup-age.key`, `backup-s3.env`, the secrets bundle and its `.prev` among them), the etcd snapshots (`~/.local/state/orrery/etcd/`), the database backups in R2 (each build archives under its own `orrery/<build id>` prefix and nothing is deleted from the bucket: [operate.md](operate.md#back-up-and-restore-the-database-cloudflare-r2)), and `~/.local/state/orrery/orrery-ca.crt` (the old cluster's lab CA: `make ca-cert` replaces it on the next build). Detail: [teardown.md](teardown.md#verify). Time: 245 s in all (`make gitops-down` 237 s, `make down` 8 s).
 
 ## 9. When something fails
 
@@ -343,16 +385,28 @@ troubleshooting entry. Where each symptom shows up:
 
 ## Timings
 
-The timed rebuild, 2026-12-08, from a fresh clone of the branch with the 20-minute wait, with its own `make tools`. Nodes: 4 vCPU each, 6 GiB (control plane) and 8 GiB (workers), 60 GiB system and 40 GiB data disks:
+The timed rebuild, 2026-12-10, from a fresh clone of main with the 20-minute wait, with its own `make tools`. Nodes: three control planes that also run workloads, 4 vCPU and 11 GiB each, 60 GiB system and 40 GiB data disks. The last column is the rebuild of 2026-12-08, for comparison:
 
-| Step | Time |
-|---|---|
-| `make tools` | 51 s |
-| `make check`, `make gitops-lint`, `make addons-verify`, `make status` | 108 s, 33 s, 12 s, 0 s |
-| `make up` (machines 6 s, cluster 132 s) | 138 s |
-| `make gitops-up` (plain, no override; a second run takes about 10 s) | 449 s |
-| `make probe DURATION=30` | 30 s, 150 requests, 0 failed |
-| `make gitops-down` | 215 s |
-| `make down` | 8 s |
-| `scripts/status.sh --check` | 0 s |
-| Build to a platform that is Synced and Healthy (`make up` and `make gitops-up`) | 587 s, about 10 minutes |
+| Step | Time | Before (2026-12-08) |
+|---|---|---|
+| `make tools` (fresh clone) | 66 s | 51 s |
+| `make check` | 232 s | 108 s |
+| `make gitops-lint` | 46 s | 33 s |
+| `make addons-verify` | 14 s | 12 s |
+| `make status` | 1 s | 0 s |
+| `make up` (machines 11 s, cluster 170 s) | 181 s | 138 s |
+| second plan, machines / talos | 5 s / 3 s, `No changes` | - |
+| `make gitops-up` (plain, no override; a second run takes about 10 s) | 775 s | 449 s |
+| section 5's checks (all of them, one script) | 235 s | - |
+| `make probe DURATION=30` | 30 s, 150 requests, 0 failed | same |
+| `make admission-check` | 17 s, ✓ 5 | - |
+| `make certs` | 1 s, ✓ 5 | - |
+| `make etcd-snapshot` | under 1 s, encrypted | - |
+| a manual database backup | completed in 10 s (on a standby) | - |
+| `make capacity` | 1 s, ✓ 4 (worst one node down: 18239 of 19112 MiB) | - |
+| `make gitops-down` | 237 s | 215 s |
+| `make down` | 8 s | 8 s |
+| `scripts/status.sh --check` | 0 s | 0 s |
+| Build to a platform that is Synced and Healthy (`make up` and `make gitops-up`) | 956 s, about 16 minutes | 587 s |
+
+`make gitops-up` is slower, most likely because step 6 replaced one control plane and two workers with three control planes and added the backup plugin, three Kyverno admission replicas and more images; per-Application times were not recorded, so this is a likely cause, not a measured one.

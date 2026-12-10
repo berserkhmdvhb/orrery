@@ -671,7 +671,7 @@ kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n argocd logs dep
 - `app is not allowed in project` or `destination ... not permitted`: a new Application needs its namespace or source
   added to the `platform` project in `gitops/apps/templates/projects.yaml`.
 - `(missing/missing)`: the Application does not exist yet, because the root has not synced; check the `root` line.
-- A slow first install: Longhorn's start and the image pulls can take about 12 minutes on a fresh cluster, and the wait allows 20. If it still times out, run `make gitops-up` again (it keeps the Secrets).
+- A slow first install: Longhorn's start and the image pulls can take about 13 minutes on a fresh cluster, and the wait allows 20. If it still times out, run `make gitops-up` again (it keeps the Secrets).
 - `gitops-down`: a child Application waits on its finalizer while its resources delete. Look at its events; do not
   remove the finalizer by hand unless you have checked what it would leave behind.
 

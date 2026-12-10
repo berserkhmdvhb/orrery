@@ -39,7 +39,7 @@ summary line and orrery's own "apply this plan to the machines?" confirmation (`
 The Talos step that follows shows its plan and stops at tofu's own prompt: read it, then type `yes`; `ORRERY_YES=1` does not answer that one. An unattended run (an agent,
 a script) feeds that approval on stdin: `ORRERY_YES=1 bash -c 'yes yes | make up'`.
 
-*Expected:* `══ machines up ══`, the `══ preflight ══` block (`✓ MemAvailable is 46 GiB, at least 26 GiB`, `✓ 10.231.0.0/16 is routed by nothing but orrery-br0`,
+*Expected:* `══ machines up ══`, the `══ preflight ══` block (`✓ MemAvailable is 46 GiB, at least 37 GiB`, `✓ 10.231.0.0/16 is routed by nothing but orrery-br0`,
 `✓ libvirt answers at qemu:///system`, `✓ 3 checks passed`), the image step, then `▶ .../scripts/tofu.sh machines apply`, `Plan: 13 to add, 0 to change, 0 to destroy.`, and
 after `yes`, `Apply complete! Resources: 13 added` and `✓ the machines are up (6s)`. `make cluster-up` ends with `▶ chmod 600 ...talosconfig ...kubeconfig`,
 `cluster.sh: ✓ wrote ...talosconfig and ...kubeconfig (mode 600)` then `==> waiting for the API and 3 Ready nodes (up to 300s)`, three `node/... condition met` lines and `✓ the cluster is up (131s)`: the check mark appears only when `/readyz` answers and all three nodes are Ready (`ORRERY_READY_TIMEOUT` changes the 300 s). Add `DRY_RUN=1` to see the `▶` lines without running them.
@@ -167,8 +167,8 @@ cd ~/Documents/projects/k8s/repo/orrery
 make cluster-up
 ```
 
-OpenTofu shows the plan and asks you to type `yes`. *Expected:* `Plan: 6 to add, 0 to change, 0 to destroy.`,
-then `Apply complete! Resources: 6 added`, then the line `wrote ...talosconfig and ...kubeconfig (mode 600)`.
+OpenTofu shows the plan and asks you to type `yes`. *Expected:* `Plan: 7 to add, 0 to change, 0 to destroy.`,
+then `Apply complete! Resources: 7 added`, then the line `wrote ...talosconfig and ...kubeconfig (mode 600)`.
 The two files are written through a file, never to the terminal, into `~/.local/state/orrery/`:
 
 - `talosconfig`: the `talosctl` client credentials, the three control plane IPs as endpoints (never the VIP: it needs etcd and the API server healthy, and `talosctl` is what repairs them) and the default node `10.231.0.11` already set.
@@ -204,10 +204,10 @@ for rc in json.load(sys.stdin)["resource_changes"]:
 '
 ```
 
-*Expected:* `Plan: 6 to add`, and six `create` lines: `talos_machine_secrets.this`,
+*Expected:* `Plan: 7 to add`, and seven `create` lines: `talos_machine_secrets.this`,
 `talos_machine_configuration_apply.node[...]` for `orrery-cp1` (`10.231.0.11`), `orrery-cp2` (`10.231.0.12`) and
 `orrery-cp3` (`10.231.0.13`), `talos_machine_bootstrap.this` (`10.231.0.11`) and `talos_cluster_kubeconfig.this`
-(`10.231.0.11`), plus three `read` lines for the data sources (the two machine configs and the client
+(`10.231.0.11`), `terraform_data.endpoint`, plus three `read` lines for the data sources (the two machine configs and the client
 config). Apply, then write the two files the way `make cluster-up` does:
 
 ```
@@ -329,12 +329,12 @@ repository and the Argo CD chart repository, into the listed namespaces; `defaul
 Application is Synced and Healthy, and names any that is not.
 
 The root Application creates the others in sync waves, and each wave must be Healthy before the next is created (Argo CD's `argoproj.io_Application` health check is set in
-`gitops/values/argocd.yaml`; without it the waves order nothing): `coredns` is wave -2 (deleted last: Argo CD needs DNS to reach its repo-server); `longhorn` is wave -1; `argocd`, `cilium-config`, `monitoring`, `loki`, `tempo`, `otel-agent`, `otel-cluster`, `cert-manager`, `cnpg` and `kyverno` are wave 0; `monitors`, `gateway` and `policies` are wave 1; `app-db` is wave 2 and `app` wave 3.
-So `gitops-up` takes longer than it did when everything started at once: measured on 2026-12-08 with the monitoring and logging add-ons only, 286 s and 217 s for two builds on the same cluster (the first has to pull the images); with every add-on and the app, a fresh cluster needs about 12 minutes, see [end-to-end.md](end-to-end.md#4-gitops). In the first, `longhorn` turned Healthy 52 s after root was created, the wave-0 Applications were created in the same second, and `monitors` was created at the second `loki` (the slowest of wave 0) turned Healthy, 3 min 15 s later. Allow the whole `GITOPS_TIMEOUT` of 600 s on a first build.
+`gitops/values/argocd.yaml`; without it the waves order nothing): `coredns` is wave -2 (deleted last: Argo CD needs DNS to reach its repo-server); `longhorn` is wave -1; `argocd`, `cilium-config`, `monitoring`, `loki`, `tempo`, `otel-agent`, `otel-cluster`, `cert-manager`, `cnpg` and `kyverno` are wave 0; `monitors`, `gateway`, `policies` and `barman-cloud` are wave 1; `app-db` is wave 2 and `app` wave 3.
+So `gitops-up` takes longer than it did when everything started at once: measured on 2026-12-08 with the monitoring and logging add-ons only, 286 s and 217 s for two builds on the same cluster (the first has to pull the images); with every add-on and the app, a fresh cluster needs about 13 minutes, see [end-to-end.md](end-to-end.md#4-gitops). In the first, `longhorn` turned Healthy 52 s after root was created, the wave-0 Applications were created in the same second, and `monitors` was created at the second `loki` (the slowest of wave 0) turned Healthy, 3 min 15 s later. Allow the whole `GITOPS_TIMEOUT` of 1200 s on a first build.
 
 *Expected:* `gitops.sh: ✓ every Application is Synced and Healthy`, then `✓ Argo CD is up and every Application is Synced and Healthy (8s)`, with a `▶ kubectl ... apply --server-side ...` line for each
-command that changed the cluster (the repository Secret goes in by stdin, so no key is in a printed line); on a first build allow up to 12 minutes (the wait is 20), see
-[troubleshooting](troubleshooting.md#monitoring-stays-degraded-storage-class-longhorn-does-not-exist); `make gitops-status` lists the 18 Applications of [end-to-end.md, section 4](end-to-end.md#4-gitops). There is no Helm release: `helm list -A` shows nothing for Argo CD, because Argo CD owns its
+command that changed the cluster (the repository Secret goes in by stdin, so no key is in a printed line); on a first build allow about 13 minutes (the wait is 20), see
+[troubleshooting](troubleshooting.md#monitoring-stays-degraded-storage-class-longhorn-does-not-exist); `make gitops-status` lists the 19 Applications of [end-to-end.md, section 4](end-to-end.md#4-gitops). There is no Helm release: `helm list -A` shows nothing for Argo CD, because Argo CD owns its
 own objects after the first sync, and a `helm upgrade` would fight it.
 
 The repository URL contains the owner's login, so no tracked file has it: `gitops-up` reads `git remote get-url
