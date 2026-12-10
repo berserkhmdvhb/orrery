@@ -4,8 +4,12 @@
 in=""
 case " $* " in *" -f - "*) in=$(cat) ;; esac
 printf 'kubectl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+printf '%s\n' "${KUBECONFIG:-unset}" >> "$BATS_TEST_TMPDIR/kenv"
 case " $* " in *" -f - "*) printf '%s\n' "$in" > "$BATS_TEST_TMPDIR/manifest" ;; esac
 case "$*" in
+  *" get cluster"*currentPrimary*) echo app-db-1; exit 0 ;;
+  # verify reads the table on the primary through exec: the numbers in the file STUB_PRESENT.
+  *" exec "*) [ -z "${STUB_PRESENT:-}" ] || cat "${STUB_PRESENT}"; exit 0 ;;
   # The Cluster: "<bootstrap secret>|<database>|<imageName>", or (STUB_CLUSTER_EMPTY) a Cluster without the field, or (STUB_CLUSTER_FAILS) an error.
   *" get cluster"*)
     [ -z "${STUB_CLUSTER_FAILS:-}" ] || { echo 'stub: clusters not found' >&2; exit 1; }

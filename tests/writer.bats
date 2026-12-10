@@ -22,7 +22,8 @@ setup() {
   export STUB_LOG="${BATS_TEST_TMPDIR}/log"
   unset CI GITHUB_ACTIONS DRY_RUN
   export WRITER_GRACE=0 # a stub log that ends early is not retried for 30 s
-  # Second 0: 5 acks. Second 1: 2 acks, 3 fails. Second 2: nothing. Second 3: 5 acks. Second 4 is past a 4 s window.
+  # Second 0: 5 acks. Second 1: 2 acks, 3 fails. Second 2: nothing. Second 3: 5 acks. Second 4 is past a 4 s window; the line of second 7
+  # is the one that closes it (a second is final once a line 3 s later has arrived).
   cat > "${STUB_LOG}" <<'EOS'
 ack 1 1700000000.010
 ack 2 1700000000.210
@@ -40,6 +41,7 @@ ack 13 1700000003.410
 ack 14 1700000003.610
 ack 15 1700000003.810
 ack 16 1700000004.010
+ack 17 1700000007.010
 EOS
 }
 
@@ -102,7 +104,7 @@ acks_file() { ls "${HOME}"/.local/state/orrery/drills/writer-*.acks; }
 }
 
 @test "a clean run ends ✓ and exits 0" {
-  printf 'ack 1 1700000000.000\nack 2 1700000000.200\nack 3 1700000000.400\nack 4 1700000000.600\nack 5 1700000000.800\n' > "${STUB_LOG}"
+  printf 'ack 1 1700000000.000\nack 2 1700000000.200\nack 3 1700000000.400\nack 4 1700000000.600\nack 5 1700000000.800\nack 6 1700000004.000\n' > "${STUB_LOG}"
   run "${W}" run 1
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"✓ 22:13:20 5/5"* ]]
@@ -229,7 +231,8 @@ mkacks() { { echo "${RID}"; seq "$1" "$2"; } > "${BATS_TEST_TMPDIR}/w.acks"; }
   STUB_PRESENT="${BATS_TEST_TMPDIR}/present" run "${W}" verify "${BATS_TEST_TMPDIR}/w.acks"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"✓ all 5 acknowledged writes are in the table"* ]]
-  grep -q "^kubectl-cnpg --kubeconfig ${HOME}/.local/state/orrery/kubeconfig psql app-db -n app -- .*select n from writer_drill where run = '${RID}'" "${BATS_TEST_TMPDIR}/calls"
+  grep -q "^kubectl --kubeconfig ${HOME}/.local/state/orrery/kubeconfig exec -n app app-db-1 -c postgres -- psql -d service_template -qAt -c select n from writer_drill where run = '${RID}'" "${BATS_TEST_TMPDIR}/calls"
+  run ! grep -q kubectl-cnpg "${BATS_TEST_TMPDIR}/calls"
   run ! grep -qiE 'insert|update|delete|drop|alter|truncate' "${BATS_TEST_TMPDIR}/calls"
 }
 
@@ -301,12 +304,12 @@ mkacks() { { echo "${RID}"; seq "$1" "$2"; } > "${BATS_TEST_TMPDIR}/w.acks"; }
 @test "a stream that ends mid-window is resumed with --since-time: no double count, one warning, continuous lines" {
   # Stream 1 ends after second 1's fail 8; stream 2 repeats lines 6-8 (second 1) and goes on to the end.
   sed -n '1,9p' "${STUB_LOG}" > "${BATS_TEST_TMPDIR}/log1"
-  sed -n '6,16p' "${STUB_LOG}" > "${BATS_TEST_TMPDIR}/log2"
+  sed -n '6,17p' "${STUB_LOG}" > "${BATS_TEST_TMPDIR}/log2"
   STUB_LOG="${BATS_TEST_TMPDIR}/log1" STUB_LOG2="${BATS_TEST_TMPDIR}/log2" run -1 "${W}" run 4
   [[ "${output}" == *"✓ 22:13:20 5/5"* && "${output}" == *"✗ 22:13:21 2/5"* && "${output}" == *"✗ 22:13:22 0/5"* && "${output}" == *"✓ 22:13:23 5/5"* ]]
   [[ "${output}" == *"✗ 12 acknowledged, 3 failed; longest failed run 2 s from 22:13:21"* ]]
   [ "$(grep -c 'log stream reconnected at' <<< "${output}")" -eq 1 ]
-  grep -q 'logs -f writer-.* --since-time=2023-11-14T22:13:21Z' "${BATS_TEST_TMPDIR}/calls"
+  grep -q 'logs -f writer-.* --since-time=2023-11-14T22:13:18Z' "${BATS_TEST_TMPDIR}/calls"
   [ "$(tail -n +2 "$(acks_file)" | paste -sd' ')" = "1 2 3 4 5 6 7 11 12 13 14 15" ]
 }
 
@@ -332,7 +335,7 @@ mkacks() { { echo "${RID}"; seq "$1" "$2"; } > "${BATS_TEST_TMPDIR}/w.acks"; }
   mkacks 1 2
   seq 1 2 > "${BATS_TEST_TMPDIR}/present"
   STUB_PRESENT="${BATS_TEST_TMPDIR}/present" run "${W}" verify "${BATS_TEST_TMPDIR}/w.acks"
-  grep -q -- '-- -d service_template -qAt' "${BATS_TEST_TMPDIR}/calls"
+  grep -q -- ' -c postgres -- psql -d service_template -qAt' "${BATS_TEST_TMPDIR}/calls"
 }
 
 @test "a Pod stuck in CreateContainerConfigError gives ✗ with the reason, the message and its events, and the Pod is deleted" {
@@ -359,23 +362,23 @@ runloop() {
 }
 msof() { local t=${1#* }; t=${t#* }; echo $((10#${t%.*} * 1000 + 10#${t#*.})); }
 
-@test "the loop stamps each attempt with its scheduled start: exactly 200 ms apart on a steady run" {
+@test "the loop stamps each attempt with its scheduled start: exactly 200 ms apart, attempt n at start + 200 (n-1)" {
   runloop 1.6
   [ "${#lines[@]}" -ge 6 ]
-  # A loaded machine can slip the schedule once in a while (the next stamp is then later, never earlier): most steps are exactly 200 ms.
-  local i d exact=0
-  for ((i = 1; i < ${#lines[@]}; i++)); do
-    d=$(($(msof "${lines[i]}") - $(msof "${lines[i - 1]}")))
-    [ "${d}" -ge 200 ]
-    [ "${d}" -ne 200 ] || exact=$((exact + 1))
+  mapfile -t sorted < <(printf '%s\n' "${lines[@]}" | sort -k2 -n)
+  local i
+  for ((i = 1; i < ${#sorted[@]}; i++)); do
+    [ $(($(msof "${sorted[i]}") - $(msof "${sorted[i - 1]}"))) -eq 200 ]
   done
-  [ "${exact}" -ge $((${#lines[@]} - 3)) ]
 }
 
-@test "after a stall the schedule slips: the next attempt is stamped with its actual start, at least 1.4 s later" {
+@test "the loop is open: a stalled attempt does not delay the next, whose line comes before the stalled one's" {
   STUB_PSQL_SLOW=2 runloop 3
-  [[ "${lines[1]}" == "fail 2 "* && "${lines[2]}" == "ack 3 "* ]]
-  [ $(($(msof "${lines[2]}") - $(msof "${lines[1]}"))) -ge 1400 ]
+  [[ "${lines[0]}" == "ack 1 "* && "${lines[1]}" == "ack 3 "* ]]
+  fail2="$(grep '^fail 2 ' <<< "${output}")"
+  ack3="$(grep '^ack 3 ' <<< "${output}")"
+  [ $(($(msof "${ack3}") - $(msof "${fail2}"))) -eq 200 ]
+  [ "$(grep -n '^fail 2 ' <<< "${output}" | cut -d: -f1)" -gt 5 ]
 }
 
 @test "the loop's setup failures are logged as setup-fail with psql's first stderr line, minus anything after password=" {
@@ -412,7 +415,7 @@ msof() { local t=${1#* }; t=${t#* }; echo $((10#${t%.*} * 1000 + 10#${t#*.})); }
 }
 
 @test "the client: a steady schedule at any phase is 5/5 in every whole second; a partial first second is not counted" {
-  awk 'BEGIN { for (i = 1; i <= 16; i++) printf "ack %d %.3f\n", i, 1700000000.987 + (i - 1) * 0.2 }' > "${STUB_LOG}"
+  awk 'BEGIN { for (i = 1; i <= 36; i++) printf "ack %d %.3f\n", i, 1700000000.987 + (i - 1) * 0.2 }' > "${STUB_LOG}"
   run "${W}" run 2
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"✓ 22:13:21 5/5"* && "${output}" == *"✓ 22:13:22 5/5"* && "${output}" != *"✗"* && "${output}" != *"22:13:20"* ]]
@@ -421,4 +424,73 @@ msof() { local t=${1#* }; t=${t#* }; echo $((10#${t%.*} * 1000 + 10#${t#*.})); }
 @test "the client: a log follower that ends with exit 124 is not reported as a failed command" {
   STUB_LOGS_RC=124 run -1 "${W}" run 4
   [[ "${output}" != *"command failed"* ]]
+}
+
+# --- an open loop: lines arrive out of order ----------------------------------------------------------------------------------
+
+@test "the client: a late line is counted in its own second, across a second boundary" {
+  printf 'ack %d 17000000%s\n' 1 00.000 2 00.200 3 00.400 4 00.600 6 01.000 7 01.200 5 00.800 8 01.400 9 01.600 10 01.800 \
+    11 02.000 12 02.200 13 02.400 14 02.600 15 02.800 40 06.000 > "${STUB_LOG}"
+  run "${W}" run 3
+  [ "${status}" -eq 0 ]
+  [ "$(grep -c '^✓ 22:13:2[012] 5/5$' <<< "${output}")" -eq 3 ]
+  [[ "${output}" == *"✓ 15 acknowledged, 0 failed"* ]]
+}
+
+@test "the client: attempts that take 300 ms or 450 ms alternately still give 5/5 in every second" {
+  awk 'BEGIN { for (i = 1; i <= 40; i++) { t = 1700000000 + (i - 1) * 0.2; d = (i % 2) ? 0.45 : 0.1; printf "%.3f ack %d %.3f\n", t + d, i, t } }' |
+    sort -n | cut -d' ' -f2- > "${STUB_LOG}"
+  echo 'ack 99 1700000010.000' >> "${STUB_LOG}"
+  run "${W}" run 7
+  [ "${status}" -eq 0 ]
+  [ "$(grep -c '^✓ .* 5/5$' <<< "${output}")" -eq 7 ]
+  [[ "${output}" != *"✗"* ]]
+}
+
+@test "the client: a 3 s outage is ✗ for those seconds and the longest failed run says so" {
+  awk 'BEGIN { for (i = 1; i <= 40; i++) printf "%s %d %.3f\n", (i >= 11 && i <= 25) ? "fail" : "ack", i, 1700000000 + (i - 1) * 0.2 }' > "${STUB_LOG}"
+  echo 'ack 99 1700000011.000' >> "${STUB_LOG}"
+  run -1 "${W}" run 8
+  [ "$(grep -c '^✗ 22:13:2[234] 0/5$' <<< "${output}")" -eq 3 ]
+  [[ "${output}" == *"✗ 25 acknowledged, 15 failed; longest failed run 3 s from 22:13:22"* ]]
+}
+
+@test "the client: a resume that repeats lines out of order does not double-count" {
+  sed -n '1,9p' "${STUB_LOG}" > "${BATS_TEST_TMPDIR}/log1"
+  { sed -n '8p;6p;9p;7p' "${STUB_LOG}"; sed -n '10,17p' "${STUB_LOG}"; } > "${BATS_TEST_TMPDIR}/log2"
+  STUB_LOG="${BATS_TEST_TMPDIR}/log1" STUB_LOG2="${BATS_TEST_TMPDIR}/log2" run -1 "${W}" run 4
+  [[ "${output}" == *"✗ 12 acknowledged, 3 failed; longest failed run 2 s from 22:13:21"* ]]
+  [ "$(tail -n +2 "$(acks_file)" | sort -n | uniq -d | wc -l)" -eq 0 ]
+}
+
+# --- verify without kubectl-cnpg; no child tool uses the default kubeconfig ---------------------------------------------------
+
+@test "verify reads the table with kubectl exec on the primary, as the postgres user (no password), and never calls kubectl-cnpg" {
+  mkacks 1 2
+  seq 1 2 > "${BATS_TEST_TMPDIR}/present"
+  STUB_PRESENT="${BATS_TEST_TMPDIR}/present" run "${W}" verify "${BATS_TEST_TMPDIR}/w.acks"
+  [ "${status}" -eq 0 ]
+  grep -q 'get cluster.postgresql.cnpg.io app-db -n app -o jsonpath={.status.currentPrimary}' "${BATS_TEST_TMPDIR}/calls"
+  run ! grep -qE 'kubectl-cnpg|PGPASSWORD|password' "${BATS_TEST_TMPDIR}/calls"
+}
+
+@test "verify with a run id that is not a run id is ✗ and exit 2, before any query" {
+  printf "20261210t101500z-ab12'; drop table x; --\n1\n" > "${BATS_TEST_TMPDIR}/bad"
+  run -2 "${W}" verify "${BATS_TEST_TMPDIR}/bad"
+  [[ "${output}" == *"✗"* ]]
+  [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
+}
+
+@test "KUBECONFIG is the orrery kubeconfig for every call, whatever the caller had" {
+  KUBECONFIG=/some/other/cluster run -1 "${W}" run 4
+  [ -s "${BATS_TEST_TMPDIR}/kenv" ]
+  [ "$(sort -u "${BATS_TEST_TMPDIR}/kenv")" = "${HOME}/.local/state/orrery/kubeconfig" ]
+}
+
+@test "the Pod has room for about 13 psql processes: memory request 64Mi, limit 192Mi, cpu limit 500m" {
+  run -1 "${W}" run 4
+  m="${BATS_TEST_TMPDIR}/manifest"
+  [ "$(yq '.spec.containers[0].resources.requests.memory' "${m}")" = 64Mi ]
+  [ "$(yq '.spec.containers[0].resources.limits.memory' "${m}")" = 192Mi ]
+  [ "$(yq '.spec.containers[0].resources.limits.cpu' "${m}")" = 500m ]
 }
