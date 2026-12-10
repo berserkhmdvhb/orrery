@@ -117,7 +117,7 @@ The waves: `longhorn` first (-1); then `argocd`, `cilium-config`, `coredns`, `mo
 `cert-manager`, `cnpg` and `kyverno` (0); then `monitors`, `gateway` and `policies` (1); `app-db`, the database (2); and `app` (3). It
 also creates the two database Secrets `app-db-credentials` and `app-secrets` in namespace `app` (never printed; a second run keeps them). Detail: [build.md, section 8](build.md#8-argo-cd-installed-once-then-self-managed).
 
-*Expected:* `✓ every Application is Synced and Healthy`. A fresh cluster pulls every image and starts Longhorn, so this takes about 7 to 8 minutes (449 s measured; up to 12 on a busy machine); the wait allows 20.
+*Expected:* on a fresh build the first lines include `==> bootstrapping CoreDNS from gitops/coredns` and `✓ bootstrapped CoreDNS: 1 ready kube-dns endpoint(s)` (a cluster that already has CoreDNS prints neither; the step is [build.md, section 8](build.md#8-argo-cd-installed-once-then-self-managed)); then `✓ every Application is Synced and Healthy`. A fresh cluster pulls every image and starts Longhorn, so this takes about 7 to 8 minutes (449 s measured; up to 12 on a busy machine); the wait allows 20.
 A second run ends in about 10 s (it keeps the database Secrets). See
 [troubleshooting](troubleshooting.md#make-gitops-up-times-out-or-gitops-down-leaves-applications).
 

@@ -81,6 +81,32 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   calls | grep -E 'apply --server-side --field-manager=argocd-controller .*-f -'
 }
 
+# A fresh cluster has no CoreDNS (Talos's coreDNS is disabled; gitops/coredns owns it), and Argo CD cannot resolve github.com without it.
+@test "up on a cluster with no coredns Deployment applies gitops/coredns server-side as argocd-controller, before Argo CD, and waits for an endpoint" {
+  STUB_NO_COREDNS=1 run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"bootstrapped CoreDNS"* ]]
+  n="$(calls | grep -n -- 'apply --server-side --field-manager=argocd-controller -f '"${GITOPS_ROOT}"'/gitops/coredns' | head -1 | cut -d: -f1)"
+  a="$(calls | grep -n -- 'apply --server-side --field-manager=argocd-controller -f -' | head -1 | cut -d: -f1)"
+  [ -n "${n}" ] && [ -n "${a}" ] && [ "${n}" -lt "${a}" ]
+  calls | grep -q 'get endpointslices'
+  [ "$(calls | grep ' apply ' | grep -c -- '--force-conflicts')" = 1 ]
+}
+
+@test "up with the coredns Deployment present applies nothing of gitops/coredns and says nothing about it" {
+  run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  [[ "$(calls)" != *"gitops/coredns"* ]]
+  [[ "${output}" != *CoreDNS* ]]
+}
+
+@test "up fails with ✗ and exit 1 when no kube-dns endpoint is ready within the bound" {
+  STUB_NO_COREDNS=1 STUB_DNS_NOT_READY=1 GITOPS_DNS_TIMEOUT=1 run "${GITOPS}" up
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗"*"kube-dns"* ]]
+  [[ "$(calls)" != *"field-manager=argocd-controller -f -"* ]]
+}
+
 @test "up applies everything server-side, so no last-applied annotation can hold the key" {
   run "${GITOPS}" up
   [ "${status}" -eq 0 ]
@@ -1184,7 +1210,8 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 @test "coredns: the Deployment keeps Talos's identity (name, labels, selector, image, Corefile) with 3 replicas and the plan's hard spread" {
   f="${ROOT}/gitops/coredns/deployment.yaml"
   [ "$(yq '.metadata.name + " " + .metadata.namespace + " " + .spec.replicas + " " + .spec.selector.matchLabels["k8s-app"] + " " + .spec.template.metadata.labels["k8s-app"]' "${f}")" = "coredns kube-system 3 kube-dns kube-dns" ]
-  [ "$(yq '.spec.template.spec.containers[0].image' "${f}")" = registry.k8s.io/coredns/coredns:v1.14.7 ]
+  # the multi-arch index digest of v1.14.7 (the registry's, and the live Pods' imageID)
+  [ "$(yq '.spec.template.spec.containers[0].image' "${f}")" = registry.k8s.io/coredns/coredns:v1.14.7@sha256:7efd3c635b03efd68c4e8398fc45f0d993d0e9ab016f72c1cefb0fd6d01aa286 ]
   [ "$(yq '.spec.template.spec.topologySpreadConstraints | length' "${f}")" = 1 ]
   [ "$(yq '.spec.template.spec.topologySpreadConstraints[0] | .maxSkew + " " + .topologyKey + " " + .whenUnsatisfiable + " " + .labelSelector.matchLabels["k8s-app"] + " " + (.matchLabelKeys | join(","))' "${f}")" = "1 kubernetes.io/hostname DoNotSchedule kube-dns pod-template-hash" ]
   [ "$(yq '.spec.template.spec.containers[0].resources.requests.memory + " " + .spec.template.spec.containers[0].resources.requests.cpu' "${f}")" = "70Mi 100m" ]

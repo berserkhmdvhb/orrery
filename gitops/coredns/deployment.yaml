@@ -5,7 +5,7 @@
 #  - a hard spread, maxSkew 1 over kubernetes.io/hostname, DoNotSchedule, with matchLabelKeys: [pod-template-hash] so that only the Pods of one
 #    ReplicaSet count (records/03-upgrades.md): Talos's anti-affinity (kept below) is only a preference, and both Pods sat on one node.
 # Resources are Talos's, kept: the working set of the live Pods peaked at 95 MiB (Prometheus, 9 h, 2026-12-10), 25 MiB above the 70Mi request, inside
-# the "requests match reality" rule (it moves a request only when use is more than 25 % and 100 MiB off); the limit 170Mi is above peak x 1.5 (143 MiB).
+# Image by digest (the index digest of v1.14.7, the registry's and the live Pods'), so it cannot change under the tag. The "requests match reality" rule (it moves a request only when use is more than 25 % and 100 MiB off); the limit 170Mi is above peak x 1.5 (143 MiB).
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -55,7 +55,7 @@ spec:
           env:
             - name: GOMEMLIMIT
               value: 161MiB
-          image: registry.k8s.io/coredns/coredns:v1.14.7
+          image: registry.k8s.io/coredns/coredns:v1.14.7@sha256:7efd3c635b03efd68c4e8398fc45f0d993d0e9ab016f72c1cefb0fd6d01aa286
           imagePullPolicy: IfNotPresent
           livenessProbe:
             failureThreshold: 5

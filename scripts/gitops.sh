@@ -288,6 +288,30 @@ EOS
   echo
 }
 
+# bootstrap_coredns: a fresh cluster has no CoreDNS (Talos's coreDNS is disabled, gitops/coredns owns it), and Argo CD's repo-server cannot
+# resolve github.com without it, so Argo CD could never deploy it. When the Deployment is missing, apply gitops/coredns once with Argo CD's own
+# server-side apply field manager (argocd-controller: argo-cd v3.6.3 common/common.go ArgoCDSSAManager, used by controller/sync.go), so the
+# Application coredns adopts the objects without a conflict. When it exists nothing is changed and nothing is printed.
+bootstrap_coredns() {
+  local have wait_s="${GITOPS_DNS_TIMEOUT:-120}" deadline ready
+  have="$(k -n kube-system get deployment coredns --ignore-not-found -o name)" || die "cannot read the CoreDNS Deployment"
+  [[ -z "${have}" ]] || return 0
+  step "bootstrapping CoreDNS from gitops/coredns: a fresh cluster has none, and Argo CD cannot reach the repository without DNS"
+  kc apply --server-side --field-manager="${FIELD_MANAGER}" -f "${ROOT}/gitops/coredns/"
+  dry && return 0
+  deadline=$((SECONDS + wait_s))
+  while :; do
+    ready="$(k -n kube-system get endpointslices -l kubernetes.io/service-name=kube-dns -o jsonpath='{range .items[*].endpoints[*]}{.conditions.ready}{"\n"}{end}' | grep -c '^true$' || true)"
+    [[ "${ready:-0}" -ge 1 ]] && break
+    if [[ "${SECONDS}" -ge "${deadline}" ]]; then
+      err "✗ no ready kube-dns endpoint ${wait_s}s after applying gitops/coredns (kubectl -n kube-system get pods -l k8s-app=kube-dns)"
+      exit 1
+    fi
+    sleep "${POLL}"
+  done
+  ok "bootstrapped CoreDNS: ${ready} ready kube-dns endpoint(s); Argo CD adopts the objects through the coredns Application"
+}
+
 cmd_up() {
   banner "gitops up" "Argo CD, then the root Application (revision ${REVISION})"
   check_key
@@ -301,6 +325,7 @@ cmd_up() {
     [[ "${SECONDS}" -lt "${api_deadline}" ]] || die "the API server did not answer /readyz within ${TIMEOUT}s (is the cluster up? see docs/operations/troubleshooting.md)"
     sleep "${POLL}"
   done
+  bootstrap_coredns
   fetch_chart
   step "installing Argo CD $(chart_ref | cut -d' ' -f3), following revision ${REVISION}"
   printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: %s\n' "${NS}" | apply_ssa

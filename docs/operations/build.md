@@ -320,7 +320,7 @@ make gitops-up
 ```
 
 What it does, in order: refuses without the key file or if its mode is not 600, and refuses a Grafana password file whose mode is not 600 (naming it), creating that file first when it is missing (see [Monitoring](#monitoring-arrives-through-make-gitops-up)); pulls the chart archive and checks it against `addons/charts.lock` (a mismatch stops everything before any
-apply); installs Argo CD with
+apply); when the Deployment `kube-system/coredns` does not exist (a fresh cluster: Talos no longer creates CoreDNS), applies `gitops/coredns/` server-side with the field manager `argocd-controller` and waits up to `GITOPS_DNS_TIMEOUT` seconds (default 120) for a ready `kube-dns` endpoint, printing `bootstrapped CoreDNS` (why: Argo CD's repo-server cannot resolve github.com without DNS, so Argo CD could never deploy CoreDNS; when the Deployment exists this step does and prints nothing); installs Argo CD with
 `helm template | kubectl apply --server-side` (the chart version is read from `gitops/apps/templates/argocd.yaml`,
 the values from `gitops/values/argocd.yaml`); creates the repository Secret `repo-orrery` from the key file
 through stdin (applied server-side, so the key is not copied into a last-applied annotation); applies the
@@ -348,7 +348,7 @@ GITOPS_REVISION=feat/my-branch make gitops-up
 The address pool for LoadBalancer Services (`10.231.0.200` to `10.231.0.239`) and the layer 2 announcement
 policy come from `gitops/cilium-config/`, applied by the `cilium-config` Application.
 
-CoreDNS is in `gitops/coredns/`, applied by the `coredns` Application (three replicas, one per node, a hard spread: `kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide`). Talos created it at bootstrap and no longer renders it (`KubeCoreDNSConfig` `enabled: false` in `talos/patches/controlplane.yaml`). Change the Corefile or the replicas in Git, not with `kubectl edit`: Argo CD puts it back.
+CoreDNS is in `gitops/coredns/`, applied by the `coredns` Application (three replicas, one per node, a hard spread: `kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide`). On a first build `make gitops-up` creates it before Argo CD (the step above), because Talos does not (`KubeCoreDNSConfig` `enabled: false` in `talos/patches/controlplane.yaml`) and Argo CD needs DNS to reach the repository; on the cluster that Talos built before this change, Talos had created it and Argo CD adopted the live objects. Change the Corefile or the replicas in Git, not with `kubectl edit`: Argo CD puts it back.
 
 ### Longhorn arrives through `make gitops-up`
 
