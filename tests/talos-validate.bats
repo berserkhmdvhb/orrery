@@ -38,6 +38,8 @@
   done
   # Drill B2 2026-12-10: the controller manager's node-monitor-grace-period is 30 s (the default is 50 s).
   [ "$(yq 'select(.kind == "KubeControllerManagerConfig") | .extraArgs.node-monitor-grace-period' "${d}/controlplane.yaml")" = 30s ]
+  # Task 5c3: CoreDNS is GitOps's (gitops/coredns), so Talos must not render it.
+  [ "$(yq 'select(.kind == "KubeCoreDNSConfig") | .enabled' "${d}/controlplane.yaml")" = false ]
 }
 
 @test "the log destinations are in the patches and still validate: json_lines to 127.0.0.1 for services, KmsgLogConfig for the kernel" {

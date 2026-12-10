@@ -273,7 +273,7 @@ apply, and `--dry-run` first shows the diff. `make upgrade-k8s` skips a cluster 
 
 ```
 .tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n 10.231.0.11 -e 10.231.0.11 \
-  upgrade-k8s --from v1.36.7 --to v1.36.7 --dry-run
+  upgrade-k8s --from v1.36.7 --to v1.36.7 --manifests-no-prune --dry-run
 ```
 
 *Expected:* only the Cilium objects you changed show a diff (`< unchanged` for the rest). Run it again without `--dry-run`: the Cilium
@@ -348,7 +348,7 @@ GITOPS_REVISION=feat/my-branch make gitops-up
 The address pool for LoadBalancer Services (`10.231.0.200` to `10.231.0.239`) and the layer 2 announcement
 policy come from `gitops/cilium-config/`, applied by the `cilium-config` Application.
 
-CoreDNS is in `gitops/coredns/`, applied by the `coredns` Application (three replicas, one per node, a hard spread: `kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide`). Talos created it at bootstrap. Change the Corefile or the replicas in Git, not with `kubectl edit`: Argo CD puts it back.
+CoreDNS is in `gitops/coredns/`, applied by the `coredns` Application (three replicas, one per node, a hard spread: `kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide`). Talos created it at bootstrap and no longer renders it (`KubeCoreDNSConfig` `enabled: false` in `talos/patches/controlplane.yaml`). Change the Corefile or the replicas in Git, not with `kubectl edit`: Argo CD puts it back.
 
 ### Longhorn arrives through `make gitops-up`
 

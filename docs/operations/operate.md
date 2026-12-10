@@ -747,6 +747,8 @@ make upgrade-k8s VERSION=v1.36.7
 
 It prints the plan (`talosctl upgrade-k8s --dry-run`), asks, then upgrades the control plane components, the kubelets and the bootstrap manifests. The API stays up (three control planes behind the VIP); the app sees no failed request. One minor at a time. It skips a cluster already at VERSION. The same command (`talosctl upgrade-k8s --from V --to V`) is how a changed Cilium manifest reaches a running cluster: see [build.md](build.md#6-the-network-cilium-comes-with-make-up).
 
+It passes `--manifests-no-prune`: CoreDNS is disabled in Talos's config (Argo CD owns it, `gitops/coredns`), so without the flag `talosctl upgrade-k8s` deletes its objects. Any direct call of `talosctl upgrade-k8s` (for example the Cilium sync in [build.md](build.md)) needs the flag too.
+
 *Expected:* ends `✓ every node runs Kubernetes v1.36.7`, the probe 0 s of ✗.
 
 ## Reboot a node
