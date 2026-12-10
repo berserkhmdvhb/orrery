@@ -1607,7 +1607,7 @@ backup_docs() {
   [ "$(yq '.spec.retentionPolicy' <<< "${o}")" = 7d ]
   [ "$(yq '.spec.instanceSidecarConfiguration.env | map(.name + "=" + .value) | join(" ")' <<< "${o}")" = "AWS_REQUEST_CHECKSUM_CALCULATION=when_required AWS_RESPONSE_CHECKSUM_VALIDATION=when_required" ]
   # The sidecar runs in every instance Pod: it gets requests and a memory limit like every long-running container (records/04-sizing.md).
-  [ "$(yq -o=json -I=0 '.spec.instanceSidecarConfiguration.resources' <<< "${o}")" = '{"requests":{"cpu":"50m","memory":"128Mi"},"limits":{"memory":"512Mi"}}' ]
+  [ "$(yq -o=json -I=0 '.spec.instanceSidecarConfiguration.resources' <<< "${o}")" = '{"requests":{"cpu":"10m","memory":"64Mi"},"limits":{"memory":"512Mi"}}' ]
 }
 
 @test "barman-cloud is wave 1 (after cert-manager and cnpg, before app-db), the plugin chart 0.9.0 in cnpg-system, locked" {

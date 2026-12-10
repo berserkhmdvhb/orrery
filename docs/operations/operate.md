@@ -710,11 +710,12 @@ The sidecar's egress is `gitops/app-db/backup-network-policy.yaml`: `*.r2.cloudf
 
 ```
 K=~/.local/state/orrery/kubeconfig
-kubectl --kubeconfig "$K" -n app get objectstore,scheduledbackup,backup
+kubectl --kubeconfig "$K" -n app get objectstores.barmancloud.cnpg.io,scheduledbackups.postgresql.cnpg.io,backups.postgresql.cnpg.io
 kubectl --kubeconfig "$K" -n app get cluster app-db -o jsonpath='{.status.conditions[?(@.type=="ContinuousArchiving")]}{"\n"}'
 ```
 
-*Expected:* the ObjectStore `app-db-r2`, `ContinuousArchiving` with `status: "True"`, and after the first scheduled backup a `Backup` in phase `completed`.
+*Expected:* the ObjectStore `app-db-r2`, `ContinuousArchiving` with `status: "True"`, and after the first scheduled backup a `Backup` in phase `completed`. Always write the full name `backups.postgresql.cnpg.io`: a bare
+`kubectl get backup` is Longhorn's `backups.longhorn.io` on this cluster ([troubleshooting.md](troubleshooting.md#kubectl-get-backup-says-notfound-or-shows-longhorns-backups)).
 
 **Take a backup now.** A Backup is one object per run, so use a name not used before.
 
@@ -728,39 +729,67 @@ spec:
   method: plugin
   pluginConfiguration: {name: barman-cloud.cloudnative-pg.io}
 YAML
-kubectl --kubeconfig "$K" -n app get backup app-db-manual-1 -w
+kubectl --kubeconfig "$K" -n app get backups.postgresql.cnpg.io app-db-manual-1 -w
 ```
 
-*Expected:* the phase goes `started`, then `completed`.
+*Expected:* the phase goes `started`, then `completed` (5 s on a standby on this lab: CloudNativePG prefers a standby for the backup).
 
 **Restore to a point in time** into a new Cluster `app-db-restore`; the live database is not touched. The template is
-`gitops/app-db/restore/cluster-restore.yaml.tmpl` (Argo CD does not sync it). The target time is UTC, later than the end of the
-base backup it starts from and earlier than the last archived WAL.
+`gitops/app-db/restore/cluster-restore.yaml.tmpl` (Argo CD does not sync it). T is UTC, later than the end of the base backup it starts
+from and earlier than the last archived WAL. T may be chosen after the fact ("just before the bad delete"): take it from the server's
+clock, to the millisecond, in the form `YYYY-MM-DD HH:MM:SS.mmm+00`.
+
+First make sure the WAL holding T is in the bucket: switch the segment on the primary, then wait until `last_archived_wal` has reached it.
 
 ```
-T='2026-12-10 14:03:00+00'
+PRIMARY=$(kubectl --kubeconfig "$K" -n app get cluster.postgresql.cnpg.io app-db -o jsonpath='{.status.currentPrimary}')
+q() { kubectl --kubeconfig "$K" -n app exec "$PRIMARY" -c postgres -- psql -d service_template -qAt -c "$1"; }
+q "select clock_timestamp() at time zone 'utc'"                 # a time to restore to, or take T from your own mark
+q "select pg_walfile_name(pg_switch_wal())"                      # the segment that holds it
+q "select last_archived_wal from pg_stat_archiver"               # repeat until it is that segment or a later one
+```
+
+Then restore (this is the drill's own T):
+
+```
+T='2026-12-10 07:46:30.437+00'
 sed "s/__TARGET_TIME__/${T}/" gitops/app-db/restore/cluster-restore.yaml.tmpl | kubectl --kubeconfig "$K" apply -f -
-kubectl --kubeconfig "$K" -n app get cluster app-db-restore -w
+kubectl --kubeconfig "$K" -n app get cluster.postgresql.cnpg.io app-db-restore -w
 ```
 
 *Expected:* a recovery Job Pod (`app-db-restore-1-full-recovery-...`) restores the base backup and replays WAL up to `T`, then the Pod
-`app-db-restore-1` runs and the Cluster reaches `Cluster in healthy state`. Look at the rows:
+`app-db-restore-1` runs and the Cluster reaches `Cluster in healthy state`: 81.9 s from `apply` to Ready on this lab. The instance Pod is
+created once with the plugin sidecar (the template names the plugin in `externalClusters`) and rolled once without it, about 13 s; both are
+normal. Look at the rows, and compare them with the source's:
 
 ```
-kubectl --kubeconfig "$K" -n app exec app-db-restore-1 -c postgres -- psql -d service_template -qAt -c "select count(*), max(n) from writer_drill"
+RUN=$(head -n 1 <the .acks file the writer printed>)   # the run id: compare one run, its numbers n start at 1
+R="select count(*), max(n) from writer_drill where run = '${RUN}' and at <= '${T}'::timestamptz"
+kubectl --kubeconfig "$K" -n app exec app-db-restore-1 -c postgres -- psql -d service_template -qAt -c "$R"
+q "$R"      # the source: the same two numbers, unless its rows were deleted: take them before the delete
 ```
 
-The restored table holds what was committed up to `T`, and nothing later. The restore Cluster has no WAL archiver, so it never writes into the
-bucket path of `app-db`. The template also creates the CiliumNetworkPolicy `app-db-restore` (the namespace's default deny gives its Pods no network otherwise: API server, DNS, R2 on 443 and the operator's port 8000 only). Delete both when done (the volume goes with the Cluster):
+The pass check compares the restored rows with the source rows by `at` <= T (`at` is the transaction's start time). The writer's acks file
+proves which writes were acknowledged (`make writer-verify`); `at` decides which side of T they fall on. In the drill 1086 rows had `at` <= T and
+all were restored, 1018 acknowledged writes after T were not, and T fell inside the 243 ms between the last restored row and the first
+missing one. The restore Cluster has no WAL archiver, so it never writes into the bucket path of `app-db`. The template also creates the
+CiliumNetworkPolicy `app-db-restore` (the namespace's default deny gives its Pods no network otherwise: API server, DNS, R2 on 443 and the operator's port 8000 only). Delete both when done (the volume goes with the Cluster):
 
 ```
-kubectl --kubeconfig "$K" -n app delete cluster app-db-restore
+kubectl --kubeconfig "$K" -n app delete cluster.postgresql.cnpg.io app-db-restore
 kubectl --kubeconfig "$K" -n app delete ciliumnetworkpolicy app-db-restore
 ```
 
 If the recovery fails, read the recovery Job's log (`kubectl --kubeconfig "$K" -n app get pods`, then `logs` of the `app-db-restore-1-full-recovery` Pod);
 the first suspects are in [troubleshooting.md](troubleshooting.md#wal-archiving-fails-the-objectstore-or-its-secret-is-missing).
 The record is [10-point-in-time-restore.md](../../records/10-point-in-time-restore.md).
+
+**Read the sidecar's memory.** Prometheus scrapes every 30 s and misses jobs shorter than that (the base backup took 5 s), so read the cgroup's
+peak from inside the container. The image has no `cat`, so use `python3`:
+
+```
+kubectl --kubeconfig "$K" -n app exec app-db-2 -c plugin-barman-cloud -- python3 -c 'print(int(open("/sys/fs/cgroup/memory.peak").read())//2**20, "MiB")'
+```
 
 **Rotate the R2 token.** Create the new token in the Cloudflare dashboard (same bucket, object read and write), put its keys in
 `~/.config/orrery/backup-s3.env`, run `make gitops-up` (it applies the Secret again), then revoke the old token. The sidecar reads the
