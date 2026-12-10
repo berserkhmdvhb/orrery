@@ -1,0 +1,80 @@
+# The point-in-time restore of app-db into a NEW Cluster, app-db-restore: a template the runbook fills in (docs/operations/operate.md,
+# "Back up and restore the database"), never applied by Argo CD: the Application app-db reads the directory gitops/app-db without
+# recursing into subdirectories, and nothing here ends in .yaml. __TARGET_TIME__ is the time to recover to, UTC, "2026-12-10 14:03:00+00".
+#
+# The recovery reads the base backup and the WAL of the server name app-db from the ObjectStore app-db-r2, through the plugin
+# (externalClusters). This Cluster has NO `plugins:` entry at all (no WAL archiver): it must not archive into the source's path in the
+# bucket (plugin-barman-cloud issue #411: a restore that archived under the source's serverName). One instance, no replica.
+# The network policy below is for its Pods (the namespace's default deny covers them, and the policies of app-db select app-db only).
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: app-db-restore
+  namespace: app
+spec:
+  instances: 1
+  # The image of cluster.yaml, by digest; the image policy of namespace app allowlists exactly this string.
+  imageName: ghcr.io/cloudnative-pg/postgresql:16.16-202611300810-minimal-trixie@sha256:6b2642e8a327036affcd89b5844a774621131b346119634b777bc49dc329c716
+  storage:
+    size: 2Gi
+    storageClass: longhorn-single
+  resources:
+    requests:
+      cpu: 50m
+      memory: 256Mi
+    limits:
+      memory: 256Mi
+  bootstrap:
+    recovery:
+      source: origin
+      database: service_template
+      owner: app
+      recoveryTarget:
+        targetTime: "__TARGET_TIME__"
+  externalClusters:
+    - name: origin
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: app-db-r2
+          serverName: app-db
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: app-db-restore
+  namespace: app
+spec:
+  endpointSelector:
+    matchLabels:
+      cnpg.io/cluster: app-db-restore
+  ingress:
+    - fromEntities: [kube-apiserver]
+      toPorts:
+        - ports:
+            - {port: "8000", protocol: TCP}
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: cnpg-system
+            app.kubernetes.io/name: cloudnative-pg
+      toPorts:
+        - ports:
+            - {port: "8000", protocol: TCP}
+  egress:
+    - toEntities: [kube-apiserver]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - {port: "53", protocol: UDP}
+            - {port: "53", protocol: TCP}
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toFQDNs:
+        - matchPattern: "*.r2.cloudflarestorage.com"
+      toPorts:
+        - ports:
+            - {port: "443", protocol: TCP}

@@ -47,12 +47,12 @@ conform() {
 }
 # The floors: the fewest resources kubeconform must find in each step. A render that silently shrinks (or a file kubeconform ignores:
 # it reads only *.yaml, *.yml and *.json, and says "0 resource found in 0 file") then fails instead of passing on nothing.
-# To update after a deliberate change, read the real counts from the ✓ lines of `make gitops-lint` (20, 40 and 427 on 2026-12-10, after CoreDNS came in; the 427 holds the 80 CRDs kubeconform skips)
+# To update after a deliberate change, read the real counts from the ✓ lines of `make gitops-lint` (21, 43 and 439 on 2026-12-10, after the Barman Cloud plugin came in; the 439 holds the 81 CRDs kubeconform skips)
 # and set the floors to them.
-FLOOR_APPS=20
-FLOOR_DIRS=40
-FLOOR_RENDER=427
-FLOOR_POLICY_TESTS=8
+FLOOR_APPS=21
+FLOOR_DIRS=43
+FLOOR_RENDER=439
+FLOOR_POLICY_TESTS=10
 
 # step_check LABEL FLOOR CMD...: the output shows only when the step fails; the last line is kubeconform's summary, and the count in it
 # must be at least FLOOR.
@@ -116,6 +116,20 @@ render_checks() {
     want "the Kyverno ${d} controller's replicas" 1 "select(.kind == \"Deployment\" and .metadata.name == \"kyverno-${d}-controller\") | .spec.replicas"
   done
   want "the CloudNativePG operator's replicas" 2 'select(.kind == "Deployment" and .metadata.name == "cnpg-cloudnative-pg") | .spec.replicas'
+  # The Barman Cloud plugin: one replica (its Deployment can only Recreate), and both images pinned by digest: the sidecar is injected into
+  # every database Pod, so a tag there would be refused by the image policy of namespace app (a mismatch of digests is tests/gitops.bats').
+  want "the Barman Cloud plugin's replicas" 1 'select(.kind == "Deployment" and .metadata.name == "plugin-barman-cloud") | .spec.replicas'
+  local img n
+  for img in "the plugin image:select(.kind == \"Deployment\" and .metadata.name == \"plugin-barman-cloud\") | .spec.template.spec.containers[].image" \
+    'the plugin sidecar image:select(.kind == "ConfigMap" and .metadata.name == "plugin-barman-cloud-config") | .data.SIDECAR_IMAGE'; do
+    n=0
+    while IFS= read -r v; do
+      [[ -n "${v}" && "${v}" != --- ]] || continue
+      n=$((n + 1))
+      [[ "${v}" =~ @sha256:[0-9a-f]{64}$ ]] || bad+=("${img%%:*} ${v} is not pinned by @sha256: and 64 hex digits")
+    done < <(yq "${img#*:}" "${files[@]}" 2>/dev/null || true)
+    [[ "${n}" -gt 0 ]] || bad+=("${img%%:*}: not found in the render (is the Application barman-cloud rendered?)")
+  done
   want "the PodDisruptionBudget cnpg-cloudnative-pg" cnpg-cloudnative-pg 'select(.kind == "PodDisruptionBudget" and .metadata.name == "cnpg-cloudnative-pg") | .metadata.name'
   want "the PodDisruptionBudget coredns" coredns 'select(.kind == "PodDisruptionBudget" and .metadata.name == "coredns") | .metadata.name'
   # the operator PDB selects the Pods by the chart's selector labels: they must be on the Deployment's Pods
@@ -143,6 +157,7 @@ Deployment otel-cluster opentelemetry-collector 256Mi 344Mi
 StatefulSet loki loki 448Mi 600Mi
 Deployment cert-manager-cainjector cert-manager-cainjector 128Mi 192Mi
 DaemonSet longhorn-manager longhorn-manager 272Mi null
+Deployment plugin-barman-cloud barman-cloud 64Mi 128Mi
 ROWS
   # The template app (resources named app-your-service-name-*, from the render of the Application app)
   local app='select(.metadata.name | test("^app-your-service-name"))' img n=0

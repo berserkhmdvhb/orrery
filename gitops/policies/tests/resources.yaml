@@ -97,3 +97,29 @@ spec:
   containers:
     - name: postgres
       image: ghcr.io/cloudnative-pg/postgresql@sha256:0000000000000000000000000000000000000000000000000000000000000000
+---
+# CloudNativePG injects the Barman Cloud plugin's sidecar into every instance Pod: allowlisted at its digest, refused at any other.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: sidecar-allowed
+  namespace: app
+spec:
+  initContainers:
+    - name: bootstrap-controller
+      image: ghcr.io/cloudnative-pg/cloudnative-pg:1.30.2@sha256:f96f6be3d81ec93819b443c665c575c609342fca840df90d4d87dae314a5b913
+  containers:
+    - name: postgres
+      image: ghcr.io/cloudnative-pg/postgresql:16.16-202611300810-minimal-trixie@sha256:6b2642e8a327036affcd89b5844a774621131b346119634b777bc49dc329c716
+    - name: plugin-barman-cloud
+      image: ghcr.io/cloudnative-pg/plugin-barman-cloud-sidecar:v0.16.0@sha256:c669259e20ed1e11fad821f735c396c19d929985aa05b9544b13ecc8b5a386d0
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: sidecar-other-digest
+  namespace: app
+spec:
+  containers:
+    - name: plugin-barman-cloud
+      image: ghcr.io/cloudnative-pg/plugin-barman-cloud-sidecar:v0.16.0@sha256:0000000000000000000000000000000000000000000000000000000000000000

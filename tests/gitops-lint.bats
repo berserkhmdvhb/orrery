@@ -91,10 +91,10 @@ policy_script() {
 }
 
 @test "the kyverno test step passes on the real suite, with the count in the line, and fails below its floor" {
-  policy_script "policy_tests '${ROOT}/gitops/policies/tests' 8"
+  policy_script "policy_tests '${ROOT}/gitops/policies/tests' 10"
   run "${BATS_TEST_TMPDIR}/p.sh"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"✓"*"8 kyverno tests passed"* ]]
+  [[ "${output}" == *"✓"*"10 kyverno tests passed"* ]]
   policy_script "policy_tests '${ROOT}/gitops/policies/tests' 99"
   run "${BATS_TEST_TMPDIR}/p.sh"
   [ "${status}" -eq 1 ]
@@ -172,6 +172,19 @@ rc_script() {
   run "${BATS_TEST_TMPDIR}/r.sh" "${BATS_TEST_TMPDIR}/render.yaml" "${BATS_TEST_TMPDIR}/pdbs.yaml"
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"the app's image ghcr.io/example/frontend:1.2.3 is not pinned by @sha256:"* ]]
+}
+
+@test "render_checks names the Barman Cloud plugin's replicas, memory request, and an image pinned by a tag (the plugin's or the sidecar's)" {
+  rc_script
+  R="${BATS_TEST_TMPDIR}/render.yaml"
+  sed -i '/name: plugin-barman-cloud$/,/^---$/ {s/replicas: 1/replicas: 2/; s/memory: 64Mi/memory: 32Mi/; s/@sha256:[0-9a-f]*"/"/}' "${R}"
+  sed -i 's#plugin-barman-cloud-sidecar:v0.16.0@sha256:[0-9a-f]*#plugin-barman-cloud-sidecar:v0.16.0#' "${R}"
+  run "${BATS_TEST_TMPDIR}/r.sh" "${R}" "${BATS_TEST_TMPDIR}/pdbs.yaml"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"the Barman Cloud plugin's replicas: expected 1, found 2"* ]]
+  [[ "${output}" == *"the memory requests of plugin-barman-cloud/barman-cloud: expected 64Mi, found 32Mi"* ]]
+  [[ "${output}" == *"the plugin image ghcr.io/cloudnative-pg/plugin-barman-cloud:v0.16.0 is not pinned by @sha256:"* ]]
+  [[ "${output}" == *"the plugin sidecar image ghcr.io/cloudnative-pg/plugin-barman-cloud-sidecar:v0.16.0 is not pinned by @sha256:"* ]]
 }
 
 @test "render_checks fails on a renamed migration Job and says it is a recorded fact tied to migration.jobName: checksum" {

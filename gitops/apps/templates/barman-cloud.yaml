@@ -1,0 +1,44 @@
+# The Barman Cloud plugin for CloudNativePG (values in gitops/values/barman-cloud.yaml): WAL archiving and base backups of the database
+# to an S3-compatible object store (Cloudflare R2). It installs in the operator's namespace cnpg-system (the operator looks for plugins
+# there), brings the ObjectStore CRD (kept on delete; `scripts/gitops.sh down` sweeps the barmancloud.cnpg.io group), and takes its
+# certificates from cert-manager (a self-signed Issuer of its own).
+# Wave 1: after cert-manager and cnpg (wave 0, its CRDs, the namespace and the operator), before app-db (wave 2), whose Cluster names it.
+# The ObjectStore itself is not in git (its endpoint holds the account ID): `scripts/gitops.sh up` creates it from ~/.config/orrery/backup-s3.env.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: barman-cloud
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  sources:
+    - repoURL: https://cloudnative-pg.github.io/charts
+      chart: plugin-barman-cloud
+      targetRevision: 0.9.0
+      helm:
+        releaseName: plugin-barman-cloud
+        valueFiles:
+          - $values/gitops/values/barman-cloud.yaml
+    - repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
+      targetRevision: "{{ .Values.targetRevision }}"
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cnpg-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+      - SkipDryRunOnMissingResource=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

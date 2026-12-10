@@ -1,0 +1,33 @@
+# Egress of the instance Pods to the object store: Cloudflare R2, <account id>.r2.cloudflarestorage.com on 443 (the sidecar of the Barman
+# Cloud plugin runs in the instance Pod). The pattern has no account ID, so nothing private is in git; Cilium resolves it through its DNS
+# proxy, which is why the DNS rule (to kube-dns, any name) is here too: toFQDNs only works for names Cilium saw looked up. The plain
+# NetworkPolicy app-db already allows DNS without the proxy; Cilium unions the two (the proxy then sees the lookups).
+# Nothing else is opened: no CIDR, no entity, no other name.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: app-db-object-store
+  namespace: app
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  endpointSelector:
+    matchLabels:
+      cnpg.io/cluster: app-db
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - {port: "53", protocol: UDP}
+            - {port: "53", protocol: TCP}
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toFQDNs:
+        - matchPattern: "*.r2.cloudflarestorage.com"
+      toPorts:
+        - ports:
+            - {port: "443", protocol: TCP}

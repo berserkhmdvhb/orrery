@@ -18,6 +18,12 @@
 # They go to kubectl on stdin from a mode-600 temp file that is removed at once: never printed, never in argv. When both exist
 # they are kept; when only one does, `up` stops (it never regenerates half a pair).
 #
+# The database's backups go to Cloudflare R2 through the Barman Cloud plugin. Their credentials live in ~/.config/orrery/backup-s3.env
+# (mode 600; KEY=value lines S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY; read as text, never sourced). When it
+# exists, `up` makes the Secret app-db-backup-s3 and the ObjectStore app-db-r2 in namespace app from it, after the root Application (the
+# plugin Application brings the ObjectStore CRD), through stdin, never printed. Without it `up` says so: the Cluster archives WAL
+# through that ObjectStore, so archiving fails until the file exists and `up` has run.
+#
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
@@ -33,7 +39,8 @@ Usage: scripts/gitops.sh [-q] keygen | up | down | status
 
 Subcommands:
   keygen   write the read-only deploy key pair (ed25519, mode 600) to ~/.config/orrery; never overwrites
-  up       install Argo CD, create the repository Secret, apply the root Application, wait for Synced and Healthy
+  up       install Argo CD, create the repository Secret, apply the root Application, make the backup Secret and ObjectStore when
+           ~/.config/orrery/backup-s3.env exists, wait for Synced and Healthy
   down     ask to confirm, then delete the root Application (cascade), wait for the children, then Argo CD and its namespace
   status   list the Applications
 
@@ -45,7 +52,7 @@ Environment:
   GITOPS_TIMEOUT    seconds to wait (default 1200)
   GITOPS_POLL       seconds between checks (default 5)
   ORRERY_YES=1      answer the confirmation of `down`
-  For the tests: GITOPS_ROOT, ORRERY_KUBECONFIG, ORRERY_DEPLOY_KEY, ORRERY_GRAFANA_PASSWORD_FILE
+  For the tests: GITOPS_ROOT, ORRERY_KUBECONFIG, ORRERY_DEPLOY_KEY, ORRERY_GRAFANA_PASSWORD_FILE, ORRERY_BACKUP_S3_FILE
 Examples:
   make gitops-keygen
   GITOPS_REVISION=my-branch make gitops-up
@@ -58,6 +65,7 @@ parse_args "$@"
 ROOT="${GITOPS_ROOT:-${ORRERY_ROOT}}"
 KEY="${ORRERY_DEPLOY_KEY:-${HOME}/.config/orrery/argocd-deploy-key}"
 GRAFANA_PW="${ORRERY_GRAFANA_PASSWORD_FILE:-${HOME}/.config/orrery/grafana-admin-password}"
+BACKUP_S3="${ORRERY_BACKUP_S3_FILE:-${HOME}/.config/orrery/backup-s3.env}"
 KUBECONFIG_FILE="${ORRERY_KUBECONFIG:-${HOME}/.local/state/orrery/kubeconfig}"
 REVISION="${GITOPS_REVISION:-main}"
 TIMEOUT="${GITOPS_TIMEOUT:-1200}"
@@ -71,11 +79,11 @@ VALUES="${ROOT}/gitops/values/argocd.yaml"
 NAMESPACES=(argocd longhorn-system monitoring cert-manager gateway-system app cnpg-system kyverno)
 # The CRD groups `up` installs through the add-ons (Longhorn, kube-prometheus-stack, cert-manager): `down` removes them, last.
 # (The regexes match a group by its suffix, so cert-manager.io also covers acme.cert-manager.io.)
-CRD_GROUPS=(longhorn.io monitoring.coreos.com cert-manager.io acme.cert-manager.io kyverno.io policies.kyverno.io reports.kyverno.io wgpolicyk8s.io postgresql.cnpg.io)
-CRD_RE='\.(longhorn\.io|monitoring\.coreos\.com|cert-manager\.io|kyverno\.io|wgpolicyk8s\.io|postgresql\.cnpg\.io)$'
+CRD_GROUPS=(longhorn.io monitoring.coreos.com cert-manager.io acme.cert-manager.io kyverno.io policies.kyverno.io reports.kyverno.io wgpolicyk8s.io postgresql.cnpg.io barmancloud.cnpg.io)
+CRD_RE='\.(longhorn\.io|monitoring\.coreos\.com|cert-manager\.io|kyverno\.io|wgpolicyk8s\.io|postgresql\.cnpg\.io|barmancloud\.cnpg\.io)$'
 # The final check also covers Argo CD's own CRDs: the render delete removes them, and it must have.
-CHECK_GROUPS=(longhorn.io monitoring.coreos.com cert-manager.io acme.cert-manager.io kyverno.io policies.kyverno.io reports.kyverno.io wgpolicyk8s.io postgresql.cnpg.io argoproj.io)
-CHECK_RE='\.(longhorn\.io|monitoring\.coreos\.com|cert-manager\.io|kyverno\.io|wgpolicyk8s\.io|postgresql\.cnpg\.io|argoproj\.io)$'
+CHECK_GROUPS=(longhorn.io monitoring.coreos.com cert-manager.io acme.cert-manager.io kyverno.io policies.kyverno.io reports.kyverno.io wgpolicyk8s.io postgresql.cnpg.io barmancloud.cnpg.io argoproj.io)
+CHECK_RE='\.(longhorn\.io|monitoring\.coreos\.com|cert-manager\.io|kyverno\.io|wgpolicyk8s\.io|postgresql\.cnpg\.io|barmancloud\.cnpg\.io|argoproj\.io)$'
 # The names of the add-ons' admission webhook configurations: the final check fails on any that remains (a webhook left behind
 # without its Service refuses every later create of the resources it covers). Read from the live cluster (Task 2): cert-manager-webhook
 # (validating and mutating), longhorn-webhook-validator and longhorn-webhook-mutator; and Kyverno's seven validating and three mutating
@@ -233,6 +241,82 @@ EOS
   ok "created app-db-credentials and app-secrets in namespace app (not printed)"
 }
 
+# backup_objectstore: see the header. The file is read line by line as KEY=value (an optional pair of quotes around the value is
+# dropped), never sourced, so nothing in it runs. The values stay in the associative array BK and in the environment of the one yq
+# command that needs each; they reach kubectl on stdin only, and what kubectl prints back is masked before it is shown.
+BACKUP_CRD=objectstores.barmancloud.cnpg.io
+declare -A BK=()
+backup_read() {
+  local line key val n=0 k
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    n=$((n + 1))
+    line="${line%$'\r'}"
+    [[ "${line}" =~ ^[[:space:]]*(#.*)?$ ]] && continue
+    [[ "${line}" =~ ^[[:space:]]*([A-Z0-9_]+)=(.*)$ ]] || die "${BACKUP_S3}, line ${n}, is neither a comment nor KEY=value (its content is not shown)"
+    key="${BASH_REMATCH[1]}"
+    val="${BASH_REMATCH[2]}"
+    [[ "${val}" =~ ^\"(.*)\"$ || "${val}" =~ ^\'(.*)\'$ ]] && val="${BASH_REMATCH[1]}"
+    BK["${key}"]="${val}"
+  done <"${BACKUP_S3}"
+  for k in S3_ENDPOINT S3_BUCKET S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY; do
+    [[ -n "${BK[${k}]:-}" ]] || die "${BACKUP_S3} has no value for ${k}"
+  done
+  [[ "${BK[S3_ENDPOINT]}" == https://* ]] || die "S3_ENDPOINT in ${BACKUP_S3} must start with https:// (the value is not shown)"
+}
+# apply_masked: apply_ssa with its output held back and every value of the file replaced by *** in it; shown on failure and under DRY_RUN.
+apply_masked() {
+  local out rc=0 v
+  out="$(apply_ssa 2>&1)" || rc=$?
+  for v in "${BK[@]}"; do out="${out//"${v}"/***}"; done
+  if [[ "${rc}" -ne 0 ]] || dry; then printf '%s\n' "${out}" >&2; fi
+  return "${rc}"
+}
+backup_secret() {
+  S3_ACCESS_KEY_ID="${BK[S3_ACCESS_KEY_ID]}" S3_SECRET_ACCESS_KEY="${BK[S3_SECRET_ACCESS_KEY]}" yq -n '
+    .apiVersion = "v1" | .kind = "Secret" | .metadata.name = "app-db-backup-s3" | .metadata.namespace = "app" | .type = "Opaque" |
+    .stringData.ACCESS_KEY_ID = strenv(S3_ACCESS_KEY_ID) | .stringData.ACCESS_SECRET_KEY = strenv(S3_SECRET_ACCESS_KEY) |
+    .stringData.REGION = "auto"'
+}
+# The ObjectStore, field by field as the CRD of plugin v0.16.0 has them (tests/fixtures/schemas/objectstore_v1.json, kubeconform -strict).
+# The two AWS_* variables are the plugin docs' workaround for S3-compatible stores (web/docs/object_stores.md, "checksum"): without them
+# the SDK's default checksums are refused by R2.
+backup_objectstore_yaml() {
+  S3_ENDPOINT="${BK[S3_ENDPOINT]}" S3_BUCKET="${BK[S3_BUCKET]}" yq -n '
+    .apiVersion = "barmancloud.cnpg.io/v1" | .kind = "ObjectStore" | .metadata.name = "app-db-r2" | .metadata.namespace = "app" |
+    .spec.retentionPolicy = "7d" |
+    .spec.configuration.destinationPath = "s3://" + strenv(S3_BUCKET) + "/orrery" |
+    .spec.configuration.endpointURL = strenv(S3_ENDPOINT) |
+    .spec.configuration.s3Credentials.accessKeyId = {"name": "app-db-backup-s3", "key": "ACCESS_KEY_ID"} |
+    .spec.configuration.s3Credentials.secretAccessKey = {"name": "app-db-backup-s3", "key": "ACCESS_SECRET_KEY"} |
+    .spec.configuration.s3Credentials.region = {"name": "app-db-backup-s3", "key": "REGION"} |
+    .spec.configuration.wal.compression = "gzip" | .spec.configuration.data.compression = "gzip" |
+    .spec.instanceSidecarConfiguration.env = [
+      {"name": "AWS_REQUEST_CHECKSUM_CALCULATION", "value": "when_required"},
+      {"name": "AWS_RESPONSE_CHECKSUM_VALIDATION", "value": "when_required"}]'
+}
+backup_objectstore() {
+  if [[ ! -e "${BACKUP_S3}" ]]; then
+    info "⚠ ${BACKUP_S3} does not exist: no backup Secret and no ObjectStore are made, and WAL archiving will fail until the file exists and up has run again (docs/operations/build.md)"
+    return 0
+  fi
+  need_file "${BACKUP_S3}" 600 "the R2 credentials for the database backups"
+  backup_read
+  step "making the Secret app-db-backup-s3 and the ObjectStore app-db-r2 from ${BACKUP_S3} (not printed)"
+  app_namespace | apply_ssa
+  backup_secret | apply_masked
+  if ! dry; then
+    local deadline=$((SECONDS + TIMEOUT))
+    until [[ -n "$(k get crd "${BACKUP_CRD}" --ignore-not-found -o name)" ]]; do
+      [[ "${SECONDS}" -lt "${deadline}" ]] ||
+        die "the CRD ${BACKUP_CRD} did not appear within ${TIMEOUT}s: the barman-cloud Application brings it (kubectl -n argocd get application barman-cloud). The Secret app-db-backup-s3 is made; run up again once the Application is Synced to make the ObjectStore"
+      sleep "${POLL}"
+    done
+    kc wait --for=condition=Established --timeout="${TIMEOUT}s" "crd/${BACKUP_CRD}"
+  fi
+  backup_objectstore_yaml | apply_masked
+  ok "made the Secret app-db-backup-s3 and the ObjectStore app-db-r2 in namespace app (not printed)"
+}
+
 # Application names we expect: root and one per template.
 expected_apps() { {
   echo root
@@ -344,6 +428,7 @@ cmd_up() {
     .spec.source.repoURL = strenv(U) | .spec.source.targetRevision = strenv(R) |
     .spec.source.helm.parameters = [{"name": "repoURL", "value": strenv(U)}, {"name": "targetRevision", "value": strenv(R)}]' "${ROOT}/gitops/root.yaml")"
   apply_ssa <<<"${root}"
+  backup_objectstore
   local deadline=$((SECONDS + TIMEOUT)) bad
   if dry; then
     summary "DRY_RUN: nothing was applied, so nothing to wait for"

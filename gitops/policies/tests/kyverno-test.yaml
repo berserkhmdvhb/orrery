@@ -18,3 +18,5 @@ results:
   - {policy: app-images, rule: app-images, resources: [operator-other-digest], kind: Pod, result: fail}
   - {policy: app-images, rule: app-images, resources: [postgresql-allowed], kind: Pod, result: pass}
   - {policy: app-images, rule: app-images, resources: [postgresql-other-digest], kind: Pod, result: fail}
+  - {policy: app-images, rule: app-images, resources: [sidecar-allowed], kind: Pod, result: pass}
+  - {policy: app-images, rule: app-images, resources: [sidecar-other-digest], kind: Pod, result: fail}

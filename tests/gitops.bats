@@ -24,6 +24,8 @@ setup() {
   mkdir -m 700 "${BATS_TEST_TMPDIR}/grafana"
   printf 'FAKE-GRAFANA-PASSWORD-%s' "$(printf 'g%.0s' {1..20})" > "${ORRERY_GRAFANA_PASSWORD_FILE}"
   chmod 600 "${ORRERY_GRAFANA_PASSWORD_FILE}"
+  # Never the owner's real file: the tests that need one write a fixture here (backup_file below).
+  export ORRERY_BACKUP_S3_FILE="${BATS_TEST_TMPDIR}/backup/backup-s3.env"
   export GITOPS_TIMEOUT=1 GITOPS_POLL=0
   unset CI GITHUB_ACTIONS
   export ORRERY_YES=1
@@ -532,7 +534,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 @test "down ends with a check that no CRD of the owned groups remains" {
   run "${GITOPS}" down
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"✓ no CRD of longhorn.io, monitoring.coreos.com, cert-manager.io, acme.cert-manager.io, kyverno.io, policies.kyverno.io, reports.kyverno.io, wgpolicyk8s.io, postgresql.cnpg.io or argoproj.io remains"* ]]
+  [[ "${output}" == *"✓ no CRD of longhorn.io, monitoring.coreos.com, cert-manager.io, acme.cert-manager.io, kyverno.io, policies.kyverno.io, reports.kyverno.io, wgpolicyk8s.io, postgresql.cnpg.io, barmancloud.cnpg.io or argoproj.io remains"* ]]
 }
 
 @test "down fails, naming what is left, when a CRD of an owned group remains" {
@@ -552,7 +554,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 @test "the final check names every group it checked, Argo CD's own included" {
   run "${GITOPS}" down
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"✓ no CRD of longhorn.io, monitoring.coreos.com, cert-manager.io, acme.cert-manager.io, kyverno.io, policies.kyverno.io, reports.kyverno.io, wgpolicyk8s.io, postgresql.cnpg.io or argoproj.io remains"* ]]
+  [[ "${output}" == *"✓ no CRD of longhorn.io, monitoring.coreos.com, cert-manager.io, acme.cert-manager.io, kyverno.io, policies.kyverno.io, reports.kyverno.io, wgpolicyk8s.io, postgresql.cnpg.io, barmancloud.cnpg.io or argoproj.io remains"* ]]
   STUB_CRD_REMAIN=1 run "${GITOPS}" down
   [ "${status}" -eq 1 ]
   [[ "${output}" == *applications.argoproj.io* ]]
@@ -565,7 +567,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 }
 
 @test "every Application has an explicit sync wave, and each is the wave its dependencies need" {
-  declare -A want=([longhorn]=-1 [argocd]=0 [cilium-config]=0 [coredns]=0 [monitoring]=0 [loki]=0 [tempo]=0 [otel-agent]=0 [otel-cluster]=0 [monitors]=1 [cert-manager]=0 [gateway]=1 [kyverno]=0 [policies]=1 [cnpg]=0 [app-db]=2 [app]=3)
+  declare -A want=([longhorn]=-1 [argocd]=0 [cilium-config]=0 [coredns]=0 [monitoring]=0 [loki]=0 [tempo]=0 [otel-agent]=0 [otel-cluster]=0 [monitors]=1 [cert-manager]=0 [gateway]=1 [kyverno]=0 [policies]=1 [cnpg]=0 [barman-cloud]=1 [app-db]=2 [app]=3)
   n=0
   for f in "${ROOT}"/gitops/apps/templates/*.yaml; do
     [ "$(yq '.kind' "${f}" | head -1)" = Application ] || continue
@@ -1106,11 +1108,11 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "$(yq '.spec.variables[] | select(.name == "template") | .expression' "${f}")" = "'ghcr.io/lodestar-platform/fullstack_template/'" ]
 }
 
-@test "the allowlist: the database client image, the operator image and the PostgreSQL image, by repository and digest, each with a reason, and nothing else" {
+@test "the allowlist: the database client image, the operator image, the PostgreSQL image and the Barman Cloud sidecar, by repository and digest, each with a reason, and nothing else" {
   f="${ROOT}/gitops/policies/app-images.yaml"
   e="$(yq '.spec.variables[] | select(.name == "allowed") | .expression' "${f}")"
-  [ "$(grep -o "'repository'" <<< "${e}" | wc -l)" = 3 ]
-  [ "$(grep -o "'reason'" <<< "${e}" | wc -l)" = 3 ]
+  [ "$(grep -o "'repository'" <<< "${e}" | wc -l)" = 4 ]
+  [ "$(grep -o "'reason'" <<< "${e}" | wc -l)" = 4 ]
   [[ "${e}" == *"'repository': 'postgres'"* && "${e}" == *"'digest': 'sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d'"* ]]
   [[ "${e}" == *"'repository': 'ghcr.io/cloudnative-pg/postgresql:16.16-202611300810-minimal-trixie'"* && "${e}" == *"'digest': 'sha256:6b2642e8a327036affcd89b5844a774621131b346119634b777bc49dc329c716'"* ]]
   # The operator Pod spells its image repository:tag@digest, and the allowlist compares the string as spelled.
@@ -1126,7 +1128,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 @test "the kyverno test suite passes, with the results the suite expects" {
   run "${ROOT}/.tools/bin/kyverno" test "${ROOT}/gitops/policies/tests"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"8 tests passed and 0 tests failed"* ]]
+  [[ "${output}" == *"10 tests passed and 0 tests failed"* ]]
 }
 
 @test "a Pod in default is not covered: the policy has nothing to say, and without its namespace selector it would refuse it" {
@@ -1461,4 +1463,240 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   v="${ROOT}/gitops/values/otel-agent.yaml"
   [ "$(yq '.service.enabled' "${v}")" = true ]
   [ "$(yq '.observability.tracing.endpoint' "${ROOT}/gitops/values/app.yaml")" = http://otel-agent.monitoring.svc:4318 ]
+}
+
+# Backups to Cloudflare R2 through the Barman Cloud plugin (task 7). The ObjectStore and its Secret are made by `up` from the owner's
+# file, never in git (the endpoint holds the account ID); the values below are unique sentinels that must never be printed or in argv.
+S_DOMAIN=cloudflarestorage # spelled in parts: the no-account-host test below greps every tracked file, this one included
+S_ENDPOINT="https://SENTINELacct4f1b.r2.${S_DOMAIN}.com"
+S_BUCKET="sentinel-bucket-7c1e"
+S_KEYID="SENTINELKEYID5d2b"
+S_SECRET="SENTINELSECRET8a40"
+
+backup_file() {
+  mkdir -p "${BATS_TEST_TMPDIR}/backup"
+  cat > "${ORRERY_BACKUP_S3_FILE}" <<EOS
+# a comment, and a blank line below
+S3_ENDPOINT=${S_ENDPOINT}
+
+S3_BUCKET="${S_BUCKET}"
+S3_ACCESS_KEY_ID=${S_KEYID}
+S3_SECRET_ACCESS_KEY='${S_SECRET}'
+EOS
+  chmod 600 "${ORRERY_BACKUP_S3_FILE}"
+}
+
+backup_docs() {
+  sed 's/^--- kubectl.*/---/' "${BATS_TEST_TMPDIR}/stdin" > "${BATS_TEST_TMPDIR}/docs.yaml"
+}
+
+@test "up without the backup file warns with ⚠, says archiving fails until it exists, and creates neither the Secret nor the ObjectStore" {
+  run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"⚠"*"backup-s3.env"* ]]
+  [[ "${output}" == *"archiving will fail until the file exists"* ]]
+  [ -z "$(grep 'app-db-backup-s3\|ObjectStore' "${BATS_TEST_TMPDIR}/stdin" || true)" ]
+}
+
+@test "up with the backup file creates the Secret app-db-backup-s3 and the ObjectStore app-db-r2 in namespace app, server-side" {
+  backup_file
+  run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  backup_docs
+  d="${BATS_TEST_TMPDIR}/docs.yaml"
+  [ "$(yq 'select(.kind == "Secret" and .metadata.name == "app-db-backup-s3") | .metadata.namespace' "${d}")" = app ]
+  [ "$(yq 'select(.metadata.name == "app-db-backup-s3") | .stringData.ACCESS_KEY_ID' "${d}")" = "${S_KEYID}" ]
+  [ "$(yq 'select(.metadata.name == "app-db-backup-s3") | .stringData.ACCESS_SECRET_KEY' "${d}")" = "${S_SECRET}" ]
+  [ "$(yq 'select(.metadata.name == "app-db-backup-s3") | .stringData.REGION' "${d}")" = auto ]
+  [ "$(yq 'select(.kind == "ObjectStore") | .apiVersion + " " + .metadata.name + " " + .metadata.namespace' "${d}")" = "barmancloud.cnpg.io/v1 app-db-r2 app" ]
+  # every apply of the file's values is server-side: no last-applied annotation can hold them
+  [ -z "$(calls | grep ' apply ' | grep -v -- '--server-side' || true)" ]
+}
+
+@test "up with the backup file: not one value of the file in the output or in kubectl's argv (they reach kubectl on stdin only)" {
+  backup_file
+  run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  for v in "${S_ENDPOINT}" "${S_BUCKET}" "${S_KEYID}" "${S_SECRET}" "${S_ENDPOINT#https://}"; do
+    [[ "${output}" != *"${v}"* ]]
+    [[ "$(calls)" != *"${v}"* ]]
+  done
+  # and they did reach kubectl, on stdin
+  grep -qF "${S_SECRET}" "${BATS_TEST_TMPDIR}/stdin"
+  grep -qF "${S_ENDPOINT}" "${BATS_TEST_TMPDIR}/stdin"
+}
+
+@test "up refuses a backup file with mode 644, naming it, and prints no value" {
+  backup_file
+  chmod 644 "${ORRERY_BACKUP_S3_FILE}"
+  run "${GITOPS}" up
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"${ORRERY_BACKUP_S3_FILE}"*600* ]]
+  for v in "${S_ENDPOINT}" "${S_BUCKET}" "${S_KEYID}" "${S_SECRET}"; do [[ "${output}" != *"${v}"* ]]; done
+}
+
+@test "up names a key missing from the backup file, and prints no value" {
+  backup_file
+  sed -i '/S3_BUCKET/d' "${ORRERY_BACKUP_S3_FILE}"
+  run "${GITOPS}" up
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *S3_BUCKET* ]]
+  for v in "${S_ENDPOINT}" "${S_KEYID}" "${S_SECRET}"; do [[ "${output}" != *"${v}"* ]]; done
+}
+
+@test "up does not execute the backup file: it is read as KEY=value lines, never sourced" {
+  backup_file
+  printf 'S3_BUCKET=$(touch %s/pwned)\n' "${BATS_TEST_TMPDIR}" >> "${ORRERY_BACKUP_S3_FILE}"
+  run "${GITOPS}" up
+  [ ! -e "${BATS_TEST_TMPDIR}/pwned" ]
+}
+
+@test "up fails naming the plugin's CRD when it never appears, and creates no ObjectStore" {
+  backup_file
+  STUB_NO_OBJECTSTORE_CRD=1 run "${GITOPS}" up
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *objectstores.barmancloud.cnpg.io* ]]
+  [ -z "$(grep 'kind: ObjectStore' "${BATS_TEST_TMPDIR}/stdin" || true)" ]
+}
+
+@test "up applies the ObjectStore after the root Application, so the plugin Application can bring its CRD" {
+  backup_file
+  run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  s="${BATS_TEST_TMPDIR}/stdin"
+  root=$(grep -n '^  name: root$' "${s}" | head -1 | cut -d: -f1)
+  os=$(grep -n '^kind: ObjectStore' "${s}" | head -1 | cut -d: -f1)
+  [ -n "${root}" ] && [ -n "${os}" ] && [ "${root}" -lt "${os}" ]
+}
+
+@test "up under DRY_RUN with the backup file prints no value of it" {
+  backup_file
+  DRY_RUN=1 run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  for v in "${S_ENDPOINT}" "${S_BUCKET}" "${S_KEYID}" "${S_SECRET}"; do [[ "${output}" != *"${v}"* ]]; done
+}
+
+@test "the ObjectStore passes kubeconform -strict against the v0.16.0 schema, so an unknown or misspelled field fails" {
+  backup_file
+  run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  backup_docs
+  yq 'select(.kind == "ObjectStore")' "${BATS_TEST_TMPDIR}/docs.yaml" > "${BATS_TEST_TMPDIR}/os.yaml"
+  sch=(-strict -summary -schema-location "${ROOT}/tests/fixtures/schemas/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json")
+  run kubeconform "${sch[@]}" "${BATS_TEST_TMPDIR}/os.yaml"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"Valid: 1"* ]]
+  yq -i '.spec.configuration.s3Credentails = .spec.configuration.s3Credentials' "${BATS_TEST_TMPDIR}/os.yaml"
+  run kubeconform "${sch[@]}" "${BATS_TEST_TMPDIR}/os.yaml"
+  [ "${status}" -ne 0 ]
+}
+
+@test "the ObjectStore: S3 credentials from the Secret, region from it, gzip WAL and data, 7 days, the checksum workaround for S3-compatible stores" {
+  backup_file
+  run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  backup_docs
+  o="$(yq 'select(.kind == "ObjectStore")' "${BATS_TEST_TMPDIR}/docs.yaml")"
+  c='.spec.configuration'
+  [ "$(yq "${c}.destinationPath" <<< "${o}")" = "s3://${S_BUCKET}/orrery" ]
+  [ "$(yq "${c}.endpointURL" <<< "${o}")" = "${S_ENDPOINT}" ]
+  [ "$(yq "${c}.s3Credentials.accessKeyId | .name + \" \" + .key" <<< "${o}")" = "app-db-backup-s3 ACCESS_KEY_ID" ]
+  [ "$(yq "${c}.s3Credentials.secretAccessKey | .name + \" \" + .key" <<< "${o}")" = "app-db-backup-s3 ACCESS_SECRET_KEY" ]
+  [ "$(yq "${c}.s3Credentials.region | .name + \" \" + .key" <<< "${o}")" = "app-db-backup-s3 REGION" ]
+  [ "$(yq "${c}.wal.compression + \" \" + ${c}.data.compression" <<< "${o}")" = "gzip gzip" ]
+  [ "$(yq '.spec.retentionPolicy' <<< "${o}")" = 7d ]
+  [ "$(yq '.spec.instanceSidecarConfiguration.env | map(.name + "=" + .value) | join(" ")' <<< "${o}")" = "AWS_REQUEST_CHECKSUM_CALCULATION=when_required AWS_RESPONSE_CHECKSUM_VALIDATION=when_required" ]
+}
+
+@test "barman-cloud is wave 1 (after cert-manager and cnpg, before app-db), the plugin chart 0.9.0 in cnpg-system, locked" {
+  a="${ROOT}/gitops/apps/templates/barman-cloud.yaml"
+  [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${a}")" = 1 ]
+  [ "$(yq '.spec.sources[0].repoURL + " " + .spec.sources[0].chart + " " + .spec.sources[0].targetRevision' "${a}")" = "https://cloudnative-pg.github.io/charts plugin-barman-cloud 0.9.0" ]
+  [ "$(yq '.spec.sources[0].helm.valueFiles[0]' "${a}")" = '$values/gitops/values/barman-cloud.yaml' ]
+  [ "$(yq '.spec.destination.namespace + " " + .spec.project' "${a}")" = "cnpg-system platform" ]
+  [ "$(yq '.spec.syncPolicy.syncOptions | contains(["ServerSideApply=true"])' "${a}")" = true ]
+  [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${ROOT}/gitops/apps/templates/cnpg.yaml")" -lt 1 ]
+  [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${ROOT}/gitops/apps/templates/cert-manager.yaml")" -lt 1 ]
+  [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${ROOT}/gitops/apps/templates/app-db.yaml")" -gt 1 ]
+  grep -qE '^https://cloudnative-pg\.github\.io/charts plugin-barman-cloud 0\.9\.0 [0-9a-f]{64}$' "${ROOT}/addons/charts.lock"
+}
+
+@test "barman-cloud values: both plugin images by digest, and the sidecar image is in the image policy's allowlist (the operator injects it into the instance Pods)" {
+  v="${ROOT}/gitops/values/barman-cloud.yaml"
+  [[ "$(yq '.image.tag' "${v}")" == v0.16.0@sha256:* ]]
+  side="$(yq '.sidecarImage.tag' "${v}")"
+  [[ "${side}" =~ ^v0\.16\.0@sha256:[0-9a-f]{64}$ ]]
+  e="$(yq '.spec.variables[] | select(.name == "allowed") | .expression' "${ROOT}/gitops/policies/app-images.yaml")"
+  [[ "${e}" == *"'repository': 'ghcr.io/cloudnative-pg/plugin-barman-cloud-sidecar:${side%@*}'"* ]]
+  [[ "${e}" == *"'digest': '${side#*@}'"* ]]
+  [ "$(yq '.resources.requests.memory' "${v}")" != null ]
+}
+
+@test "the Cluster app-db archives WAL through the barman-cloud plugin, from the ObjectStore app-db-r2" {
+  f="${ROOT}/gitops/app-db/cluster.yaml"
+  [ "$(yq '.spec.plugins | length' "${f}")" = 1 ]
+  [ "$(yq '.spec.plugins[0] | .name + " " + .isWALArchiver + " " + .parameters.barmanObjectName' "${f}")" = "barman-cloud.cloudnative-pg.io true app-db-r2" ]
+  # the in-tree barmanObjectStore is deprecated in 1.30 and must not be set beside the plugin
+  [ "$(yq '.spec.backup // "none"' "${f}")" = none ]
+}
+
+@test "the ScheduledBackup app-db-daily: method plugin, daily, the plugin named, owned by itself" {
+  f="${ROOT}/gitops/app-db/scheduled-backup.yaml"
+  [ "$(yq '.apiVersion + " " + .kind + " " + .metadata.name + " " + .metadata.namespace' "${f}")" = "postgresql.cnpg.io/v1 ScheduledBackup app-db-daily app" ]
+  [ "$(yq '.spec.cluster.name + " " + .spec.method + " " + .spec.pluginConfiguration.name + " " + .spec.backupOwnerReference' "${f}")" = "app-db plugin barman-cloud.cloudnative-pg.io self" ]
+  # CloudNativePG's cron has six fields (seconds first), and runs once a day: a number in each of the first three, a star for the rest
+  [[ "$(yq '.spec.schedule' "${f}")" =~ ^[0-9]+\ [0-9]+\ [0-9]+\ \*\ \*\ \*$ ]]
+}
+
+@test "the egress policy for R2: toFQDNs matchPattern on 443 only, DNS visible to Cilium's proxy, the instances only" {
+  f="${ROOT}/gitops/app-db/backup-network-policy.yaml"
+  [ "$(yq '.apiVersion + " " + .kind + " " + .metadata.namespace' "${f}")" = "cilium.io/v2 CiliumNetworkPolicy app" ]
+  [ "$(yq '.spec.endpointSelector.matchLabels["cnpg.io/cluster"]' "${f}")" = app-db ]
+  [ "$(yq '[.spec.egress[].toFQDNs[]?.matchPattern] | join(",")' "${f}")" = "*.r2.cloudflarestorage.com" ]
+  [ "$(yq '[.spec.egress[] | select(.toFQDNs) | .toPorts[].ports[] | .port + "/" + .protocol] | join(",")' "${f}")" = "443/TCP" ]
+  # no matchName and no other FQDN key: nothing but the pattern
+  [ "$(yq '[.spec.egress[].toFQDNs[]? | keys[]] | unique | join(",")' "${f}")" = matchPattern ]
+  # the DNS rule that lets Cilium see the lookups, to kube-dns only
+  [ "$(yq '.spec.egress[] | select(.toPorts[].rules.dns) | .toEndpoints[0].matchLabels["k8s-app"]' "${f}")" = kube-dns ]
+  [ "$(yq '.spec.egress[].toPorts[].rules.dns[].matchPattern' "${f}")" = "*" ]
+  # it opens nothing else: no CIDR, no entity
+  [ "$(yq '[.spec.egress[] | keys[]] | unique | sort | join(",")' "${f}")" = "toEndpoints,toFQDNs,toPorts" ]
+}
+
+@test "no tracked file holds an r2.cloudflarestorage.com host with an account part" {
+  cd "${ROOT}"
+  run bash -c "git ls-files -z | xargs -0 grep -nIE '[0-9A-Za-z-]+\\.(eu\\.|fedramp\\.)?r2\\.cloudflarestorage\\.com' || true"
+  [ -z "${output}" ]
+}
+
+@test "the kyverno cases for the plugin's sidecar: allowed at its digest, refused at another" {
+  k="${ROOT}/gitops/policies/tests/kyverno-test.yaml"
+  [ "$(yq '[.results[] | select(.resources[0] | test("^sidecar-"))] | length' "${k}")" = 2 ]
+}
+
+@test "down sweeps the barmancloud.cnpg.io CRDs and its final check covers them" {
+  run "${GITOPS}" down
+  [ "${status}" -eq 0 ]
+  [[ "$(calls | grep 'delete customresourcedefinition')" == *objectstores.barmancloud.cnpg.io* ]]
+  STUB_CRD_REMAIN=1 run "${GITOPS}" down
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *objectstores.barmancloud.cnpg.io* ]]
+}
+
+@test "the restore template: a new Cluster app-db-restore recovering to a target time from app-db-r2 through the plugin, with no WAL archiver, and not synced by Argo CD" {
+  f="${ROOT}/gitops/app-db/restore/cluster-restore.yaml.tmpl"
+  [ -z "$(ls "${ROOT}"/gitops/app-db/restore/*.yaml 2>/dev/null || true)" ]
+  # the Application reads gitops/app-db without recursing, and the template is not a .yaml
+  [ "$(yq '.spec.source.directory.recurse // "no"' "${ROOT}/gitops/apps/templates/app-db.yaml")" = no ]
+  c="$(yq 'select(.kind == "Cluster")' "${f}")"
+  [ "$(yq '.metadata.name + " " + .metadata.namespace' <<< "${c}")" = "app-db-restore app" ]
+  [ "$(yq '.spec.bootstrap.recovery.recoveryTarget.targetTime' <<< "${c}")" = __TARGET_TIME__ ]
+  [ "$(yq '.spec.bootstrap.recovery.source' <<< "${c}")" = origin ]
+  [ "$(yq '.spec.externalClusters[0] | .name + " " + .plugin.name + " " + .plugin.parameters.barmanObjectName + " " + .plugin.parameters.serverName' <<< "${c}")" = "origin barman-cloud.cloudnative-pg.io app-db-r2 app-db" ]
+  # it must not archive into the source's path (plugin-barman-cloud issue #411)
+  [ "$(yq '.spec.plugins // "none"' <<< "${c}")" = none ]
+  [ -z "$(grep 'isWALArchiver' "${f}" || true)" ]
+  [ "$(yq '.spec.imageName' <<< "${c}")" = "$(yq '.spec.imageName' "${ROOT}/gitops/app-db/cluster.yaml")" ]
+  # the same egress as the database's, for its own Pods
+  [ "$(yq -N 'select(.kind == "CiliumNetworkPolicy") | [.spec.egress[].toFQDNs[]?.matchPattern] | join(",")' "${f}" | grep .)" = "*.r2.cloudflarestorage.com" ]
 }

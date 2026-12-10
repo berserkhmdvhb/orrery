@@ -53,7 +53,7 @@ spec:
       expression: images.containers + images.initContainers + images.ephemeralContainers
     # The third-party images that must run in `app`, and why. CloudNativePG's PostgreSQL image and the operator image it injects into
     # its instance Pods (the database is in `app` because the app must read CloudNativePG's Secrets, and a Pod cannot read Secrets
-    # across namespaces). The operator and PostgreSQL images are spelled repository:tag@digest in their Pods (the chart builds repository:tag, and the tag
+    # across namespaces), and the Barman Cloud plugin's sidecar image, which the operator injects as a container of every instance Pod. The operator and PostgreSQL images are spelled repository:tag@digest in their Pods (the chart builds repository:tag, and the tag
     # carries the digest), so its entry's repository includes the tag: an entry is compared as the Pod spells it.
     - name: allowed
       expression: >-
@@ -66,7 +66,10 @@ spec:
         'reason': 'the PostgreSQL 16.16 minimal image of the Cluster app-db (cosign-verified, build of 2026-11-30)'},
         {'repository': 'ghcr.io/cloudnative-pg/cloudnative-pg:1.30.2',
         'digest': 'sha256:f96f6be3d81ec93819b443c665c575c609342fca840df90d4d87dae314a5b913',
-        'reason': 'the operator image 1.30.2 (cosign-verified), which the operator injects into every instance Pod as its bootstrap-controller init container'}
+        'reason': 'the operator image 1.30.2 (cosign-verified), which the operator injects into every instance Pod as its bootstrap-controller init container'},
+        {'repository': 'ghcr.io/cloudnative-pg/plugin-barman-cloud-sidecar:v0.16.0',
+        'digest': 'sha256:c669259e20ed1e11fad821f735c396c19d929985aa05b9544b13ecc8b5a386d0',
+        'reason': 'the Barman Cloud plugin sidecar v0.16.0 (no cosign signature is published), which the operator injects into every instance Pod when the Cluster has the plugin'}
         ]
   attestors:
     - name: template
