@@ -1593,3 +1593,83 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig api-resources -o name | aw
 
 **Fix.** Write the full name, `kubectl -n app get backups.postgresql.cnpg.io ...` (and `scheduledbackups.postgresql.cnpg.io`, `objectstores.barmancloud.cnpg.io`), in every
 command and script. `tests/docs.bats` fails a runbook or record line that names a bare `backup` or `backups`.
+
+## Longhorn refuses to delete the node of a lost machine
+
+**Symptom.** `kubectl --kubeconfig "$K" -n longhorn-system delete nodes.longhorn.io <node>` is refused with a message such as "1 replica, 3 engine running on it", while the machine is gone and the Node shows `NotReady` or `KubernetesNodeGone`.
+
+**Cause.** Longhorn refuses while any of three things holds (measured on 2026-12-10, [records/09-lost-storage-node.md](../../records/09-lost-storage-node.md)): its `allowScheduling` is true, even with 0 replicas; failed replicas are still on the node; the Kubernetes Node object still exists.
+
+**Check.**
+
+```
+K=~/.local/state/orrery/kubeconfig
+kubectl --kubeconfig "$K" get node <node>
+kubectl --kubeconfig "$K" -n longhorn-system get replicas.longhorn.io -o custom-columns=NAME:.metadata.name,NODE:.spec.nodeID | grep <node>
+kubectl --kubeconfig "$K" -n longhorn-system get nodes.longhorn.io <node> -o jsonpath='{.spec.allowScheduling}{"\n"}'
+```
+
+*Expected when it is refused:* the Node is listed, or replicas are listed, or `true`.
+
+**Fix.** The order that works: delete the Node, delete the node's failed Longhorn replicas (the 2-replica volumes rebuild healthy in under 30 s), patch `allowScheduling` to `false`, then delete the Longhorn node. Steps 5 and 6 of [Recover a lost node](operate.md#recover-a-lost-node-unplanned) have the commands.
+
+## Pods with Longhorn volumes stay ContainerCreating after a node is lost (waiting for detach)
+
+**Symptom.** After a node is lost, Pods that used a Longhorn volume on it (Prometheus, Loki, Tempo) are recreated on another node but stay `ContainerCreating`, with a `Multi-Attach` or "waiting for detach" Event. Without a fix, monitoring was down about 15 minutes.
+
+**Cause.** The VolumeAttachments to the lost node keep `attached: true`; Kubernetes detaches them only after the attach-detach controller's 6 minute timeout (measured 08:51:56 to 08:58:00). Longhorn's `node-down-pod-deletion-policy` is `do-nothing` on purpose.
+
+**Check.**
+
+```
+K=~/.local/state/orrery/kubeconfig
+kubectl --kubeconfig "$K" get volumeattachments.storage.k8s.io -o custom-columns=NAME:.metadata.name,NODE:.spec.nodeName,ATTACHED:.status.attached | grep <node>
+kubectl --kubeconfig "$K" get pods -A | grep ContainerCreating
+```
+
+*Expected when it is stuck:* VolumeAttachments naming the lost node, attached `true`.
+
+**Fix.** Taint the Node out of service (non-graceful node shutdown), which deletes its Pods and force-detaches the volumes within about 10 s:
+
+```
+kubectl --kubeconfig "$K" taint node <node> node.kubernetes.io/out-of-service=nodeshutdown:NoExecute --overwrite
+```
+
+**Only when the machine is confirmed powered off, never for a network partition**: a node that is merely unreachable may still be writing, and two writers on one volume corrupt it. That is why Longhorn does not do this by itself. DaemonSet Pods tolerate the taint and stay until the Node is deleted. Step 3 of [Recover a lost node](operate.md#recover-a-lost-node-unplanned).
+
+## Sporadic failed connections or DNS timeouts after a node loss
+
+**Symptom.** Some minutes after a node was lost and rebuilt, a client that resolves names often (the database writer) shows single failed attempts, about 1 % (4 of 5 succeed in a second), every 10 to 40 s, while the app's probe shows none.
+
+**Cause.** CoreDNS (3 replicas, a hard hostname spread) does not rebalance when a node rejoins. If the lost node held two CoreDNS Pods, one served alone until a replacement was Ready (5 min 30 s in run 2), and afterwards the Pods can sit two on one node and none on the rejoined one. In run 2 the failures began right after the two went not-ready and lasted to the end of the run; run 3 had no CoreDNS on the cut node and no late failures. **The exact DNS failure mode is not proven**: the CoreDNS rcode and CPU-throttling series were empty for the window. It is a correlation over two runs.
+
+**Check.** Pods per node, and how many CoreDNS Pods are Ready:
+
+```
+K=~/.local/state/orrery/kubeconfig
+kubectl --kubeconfig "$K" -n kube-system get pods -l k8s-app=kube-dns -o wide
+```
+
+and in Prometheus (Grafana Explore, or [operate.md](operate.md#monitoring-grafana-prometheus-and-alertmanager)): `kube_pod_status_ready{namespace="kube-system",pod=~"coredns.*",condition="true"}`.
+
+*Expected when healthy:* one CoreDNS Pod per node, three series at 1.
+
+**Fix.** The rebalance, step 11 of [Recover a lost node](operate.md#recover-a-lost-node-unplanned): delete one Pod on the overloaded node and wait for the rollout (coredns 1/1/1 in 7 s). OPEN: `nodeTaintsPolicy: Honor` on the hard spreads, and a descheduler (RemovePodsViolatingTopologySpreadConstraint), so it happens by itself.
+
+## A replacement Pod stays Pending after the out-of-service taint (topology spread)
+
+**Symptom.** After the out-of-service taint, a Pod of a Deployment with a hard hostname spread (CoreDNS in run 2) stays `Pending`, and its Event says `didn't match pod topology spread constraints`, while the other nodes have room.
+
+**Cause.** The tainted Node still counts as a spread domain until it is deleted: `nodeTaintsPolicy` defaults to `Ignore`, so the scheduler counts the Pods' domain on the dead node and a hard maxSkew 1 leaves no place.
+
+**Check.**
+
+```
+K=~/.local/state/orrery/kubeconfig
+kubectl --kubeconfig "$K" -n <namespace> describe pod <pending Pod> | grep -A3 Events
+kubectl --kubeconfig "$K" get node <node>
+```
+
+*Expected when it applies:* the topology spread message, and the lost Node still listed.
+
+**Fix.** Delete the Node object (step 5 of [Recover a lost node](operate.md#recover-a-lost-node-unplanned)); the replacement schedules at once. The spread then allows 2 + 1 on the survivors, so rebalance after the node returns (step 11, and [the DNS entry](#sporadic-failed-connections-or-dns-timeouts-after-a-node-loss)).

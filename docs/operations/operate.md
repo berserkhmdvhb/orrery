@@ -988,7 +988,143 @@ ORRERY_YES=1 bash -c 'yes yes | make up NODES=/path/to/nodes-without-it.json'
 
 `nodes.sh remove` refuses (✗, nothing changed) when the node is the last etcd member, another etcd member is unhealthy, or another Node is NotReady. It cordons, switches the database primary if the node holds it and destroys the node's instance (CloudNativePG rebuilds it on another node), evicts Longhorn's replicas and waits, drains, makes a control plane leave etcd (`talosctl reset --graceful`) and deletes the Node. A node holding the primary takes about five minutes and the probe shows a window of about 6 s.
 
+It is for **planned** removals only. A machine that is already gone follows [Recover a lost node (unplanned)](#recover-a-lost-node-unplanned).
+
 **Make a node bigger.** Change `memory_mib` in a copy of the nodes file and `make machines-up NODES=<file>`: libvirt changes the domain in place and the VM restarts (about 100 s for one node, a 4 s probe window with the other two holding quorum). Do one node at a time, and only when the other two are Ready.
+
+## Recover a lost node (unplanned)
+
+A node whose machine is gone (power cut, dead disks) and is not coming back as it was. **`scripts/nodes.sh remove` is for planned removals only**: it drains and evicts through a live node, and it refuses when another Node is NotReady. This procedure was run three times (records: [09-lost-storage-node.md](../../records/09-lost-storage-node.md)); the last run took 15 min 19 s from the power cut to everything healthy, the node returning with empty disks. The commands below assume a control plane was lost and the node is rebuilt with the same name. Set the shell variables once, and replace each `<...>`: `<node>` (the lost node's name, as `kubectl get nodes` shows it), `<healthy cp IP>` (the IP of a control plane that is up, from `network/hosts.json`), `<N>` (the number the lost database instance ends with: the `app-db-<N>` Pod), `<node IP>` (the lost node's IP).
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+K=~/.local/state/orrery/kubeconfig
+T=~/.local/state/orrery/talosconfig
+```
+
+**1. Confirm the machine is off.** Warning: the taint in step 3 makes Kubernetes delete the node's Pods and force-detach their volumes. Run it only when the machine is confirmed powered off, and never for a network partition: a node that is only unreachable may still be running its Pods, and a second writer on one volume corrupts it. Ask the hypervisor:
+
+```
+scripts/virt.sh domstate <node>
+```
+
+*Expected:* `shut off`. Anything else: stop here.
+
+**2. Remove the lost etcd member** through a healthy control plane (skip it for a worker):
+
+```
+.tools/bin/talosctl --talosconfig "$T" -n <healthy cp IP> -e <healthy cp IP> etcd members
+.tools/bin/talosctl --talosconfig "$T" -n <healthy cp IP> -e <healthy cp IP> etcd remove-member <member id>
+```
+
+*Expected:* the member whose hostname is `<node>` is listed first (its ID is in the second column); after the removal two members remain.
+
+**3. Taint the Node out of service** and wait until no VolumeAttachment names it. Without this, Pods with Longhorn volumes wait about 6 minutes to detach ([troubleshooting](troubleshooting.md#pods-with-longhorn-volumes-stay-containercreating-after-a-node-is-lost-waiting-for-detach)):
+
+```
+kubectl --kubeconfig "$K" taint node <node> node.kubernetes.io/out-of-service=nodeshutdown:NoExecute --overwrite
+kubectl --kubeconfig "$K" get volumeattachments.storage.k8s.io -o custom-columns=NAME:.metadata.name,NODE:.spec.nodeName | grep <node>
+```
+
+*Expected:* the second command prints nothing within about 10 s (repeat it). DaemonSet Pods stay on the Node until step 5; they tolerate the taint.
+
+**4. Destroy the lost database instance** and wait for two streaming instances (CloudNativePG builds a new one on another node from the primary, 40 to 100 s). If the lost node held the primary, wait for the new primary first (`kubectl --kubeconfig "$K" -n app get clusters.postgresql.cnpg.io app-db`):
+
+```
+KUBECONFIG="$K" kubectl-cnpg destroy app-db <N> -n app
+kubectl --kubeconfig "$K" -n app get clusters.postgresql.cnpg.io app-db -o jsonpath='{.status.phase} ready={.status.readyInstances}/{.status.instances} primary={.status.currentPrimary}{"\n"}'
+PRIMARY=$(kubectl --kubeconfig "$K" -n app get clusters.postgresql.cnpg.io app-db -o jsonpath='{.status.currentPrimary}')
+kubectl --kubeconfig "$K" -n app exec "$PRIMARY" -c postgres -- psql -qAtX -c "select count(*) from pg_stat_replication where state='streaming'"
+```
+
+*Expected:* `ready=2/2`, and `1` streaming standby.
+
+**5. Delete the Node object.** Longhorn refuses to delete its own node object while this one exists ([troubleshooting](troubleshooting.md#longhorn-refuses-to-delete-the-node-of-a-lost-machine)):
+
+```
+kubectl --kubeconfig "$K" delete node <node> --wait=true --timeout=120s
+```
+
+**6. Clean Longhorn.** In this order: delete the node's failed replicas, stop scheduling on it, delete the Longhorn node:
+
+```
+for r in $(kubectl --kubeconfig "$K" -n longhorn-system get replicas.longhorn.io -o json | jq -r --arg n "<node>" '.items[] | select(.spec.nodeID==$n) | .metadata.name'); do
+  kubectl --kubeconfig "$K" -n longhorn-system delete replicas.longhorn.io "$r" --wait=false
+done
+kubectl --kubeconfig "$K" -n longhorn-system patch nodes.longhorn.io <node> --type merge -p '{"spec":{"allowScheduling":false}}'
+kubectl --kubeconfig "$K" -n longhorn-system delete nodes.longhorn.io <node> --wait=false
+kubectl --kubeconfig "$K" -n longhorn-system get nodes.longhorn.io
+kubectl --kubeconfig "$K" -n longhorn-system get volumes.longhorn.io -o custom-columns=NAME:.metadata.name,STATE:.status.state,ROBUSTNESS:.status.robustness
+```
+
+*Expected:* `<node>` is gone from the Longhorn nodes (repeat the delete after a few seconds if it was refused); the two-replica volumes are `degraded` and then `healthy` again in under a minute.
+
+**7. Plan the replacement of both volumes** (the system disk and the data disk, both lost), and read the saved plan before applying it:
+
+```
+TF_VAR_image_path="$(scripts/image.sh)" scripts/tofu.sh machines plan -replace='libvirt_volume.node["<node>"]' -replace='libvirt_volume.data["<node>"]' -out="${HOME}/.local/state/orrery/machines.tfplan"
+scripts/tofu.sh machines show "${HOME}/.local/state/orrery/machines.tfplan"
+```
+
+*The plan must contain only* the update of `<node>`'s libvirt domain (it uses the volumes' paths) and the replacement of its two volumes. Any other node, a network, a pool or an image in the plan: stop and read it. Then apply the saved plan:
+
+```
+TF_VAR_image_path="$(scripts/image.sh)" scripts/tofu.sh machines apply "${HOME}/.local/state/orrery/machines.tfplan"
+rm -f "${HOME}/.local/state/orrery/machines.tfplan"
+```
+
+**8. Start the machine** so it takes the fresh disks (a running VM keeps its old ones, [a replaced system disk changed nothing](troubleshooting.md#a-replaced-system-disk-changed-nothing)), and wait for Talos maintenance mode:
+
+```
+scripts/virt.sh destroy <node>
+scripts/virt.sh start <node>
+until .tools/bin/talosctl --talosconfig "$T" -n <node IP> -e <node IP> version --insecure >/dev/null 2>&1; do sleep 4; done
+```
+
+**9. Plan the node's Talos configuration** and read it:
+
+```
+scripts/tofu.sh talos plan -replace='talos_machine_configuration_apply.node["<node>"]' -out="${HOME}/.local/state/orrery/talos.tfplan"
+scripts/tofu.sh talos show "${HOME}/.local/state/orrery/talos.tfplan"
+```
+
+*The plan must contain only* `talos_machine_configuration_apply.node["<node>"]` (replaced). **Never `talos_machine_bootstrap`** (it would start a new etcd) and never `talos_machine_secrets`: stop if either appears. Then apply:
+
+```
+scripts/tofu.sh talos apply "${HOME}/.local/state/orrery/talos.tfplan"
+rm -f "${HOME}/.local/state/orrery/talos.tfplan"
+```
+
+**10. Wait until everything is healthy:** three voting etcd members, the Node Ready, a schedulable Longhorn disk on it, and every Application Synced and Healthy (about 2.5 minutes after the VM start):
+
+```
+.tools/bin/talosctl --talosconfig "$T" -n <healthy cp IP> -e <healthy cp IP> etcd members
+kubectl --kubeconfig "$K" get nodes
+kubectl --kubeconfig "$K" -n longhorn-system get nodes.longhorn.io <node> -o jsonpath='{range .status.diskStatus.*}{.conditions[?(@.type=="Schedulable")].status}{"\n"}{end}'
+make gitops-status
+kubectl --kubeconfig "$K" -n app get clusters.postgresql.cnpg.io app-db
+```
+
+*Expected:* three members, none a learner; three Nodes `Ready`; `True` for the disk; every Application `Synced` and `Healthy`; the Cluster `Cluster in healthy state` with 2 of 2 instances ready.
+
+**11. Rebalance the spread Deployments.** Nothing moves Pods back when a node rejoins, so CoreDNS and the others can sit two on one node and none on the rejoined one ([troubleshooting](troubleshooting.md#sporadic-failed-connections-or-dns-timeouts-after-a-node-loss)). List the Deployments with a hostname spread and their Pods per node:
+
+```
+kubectl --kubeconfig "$K" get deployments.apps -A -o json | jq -r '.items[] | select(any(.spec.template.spec.topologySpreadConstraints[]?; .topologyKey=="kubernetes.io/hostname")) | "\(.metadata.namespace) \(.metadata.name)"' | while read -r ns d; do
+  sel=$(kubectl --kubeconfig "$K" -n "$ns" get deployments.apps "$d" -o json | jq -r '.spec.selector.matchLabels | to_entries | map("\(.key)=\(.value)") | join(",")')
+  echo "== $ns/$d"; kubectl --kubeconfig "$K" -n "$ns" get pods -l "$sel" -o custom-columns=NODE:.spec.nodeName --no-headers | sort | uniq -c
+done
+```
+
+*Expected:* each Deployment's Pods spread so that no node holds two more than another one. For one that is skewed (2 on one node, 0 on another), delete one Pod on the overloaded node and wait for the rollout; the PodDisruptionBudgets keep the rest serving. Do one Deployment at a time:
+
+```
+kubectl --kubeconfig "$K" -n <namespace> get pods -l <selector> -o wide
+kubectl --kubeconfig "$K" -n <namespace> delete pod <a Pod on the overloaded node>
+kubectl --kubeconfig "$K" -n <namespace> rollout status deployment/<name> --timeout=120s
+```
+
+*Expected* (run 3): coredns back to 1/1/1 and Ready in 7 s, `kyverno-admission-controller` in 36 s. The Argo CD apps `kyverno` and `root` show Progressing for a moment, then green.
 
 ## Run a dead-node drill
 
