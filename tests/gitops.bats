@@ -567,7 +567,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 }
 
 @test "every Application has an explicit sync wave, and each is the wave its dependencies need" {
-  declare -A want=([longhorn]=-1 [argocd]=0 [cilium-config]=0 [coredns]=0 [monitoring]=0 [loki]=0 [tempo]=0 [otel-agent]=0 [otel-cluster]=0 [monitors]=1 [cert-manager]=0 [gateway]=1 [kyverno]=0 [policies]=1 [cnpg]=0 [barman-cloud]=1 [app-db]=2 [app]=3)
+  declare -A want=([longhorn]=-1 [argocd]=0 [cilium-config]=0 [coredns]=-2 [monitoring]=0 [loki]=0 [tempo]=0 [otel-agent]=0 [otel-cluster]=0 [monitors]=1 [cert-manager]=0 [gateway]=1 [kyverno]=0 [policies]=1 [cnpg]=0 [barman-cloud]=1 [app-db]=2 [app]=3)
   n=0
   for f in "${ROOT}"/gitops/apps/templates/*.yaml; do
     [ "$(yq '.kind' "${f}" | head -1)" = Application ] || continue
@@ -612,15 +612,29 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [[ "${output}" == *"may remain"* ]]
 }
 
-@test "longhorn is the lowest sync wave of root's children" {
+@test "longhorn is the lowest sync wave of root's children after coredns" {
   lh="$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${ROOT}/gitops/apps/templates/longhorn.yaml")"
   [ "${lh}" = -1 ]
   for f in "${ROOT}"/gitops/apps/templates/*.yaml; do
     [ "$(yq 'select(.kind == "Application") | .metadata.name' "${f}")" ] || continue
     [ "$(basename "${f}")" = longhorn.yaml ] && continue
+    [ "$(basename "${f}")" = coredns.yaml ] && continue
     w="$(yq 'select(.kind == "Application") | .metadata.annotations["argocd.argoproj.io/sync-wave"] // "0"' "${f}")"
     [ "${w}" -gt "${lh}" ]
   done
+}
+
+@test "coredns has the lowest sync wave of root's children, so it is deleted last (Argo CD needs DNS to reach its repo-server)" {
+  cd_w="$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${ROOT}/gitops/apps/templates/coredns.yaml")"
+  n=0
+  for f in "${ROOT}"/gitops/apps/templates/*.yaml; do
+    [ "$(yq 'select(.kind == "Application") | .metadata.name' "${f}")" ] || continue
+    [ "$(basename "${f}")" = coredns.yaml ] && continue
+    w="$(yq 'select(.kind == "Application") | .metadata.annotations["argocd.argoproj.io/sync-wave"] // "0"' "${f}")"
+    [ "${cd_w}" -lt "${w}" ] || { echo "coredns wave ${cd_w} is not below $(basename "${f}") wave ${w}"; return 1; }
+    n=$((n + 1))
+  done
+  [ "${n}" -gt 0 ]
 }
 
 @test "prometheus deletes its PVC with the StatefulSet" {
@@ -1201,9 +1215,9 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "$(yq -N 'select(.kind == "PodDisruptionBudget" and .metadata.namespace == "kube-system" and .spec.selector.matchLabels["k8s-app"] == "kube-dns") | .metadata.name' "${ROOT}"/gitops/*/*.yaml | grep -c .)" -eq 1 ]
 }
 
-@test "coredns: the Application deploys gitops/coredns into kube-system, project platform, sync wave 0, ServerSideApply, automated" {
+@test "coredns: the Application deploys gitops/coredns into kube-system, project platform, sync wave -2, ServerSideApply, automated" {
   a="${ROOT}/gitops/apps/templates/coredns.yaml"
-  [ "$(yq '.spec.source.path + " " + .spec.destination.namespace + " " + .spec.project + " " + .metadata.annotations["argocd.argoproj.io/sync-wave"]' "${a}")" = "gitops/coredns kube-system platform 0" ]
+  [ "$(yq '.spec.source.path + " " + .spec.destination.namespace + " " + .spec.project + " " + .metadata.annotations["argocd.argoproj.io/sync-wave"]' "${a}")" = "gitops/coredns kube-system platform -2" ]
   [ "$(yq '.spec.syncPolicy.syncOptions | contains(["ServerSideApply=true"])' "${a}")" = true ]
   [ "$(yq '.spec.syncPolicy.automated.prune + " " + .spec.syncPolicy.automated.selfHeal' "${a}")" = "true true" ]
   [ "$(yq 'select(.metadata.name == "platform") | .spec.destinations[].namespace | select(. == "kube-system")' "${ROOT}/gitops/apps/templates/projects.yaml")" = kube-system ]

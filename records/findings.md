@@ -111,6 +111,12 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Record:** [troubleshooting](../docs/operations/troubleshooting.md).
 - **Lodestar:** open (the same P3 item).
 
+### Deleting CoreDNS with the other Applications stranded Argo CD
+- **Happened:** the first `make gitops-down` since CoreDNS moved to GitOps (#34) timed out after 1202 s. CoreDNS was in wave 0 and was deleted with the other wave-0 Applications. Argo CD's controller reaches its repo-server by Service name, so with no DNS it could not render Kyverno's or Longhorn's PreDelete hooks, and `cnpg`, `kyverno` and `root` stuck deleting. Re-applying `gitops/coredns/` brought DNS back, and the rest drained in 6.5 min.
+- **Lesson:** whatever a controller needs to finish a deletion (DNS, its own API, a webhook's backend) is deleted last, and a teardown path gets a real run after every move of a base component into GitOps.
+- **Record:** [troubleshooting](../docs/operations/troubleshooting.md#make-gitops-down-times-out-applications-stuck-deleting-with-lookup-argocd-repo-server--io-timeout).
+- **Lodestar:** P3 platform GitOps. If Lodestar's Argo CD manages any cluster-base component, it goes in the lowest wave so a cascade deletes it last; on GKE, kube-dns is Google's, so this applies only to self-managed DNS. Test the platform's teardown path.
+
 ## Policy (Kyverno)
 
 ### A fail-closed webhook blocked the database failover

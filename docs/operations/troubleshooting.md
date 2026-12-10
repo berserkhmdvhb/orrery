@@ -618,7 +618,7 @@ sync waves only ordered the creation of the Applications, not their start: `moni
 object before the `longhorn` StorageClass existed, and it does not retry once the class appears. Argo CD 3 dropped that check from its defaults.
 
 **Fix (in the repository since `fix/wave-health`).** `gitops/values/argocd.yaml` sets `configs.cm."resource.customizations.health.argoproj.io_Application"` (the Lua from the Argo CD
-documentation), and every Application has an `argocd.argoproj.io/sync-wave` annotation: `longhorn` -1, the rest 0, `monitors` 1. Root now waits for each wave to be Healthy before it creates the next.
+documentation), and every Application has an `argocd.argoproj.io/sync-wave` annotation: `coredns` -2, `longhorn` -1, the rest 0, `monitors` 1. Root now waits for each wave to be Healthy before it creates the next.
 `scripts/check/render.sh` fails when the rendered `argocd-cm` lacks the check. Measured on a fresh cluster: `longhorn` Healthy at 01:14:34, the wave-0 Applications created at 01:14:34 and 01:14:35, `monitors` created at 01:17:49 as `loki`, the last of wave 0, turned Healthy.
 
 **On an older revision (workaround).** `kubectl -n monitoring rollout restart deploy/monitoring-kube-prometheus-operator`; the StatefulSet is created within a minute and the Application turns Healthy. Then `make gitops-up` again
@@ -829,7 +829,7 @@ deleted`, listing each PV (name, claim, phase, finalizers).
 
 **Cause.** An Application that uses a volume (Prometheus) was not fully deleted before Longhorn's uninstall Job ran, or a PVC was
 made by hand. Without Longhorn running, nothing can release the volume, and the namespaces would hang `Terminating`.
-The order is: Longhorn is sync wave -1, so root's delete removes every other Application first; Prometheus's StatefulSet deletes its
+The order is: Longhorn is sync wave -1, so root's delete removes every other Application except `coredns` (wave -2) first; Prometheus's StatefulSet deletes its
 PVC (`persistentVolumeClaimRetentionPolicy`).
 
 **Fix.** Look first, then decide:
@@ -893,6 +893,31 @@ conflicts.
 
 **Fix.** Already in the script: the AppProjects apply (and only that one) uses `--force-conflicts`, so `orrery-gitops` takes
 `default` over. Run `make gitops-up` again; it is safe to repeat.
+
+## make gitops-down times out: Applications stuck deleting with `lookup argocd-repo-server … i/o timeout`
+
+**Symptom.** `make gitops-down` ends after 1202 s with `error: timed out waiting for the condition on applications/root`. `cnpg`, `kyverno` (with its pre-delete finalizers) and `root` are being deleted and `longhorn` is not yet; each shows `ComparisonError` or `DeletionError: error executing pre-delete hooks: failed to generate manifest … dns: A record lookup error: lookup argocd-repo-server on 10.96.0.10:53: dial udp 10.96.0.10:53: i/o timeout` (seen 2026-12-10).
+
+**Check.**
+
+```
+K=~/.local/state/orrery/kubeconfig
+kubectl --kubeconfig "$K" -n argocd get applications -o custom-columns=NAME:.metadata.name,DELETING:.metadata.deletionTimestamp,FINALIZERS:.metadata.finalizers
+kubectl --kubeconfig "$K" -n kube-system get deploy,svc -l k8s-app=kube-dns
+```
+
+*Expected when it is this:* the Applications have a deletion timestamp, and there is no CoreDNS Deployment or Service.
+
+**Cause.** Argo CD deletes root's children in reverse sync-wave order, and `coredns` was in wave 0, so it went with the other wave-0 Applications. Argo CD's application controller reaches its repo-server by Service name, so it needs cluster DNS to render manifests, including a PreDelete hook (Kyverno's, then Longhorn's uninstall). With CoreDNS gone, nothing could be rendered or deleted.
+
+**Fix (if it happens again).** Bring DNS back, then run the teardown again:
+
+```
+kubectl --kubeconfig "$K" apply --server-side --field-manager=argocd-controller -f gitops/coredns/
+make gitops-down
+```
+
+Measured on 2026-12-10: Kyverno was gone 20 s after DNS returned, then CNPG, Longhorn's uninstall, and root (6.5 min in all). `make gitops-down` finishes the rest: Argo CD, the namespaces, the CRDs and the checks. Prevention: `coredns` is sync wave -2, the lowest, so the cascade deletes it last, after Longhorn's wave -1 (tests/gitops.bats).
 
 ## `make gitops-down` hangs: the `root` Application is stuck deleting
 
