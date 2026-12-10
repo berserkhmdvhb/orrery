@@ -1472,3 +1472,35 @@ kubectl --kubeconfig "$K" -n kyverno get endpointslices -l kubernetes.io/service
 *Expected:* one node `NotReady` or just lost, an admission Pod on it, and its address still in the EndpointSlice until NotReady.
 
 **Fix.** Wait for NotReady and retry; nothing needs changing. Do not set Kyverno's `--webhookTimeout` lower: it is global and would also cut the image-verification calls. A line `Failed calling webhook, failing open monitor-webhooks.kyverno.svc` is harmless: that webhook has failurePolicy Ignore, sees only Kyverno's own `kyverno-health` Lease, and fires once while a Kyverno Pod is on a dead node.
+
+## WAL archiving fails: the ObjectStore or its Secret is missing
+
+**Symptom.** The alert `DatabaseWalArchivingFailing` fires (or `DatabaseBackupTooOld`); `kubectl cnpg status app-db -n app --kubeconfig ~/.local/state/orrery/kubeconfig`
+shows continuous archiving failing or a growing WAL backlog, and `pg_wal` grows on the primary's volume. A Backup ends `failed`.
+
+**Cause.** One of: the file `~/.config/orrery/backup-s3.env` did not exist when `make gitops-up` ran, so the ObjectStore `app-db-r2` or
+the Secret `app-db-backup-s3` was never made (the Cluster names the ObjectStore, git does not hold it); the R2 token expired or was
+revoked; the bucket was deleted; the egress policy `app-db-object-store` is missing or Cilium never saw the DNS lookup; the plugin's
+Deployment is down.
+
+**Check.**
+
+```
+K=~/.local/state/orrery/kubeconfig
+kubectl --kubeconfig "$K" -n app get objectstore app-db-r2
+kubectl --kubeconfig "$K" -n app get secret app-db-backup-s3
+kubectl --kubeconfig "$K" -n cnpg-system get pods -l app.kubernetes.io/name=plugin-barman-cloud
+kubectl --kubeconfig "$K" -n app logs app-db-1 -c plugin-barman-cloud --tail=20
+NODE=$(kubectl --kubeconfig "$K" -n app get pod app-db-1 -o jsonpath='{.spec.nodeName}')
+AGENT=$(kubectl --kubeconfig "$K" -n kube-system get pod -l k8s-app=cilium --field-selector spec.nodeName="$NODE" -o name)
+kubectl --kubeconfig "$K" -n kube-system exec "$AGENT" -c cilium-agent -- hubble observe --namespace app --pod app-db-1 --verdict DROPPED --last 10
+```
+
+*Expected when healthy:* the ObjectStore and the Secret exist (never print the Secret's data), the plugin Pod is `Running`, the
+sidecar log shows no `AccessDenied`, `ExpiredToken` or `no such host`, and Hubble shows no drop to port 443. `AccessDenied` or
+`InvalidAccessKeyId`: the token. A drop to `:443`: the policy. `NoSuchBucket`: the bucket name in the file.
+
+**Fix.** Missing file, ObjectStore or Secret: write `~/.config/orrery/backup-s3.env` (mode 600), then `make gitops-up` (it adds what is
+missing; Argo CD is not changed). Expired token: [rotate it](operate.md#back-up-and-restore-the-database-cloudflare-r2). The backlog drains
+by itself once archiving works.
+
