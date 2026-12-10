@@ -48,17 +48,16 @@ cilium:
       create: "true"
   l2announcements:
     enabled: true
-    # talosctl upgrade-k8s's kubelet step restarts every node's kube-apiserver within about 8 s; the 5 s default renew deadline then
-    # dropped the Gateway's L2 lease for about 3 s. 10 s and 15 s are the client-go / kube-controller-manager defaults; a dead holder
-    # still fails over after 15 s.
-    # Drill B 2026-12-10: with 15 s / 10 s / 2 s the probe failed 5 of 5 every second from T0 to T0+17 s and the lease moved to cp3 at
-    # T0+19 s; 5 s / 3 s / 1 s moves it within about 5 s. The upgrade-k8s apiserver restart (about 8 s) can now drop the lease for
-    # about 5 s instead of 3 s; accepted, as a short gap there is a smaller cost than 19 s when a node dies.
+    # History: talosctl upgrade-k8s's kubelet step restarts every node's kube-apiserver within about 8 s; the 5 s default renew deadline
+    # then dropped the Gateway's L2 lease for about 3 s, so 15 s / 10 s / 2 s (the client-go / kube-controller-manager defaults) were chosen.
+    # Drill B 2026-12-10: with those, a dead holder meant the probe failed 5 of 5 every second from T0 to T0+17 s and the lease moved to
+    # cp3 at T0+19 s. Now 5 s / 3 s / 1 s: the lease moves within about 5 s. Accepted trade-off: the upgrade-k8s apiserver restart
+    # (about 8 s) can drop the lease for about 5 s; a short gap there costs less than 19 s when a node dies. Re-measure at the next upgrade.
     leaseDuration: 5s
     leaseRenewDeadline: 3s
     leaseRetryPeriod: 1s
   # External IPs need no setting: with kubeProxyReplacement they are always on (this chart has no externalIPs value).
-  # Cilium's L2 sizing: QPS = services / leaseRenewDeadline (10 s); the pool holds 40 addresses, so 4; this leaves room.
+  # Cilium's L2 sizing: QPS = services / leaseRenewDeadline (3 s); the pool holds 40 addresses, so about 14 at most; qps 20 still leaves room.
   k8sClientRateLimit:
     qps: 20
     burst: 40
