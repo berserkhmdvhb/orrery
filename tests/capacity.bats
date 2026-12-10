@@ -240,3 +240,38 @@ dup() { jq --arg p "$1" --arg v "$2" '.data.result += [(.data.result[] | select(
   [[ "${stderr}" == *"uses a CPU p95 of 105 m, above its request of 100 m"* ]]
   [[ "${stderr}" != *"185 m"* ]]
 }
+
+# Memory in use (RSS) against working set: the working set counts page cache, which the kernel reclaims and charges to the first Pod that read
+# the file. rss POD MiB writes prom-rss.json (the RSS p95 of one container). Without it the stub answers no RSS series at all.
+rss() { jq --arg p "$1" --argjson v "$(($2 * 1048576))" '{status, data: {resultType: .data.resultType, result: [.data.result[] | select(.metric.pod == $p) | .value[1] = ($v | tostring)]}}' "${d}/prom-age.json" > "${d}/prom-rss.json"; }
+
+@test "an RSS p95 above the memory request fails, naming the memory in use (RSS p95)" {
+  fx; req heavy-1 100; p95 heavy-1 150; rss heavy-1 120
+  STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"✗ requests cover the p95 of use: app/heavy-1 heavy asks 100 MiB and its memory in use (RSS p95) is 120 MiB"* ]]
+}
+
+@test "a working set p95 above the request with an RSS p95 below it is a warning about page cache, and the check passes" {
+  fx; req heavy-1 100; p95 heavy-1 150; rss heavy-1 60
+  STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" == *"capacity.sh: warning: app/heavy-1 heavy: working set p95 150 MiB is over its request 100 MiB, but its memory in use (RSS p95 60 MiB) is not: the rest is page cache, which the kernel reclaims; under node pressure the kubelet evicts this Pod first"* ]]
+  [[ "${stderr}" == *"✓ requests cover the p95 of use ("* ]]
+  [[ "${stderr}" != *"✗"* ]]
+}
+
+@test "a working set and an RSS p95 both below the request: ✓ and no page cache warning" {
+  fx; req heavy-1 100; p95 heavy-1 90; rss heavy-1 60
+  STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" == *"✓ requests cover the p95 of use ("* ]]
+  [[ "${stderr}" != *"page cache"* ]]
+}
+
+@test "a container with a working set series but no RSS series is judged on its working set (the fallback), per container" {
+  fx; req heavy-1 100; p95 heavy-1 150; rss tiny-1 20
+  STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"✗ requests cover the p95 of use: app/heavy-1 heavy asks 100 MiB and its p95 is 150 MiB"* ]]
+}
