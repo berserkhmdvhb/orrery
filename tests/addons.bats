@@ -325,3 +325,10 @@ template_fixture() { # a gitops app that uses the template chart, locked
   [ "$(yq -N 'select(.kind == "Service" and .metadata.name == "hubble-relay") | .spec.type' "${RENDER}")" = ClusterIP ]
   [ -z "$(yq -N 'select(.kind == "Service" and (.spec.type == "LoadBalancer" or .spec.type == "NodePort")) | .metadata.name' "${RENDER}")" ]
 }
+
+@test "the render carries the 5 s / 3 s / 1 s L2 lease (drill B 2026-12-10: the Gateway address moved after 19 s)" {
+  cm() { yq -N 'select(.kind == "ConfigMap" and .metadata.name == "cilium-config") | .data["'"$1"'"]' "${RENDER}"; }
+  [ "$(cm l2-announcements-lease-duration)" = 5s ]
+  [ "$(cm l2-announcements-renew-deadline)" = 3s ]
+  [ "$(cm l2-announcements-retry-period)" = 1s ]
+}
