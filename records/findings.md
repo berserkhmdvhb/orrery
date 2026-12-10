@@ -385,6 +385,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Happened:**
   - Per container the working set over-reads up to 9 times (hubble-ui backend 76 MiB against RSS 8), and it drops when the kernel reclaims the cache; a replacement Pod reads a third.
   - 13 of 27 containers failed the 24 h request check on it.
+  - This reverses the earlier choice (sizing PR #31), which judged the working set because the kubelet ranks Pods for eviction by working set against request. The cost now is a warning: under node pressure a cache-heavy Pod is evicted first. Prometheus keeps a request over its working set for that reason.
 - **Lesson:** size requests from RSS, and use the working set for the over-request (lowering) side only.
 - **Record:** [04](04-sizing.md).
 - **Lodestar:** P3 capacity guidance for GKE. The VerticalPodAutoscaler recommends from the working set, so its memory recommendations over-read the same way; review them against RSS.
@@ -397,12 +398,14 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 
 ### The lowering warning looks at current replicas only
 - **Happened:** otel-cluster reads 31 MiB now, but a replaced Pod ran at 206 MiB within the window. The warning would have invited a cut to 48 MiB.
+- **Lesson:** a lowering judges the highest p95 of every Pod the workload had in the window, not only the ones running now.
 - **Status:** not fixed here; an OPEN item.
 - **Record:** [04](04-sizing.md).
 - **Lodestar:** any right-sizing tool must judge a workload's replaced Pods too.
 
 ### Prometheus holds 178k head series, half from the API server job
 - **Happened:** 177,974 head series, 90,075 from the API server job. The four biggest names are API server and etcd histogram buckets. RSS p95 is about 1 GiB.
+- **Lesson:** count the series by job before sizing Prometheus; in a small cluster most series can be histogram buckets that nobody reads.
 - **Status:** a series cut is an OPEN item.
 - **Record:** [04](04-sizing.md).
 - **Lodestar:** a cardinality budget for the platform's Prometheus; drop histogram buckets no rule or dashboard uses.
