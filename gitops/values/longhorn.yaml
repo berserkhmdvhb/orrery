@@ -44,7 +44,7 @@ longhornGlobalManager:
   # Measured 23 MiB (max over 30 minutes of the real run) + 25 %; then 24 h (phase B, task 2b): memory p95 30.2Mi, so 48Mi; CPU p95 5.8m, so 10m.
   resources:
     requests:
-      cpu: 10m
+      cpu: 15m # 24 h review (2026-12-10): CPU p95 10 m, 1.1 x p95 rounded up to 5 m
       memory: 48Mi
 preUpgradeChecker:
   # Longhorn's Argo CD install guide sets this to false.
