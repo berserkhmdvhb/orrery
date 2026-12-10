@@ -699,13 +699,27 @@ variable `PGPASSWORD` through `secretKeyRef` (name `app-db-credentials`, key `pa
 ## Back up and restore the database (Cloudflare R2)
 
 **What runs.** The Cluster `app-db` archives every WAL file continuously, and the ScheduledBackup `app-db-daily` takes a base backup at
-03:17 UTC, both through the Barman Cloud plugin into the bucket named in `~/.config/orrery/backup-s3.env` (prefix `orrery/app-db/`). The
+03:17 UTC, both through the Barman Cloud plugin into the bucket named in `~/.config/orrery/backup-s3.env` (path `orrery/<build id>/app-db/`, below). The
 ObjectStore `app-db-r2` keeps 7 days (`retentionPolicy`). `make gitops-up` makes the ObjectStore and the Secret `app-db-backup-s3` from that
 file, never printing a value. The file is the owner's: the bucket, an API token limited to that bucket with object read and write, and the
 S3 endpoint `https://<account id>.r2.cloudflarestorage.com` (region `auto`). Create it before `make gitops-up`
 (see [build.md](build.md#database-backups-need-a-file-before-make-gitops-up-owner-once)).
 The sidecar's egress is `gitops/app-db/backup-network-policy.yaml`: `*.r2.cloudflarestorage.com` on 443 only.
 The plugin runs two replicas on different nodes (hard spread, a PodDisruptionBudget of `minAvailable` 1): while no plugin answers, the operator stops reconciling the Cluster, failover included (see [the troubleshooting entry](troubleshooting.md#the-cluster-says-it-cannot-proceed-to-reconciliation-due-to-an-error-while-interacting-with-plugins)).
+
+**The path holds a build id.** Each cluster build archives under its own prefix, `s3://<bucket>/orrery/<build id>/app-db/`. The build id is the first 8
+characters of the `kube-system` namespace's UID, which changes only when the cluster is rebuilt. Without it, a new `app-db` after `make down`
+and `make up` would meet the previous build's WAL and fail the empty-archive check ([troubleshooting](troubleshooting.md#wal-archiving-fails-after-a-rebuild-expected-empty-archive)).
+Older builds' paths stay in the bucket, for restores; nothing deletes them. Find the current build id, or read it from the ObjectStore:
+
+```
+K=~/.local/state/orrery/kubeconfig
+kubectl --kubeconfig "$K" get namespace kube-system -o jsonpath='{.metadata.uid}' | cut -c1-8
+kubectl --kubeconfig "$K" -n app get objectstores.barmancloud.cnpg.io app-db-r2 -o jsonpath='{.spec.configuration.destinationPath}'
+```
+
+A restore from an older build needs that build's path: its ObjectStore's `destinationPath` must name `orrery/<that build id>` (the id is in the
+bucket's listing, or in the `gitops-up` output of that build: "backup build id").
 
 **Check that archiving works.**
 

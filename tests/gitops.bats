@@ -1571,6 +1571,23 @@ backup_docs() {
   [ -z "$(grep 'kind: ObjectStore' "${BATS_TEST_TMPDIR}/stdin" || true)" ]
 }
 
+@test "the ObjectStore path ends in /orrery/ and the first 8 characters of the kube-system UID, and up prints that build id" {
+  backup_file
+  STUB_KS_UID=abcdef12-3456-7890-abcd-ef1234567890 run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  backup_docs
+  [ "$(yq 'select(.kind == "ObjectStore") | .spec.configuration.destinationPath' "${BATS_TEST_TMPDIR}/docs.yaml")" = "s3://${S_BUCKET}/orrery/abcdef12" ]
+  [[ "${output}" == *"build id abcdef12"* ]]
+}
+
+@test "up fails with a clear message and makes no ObjectStore when the kube-system UID is empty" {
+  backup_file
+  STUB_KS_UID='' run "${GITOPS}" up
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"kube-system"*"UID"* ]]
+  [ -z "$(grep 'kind: ObjectStore' "${BATS_TEST_TMPDIR}/stdin" || true)" ]
+}
+
 @test "up applies the ObjectStore after the root Application, so the plugin Application can bring its CRD" {
   backup_file
   run "${GITOPS}" up
@@ -1610,7 +1627,7 @@ backup_docs() {
   backup_docs
   o="$(yq 'select(.kind == "ObjectStore")' "${BATS_TEST_TMPDIR}/docs.yaml")"
   c='.spec.configuration'
-  [ "$(yq "${c}.destinationPath" <<< "${o}")" = "s3://${S_BUCKET}/orrery" ]
+  [ "$(yq "${c}.destinationPath" <<< "${o}")" = "s3://${S_BUCKET}/orrery/9f3c2a1b" ]
   [ "$(yq "${c}.endpointURL" <<< "${o}")" = "${S_ENDPOINT}" ]
   [ "$(yq "${c}.s3Credentials.accessKeyId | .name + \" \" + .key" <<< "${o}")" = "app-db-backup-s3 ACCESS_KEY_ID" ]
   [ "$(yq "${c}.s3Credentials.secretAccessKey | .name + \" \" + .key" <<< "${o}")" = "app-db-backup-s3 ACCESS_SECRET_KEY" ]

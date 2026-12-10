@@ -153,6 +153,13 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Record:** [07](07-dead-nodes.md), [troubleshooting](../docs/operations/troubleshooting.md#kubectl-cnpg-psql-reaches-the-wrong-cluster-it-ignores---kubeconfig).
 - **Lodestar:** n/a for the plugin (Lodestar runs no CloudNativePG). The habit applies as a review rule for runbooks that call plugins: show `KUBECONFIG` explicitly.
 
+### A fixed archive path breaks the first backup after a rebuild
+- **Happened:** the ObjectStore wrote to `<bucket>/orrery` for every build. A rebuilt `app-db` would meet the previous build's WAL there, and the empty-archive check ("Expected empty archive") would fail archiving and backups. Caught before the rebuild, by reading the config.
+- **Fix:** each build archives under `orrery/<build id>`, the first 8 characters of the `kube-system` UID; older builds' paths stay for restores.
+- **Lesson:** a path that outlives the cluster needs the cluster's identity in it.
+- **Record:** [operate](../docs/operations/operate.md), [troubleshooting](../docs/operations/troubleshooting.md).
+- **Lodestar:** **open** (GCS paths for Lodestar's database backups need the same per-cluster prefix; OPEN item "Lodestar backups are not off the cluster yet").
+
 ## The app (the template)
 
 ### A keep-alive race gave one 503 in 4500 requests

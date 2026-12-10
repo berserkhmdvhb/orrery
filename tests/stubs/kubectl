@@ -34,6 +34,9 @@ case "$*" in
     else echo '["resources-finalizer.argocd.argoproj.io","pre-delete-finalizer.argocd.argoproj.io","pre-delete-finalizer.argocd.argoproj.io/cleanup"]'; fi ;;
   *"delete namespace longhorn-system"*)
     [ -z "${STUB_NS_TIMEOUT:-}" ] || { echo "error: timed out waiting for the condition on namespaces/longhorn-system" >&2; exit 1; } ;;
+  *"get namespace kube-system -o jsonpath={.metadata.uid}"*)
+    # The build id source: the UID of kube-system. STUB_KS_UID set (even empty) replaces the default.
+    printf '%s' "${STUB_KS_UID-9f3c2a1be4d7-5678-4abc-8def-0123456789ab}" ;;
   *"get namespace longhorn-system"*) echo "NamespaceDeletionContentFailure=True stub: failed calling webhook validator.longhorn.io" ;;
   *"delete customresourcedefinition"*) : > "$BATS_TEST_TMPDIR/crds-deleted" ;;
   *"get secret app-db-credentials app-secrets"*)
