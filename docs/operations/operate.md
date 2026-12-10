@@ -720,6 +720,25 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig uncordon <worker>
 
 CloudNativePG switches the primary over by itself when its node is cordoned. The backend, frontend and the standby database instance that were on the worker stay Pending until the uncordon (spread and required anti-affinity); then the standby rejoins as a replica. Expect failed seconds in the probe: see [records/app-disruption.md](../../records/app-disruption.md) for the first measurement.
 
+### The database write loop, and checking that no acknowledged write was lost
+
+The probe sees what users see. To see what the database itself acknowledged, use the writer. It is a Pod in `app` that runs in the Cluster's own image, connects to `app-db-rw` with the bootstrap credentials through `secretKeyRef` (never printed), and starts one insert every 200 ms (an open loop: a slow insert never delays the next). A write is acknowledged only once its `psql` returned success, so every acknowledged row was committed.
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+make writer DURATION=300 AVOID=<node>
+make writer-verify FILE=<the .acks file the writer printed>
+```
+
+`AVOID` keeps the writer off a node you are about to stop (a node affinity `NotIn`); leave it out otherwise.
+
+*Expected:*
+- **While it runs:** one line per second, `✓ HH:MM:SS 5/5`, or `✗ HH:MM:SS 3/5` for a second in which some inserts failed (local time). The writer reconnects to its log if the stream breaks, and dedupes the lines it has already seen.
+- **At the end:** a result line with the acknowledged and failed counts and the longest failed run, then `acknowledged numbers: …/writer-<run>.acks` (`~/.local/state/orrery/drills/`, mode 600). The Pod is deleted.
+- **From `writer-verify`:** `✓ all N acknowledged writes are in the table`. It reads `writer_drill` on the current primary through `kubectl exec` (never `kubectl cnpg psql`, which runs a plain `kubectl exec` that ignores `--kubeconfig` and reaches the default cluster). It exits 1 if any acknowledged write is missing.
+
+`make writer` exits 1 when any second failed, which is expected during a drill. It stops at once with the reason when its Pod cannot start: the waiting reason, its message and the last 3 events. The table `writer_drill (run, n, at)` keeps one row per insert; it is small (300 s is 1500 rows) and drill-only.
+
 ## Upgrade Talos
 
 Rolls every node to a new Talos version, one at a time, drained, with the app serving. Before it touches anything it refuses (✗, nothing changed) when a node is NotReady, an etcd member is unhealthy, an Argo CD Application is not Healthy, or VERSION is a downgrade or more than one minor ahead. Run `make capacity` first: a ✗ there means a drained node would leave Pods Pending.
