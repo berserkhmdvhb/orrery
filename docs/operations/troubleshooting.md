@@ -1114,7 +1114,7 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno logs deploy/kyv
 
 - See a refused patch in the operator's log: `kubectl -n cnpg-system logs deploy/cnpg-cloudnative-pg | grep -E 'Setting primary label|while patching instance metadata'`. A line with `failed calling webhook "ivpol.mutate.kyverno.svc-fail"` and `no route to host` (or `connection refused`) is this case; the operator retries with backoff (up to about 40 s between attempts), so the label can come up to a minute after Kyverno is back.
 - Check Kyverno: `kubectl -n kyverno get pods -l app.kubernetes.io/component=admission-controller -o wide` must show three Pods Ready on three different nodes; `kubectl -n kyverno get pdb` shows `kyverno-admission-controller` with `ALLOWED DISRUPTIONS 1`. And the operator: `kubectl -n cnpg-system get pods -o wide` shows two Pods, `kubectl -n cnpg-system get pdb` one PodDisruptionBudget. One Pod only means a drain (or a failed image pull on another node) took one: wait for it, or `kubectl -n kyverno describe pod`.
-- Names that do not resolve for a few seconds (`000` instead of `503`, `Temporary failure in name resolution`): CoreDNS has a PodDisruptionBudget (`kubectl -n kube-system get pdb coredns`), but both replicas can still sit on one node (open item: Talos does not let us spread them).
+- Names that do not resolve for a few seconds (`000` instead of `503`, `Temporary failure in name resolution`): CoreDNS has a PodDisruptionBudget (`kubectl -n kube-system get pdb coredns`), but both replicas can still sit on one node (three replicas, one per node, since `gitops/coredns/`).
 
 ## gitops-down fails: `webhook configurations remain: kyverno-cleanup-validating-webhook-cfg kyverno-ttl-validating-webhook-cfg`
 
@@ -1164,7 +1164,7 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno logs deploy/kyv
 
 **Check.** `make capacity`: a ✗ on "all requests fit" or a node near 100 % of its allocatable by requests. The pressure on the node: `.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n <ip> read /proc/pressure/memory` (`full avg10` above 0.10 for more than 10 s is a squeeze; the lab's normal is 0.00) and `read /proc/meminfo | grep -E 'MemAvailable|MemFree'`.
 
-**Cause.** Memory requests that understate use (the Cilium agent asked for 0 and used 1.6 GiB; kube-apiserver asked for 512Mi and used 1.7 GiB) let the scheduler pack a node to its limit; when the page cache that holds the running binaries is squeezed, the kernel's reclaim burned about 2 of 4 cores and starved containerd, the kubelet and the Pods. Evidence: `.superpowers/sdd/2026-12-08-orrery-step-6-plan/task-2-debug-results-2.md` to `-4.md`.
+**Cause.** Memory requests that understate use (the Cilium agent asked for 0 and used 1.6 GiB; kube-apiserver asked for 512Mi and used 1.7 GiB) let the scheduler pack a node to its limit; when the page cache that holds the running binaries is squeezed, the kernel's reclaim burned about 2 of 4 cores and starved containerd, the kubelet and the Pods. Evidence: [records/03-upgrades.md](../../records/03-upgrades.md) and [records/04-sizing.md](../../records/04-sizing.md).
 
 **Fix.** Keep requests at the p95 of the working set (the rule and the table are in [records/03-upgrades.md](../../records/03-upgrades.md)), the reserves in `talos/patches/kubelet.yaml` (`kubeReserved`, `systemReserved`), and run `make capacity` after any change. A component that cannot carry a request goes in `capacity/unrequested.tsv`. Eviction thresholds are Task 9's.
 
@@ -1332,3 +1332,82 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno logs deploy/kyv
 **Check.** `make certs`: the Talos CA's issue date against the rotation you did. `talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.11 -e 10.231.0.11 get machineconfig v1alpha1 -o yaml | yq -r .spec | grep -c '^---'` prints only the number of documents (31 on a built cluster); never remove the `grep -c`, because the output holds the CA keys.
 
 **Fix.** A missing field: the machine config is not the cluster's (a node in maintenance mode, a blank disk): try again when the control plane is up. A CA mismatch: use the talosconfig that matches the cluster (`.pre-rotate` or `.new` files), then run `make talos-bundle` again. Nothing was written, and the old bundle stays.
+
+## After a control-plane node dies, the API through the VIP is down for about a minute
+
+**Symptom.** A control-plane node was lost without warning (a crash, a power cut, `virt.sh destroy`). `kubectl` through the kubeconfig (the VIP `10.231.0.39`) times out for 50 to 65 s, then works. The Pods and the app are not affected by this.
+
+**Cause.** The Talos VIP is a lease in etcd with a 60 s session TTL (Talos v1.14.7 `vip.go` creates the session with no TTL, so etcd's default applies; no machine config field changes it). After a crash the survivors wait for the dead node's lease to expire. Measured: 53 s, 62.4 s and 62.4 s ([records/07-dead-nodes.md](../../records/07-dead-nodes.md)). A clean shutdown hands the VIP over at once.
+
+**Check.**
+
+```
+.tools/bin/talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.12 -e 10.231.0.12 get addresses | grep 10.231.0.39
+```
+
+*Expected:* no line while the VIP is down, then one line from the new holder (`ens3/10.231.0.39/32`). The same command with another survivor's IP answers at once, because the talosconfig does not use the VIP.
+
+**Fix.** None to make, it is Talos's design. Use a surviving node's IP meanwhile: [The VIP does not answer after a node loss](operate.md#the-vip-does-not-answer-after-a-node-loss). Do not start another control-plane change until the VIP answers and `talosctl etcd members` shows three members.
+
+## Requests to Pods on a dead node fail until it is NotReady
+
+**Symptom.** After a node is lost, `make probe` shows `✗ ... (000 ×N: curl 28 ×N)` for about half the requests, and `make writer` shows failed seconds, for about 50 s (up to 105 s with the first settings). A node that went down cleanly does not do this.
+
+**Cause.** Until the node is marked NotReady, its Pods stay Ready in every Service's EndpointSlice, and CoreDNS's Pod on it stays in `kube-dns`. A request or a DNS lookup that picks one times out. NotReady comes one `node-monitor-grace-period` (the 50 s default) after the controller-manager leader's takeover, which is 15 to 17 s after the loss (a new leader restarts every node's clock). Total failure for the first 17 s means the Gateway's L2 lease is moving.
+
+**Check.**
+
+```
+K=~/.local/state/orrery/kubeconfig
+kubectl --kubeconfig "$K" get nodes
+kubectl --kubeconfig "$K" -n app get endpointslices -o wide
+kubectl --kubeconfig "$K" -n kube-system get lease cilium-l2announce-gateway-system.cilium-gateway-orrery-gateway -o jsonpath='{.spec.holderIdentity}{"\n"}'
+```
+
+*Expected:* the dead node `Ready` until about 50 s after the takeover, with its Pods' addresses still listed; then `NotReady` and the addresses gone, and the failures stop 1 to 2 s later. The lease's holder is a live node.
+
+**Fix.** Wait for NotReady; nothing is lost (every acknowledged write survived in all six drills). Do not lower `node-monitor-grace-period`: the survivors' heartbeats stalled for up to 40.7 s through KubePrism, and 30 s was tried and reverted because it would have marked healthy nodes NotReady ([records/07-dead-nodes.md](../../records/07-dead-nodes.md)).
+
+## `kubectl cnpg psql` reaches the wrong cluster (it ignores `--kubeconfig`)
+
+**Symptom.** `kubectl cnpg psql app-db -n app --kubeconfig ~/.local/state/orrery/kubeconfig` fails with `not found`, or opens a session on another cluster.
+
+**Cause.** The plugin's `psql` runs a plain `kubectl exec` that does not receive `--kubeconfig`, so it uses `KUBECONFIG` or the default context in `~/.kube/config`, which this repository never uses.
+
+**Check.** `echo "${KUBECONFIG:-unset}"` prints `unset` or another file.
+
+**Fix.** Export the file for that command: `KUBECONFIG=~/.local/state/orrery/kubeconfig kubectl cnpg psql app-db -n app`. Or avoid the plugin: `kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n app exec <the primary's Pod> -c postgres -- psql -d <database> -qAt -c '<sql>'`, which is what `make writer-verify` does. The scripts export `KUBECONFIG` themselves, with a test.
+
+## Argo CD ComparisonError: minAvailable and maxUnavailable cannot be both set
+
+**Symptom.** `kubectl -n argocd get app coredns` shows `Unknown` with a `ComparisonError`: `error calculating server side diff ... PodDisruptionBudget/coredns is invalid: spec: ... minAvailable and maxUnavailable cannot be both set`. Nothing syncs.
+
+**Cause.** A PodDisruptionBudget `coredns` from an older client-side apply still has `minAvailable: 1`. Argo CD's server-side diff applies the new manifest (`maxUnavailable: 1`) as a patch, which does not remove the other field, and the API refuses it. This lab met it once on 2026-12-10, when CoreDNS moved to Argo CD; a fresh build has no old PDB.
+
+**Check.**
+
+```
+K=~/.local/state/orrery/kubeconfig
+kubectl --kubeconfig "$K" -n argocd get app coredns -o jsonpath='{.status.conditions[*].message}{"\n"}'
+kubectl --kubeconfig "$K" -n kube-system get pdb coredns -o jsonpath='{.spec}{"\n"}'
+```
+
+*Expected:* the message above, and a spec with both `minAvailable` and `maxUnavailable`.
+
+**Fix.** Remove `minAvailable` once: the patch in [One-time: CoreDNS moved to Argo CD](operate.md#one-time-coredns-moved-to-argo-cd-done-on-2026-12-10). A `Replace=true` annotation does not help: it acts at sync, and the diff fails first.
+
+## `talosctl upgrade-k8s --dry-run` lists Pruned objects for CoreDNS
+
+**Symptom.** The dry run (and `make upgrade-k8s`'s plan) prints six `< Pruned ...` lines: the Service `kube-dns`, the ServiceAccount, the ClusterRole, the ConfigMap, the ClusterRoleBinding and the Deployment `coredns`.
+
+**Cause.** Talos no longer renders CoreDNS (`KubeCoreDNSConfig` `enabled: false`), but its inventory ConfigMap `kube-system/talos-bootstrap-manifests-inventory` still has a key for each object. `upgrade-k8s` deletes every inventory object it no longer renders. **Never run a real `upgrade-k8s` in this state: it deletes DNS.**
+
+**Check.**
+
+```
+.tools/bin/talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.11 -e 10.231.0.11 upgrade-k8s --from v1.36.7 --to v1.36.7 --dry-run | grep -i -E 'delete|coredns|kube-dns'
+```
+
+*Expected:* nothing printed. Any line is the problem.
+
+**Fix.** Remove the six inventory keys once: the patch in [One-time: CoreDNS moved to Argo CD](operate.md#one-time-coredns-moved-to-argo-cd-done-on-2026-12-10), then repeat the check. Removing the annotation or `--manifests-no-prune` does not remove the keys.

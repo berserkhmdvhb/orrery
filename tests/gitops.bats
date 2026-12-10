@@ -1193,8 +1193,8 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   f="${ROOT}/gitops/coredns/pdb.yaml"
   [ "$(yq '.apiVersion + " " + .kind + " " + .metadata.name + " " + .metadata.namespace + " " + .spec.maxUnavailable + " " + .spec.selector.matchLabels["k8s-app"] + " " + (.spec.minAvailable // "none")' "${f}")" = "policy/v1 PodDisruptionBudget coredns kube-system 1 kube-dns none" ]
   [ ! -e "${ROOT}/gitops/cilium-config/coredns-pdb.yaml" ]
-  # the live PDB's minAvailable came from a client-side apply, which a server-side apply does not remove: replace it
-  [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-options"]' "${f}")" = Replace=true ]
+  # no Replace=true: the live PDB no longer carries minAvailable, and a fresh build never did
+  [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-options"] // "none"' "${f}")" = none ]
   # exactly one PodDisruptionBudget selects k8s-app=kube-dns in the whole gitops tree
   [ "$(yq -N 'select(.kind == "PodDisruptionBudget" and .metadata.namespace == "kube-system" and .spec.selector.matchLabels["k8s-app"] == "kube-dns") | .metadata.name' "${ROOT}"/gitops/*/*.yaml | grep -c .)" -eq 1 ]
 }

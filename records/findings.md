@@ -131,6 +131,12 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Record:** [addons-kyverno](addons-kyverno.md).
 - **Lodestar:** open (P3 policies).
 
+### The Argo CD root was left on a merged feature branch
+- **Happened:** the root Application still tracked `feat/sizing`, a branch already squash-merged, so a merge to `main` would not have reached the cluster. Found when planning a handover; `GITOPS_REVISION=main make gitops-up` re-pointed it.
+- **Lesson:** after a merge, check the root's `targetRevision`. Merging is not deploying.
+- **Record:** [07](07-dead-nodes.md).
+- **Lodestar:** **open** for the deploy repos and infra: a runbook step or a pipeline check that the GitOps root tracks the default branch after a merge.
+
 ## Database (CloudNativePG)
 
 ### The operator refuses a bare image digest
@@ -138,6 +144,14 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** use `tag@digest`.
 - **Record:** [addons-cloudnative-pg](addons-cloudnative-pg.md).
 - **Lodestar:** n/a. Lodestar runs no CloudNativePG; the template ships its own PostgreSQL StatefulSet.
+
+### `kubectl cnpg psql` ignores `--kubeconfig`
+- **Expected:** the plugin uses the kubeconfig given on its command line.
+- **Happened:** `psql` runs a plain `kubectl exec` that does not get `--kubeconfig`, so it reached whatever `KUBECONFIG` or `~/.kube/config` named, the wrong cluster.
+- **Fix:** export `KUBECONFIG` for plugin calls. The scripts do it themselves, with a test, and `writer-verify` uses `kubectl exec` directly.
+- **Lesson:** for a kubectl plugin that shells out, check which cluster it reached before trusting its output.
+- **Record:** [07](07-dead-nodes.md), [troubleshooting](../docs/operations/troubleshooting.md#kubectl-cnpg-psql-reaches-the-wrong-cluster-it-ignores---kubeconfig).
+- **Lodestar:** n/a for the plugin (Lodestar runs no CloudNativePG). The habit applies as a review rule for runbooks that call plugins: show `KUBECONFIG` explicitly.
 
 ## The app (the template)
 
@@ -228,6 +242,64 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Record:** [06](06-certificates.md).
 - **Lodestar:** n/a (a Talos detail).
 
+## Losing a node
+
+### A client-go client keeps a dead API connection for about 45 s
+- **Expected:** when a control-plane node died, the controller-manager would take over leader election within the lease's 15 s.
+- **Happened:** the new leader took 53 s. Its lease reads went through KubePrism and timed out until it finally got a working connection. etcd had kept quorum and its leader.
+- **Cause:** client-go checks an idle HTTP/2 connection with a ping: 30 s read-idle plus 15 s ping timeout, so about 45 s before it gives up on a connection to a dead API server.
+- **Fix:** `HTTP2_READ_IDLE_TIMEOUT_SECONDS=10` and `HTTP2_PING_TIMEOUT_SECONDS=5` on the controller-manager, the scheduler, and the Cilium agent and operator. The takeover took 14.6 to 17.3 s after it.
+- **Lesson:** a client's idea of "dead" is its own timer, not the server's lease. Look for the client's health check before blaming the server.
+- **Record:** [07](07-dead-nodes.md).
+- **Lodestar:** n/a on GKE: Google runs the control plane and its clients. It would apply to a self-managed control plane (P3, Hetzner): the same two variables in its controller-manager and scheduler settings.
+
+### A new controller-manager leader restarts every node's grace clock
+- **Expected:** a dead node is NotReady 50 s after its last heartbeat.
+- **Happened:** NotReady came at the leader's takeover plus 50 s: 104 s in drill B, when the leader had died too, against 50 s when it survived.
+- **Cause:** a newly elected node lifecycle controller logs `Missing timestamp for Node. Assuming now as a timestamp`, so it starts every node's clock at its own start.
+- **Lesson:** the time to NotReady is the takeover plus the grace period, whenever the leader is on the lost node. Everything that waits for NotReady (endpoints, Pods, a database failover) inherits it.
+- **Record:** [07](07-dead-nodes.md).
+- **Lodestar:** n/a on GKE (managed control plane). Applies to a self-managed cluster (P3): measure the takeover before setting `node-monitor-grace-period`.
+
+### KubePrism keeps dead connections, and the survivors' kubelets stall about 40 s
+- **Expected:** a survivor's heartbeat keeps its 10 s rhythm while a peer is lost. One sample (10.4 s) said so, and the grace period was lowered to 30 s on it.
+- **Happened:** two later drills showed survivors' heartbeat gaps of 37.5 s and 40.7 s, above the 30 s. The nodes stayed Ready only because the leader had died as well. The 30 s was reverted.
+- **Cause:** KubePrism, Talos's local API load balancer, stops sending new connections to a dead upstream only after its health checks fail (every 20 s, 15 s timeout), and never closes the connections it already proxied. Its upstream sockets time out after 30 s. The control-plane kubelets use it.
+- **Lesson:** the grace period must stay above the survivors' longest stall (about 41 s), so 50 s only just clears it. Do not lower it before the stall itself is shortened. Talos 1.15 lists KubePrism recovery fixes; the kubelet's HTTP/2 environment is another lever; neither was tried.
+- **Record:** [07](07-dead-nodes.md).
+- **Lodestar:** n/a on GKE. A P3 cluster on Talos inherits it: keep the default grace period.
+
+### Talos's VIP failover is about 60 s by design
+- **Expected:** `kubectl` through the VIP answers within 60 s of a node loss.
+- **Happened:** 53 s, 62.4 s and 62.4 s.
+- **Cause:** the VIP is an etcd lease. Talos v1.14.7 makes its session with no TTL, so etcd's default 60 s applies, and no machine config field changes it. Talos's documentation says up to a minute after a crash. In-cluster clients use KubePrism, so only administrators wait.
+- **Lesson:** use a surviving node's IP meanwhile (the runbook). A fair mark is "the VIP within about 65 s, a survivor's IP at once".
+- **Record:** [07](07-dead-nodes.md), [operate](../docs/operations/operate.md#the-vip-does-not-answer-after-a-node-loss).
+- **Lodestar:** n/a. GKE has a managed API endpoint; a Hetzner cluster would use the provider's floating IP or load balancer, not Talos's VIP.
+
+### The Cilium L2 lease: faster failover, a blip at every upgrade
+- **Expected:** with a 5 s lease (5 s / 3 s / 1 s, from 15 s / 10 s / 2 s) the Gateway's address would move within about 7 s of a node loss.
+- **Happened:** it moved after 17.0 s in the one drill that tested it (B3), the same 17 to 20 s as the controller-manager and the scheduler, while etcd re-elected in 1.1 s. The shorter lease is a trade: the API restarts for about 8 s during `upgrade-k8s`, which is longer than the 3 s renew deadline.
+- **Lesson:** a lease value is only as fast as the client that renews it; the 15 s HTTP/2 detection probably bound the agent (not isolated). Re-measure the upgrade at the next one and watch the probe for the 5 s blip.
+- **Record:** [07](07-dead-nodes.md), [operate](../docs/operations/operate.md#upgrade-kubernetes).
+- **Lodestar:** n/a. GKE and Hetzner put a cloud load balancer in front of the Gateway; L2 announcements are for bare-metal labs.
+
+### Talos's `upgrade-k8s` prunes the manifests you disable
+- **Expected:** `KubeCoreDNSConfig` `enabled: false` stops Talos rendering CoreDNS and leaves the running objects alone.
+- **Happened:** the node side deleted nothing, but a plain `talosctl upgrade-k8s` deletes every object of Talos's inventory that it no longer renders: all six CoreDNS objects. The dry run showed six `Pruned` lines.
+- **Fix:** remove the six keys from the inventory ConfigMap once, then check that the dry run prints nothing. Removing the annotation does not help, and `--manifests-no-prune` leaves the keys in.
+- **Lesson:** read the dry run of any upgrade after changing what Talos renders, and never run the real one while it lists a delete.
+- **Record:** [07](07-dead-nodes.md), [operate](../docs/operations/operate.md#one-time-coredns-moved-to-argo-cd-done-on-2026-12-10).
+- **Lodestar:** n/a on GKE (no Talos). A P3 Talos cluster that disables a bootstrap manifest needs the same inventory step, in its runbook.
+
+### Moving CoreDNS to GitOps without a bootstrap deadlocks a rebuild
+- **Expected:** once Argo CD owns CoreDNS and Talos stops creating it, a rebuilt cluster would deploy it like any other Application.
+- **Happened:** found in review, before any rebuild: a fresh cluster has no DNS, Argo CD's repo-server cannot reach GitHub, and CoreDNS is never deployed.
+- **Fix:** `make gitops-up` applies `gitops/coredns/` itself when the Deployment is missing and waits for a ready `kube-dns` endpoint.
+- **Lesson:** whatever the GitOps controller needs in order to start (DNS, the network) cannot be deployed by it. Give it a bootstrap step, and a test of a rebuild.
+- **Record:** [07](07-dead-nodes.md), [troubleshooting](../docs/operations/troubleshooting.md#a-fresh-build-has-no-dns-argo-cd-cannot-reach-the-repository).
+- **Lodestar:** n/a on GKE (kube-dns is managed). **Open** for P3: any component Argo CD itself depends on needs a bootstrap step in the infra repo.
+
 ## Checks and evidence
 
 ### A linter passed while checking nothing
@@ -249,3 +321,16 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Happened:** Grafana was OOM-killed under the chart's 256Mi example. It peaked at 391 MiB while installing its default plugins at start.
 - **Record:** [troubleshooting](../docs/operations/troubleshooting.md).
 - **Lodestar:** open (monitoring in P3).
+
+### A locale-dependent `sort` in a test passed locally and failed in CI
+- **Happened:** a test compared the sorted list of CoreDNS object names with a fixed string in the laptop's `en_US` order. CI's locale is `C`, which orders differently, and the test failed there only.
+- **Fix:** `LC_ALL=C sort`, which passes in both. A fresh clone with `env -i`, `LC_ALL=C.UTF-8` and only CI's tools (`make tools scripts`) is now run before a push.
+- **Lesson:** run every CI step in a runner-like sandbox before calling anything green.
+- **Record:** none beyond this entry (found in the task's own PR checks).
+- **Lodestar:** **open** for the template and the deploy repos: grep their tests for a bare `sort` (and `ls`, `uniq`) that compares to a fixed string, and run the CI-parity check before each push.
+
+### One sample is not a bound
+- **Happened:** the survivors' heartbeat gap was 10.4 s in one drill, so `node-monitor-grace-period` was set to 30 s. Two later drills had gaps of 37.5 s and 40.7 s. The setting was reverted to the default before it could mark a healthy node NotReady.
+- **Lesson:** before a timeout protects something, take the distribution (every renewal of every survivor over several drills), not the one run that fits. A passing drill says nothing about its tail.
+- **Record:** [07](07-dead-nodes.md).
+- **Lodestar:** applies as a review rule for every repo (any threshold set from one measurement). No code change.

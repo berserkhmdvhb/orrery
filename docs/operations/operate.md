@@ -766,7 +766,15 @@ make upgrade-k8s VERSION=v1.36.7
 
 It prints the plan (`talosctl upgrade-k8s --dry-run`), asks, then upgrades the control plane components, the kubelets and the bootstrap manifests. The API stays up (three control planes behind the VIP); the app sees no failed request. One minor at a time. It skips a cluster already at VERSION. The same command (`talosctl upgrade-k8s --from V --to V`) is how a changed Cilium manifest reaches a running cluster: see [build.md](build.md#6-the-network-cilium-comes-with-make-up).
 
-**One-time, when CoreDNS moved to Argo CD (task 5c3).** Talos keeps an inventory of the bootstrap objects it applied (ConfigMap `kube-system/talos-bootstrap-manifests-inventory`, one key per object). `talosctl upgrade-k8s` deletes every inventory object that Talos no longer renders, and CoreDNS is no longer rendered (`KubeCoreDNSConfig` `enabled: false`). Removing the annotation does not help (an empty one is still pruned) and `--manifests-no-prune` leaves the keys in. So after the config with `enabled: false` is applied, remove the six keys once, then check that a plain dry run lists no delete:
+*Expected:* ends `✓ every node runs Kubernetes v1.36.7`, the probe 0 s of ✗.
+
+**Watch the probe for the L2 lease.** The Gateway's address is announced by one node with a Cilium L2 lease of 5 s, a renew deadline of 3 s and a retry of 1 s (`addons/cilium/values.yaml`). The API restarts for about 8 s during this upgrade, which is longer than the 3 s deadline, so the lease can drop and the address can move node for about 5 s. That was a deliberate trade for a faster failover after a node loss ([records/07-dead-nodes.md](../../records/07-dead-nodes.md)). Keep `make probe DURATION=1200` running through the upgrade and note any failed seconds: the first measurement (a same-version run) showed 1 failed second, during the Cilium rollout. If the probe shows a gap here, set the lease back to 15 s / 10 s / 2 s, or to a middle value, and run `make render-cilium`.
+
+## One-time: CoreDNS moved to Argo CD (done on 2026-12-10)
+
+Done once, on this lab, on 2026-12-10, when CoreDNS moved from Talos's bootstrap manifests to `gitops/coredns/` (Argo CD). A cluster built from this repository after that date needs none of it: it has no Talos-owned CoreDNS and no old PodDisruptionBudget. Keep the steps for a cluster that was built before, and as the explanation of what a dry run lists.
+
+**The inventory.** Talos keeps an inventory of the bootstrap objects it applied (ConfigMap `kube-system/talos-bootstrap-manifests-inventory`, one key per object). `talosctl upgrade-k8s` deletes every inventory object that Talos no longer renders, and CoreDNS is no longer rendered (`KubeCoreDNSConfig` `enabled: false`). Removing the annotation does not help (an empty one is still pruned) and `--manifests-no-prune` leaves the keys in. So after the config with `enabled: false` is applied, remove the six keys once, then check that a plain dry run lists no delete:
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
@@ -783,7 +791,17 @@ kubectl --kubeconfig "$K" -n kube-system patch configmap talos-bootstrap-manifes
 
 *Expected:* the last command prints nothing. Before the patch it lists a delete for each CoreDNS object: never run a real `upgrade-k8s` in that state.
 
-*Expected:* ends `✓ every node runs Kubernetes v1.36.7`, the probe 0 s of ✗.
+**The PodDisruptionBudget, only if it is needed.** The old PDB `coredns` came from a client-side apply of the earlier `cilium-config` manifest and had `minAvailable: 1`. A server-side diff of the new manifest (`maxUnavailable: 1`) is then refused before any sync, and `kubectl -n argocd get app coredns` shows `ComparisonError` with `minAvailable and maxUnavailable cannot be both set`. On 2026-12-10 this cleared by itself, because `cilium-config` pruned its copy and `coredns` then created the PDB. If it does not clear, patch the PDB once:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+K=~/.local/state/orrery/kubeconfig
+kubectl --kubeconfig "$K" -n kube-system patch pdb coredns --type json -p '[{"op":"remove","path":"/spec/minAvailable"},{"op":"add","path":"/spec/maxUnavailable","value":1}]'
+kubectl --kubeconfig "$K" -n argocd get app coredns
+kubectl --kubeconfig "$K" -n kube-system get pdb
+```
+
+*Expected:* `poddisruptionbudget.policy/coredns patched`; within a minute `coredns` shows `Synced` and `Healthy` with no condition; the PDB shows `MAX UNAVAILABLE 1` and `MIN AVAILABLE N/A`. Then `kubectl --kubeconfig "$K" -n kube-system get pods -l k8s-app=kube-dns -o wide` shows 3 Ready Pods on 3 nodes. See [troubleshooting](troubleshooting.md#argo-cd-comparisonerror-minavailable-and-maxunavailable-cannot-be-both-set).
 
 ## Reboot a node
 
@@ -861,3 +879,145 @@ ORRERY_YES=1 bash -c 'yes yes | make up NODES=/path/to/nodes-without-it.json'
 `nodes.sh remove` refuses (✗, nothing changed) when the node is the last etcd member, another etcd member is unhealthy, or another Node is NotReady. It cordons, switches the database primary if the node holds it and destroys the node's instance (CloudNativePG rebuilds it on another node), evicts Longhorn's replicas and waits, drains, makes a control plane leave etcd (`talosctl reset --graceful`) and deletes the Node. A node holding the primary takes about five minutes and the probe shows a window of about 6 s.
 
 **Make a node bigger.** Change `memory_mib` in a copy of the nodes file and `make machines-up NODES=<file>`: libvirt changes the domain in place and the VM restarts (about 100 s for one node, a 4 s probe window with the other two holding quorum). Do one node at a time, and only when the other two are Ready.
+
+## Run a dead-node drill
+
+Powers one control-plane node off without warning (`virt.sh destroy`, like a power cut), with the request probe and the database writer running, and measures what recovers by itself. The results of the first six drills are in [records/07-dead-nodes.md](../../records/07-dead-nodes.md). Only for this lab: it stops a node on purpose. Set the shell variables once:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+K=~/.local/state/orrery/kubeconfig
+T=~/.local/state/orrery/talosconfig
+CPS=10.231.0.11,10.231.0.12,10.231.0.13
+mkdir -p ~/.local/state/orrery/drills
+```
+
+**1. Preflight.** Three nodes Ready, every Application Synced and Healthy, three etcd members, no learner:
+
+```
+kubectl --kubeconfig "$K" get nodes
+make gitops-status
+.tools/bin/talosctl --talosconfig "$T" -n 10.231.0.11 etcd members
+```
+
+*Expected:* three `Ready` nodes, every Application `Synced Healthy`, three members and `LEARNER false` for each. If anything else shows, stop and fix it first: a drill on a cluster that is already unhealthy proves nothing.
+
+**2. Who holds what.** Read these five, to choose the target and to read the results afterwards. Each shows a node name, or its IP for the VIP:
+
+```
+kubectl --kubeconfig "$K" -n app get pods -l cnpg.io/cluster=app-db -L cnpg.io/instanceRole -o wide
+.tools/bin/talosctl --talosconfig "$T" -n "$CPS" get addresses | grep '10.231.0.39/32'
+kubectl --kubeconfig "$K" -n kube-system get lease cilium-l2announce-gateway-system.cilium-gateway-orrery-gateway -o jsonpath='{.spec.holderIdentity}{"\n"}'
+kubectl --kubeconfig "$K" -n kube-system get lease kube-controller-manager kube-scheduler -o custom-columns=NAME:.metadata.name,HOLDER:.spec.holderIdentity
+.tools/bin/talosctl --talosconfig "$T" -n "$CPS" etcd status
+```
+
+*Expected:*
+- the first command lists the two `app-db` Pods with the role `primary` or `replica` and their nodes;
+- the second prints one line, from the node that holds the VIP, ending `ens3/10.231.0.39/32`;
+- the third prints the L2 lease's holder, such as `orrery-cp1`;
+- the fourth prints the two leaders as `orrery-cpN_<id>`;
+- the fifth lists three members; the etcd leader is the row whose `MEMBER` equals its `LEADER`.
+
+**3. Choose the target.**
+
+| Drill | Target | Why |
+|---|---|---|
+| A | the node of the database primary | the database must fail over by itself; pass mark: recovery within 90 s |
+| B | the node of the VIP (and not the primary) | the API through the VIP, the controller-manager takeover; pass marks: the API within 60 s, etcd quorum |
+| B3 | the node of the L2 lease (and not the primary) | the Gateway's address must move |
+
+The writer must not run on the target (`AVOID`). If the primary is on the node you want to kill for B or B3, switch it over first, with the probe and the writer running; it costs about 5 s of 503 and no write:
+
+```
+KUBECONFIG="$K" .tools/bin/kubectl-cnpg promote app-db <the replica's name, such as app-db-1> -n app
+```
+
+*Expected:* the plugin prints that it promoted the instance; within 15 s `kubectl --kubeconfig "$K" -n app get cluster app-db` shows `Cluster in healthy state` with 2 ready instances. Choose a target that holds as many as possible of the VIP, the L2 lease and the leaders (B3) or deliberately a node that holds only some (B2: the VIP and the controller-manager, not the L2 lease).
+
+**4. Start the recorders** (probe, writer, and a loop of reads with a UTC stamp, each in the background or in its own terminal), then wait 60 s and check that all lines are `✓`:
+
+```
+make probe DURATION=1200 > ~/.local/state/orrery/drills/probe.txt 2>&1 &
+make writer DURATION=1200 AVOID=orrery-cp3 > ~/.local/state/orrery/drills/writer.txt 2>&1 &
+sleep 60
+tail -n 3 ~/.local/state/orrery/drills/probe.txt ~/.local/state/orrery/drills/writer.txt
+```
+
+*Expected:* both files end with `✓ HH:MM:SS 5/5` lines (local time). The writer prints `the writer runs on orrery-cpN` and the path of its `.acks` file at its start; note the path.
+
+A loop for the timeline (nodes, the `app` Pods and the Cluster), through the VIP, which stops answering during a VIP drill (see the next section for the sampler that survives it):
+
+```
+while true; do date -u +%T; kubectl --kubeconfig "$K" get nodes --no-headers --request-timeout=2s; kubectl --kubeconfig "$K" -n app get cluster app-db -o jsonpath='{.status.currentPrimary} {.status.readyInstances}{"\n"}' --request-timeout=2s; sleep 2; done > ~/.local/state/orrery/drills/timeline.txt 2>&1 &
+```
+
+And the API watcher (the VIP's outage):
+
+```
+while true; do printf '%s ' "$(date -u +%T.%N)"; kubectl --kubeconfig "$K" get --raw /readyz --request-timeout=2s 2>&1 | head -c 80; echo; sleep 1; done > ~/.local/state/orrery/drills/api.txt &
+```
+
+*Expected:* `api.txt` lines end `ok` while the API answers. Note the PIDs (`jobs -p`).
+
+**5. T0: power the node off.**
+
+```
+date -u +%T.%N; scripts/virt.sh destroy orrery-cp3
+```
+
+*Expected:* the UTC time (T0) and `Domain 'orrery-cp3' destroyed`. Watch the probe and the writer. Drill A should recover by itself within about 90 s; a drill B shows the API failing for about a minute (see [The VIP does not answer after a node loss](#the-vip-does-not-answer-after-a-node-loss)).
+
+**6. Start the node** after about 5 min (the 300 s `unreachable` toleration expires 5 min after NotReady and deletes the stateless Pods on the dead node; starting earlier avoids that, starting later shows it):
+
+```
+date -u +%T.%N; scripts/virt.sh start orrery-cp3
+```
+
+*Expected:* the node is Ready about 18 s later, the database is back to 2 instances (`readyInstances 2`) about 1 to 2 min after that, and all 5 Longhorn volumes are attached and healthy.
+
+**7. Verify and stop.** After the writer has ended (about 20 min, or stop it by its PID), count the writes the database lacks, then stop the other loops and run the checks:
+
+```
+make writer-verify FILE=<the .acks path from the writer>
+kill $(jobs -p)
+kubectl --kubeconfig "$K" get nodes
+make gitops-status
+.tools/bin/talosctl --talosconfig "$T" -n 10.231.0.11 etcd members
+```
+
+*Expected:* `✓ all N acknowledged writes are in the table`, three `Ready` nodes, every Application `Synced Healthy`, three etcd members. The probe's and the writer's result lines give the failed seconds. Read the times from the timeline, the leases (`acquireTime`) and `kubectl -n kube-system get events`.
+
+## The VIP does not answer after a node loss
+
+**Symptom.** After a control-plane node dies, `kubectl` through the kubeconfig (server `https://10.231.0.39:6443`, the VIP) times out for up to about a minute, and `talosctl` calls that depend on etcd or the API are slow. The measured outages were 53 s, 62 s and 62 s.
+
+**Why.** The Talos VIP is a lease in etcd with a 60 s session TTL, so after a crash the surviving nodes wait for the dead node's lease to expire. Nothing can shorten it. The other nodes' own addresses answer at once: the in-cluster clients reach the API through KubePrism on each node, not through the VIP. See [records/07-dead-nodes.md](../../records/07-dead-nodes.md).
+
+**Reach the API through a surviving node.** `talosctl` first: the talosconfig's endpoints are the three node IPs, never the VIP, so it already works. Give it a survivor with `-e` and `-n` (here cp2, 10.231.0.12, when cp1 is down):
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+.tools/bin/talosctl --talosconfig ~/.local/state/orrery/talosconfig -e 10.231.0.12 -n 10.231.0.12 etcd members
+```
+
+*Expected:* the three members (the dead node's is still listed); the call answers while the VIP is down.
+
+`kubectl` needs a copy of the kubeconfig whose server is the survivor. The copy is a credential: it lives in `$XDG_RUNTIME_DIR` (memory only), has mode 600, is never printed, and is deleted afterwards:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+S="${XDG_RUNTIME_DIR}/orrery-survivor.kubeconfig"
+install -m 600 ~/.local/state/orrery/kubeconfig "${S}"
+.tools/bin/kubectl --kubeconfig "${S}" config set-cluster "$(.tools/bin/kubectl --kubeconfig "${S}" config view -o jsonpath='{.clusters[0].name}')" --server=https://10.231.0.12:6443
+.tools/bin/kubectl --kubeconfig "${S}" get nodes
+```
+
+*Expected:* the three nodes; the dead one shows `Ready` for up to about 50 s after its death (until the controller-manager marks it), then `NotReady`. The API server's certificate lists each node's own IP, so no `tls-server-name` is needed (checked on 10.231.0.12: `DNS:orrery-cp2, IP Address:10.231.0.12`, with the VIP and 127.0.0.1). Delete the copy when the VIP answers again:
+
+```
+rm -f "${XDG_RUNTIME_DIR}/orrery-survivor.kubeconfig"
+```
+
+*Expected:* no output. `ls "${XDG_RUNTIME_DIR}"/orrery-survivor.kubeconfig` finds nothing.
+

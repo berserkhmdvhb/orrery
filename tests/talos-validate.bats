@@ -36,8 +36,8 @@
     [ "$(yq "select(.kind == \"${k}\") | .env.HTTP2_READ_IDLE_TIMEOUT_SECONDS" "${d}/controlplane.yaml")" = 10 ]
     [ "$(yq "select(.kind == \"${k}\") | .env.HTTP2_PING_TIMEOUT_SECONDS" "${d}/controlplane.yaml")" = 5 ]
   done
-  # Drill B2 2026-12-10: the controller manager's node-monitor-grace-period is 30 s (the default is 50 s).
-  [ "$(yq 'select(.kind == "KubeControllerManagerConfig") | .extraArgs.node-monitor-grace-period' "${d}/controlplane.yaml")" = 30s ]
+  # Drills A2 and B3 2026-12-10: the flag stays absent, so the 50 s default grace applies (see the controller manager's comment).
+  [ "$(yq 'select(.kind == "KubeControllerManagerConfig") | .extraArgs.node-monitor-grace-period' "${d}/controlplane.yaml")" = null ]
   # Task 5c3: CoreDNS is GitOps's (gitops/coredns), so Talos must not render it.
   [ "$(yq 'select(.kind == "KubeCoreDNSConfig") | .enabled' "${d}/controlplane.yaml")" = false ]
 }

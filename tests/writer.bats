@@ -217,7 +217,9 @@ acks_file() { ls "${HOME}"/.local/state/orrery/drills/writer-*.acks; }
   [[ "${got[0]}" =~ ^ack\ 1\ [0-9]{10}\.[0-9]{3}$ ]]
   [[ "${got[1]}" =~ ^fail\ 2\ [0-9]{10}\.[0-9]{3}$ ]]
   [[ "${got[2]}" =~ ^ack\ 3\  ]]
-  [ "${#got[@]}" -le 12 ]
+  # Paced, not a busy loop: 2 s at 5 a second is 10 lines, and a busy loop prints hundreds. The open loop launches the attempts
+  # it missed after a stall at once, so a loaded runner can show a few more; 20 still catches a loop that is not paced.
+  [ "${#got[@]}" -le 20 ]
   [[ "${output}" != *SENTINEL* ]]
   grep -q 'create table if not exists writer_drill (run text not null, n bigint not null, at timestamptz not null default now(), primary key (run, n))' "${BATS_TEST_TMPDIR}/psql-calls"
   grep -q "insert into writer_drill (run, n) values ('${RID}', 1)" "${BATS_TEST_TMPDIR}/psql-calls"
