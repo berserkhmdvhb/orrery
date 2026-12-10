@@ -47,10 +47,10 @@ conform() {
 }
 # The floors: the fewest resources kubeconform must find in each step. A render that silently shrinks (or a file kubeconform ignores:
 # it reads only *.yaml, *.yml and *.json, and says "0 resource found in 0 file") then fails instead of passing on nothing.
-# To update after a deliberate change, read the real counts from the ✓ lines of `make gitops-lint` (21, 41 and 439 on 2026-12-10, after the Barman Cloud plugin came in; the 439 holds the 81 CRDs kubeconform skips)
+# To update after a deliberate change, read the real counts from the ✓ lines of `make gitops-lint` (21, 44 and 439 on 2026-12-10, after the Barman Cloud plugin came in; the 439 holds the 81 CRDs kubeconform skips)
 # and set the floors to them.
 FLOOR_APPS=21
-FLOOR_DIRS=43
+FLOOR_DIRS=44
 FLOOR_RENDER=439
 FLOOR_POLICY_TESTS=10
 
@@ -83,7 +83,7 @@ a="$(mktemp --suffix=.yaml)"
 cleanup_add "${a}"
 apps_chart() { helm template apps gitops/apps --set repoURL=https://example.invalid/repo.git >"${a}" && conform "${a}"; }
 step_check "gitops/apps (rendered)" "${FLOOR_APPS}" apps_chart
-step_check "gitops/cilium-config, gitops/coredns, gitops/gateway, gitops/policies, gitops/app-db, gitops/app-extra, gitops/cnpg-extra, gitops/monitors, gitops/root.yaml" "${FLOOR_DIRS}" conform gitops/cilium-config gitops/coredns gitops/gateway gitops/policies/*.yaml gitops/app-db gitops/app-extra gitops/cnpg-extra gitops/monitors gitops/root.yaml
+step_check "gitops/cilium-config, gitops/coredns, gitops/gateway, gitops/policies, gitops/app-db, gitops/app-extra, gitops/cnpg-extra, gitops/barman-cloud-extra, gitops/monitors, gitops/root.yaml" "${FLOOR_DIRS}" conform gitops/cilium-config gitops/coredns gitops/gateway gitops/policies/*.yaml gitops/app-db gitops/app-extra gitops/cnpg-extra gitops/barman-cloud-extra gitops/monitors gitops/root.yaml
 
 t="$(mktemp --suffix=.yaml)"
 cleanup_add "${t}"
@@ -116,9 +116,17 @@ render_checks() {
     want "the Kyverno ${d} controller's replicas" 1 "select(.kind == \"Deployment\" and .metadata.name == \"kyverno-${d}-controller\") | .spec.replicas"
   done
   want "the CloudNativePG operator's replicas" 2 'select(.kind == "Deployment" and .metadata.name == "cnpg-cloudnative-pg") | .spec.replicas'
-  # The Barman Cloud plugin: one replica (its Deployment can only Recreate), and both images pinned by digest: the sidecar is injected into
+  # The Barman Cloud plugin: two replicas on different nodes (while no plugin answers, the operator stops reconciling the Cluster, failover
+  # included; records/app-disruption.md, Task 8), a PDB whose selector is on the Pods, and both images pinned by digest: the sidecar is injected into
   # every database Pod, so a tag there would be refused by the image policy of namespace app (a mismatch of digests is tests/gitops.bats').
-  want "the Barman Cloud plugin's replicas" 1 'select(.kind == "Deployment" and .metadata.name == "plugin-barman-cloud") | .spec.replicas'
+  want "the Barman Cloud plugin's replicas" 2 'select(.kind == "Deployment" and .metadata.name == "plugin-barman-cloud") | .spec.replicas'
+  want "the Barman Cloud plugin's topology spread" 1/kubernetes.io/hostname/DoNotSchedule 'select(.kind == "Deployment" and .metadata.name == "plugin-barman-cloud") | .spec.template.spec.topologySpreadConstraints[0] | .maxSkew + "/" + .topologyKey + "/" + .whenUnsatisfiable'
+  want "the PodDisruptionBudget plugin-barman-cloud minAvailable" 1 'select(.kind == "PodDisruptionBudget" and .metadata.name == "plugin-barman-cloud") | .spec.minAvailable'
+  for d in app.kubernetes.io/name app.kubernetes.io/instance; do
+    want "the label ${d} of the plugin Pods matches its PodDisruptionBudget selector" \
+      "$(yq "select(.kind == \"PodDisruptionBudget\" and .metadata.name == \"plugin-barman-cloud\") | .spec.selector.matchLabels[\"${d}\"]" "${files[@]}" 2>/dev/null | grep -v '^---$' | head -n 1 || true)" \
+      "select(.kind == \"Deployment\" and .metadata.name == \"plugin-barman-cloud\") | .spec.template.metadata.labels[\"${d}\"]"
+  done
   local img n
   for img in "the plugin image:select(.kind == \"Deployment\" and .metadata.name == \"plugin-barman-cloud\") | .spec.template.spec.containers[].image" \
     'the plugin sidecar image:select(.kind == "ConfigMap" and .metadata.name == "plugin-barman-cloud-config") | .data.SIDECAR_IMAGE'; do
@@ -205,7 +213,7 @@ policy_tests() {
   fi
 }
 policy_tests gitops/policies/tests "${FLOOR_POLICY_TESTS}"
-render_checks "${t}" gitops/cilium-config/*.yaml gitops/coredns/*.yaml gitops/cnpg-extra/*.yaml
+render_checks "${t}" gitops/cilium-config/*.yaml gitops/coredns/*.yaml gitops/cnpg-extra/*.yaml gitops/barman-cloud-extra/*.yaml
 # Every container of every shipped workload has a memory request or is on the allowlist (capacity/no-memory-request.tsv); the allowlist may not
 # hold a line that matches nothing.
 if "${here}/requests.sh" --strict "${t}" talos/manifests/cilium.yaml gitops/*/*.yaml; then pass "memory and CPU requests (every container, or the allowlists)"; else fail "memory and CPU requests (see above)"; fi
