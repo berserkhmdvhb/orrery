@@ -308,6 +308,37 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Record:** [07](07-dead-nodes.md), [troubleshooting](../docs/operations/troubleshooting.md#pod-creates-fail-with-failing-closed-and-a-10-s-timeout-while-a-node-is-down).
 - **Lodestar:** open to check, partly. The template ships example Kyverno policies (`deploy/policies/kyverno-verify-images.yaml` and `kyverno-deny-image-aliases.yaml`, both `failurePolicy: Fail`), but its chart does not install Kyverno; the infra repo (OpenTofu GKE and Cloudflare) has no Kyverno or webhook of its own. Whether a Lodestar cluster runs them depends on the cluster that installs them, and I cannot tell from these repos. A cluster that installs those policies should scope them to the app namespaces and spread the replicas over nodes, as here.
 
+### A plugin on the database's failover path must be highly available
+- **Expected:** the Barman Cloud plugin only ships backups, so losing its node would not touch a failover.
+- **Happened:** the plugin ran one replica, on the node that lost power. CloudNativePG stopped reconciling app-db, failover included (`cannot proceed to reconciliation due to an error while interacting with plugins`), until the plugin Pod was evicted after 300 s. The new primary came after about 6 min 23 s instead of 91 s.
+- **Fix:** 2 replicas, a hard hostname spread and a PDB (PR #41).
+- **Lesson:** anything the operator calls on every reconcile is on the failover path, so it needs the database's own availability.
+- **Record:** [09](09-lost-storage-node.md).
+- **Lodestar:** open (OPEN: "Lodestar backups are not off the cluster yet"). If Lodestar's CloudNativePG uses the Barman Cloud plugin, run it with 2 replicas and a PDB.
+
+### Longhorn deletes a lost node only in one order
+- **Happened:** Longhorn refuses to delete a node while `allowScheduling` is true, while failed replicas are on it, and while the Kubernetes Node exists.
+- **Fix:** delete the Node, delete its failed replicas, set `allowScheduling=false`, then delete the Longhorn node.
+- **Record:** [09](09-lost-storage-node.md).
+- **Lodestar:** n/a. Lodestar on GKE uses Persistent Disk, not Longhorn.
+
+### A lost node's volumes wait 6 minutes to detach without the out-of-service taint
+- **Happened:** Prometheus, Loki and Tempo waited for the attach-detach controller's 6-minute force-detach, and monitoring was down about 15 min. With `node.kubernetes.io/out-of-service=nodeshutdown:NoExecute` the attachments were gone in 10 s.
+- **Lesson:** set the taint only for a machine confirmed off.
+- **Record:** [09](09-lost-storage-node.md).
+- **Lodestar:** n/a. GKE node auto-repair recreates the VM, and Persistent Disk attachments follow it.
+
+### Nothing rebalances spread Deployments after a node rejoins
+- **Happened:** after one node loss, 2 of 3 CoreDNS sat on one node. The next loss took both, and the writer saw sporadic failures (about 1 %) while one CoreDNS served alone. The DNS failure mode is not proven: it is a correlation over two runs.
+- **Fix:** a rebalance step by hand in the runbook. Open: `nodeTaintsPolicy: Honor` and a descheduler.
+- **Record:** [09](09-lost-storage-node.md).
+- **Lodestar:** open. GKE node repairs and upgrades skew spreads the same way, so a descheduler belongs in the platform design.
+
+### switchover halves a rolling restart's errors; synchronous replication was not needed at this load
+- **Happened:** `primaryUpdateMethod: switchover` took a rolling restart from 16 to 7 failed probe seconds. Asynchronous replication lost no acknowledged write in two node losses at about 5 writes/s, so by the rule agreed beforehand app-db stays asynchronous.
+- **Record:** [09](09-lost-storage-node.md).
+- **Lodestar:** open. The platform's CloudNativePG defaults should be switchover, with synchronous replication decided per project by its write load.
+
 ## Checks and evidence
 
 ### A linter passed while checking nothing

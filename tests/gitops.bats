@@ -1275,6 +1275,18 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "$(yq '.spec.resources.limits.cpu' "${f}")" = null ]
 }
 
+@test "the Cluster app-db: a rolling update switches over to the standby (primaryUpdateMethod switchover), unsupervised" {
+  f="${ROOT}/gitops/app-db/cluster.yaml"
+  [ "$(yq '.spec.primaryUpdateMethod + " " + .spec.primaryUpdateStrategy' "${f}")" = "switchover unsupervised" ]
+}
+
+@test "the Cluster app-db: replication is asynchronous (no postgresql.synchronous, no min/maxSyncReplicas), by decision" {
+  f="${ROOT}/gitops/app-db/cluster.yaml"
+  [ "$(yq '.spec.postgresql.synchronous' "${f}")" = null ]
+  [ "$(yq '.spec.minSyncReplicas' "${f}")" = null ]
+  [ "$(yq '.spec.maxSyncReplicas' "${f}")" = null ]
+}
+
 @test "the Cluster is scraped through a PodMonitor of our own: enablePodMonitor is deprecated in CloudNativePG 1.30" {
   [ "$(yq '.spec.monitoring.enablePodMonitor' "${ROOT}/gitops/app-db/cluster.yaml")" = null ]
   f="${ROOT}/gitops/app-db/podmonitor.yaml"

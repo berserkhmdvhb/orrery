@@ -21,6 +21,13 @@ spec:
   # shutdown (no new connections, open sessions finish), then the fast shutdown inside the same 20 s; tests/shutdown-budget.bats keeps
   # smartShutdownTimeout + 10 s within the kubelet's window. Seconds; CloudNativePG v1.30.2 docs/src/instance_manager.md, "Shutdown control".
   smartShutdownTimeout: 5
+  # Rolling updates: with the default primaryUpdateMethod (restart) the primary restarted in place and no replica was promoted
+  # meanwhile, so the app got 503 for 32 s (records/06-certificates.md). With switchover the operator first updates the standby, then
+  # promotes it and restarts the old primary as the new standby: a rolling restart's failed probe seconds went from 16 to 7, and
+  # the writer's from 21 to 7, with no acknowledged write lost (records/09-lost-storage-node.md). unsupervised (the default, written
+  # out) lets the operator do this by itself.
+  primaryUpdateStrategy: unsupervised
+  primaryUpdateMethod: switchover
   affinity:
     # Required, not preferred: with both instances on one node a node loss would take the database down.
     podAntiAffinityType: required
@@ -51,6 +58,8 @@ spec:
       # max_connections is far below the default 100.
       shared_buffers: 64MB
       max_connections: "50"
+  # Replication stays asynchronous (no postgresql.synchronous), by decision: the node-loss drill found no acknowledged write lost
+  # (records/09-lost-storage-node.md). Synchronous any/1/preferred had no measured cost, but the rule kept it only if async lost writes.
   # Backups: WAL archiving and base backups go to the object store app-db-r2 (Cloudflare R2) through the Barman Cloud plugin
   # (gitops/apps/templates/barman-cloud.yaml). The ObjectStore and its Secret are made by `scripts/gitops.sh up` from
   # ~/.config/orrery/backup-s3.env, not by git: until they exist archiving fails and WAL piles up in pg_wal (the alert
