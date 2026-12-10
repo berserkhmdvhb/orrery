@@ -51,13 +51,4 @@ spec:
       # max_connections is far below the default 100.
       shared_buffers: 64MB
       max_connections: "50"
-  # Backups: WAL archiving and base backups go to the object store app-db-r2 (Cloudflare R2) through the Barman Cloud plugin
-  # (gitops/apps/templates/barman-cloud.yaml). The ObjectStore and its Secret are made by `scripts/gitops.sh up` from
-  # ~/.config/orrery/backup-s3.env, not by git: until they exist archiving fails and WAL piles up in pg_wal (the alert
-  # DatabaseWalArchivingFailing; docs/operations/troubleshooting.md). The daily base backup is scheduled-backup.yaml.
-  plugins:
-    - name: barman-cloud.cloudnative-pg.io
-      isWALArchiver: true
-      parameters:
-        barmanObjectName: app-db-r2
   # Metrics: the PodMonitor in podmonitor.yaml. spec.monitoring.enablePodMonitor is deprecated in CloudNativePG 1.30 (its CRD says so).

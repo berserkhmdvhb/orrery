@@ -13,7 +13,7 @@ sidecarImage:
 # keeps running while it restarts; only a backup or a WAL push in that minute waits and retries.
 replicaCount: 1
 
-# A first guess for a Go gRPC server that holds no data (the neighbouring operator: 62 Mi peak). To be re-measured live (records/10-point-in-time-restore.md).
+# A first guess for a Go gRPC server that holds no data (the neighbouring operator: 62 Mi peak). To be re-measured live.
 resources:
   requests:
     cpu: 10m

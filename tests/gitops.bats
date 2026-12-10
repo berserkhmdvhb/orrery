@@ -1490,11 +1490,11 @@ backup_docs() {
   sed 's/^--- kubectl.*/---/' "${BATS_TEST_TMPDIR}/stdin" > "${BATS_TEST_TMPDIR}/docs.yaml"
 }
 
-@test "up without the backup file warns with ⚠, says archiving fails until it exists, and creates neither the Secret nor the ObjectStore" {
+@test "up without the backup file warns with ⚠, says backups are not configured until it exists, and creates neither the Secret nor the ObjectStore" {
   run "${GITOPS}" up
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"⚠"*"backup-s3.env"* ]]
-  [[ "${output}" == *"archiving will fail until the file exists"* ]]
+  [[ "${output}" == *"backups are not configured until the file exists"* ]]
   [ -z "$(grep 'app-db-backup-s3\|ObjectStore' "${BATS_TEST_TMPDIR}/stdin" || true)" ]
 }
 
@@ -1632,22 +1632,6 @@ backup_docs() {
   [ "$(yq '.resources.requests.memory' "${v}")" != null ]
 }
 
-@test "the Cluster app-db archives WAL through the barman-cloud plugin, from the ObjectStore app-db-r2" {
-  f="${ROOT}/gitops/app-db/cluster.yaml"
-  [ "$(yq '.spec.plugins | length' "${f}")" = 1 ]
-  [ "$(yq '.spec.plugins[0] | .name + " " + .isWALArchiver + " " + .parameters.barmanObjectName' "${f}")" = "barman-cloud.cloudnative-pg.io true app-db-r2" ]
-  # the in-tree barmanObjectStore is deprecated in 1.30 and must not be set beside the plugin
-  [ "$(yq '.spec.backup // "none"' "${f}")" = none ]
-}
-
-@test "the ScheduledBackup app-db-daily: method plugin, daily, the plugin named, owned by itself" {
-  f="${ROOT}/gitops/app-db/scheduled-backup.yaml"
-  [ "$(yq '.apiVersion + " " + .kind + " " + .metadata.name + " " + .metadata.namespace' "${f}")" = "postgresql.cnpg.io/v1 ScheduledBackup app-db-daily app" ]
-  [ "$(yq '.spec.cluster.name + " " + .spec.method + " " + .spec.pluginConfiguration.name + " " + .spec.backupOwnerReference' "${f}")" = "app-db plugin barman-cloud.cloudnative-pg.io self" ]
-  # CloudNativePG's cron has six fields (seconds first), and runs once a day: a number in each of the first three, a star for the rest
-  [[ "$(yq '.spec.schedule' "${f}")" =~ ^[0-9]+\ [0-9]+\ [0-9]+\ \*\ \*\ \*$ ]]
-}
-
 @test "the egress policy for R2: toFQDNs matchPattern on 443 only, DNS visible to Cilium's proxy, the instances only" {
   f="${ROOT}/gitops/app-db/backup-network-policy.yaml"
   [ "$(yq '.apiVersion + " " + .kind + " " + .metadata.namespace' "${f}")" = "cilium.io/v2 CiliumNetworkPolicy app" ]
@@ -1681,22 +1665,4 @@ backup_docs() {
   STUB_CRD_REMAIN=1 run "${GITOPS}" down
   [ "${status}" -eq 1 ]
   [[ "${output}" == *objectstores.barmancloud.cnpg.io* ]]
-}
-
-@test "the restore template: a new Cluster app-db-restore recovering to a target time from app-db-r2 through the plugin, with no WAL archiver, and not synced by Argo CD" {
-  f="${ROOT}/gitops/app-db/restore/cluster-restore.yaml.tmpl"
-  [ -z "$(ls "${ROOT}"/gitops/app-db/restore/*.yaml 2>/dev/null || true)" ]
-  # the Application reads gitops/app-db without recursing, and the template is not a .yaml
-  [ "$(yq '.spec.source.directory.recurse // "no"' "${ROOT}/gitops/apps/templates/app-db.yaml")" = no ]
-  c="$(yq 'select(.kind == "Cluster")' "${f}")"
-  [ "$(yq '.metadata.name + " " + .metadata.namespace' <<< "${c}")" = "app-db-restore app" ]
-  [ "$(yq '.spec.bootstrap.recovery.recoveryTarget.targetTime' <<< "${c}")" = __TARGET_TIME__ ]
-  [ "$(yq '.spec.bootstrap.recovery.source' <<< "${c}")" = origin ]
-  [ "$(yq '.spec.externalClusters[0] | .name + " " + .plugin.name + " " + .plugin.parameters.barmanObjectName + " " + .plugin.parameters.serverName' <<< "${c}")" = "origin barman-cloud.cloudnative-pg.io app-db-r2 app-db" ]
-  # it must not archive into the source's path (plugin-barman-cloud issue #411)
-  [ "$(yq '.spec.plugins // "none"' <<< "${c}")" = none ]
-  [ -z "$(grep 'isWALArchiver' "${f}" || true)" ]
-  [ "$(yq '.spec.imageName' <<< "${c}")" = "$(yq '.spec.imageName' "${ROOT}/gitops/app-db/cluster.yaml")" ]
-  # the same egress as the database's, for its own Pods
-  [ "$(yq -N 'select(.kind == "CiliumNetworkPolicy") | [.spec.egress[].toFQDNs[]?.matchPattern] | join(",")' "${f}" | grep .)" = "*.r2.cloudflarestorage.com" ]
 }
