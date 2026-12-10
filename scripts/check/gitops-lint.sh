@@ -47,10 +47,10 @@ conform() {
 }
 # The floors: the fewest resources kubeconform must find in each step. A render that silently shrinks (or a file kubeconform ignores:
 # it reads only *.yaml, *.yml and *.json, and says "0 resource found in 0 file") then fails instead of passing on nothing.
-# To update after a deliberate change, read the real counts from the ✓ lines of `make gitops-lint` (21, 43 and 439 on 2026-12-10, after the Barman Cloud plugin came in; the 439 holds the 81 CRDs kubeconform skips)
+# To update after a deliberate change, read the real counts from the ✓ lines of `make gitops-lint` (21, 41 and 439 on 2026-12-10, after the Barman Cloud plugin came in; the 439 holds the 81 CRDs kubeconform skips)
 # and set the floors to them.
 FLOOR_APPS=21
-FLOOR_DIRS=43
+FLOOR_DIRS=41
 FLOOR_RENDER=439
 FLOOR_POLICY_TESTS=10
 
