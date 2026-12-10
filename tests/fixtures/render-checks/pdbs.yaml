@@ -1,4 +1,4 @@
-# The two directory PDBs, as gitops/cilium-config and gitops/cnpg-extra hold them.
+# The directory PDBs, as gitops/cilium-config, gitops/cnpg-extra and gitops/barman-cloud-extra hold them.
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
@@ -19,3 +19,14 @@ spec:
     matchLabels:
       app.kubernetes.io/name: cloudnative-pg
       app.kubernetes.io/instance: cnpg
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: plugin-barman-cloud
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: plugin-barman-cloud
+      app.kubernetes.io/instance: plugin-barman-cloud
