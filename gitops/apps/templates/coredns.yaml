@@ -9,8 +9,9 @@ metadata:
   name: coredns
   namespace: argocd
   annotations:
-    # Sync wave 0: needs nothing but the cluster; every Application with Pods needs its DNS.
-    argocd.argoproj.io/sync-wave: "0"
+    # Sync wave -2, the lowest, so root's cascade deletes it last, after Longhorn's wave -1: Argo CD's controller resolves its repo-server
+    # through cluster DNS to render every manifest and PreDelete hook. On sync it still comes first, because gitops.sh bootstraps it.
+    argocd.argoproj.io/sync-wave: "-2"
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:

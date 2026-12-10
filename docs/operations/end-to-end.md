@@ -113,7 +113,7 @@ make gitops-up
 
 It checks the key and the Grafana password file, pulls and verifies the Argo CD chart, installs Argo CD, creates the repository
 Secret, applies the root Application, then waits (up to `GITOPS_TIMEOUT`, 1200 s) until every Application is Synced and Healthy.
-The waves: `longhorn` first (-1); then `argocd`, `cilium-config`, `coredns`, `monitoring`, `loki`, `tempo`, `otel-agent`, `otel-cluster`,
+The waves: `coredns` first (-2, and deleted last: Argo CD needs DNS to reach its repo-server); `longhorn` (-1); then `argocd`, `cilium-config`, `monitoring`, `loki`, `tempo`, `otel-agent`, `otel-cluster`,
 `cert-manager`, `cnpg` and `kyverno` (0); then `monitors`, `gateway` and `policies` (1); `app-db`, the database (2); and `app` (3). It
 also creates the two database Secrets `app-db-credentials` and `app-secrets` in namespace `app` (never printed; a second run keeps them). Detail: [build.md, section 8](build.md#8-argo-cd-installed-once-then-self-managed).
 
@@ -338,6 +338,7 @@ troubleshooting entry. Where each symptom shows up:
 | Prometheus | a target is down | [target down](troubleshooting.md#a-prometheus-target-is-down) |
 | logs, traces | missing | [debug.md](debug.md#a-nodes-logs-are-missing), [traces](debug.md#traces-do-not-arrive) |
 | `make gitops-down` | hangs or leaves a PV | [stuck deleting](troubleshooting.md#make-gitops-down-hangs-the-root-application-is-stuck-deleting), [a PV remains](troubleshooting.md#a-longhorn-pv-remains-after-root-is-deleted) |
+| `make gitops-down` | times out with a DNS error | [lookup argocd-repo-server i/o timeout](troubleshooting.md#make-gitops-down-times-out-applications-stuck-deleting-with-lookup-argocd-repo-server--io-timeout) |
 | `make gitops-down` | `longhorn-system` stuck Terminating | [stuck Terminating](troubleshooting.md#longhorn-system-stuck-terminating-after-gitops-down) |
 
 ## Timings
