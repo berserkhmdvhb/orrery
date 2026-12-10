@@ -117,7 +117,7 @@ render_checks() {
   done
   want "the CloudNativePG operator's replicas" 2 'select(.kind == "Deployment" and .metadata.name == "cnpg-cloudnative-pg") | .spec.replicas'
   # The Barman Cloud plugin: two replicas on different nodes (while no plugin answers, the operator stops reconciling the Cluster, failover
-  # included; records/app-disruption.md, Task 8), a PDB whose selector is on the Pods, and both images pinned by digest: the sidecar is injected into
+  # included; troubleshooting.md, measured in Task 8), a PDB whose selector is on the Pods, and both images pinned by digest: the sidecar is injected into
   # every database Pod, so a tag there would be refused by the image policy of namespace app (a mismatch of digests is tests/gitops.bats').
   want "the Barman Cloud plugin's replicas" 2 'select(.kind == "Deployment" and .metadata.name == "plugin-barman-cloud") | .spec.replicas'
   want "the Barman Cloud plugin's topology spread" 1/kubernetes.io/hostname/DoNotSchedule 'select(.kind == "Deployment" and .metadata.name == "plugin-barman-cloud") | .spec.template.spec.topologySpreadConstraints[0] | .maxSkew + "/" + .topologyKey + "/" + .whenUnsatisfiable'
