@@ -93,3 +93,42 @@ copy() {
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"data-disk.md: missing section What to remember"* ]]
 }
+
+# `kubectl get backup` is Longhorn's backups.longhorn.io on this cluster, not CloudNativePG's (records/10-point-in-time-restore.md).
+@test "no runbook, record or restore template line runs kubectl with a bare backup or backups resource" {
+  run "${CHECK[@]}" "${ROOT}" kubectl-names
+  [ "${status}" -eq 0 ] || { echo "${output}"; false; }
+}
+
+@test "a bare backup resource word fails, in every form: after the verb and flags, in a comma list, as backup/NAME, in the restore template; the full names pass" {
+  copy
+  # the real files are fixed in the tree; keep only the fixtures in the copy
+  rm -f "${C}/records/10-point-in-time-restore.md"
+  mkdir -p "${C}/gitops/app-db/restore"
+  {
+    echo '```'
+    echo 'kubectl --kubeconfig "$K" -n app get backup app-db-manual-1 -w'
+    echo 'kubectl -n app get objectstore,scheduledbackup,backup'
+    echo 'kubectl -n app delete backups x'
+    echo 'kubectl -n app wait --for=condition=Ready backup/x'
+    echo 'kubectl -n app describe backup x'
+    echo '```'
+  } > "${C}/docs/operations/setup.md"
+  echo '# kubectl -n app get backup x' > "${C}/gitops/app-db/restore/t.tmpl"
+  run "${CHECK[@]}" "${C}" kubectl-names
+  [ "${status}" -eq 1 ]
+  [ "$(grep -c 'bare resource word' <<< "${output}")" = 6 ]
+  [[ "${output}" == *"t.tmpl:1"* ]]
+  {
+    echo 'prose: kubectl get backup is wrong, and not a command here'
+    echo '```'
+    echo 'kubectl -n app get backups.postgresql.cnpg.io x'
+    echo 'kubectl -n longhorn-system get objectstores.barmancloud.cnpg.io,backups.longhorn.io'
+    echo 'kubectl -n app get pods, then the backup Pod'
+    echo '```'
+  } > "${C}/docs/operations/setup.md"
+  : > "${C}/gitops/app-db/restore/t.tmpl"
+  run "${CHECK[@]}" "${C}" kubectl-names
+  [ "${status}" -eq 0 ] || { echo "${output}"; false; }
+}
+

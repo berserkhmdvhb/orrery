@@ -1,6 +1,6 @@
 """Checks of the runbooks (tests/docs.bats runs them): links and anchors, make targets, scripts paths, record sections.
 
-Usage: python3 -I tests/docs_check.py ROOT links|targets|scripts|records
+Usage: python3 -I tests/docs_check.py ROOT links|targets|scripts|records|kubectl-names
 Prints one line per problem, and exits 1 if there is any. `scripts` also lists the script files the docs name when called as
 `scripts-named`.
 """
@@ -98,6 +98,32 @@ elif what == "records":
         for n in need:
             if n not in have:
                 bad.append(f"records/{f.name}: missing section {n}")
+elif what == "kubectl-names":
+    # `kubectl get backup` resolves to Longhorn's backups.longhorn.io, not CloudNativePG's: a resource word `backup` or `backups` after get,
+    # describe, delete, edit, patch, wait or logs (alone, in a comma list, or as backup/NAME) must carry its group.
+    verbs = {"get", "describe", "delete", "edit", "patch", "wait", "logs"}
+    takes_value = {"-n", "--namespace", "-l", "--selector", "-o", "--output", "--kubeconfig", "-c", "--container", "--timeout", "--for", "-f", "--field-selector"}
+    files = docs() + sorted((root / "gitops/app-db/restore").glob("*"))
+    for f in files:
+        fenced = f.suffix != ".md"  # a template's lines are all commands or comments; in a .md only fenced blocks run (prose may name the wrong form)
+        for i, line in enumerate(f.read_text().splitlines(), 1):
+            if f.suffix == ".md" and FENCE.match(line.strip()):
+                fenced = not fenced
+                continue
+            if not fenced or "kubectl" not in line:
+                continue
+            words = line.split("kubectl", 1)[1].replace("`", " ").replace('"', " ").split()
+            for j, w in enumerate(words):
+                if w not in verbs:
+                    continue
+                k = j + 1
+                while k < len(words) and words[k].startswith("-"):
+                    k += 2 if words[k] in takes_value else 1
+                if k < len(words):
+                    for item in words[k].rstrip(",.;:)").split(","):
+                        if item.split("/")[0] in ("backup", "backups"):
+                            bad.append(f"{f.relative_to(root)}:{i}: bare resource word '{item}' (use backups.postgresql.cnpg.io or backups.longhorn.io)")
+                break
 else:
     sys.exit(f"unknown check {what}")
 print("\n".join(bad))

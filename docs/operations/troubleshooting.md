@@ -1531,7 +1531,7 @@ Deployment is down.
 
 ```
 K=~/.local/state/orrery/kubeconfig
-kubectl --kubeconfig "$K" -n app get objectstore app-db-r2
+kubectl --kubeconfig "$K" -n app get objectstores.barmancloud.cnpg.io app-db-r2
 kubectl --kubeconfig "$K" -n app get secret app-db-backup-s3
 kubectl --kubeconfig "$K" -n cnpg-system get pods -l app.kubernetes.io/name=plugin-barman-cloud
 kubectl --kubeconfig "$K" -n app logs app-db-1 -c plugin-barman-cloud --tail=20
@@ -1548,3 +1548,24 @@ sidecar log shows no `AccessDenied`, `ExpiredToken` or `no such host`, and Hubbl
 missing; Argo CD is not changed). Expired token: [rotate it](operate.md#back-up-and-restore-the-database-cloudflare-r2). The backlog drains
 by itself once archiving works.
 
+
+## `kubectl get backup` says NotFound or shows Longhorn's backups
+
+**Symptom.** After you took a database backup, `kubectl -n app get backup app-db-manual-1 -w` says `NotFound`, or lists nothing or other objects, while the
+backup has completed (the drill's poll timed out on a backup that had finished in 5 s).
+
+**Cause.** Two API groups define a resource named `backups`: Longhorn's `backups.longhorn.io` and CloudNativePG's `backups.postgresql.cnpg.io`. A bare
+`backup` resolves to one of them (Longhorn's, here), not to the one you mean. The same happens with other names on this cluster.
+
+**Check.** List every resource name that more than one group defines:
+
+```
+kubectl --kubeconfig ~/.local/state/orrery/kubeconfig api-resources -o name | awk -F. '{c[$1]++; l[$1]=l[$1]" "$0} END{for(n in c) if(c[n]>1) print n":"l[n]}' | sort
+```
+
+*Expected* on this cluster (2026-12-10): `backups` (`backups.longhorn.io`, `backups.postgresql.cnpg.io`), `events` (`events`, `events.events.k8s.io`), `nodes` (`nodes`,
+`nodes.longhorn.io`), `policyexceptions` (`policyexceptions.kyverno.io`, `policyexceptions.policies.kyverno.io`), `volumeattachments` (`volumeattachments.longhorn.io`,
+`volumeattachments.storage.k8s.io`). The built-in `nodes`, `events` and `volumeattachments` win over the others, so a bare name there is the Kubernetes one.
+
+**Fix.** Write the full name, `kubectl -n app get backups.postgresql.cnpg.io ...` (and `scheduledbackups.postgresql.cnpg.io`, `objectstores.barmancloud.cnpg.io`), in every
+command and script. `tests/docs.bats` fails a runbook or record line that names a bare `backup` or `backups`.
