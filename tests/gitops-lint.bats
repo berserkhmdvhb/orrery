@@ -152,7 +152,7 @@ rc_script() {
   run "${BATS_TEST_TMPDIR}/r.sh" "${BATS_TEST_TMPDIR}/render.yaml" "${BATS_TEST_TMPDIR}/pdbs.yaml"
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"the CloudNativePG operator's replicas: expected 2, found 1"* ]]
-  grep -q 'render_checks "${t}" gitops/cilium-config/\*.yaml gitops/cnpg-extra/\*.yaml' "${F}"
+  grep -q 'render_checks "${t}" gitops/cilium-config/\*.yaml gitops/coredns/\*.yaml gitops/cnpg-extra/\*.yaml' "${F}"
 }
 
 @test "render_checks names a memory request or limit that is not the recorded one (Prometheus, the Argo CD controller, Loki)" {

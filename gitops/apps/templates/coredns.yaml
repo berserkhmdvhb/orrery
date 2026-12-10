@@ -1,0 +1,30 @@
+# CoreDNS (gitops/coredns): the Deployment, Service, ConfigMap, RBAC and PodDisruptionBudget Talos created from its bootstrap manifests,
+# now owned here (task 5c3), with three replicas on a hard spread. The objects keep their names, labels, selector and ClusterIP, so this
+# Application adopts the live ones in place.
+# ServerSideApply: the objects were created by Talos with a server-side apply (field manager "talos"); applying the same way takes over the
+# fields cleanly (a client-side apply would merge into Talos's last-applied annotation, which these objects do not have).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: coredns
+  namespace: argocd
+  annotations:
+    # Sync wave 0: needs nothing but the cluster; every Application with Pods needs its DNS.
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  source:
+    repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
+    targetRevision: "{{ .Values.targetRevision }}"
+    path: gitops/coredns
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true

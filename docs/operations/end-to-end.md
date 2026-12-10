@@ -113,7 +113,7 @@ make gitops-up
 
 It checks the key and the Grafana password file, pulls and verifies the Argo CD chart, installs Argo CD, creates the repository
 Secret, applies the root Application, then waits (up to `GITOPS_TIMEOUT`, 1200 s) until every Application is Synced and Healthy.
-The waves: `longhorn` first (-1); then `argocd`, `cilium-config`, `monitoring`, `loki`, `tempo`, `otel-agent`, `otel-cluster`,
+The waves: `longhorn` first (-1); then `argocd`, `cilium-config`, `coredns`, `monitoring`, `loki`, `tempo`, `otel-agent`, `otel-cluster`,
 `cert-manager`, `cnpg` and `kyverno` (0); then `monitors`, `gateway` and `policies` (1); `app-db`, the database (2); and `app` (3). It
 also creates the two database Secrets `app-db-credentials` and `app-secrets` in namespace `app` (never printed; a second run keeps them). Detail: [build.md, section 8](build.md#8-argo-cd-installed-once-then-self-managed).
 
@@ -126,7 +126,7 @@ make gitops-status
 kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd get applications
 ```
 
-*Expected:* the 17 Applications `app`, `app-db`, `argocd`, `cert-manager`, `cilium-config`, `cnpg`, `gateway`, `kyverno`, `loki`,
+*Expected:* the 18 Applications `app`, `app-db`, `argocd`, `cert-manager`, `cilium-config`, `cnpg`, `coredns`, `gateway`, `kyverno`, `loki`,
 `longhorn`, `monitoring`, `monitors`, `otel-agent`, `otel-cluster`, `policies`, `root` and `tempo`, each `Synced` and `Healthy`; nothing `OutOfSync`. Otherwise:
 [an Application is stuck OutOfSync](troubleshooting.md#an-application-is-stuck-outofsync) and
 [gitops-up times out](troubleshooting.md#make-gitops-up-times-out-or-gitops-down-leaves-applications).

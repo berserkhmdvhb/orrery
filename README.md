@@ -69,5 +69,5 @@ the newest minor that both Talos v1.14 and Cilium 1.20 list as supported (see `d
 The template app now runs on the lab: its chart (4.5.2) is the Application `app`, behind a Gateway at `https://app.orrery.test`, with its
 database in CloudNativePG (`app-db`, two instances), cert-manager for the lab CA, and Kyverno allowing only signed or allowlisted images in
 `app`. `make gitops-up` makes the database credentials once; `make probe` measures the app, and a worker drain proves it
-([records/app-disruption.md](records/app-disruption.md)). `make gitops-up` installs 17 Applications; a rebuild from a fresh clone takes
+([records/app-disruption.md](records/app-disruption.md)). `make gitops-up` installs 18 Applications; a rebuild from a fresh clone takes
 about 590 s ([timings](docs/operations/end-to-end.md#timings)).

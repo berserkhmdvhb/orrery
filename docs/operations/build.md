@@ -329,12 +329,12 @@ repository and the Argo CD chart repository, into the listed namespaces; `defaul
 Application is Synced and Healthy, and names any that is not.
 
 The root Application creates the others in sync waves, and each wave must be Healthy before the next is created (Argo CD's `argoproj.io_Application` health check is set in
-`gitops/values/argocd.yaml`; without it the waves order nothing): `longhorn` is wave -1; `argocd`, `cilium-config`, `monitoring`, `loki`, `tempo`, `otel-agent`, `otel-cluster`, `cert-manager`, `cnpg` and `kyverno` are wave 0; `monitors`, `gateway` and `policies` are wave 1; `app-db` is wave 2 and `app` wave 3.
+`gitops/values/argocd.yaml`; without it the waves order nothing): `longhorn` is wave -1; `argocd`, `cilium-config`, `coredns`, `monitoring`, `loki`, `tempo`, `otel-agent`, `otel-cluster`, `cert-manager`, `cnpg` and `kyverno` are wave 0; `monitors`, `gateway` and `policies` are wave 1; `app-db` is wave 2 and `app` wave 3.
 So `gitops-up` takes longer than it did when everything started at once: measured on 2026-12-08 with the monitoring and logging add-ons only, 286 s and 217 s for two builds on the same cluster (the first has to pull the images); with every add-on and the app, a fresh cluster needs about 12 minutes, see [end-to-end.md](end-to-end.md#4-gitops). In the first, `longhorn` turned Healthy 52 s after root was created, the wave-0 Applications were created in the same second, and `monitors` was created at the second `loki` (the slowest of wave 0) turned Healthy, 3 min 15 s later. Allow the whole `GITOPS_TIMEOUT` of 600 s on a first build.
 
 *Expected:* `gitops.sh: ✓ every Application is Synced and Healthy`, then `✓ Argo CD is up and every Application is Synced and Healthy (8s)`, with a `▶ kubectl ... apply --server-side ...` line for each
 command that changed the cluster (the repository Secret goes in by stdin, so no key is in a printed line); on a first build allow up to 12 minutes (the wait is 20), see
-[troubleshooting](troubleshooting.md#monitoring-stays-degraded-storage-class-longhorn-does-not-exist); `make gitops-status` lists the 17 Applications of [end-to-end.md, section 4](end-to-end.md#4-gitops). There is no Helm release: `helm list -A` shows nothing for Argo CD, because Argo CD owns its
+[troubleshooting](troubleshooting.md#monitoring-stays-degraded-storage-class-longhorn-does-not-exist); `make gitops-status` lists the 18 Applications of [end-to-end.md, section 4](end-to-end.md#4-gitops). There is no Helm release: `helm list -A` shows nothing for Argo CD, because Argo CD owns its
 own objects after the first sync, and a `helm upgrade` would fight it.
 
 The repository URL contains the owner's login, so no tracked file has it: `gitops-up` reads `git remote get-url
@@ -347,6 +347,8 @@ GITOPS_REVISION=feat/my-branch make gitops-up
 
 The address pool for LoadBalancer Services (`10.231.0.200` to `10.231.0.239`) and the layer 2 announcement
 policy come from `gitops/cilium-config/`, applied by the `cilium-config` Application.
+
+CoreDNS is in `gitops/coredns/`, applied by the `coredns` Application (three replicas, one per node, a hard spread: `kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide`). Talos created it at bootstrap. Change the Corefile or the replicas in Git, not with `kubectl edit`: Argo CD puts it back.
 
 ### Longhorn arrives through `make gitops-up`
 

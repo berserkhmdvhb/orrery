@@ -1,0 +1,130 @@
+# CoreDNS, moved from Talos's bootstrap manifests (11-core-dns) into GitOps in task 5c3. Names, labels, selector and image are the live
+# ones, so Argo CD adopts the Deployment in place and the only change is a rolling update. What changed from Talos's manifest:
+#  - replicas 3 (was 2): one Pod per node, so a lost node takes exactly 1 of 3 and 2 keep answering. Drills A, B and B2 (2026-12-10): the dead
+#    node's CoreDNS stayed in the kube-dns endpoints until NotReady and the queries sent to it timed out.
+#  - a hard spread, maxSkew 1 over kubernetes.io/hostname, DoNotSchedule, with matchLabelKeys: [pod-template-hash] so that only the Pods of one
+#    ReplicaSet count (records/03-upgrades.md): Talos's anti-affinity (kept below) is only a preference, and both Pods sat on one node.
+# Resources are Talos's, kept: the working set of the live Pods peaked at 95 MiB (Prometheus, 9 h, 2026-12-10), 25 MiB above the 70Mi request, inside
+# the "requests match reality" rule (it moves a request only when use is more than 25 % and 100 MiB off); the limit 170Mi is above peak x 1.5 (143 MiB).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    k8s-app: kube-dns
+    kubernetes.io/name: CoreDNS
+  name: coredns
+  namespace: kube-system
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      k8s-app: kube-dns
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 1
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        k8s-app: kube-dns
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/os
+                    operator: In
+                    values:
+                      - linux
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: k8s-app
+                      operator: In
+                      values:
+                        - kube-dns
+                topologyKey: kubernetes.io/hostname
+              weight: 100
+      containers:
+        - args:
+            - -conf
+            - /etc/coredns/Corefile
+          env:
+            - name: GOMEMLIMIT
+              value: 161MiB
+          image: registry.k8s.io/coredns/coredns:v1.14.7
+          imagePullPolicy: IfNotPresent
+          livenessProbe:
+            failureThreshold: 5
+            httpGet:
+              path: /health
+              port: 8080
+              scheme: HTTP
+            initialDelaySeconds: 60
+            successThreshold: 1
+            timeoutSeconds: 5
+          name: coredns
+          ports:
+            - containerPort: 53
+              name: dns
+              protocol: UDP
+            - containerPort: 53
+              name: dns-tcp
+              protocol: TCP
+            - containerPort: 9153
+              name: metrics
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8181
+              scheme: HTTP
+          resources:
+            limits:
+              memory: 170Mi
+            requests:
+              cpu: 100m
+              memory: 70Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              add:
+                - NET_BIND_SERVICE
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - mountPath: /etc/coredns
+              name: config-volume
+              readOnly: true
+      dnsPolicy: Default
+      nodeSelector:
+        kubernetes.io/os: linux
+      priorityClassName: system-cluster-critical
+      serviceAccountName: coredns
+      tolerations:
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
+        - effect: NoSchedule
+          key: node.cloudprovider.kubernetes.io/uninitialized
+          operator: Exists
+      volumes:
+        - configMap:
+            items:
+              - key: Corefile
+                path: Corefile
+            name: coredns
+          name: config-volume
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              k8s-app: kube-dns
+          matchLabelKeys:
+            - pod-template-hash
