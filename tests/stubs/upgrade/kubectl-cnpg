@@ -1,6 +1,7 @@
 #!/bin/bash
 # kubectl-cnpg stub: records argv; promote moves the primary, destroy starts a rebuild.
 printf 'kubectl-cnpg %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+printf 'KUBECONFIG=%s TALOSCONFIG=%s\n' "${KUBECONFIG:-unset}" "${TALOSCONFIG:-unset}" >> "$BATS_TEST_TMPDIR/cnpg-env"
 s="$BATS_TEST_TMPDIR/stubstate"
 mkdir -p "$s"
 case "$*" in

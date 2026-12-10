@@ -141,3 +141,9 @@ writes() { calls | grep -E ' (cordon|drain|patch|delete|promote|destroy|reset|la
   [ -z "$(calls | grep '^kubectl-cnpg ' | grep -v -- '--kubeconfig' || true)" ]
   [ -z "$(calls | grep '^talosctl ' | grep -v -- '--talosconfig' || true)" ]
 }
+
+@test "kubectl-cnpg sees the orrery KUBECONFIG and TALOSCONFIG, not the caller's" {
+  KUBECONFIG=/some/other/cluster TALOSCONFIG=/some/other/talos run "${NODES}" remove orrery-cp1
+  [ "${status}" -eq 0 ]
+  [ "$(sort -u "${BATS_TEST_TMPDIR}/cnpg-env")" = "KUBECONFIG=${HOME}/.local/state/orrery/kubeconfig TALOSCONFIG=${HOME}/.local/state/orrery/talosconfig" ]
+}
