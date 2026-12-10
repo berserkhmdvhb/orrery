@@ -1280,6 +1280,13 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "$(yq '.spec.primaryUpdateMethod + " " + .spec.primaryUpdateStrategy' "${f}")" = "switchover unsupervised" ]
 }
 
+@test "the Cluster app-db: synchronous replication, any 1 standby, durability preferred, and no legacy min/maxSyncReplicas" {
+  f="${ROOT}/gitops/app-db/cluster.yaml"
+  [ "$(yq '.spec.postgresql.synchronous.method + " " + .spec.postgresql.synchronous.number + " " + .spec.postgresql.synchronous.dataDurability' "${f}")" = "any 1 preferred" ]
+  [ "$(yq '.spec.minSyncReplicas' "${f}")" = null ]
+  [ "$(yq '.spec.maxSyncReplicas' "${f}")" = null ]
+}
+
 @test "the Cluster is scraped through a PodMonitor of our own: enablePodMonitor is deprecated in CloudNativePG 1.30" {
   [ "$(yq '.spec.monitoring.enablePodMonitor' "${ROOT}/gitops/app-db/cluster.yaml")" = null ]
   f="${ROOT}/gitops/app-db/podmonitor.yaml"
