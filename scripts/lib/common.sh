@@ -242,6 +242,25 @@ parse_args() {
   ARGS=("$@")
 }
 
+# --- environments: ORRERY_ENV is laptop (default) or ovh; the differences are named here, not branched on in the scripts -------
+ORRERY_ENV="${ORRERY_ENV:-laptop}"
+# orrery_state_dir: kubeconfig, talosconfig, tfstate and saved plans (laptop: unchanged). orrery_machines_root: the tofu root of the machines.
+case "${ORRERY_ENV}" in
+  laptop)
+    orrery_state_dir() { printf '%s\n' "${HOME}/.local/state/orrery"; }
+    orrery_machines_root() { printf 'machines\n'; }
+    ;;
+  ovh)
+    orrery_state_dir() { printf '%s\n' "${HOME}/.local/state/orrery/ovh"; }
+    orrery_machines_root() { printf 'ovh\n'; }
+    ;;
+  *)
+    fail "ORRERY_ENV must be laptop or ovh, got: ${ORRERY_ENV}"
+    _SUMMARIZED=1
+    exit 2
+    ;;
+esac
+
 # Run directly, this file is only a library.
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   usage() {

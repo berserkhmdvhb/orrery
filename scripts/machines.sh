@@ -4,6 +4,7 @@ set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+root=$(orrery_machines_root) # machines, or ovh with ORRERY_ENV=ovh
 
 usage() {
   cat <<'EOS'
@@ -22,6 +23,7 @@ Subcommands:
 DRY_RUN=1 prints the commands (the ▶ lines) and runs none of them. `up` and `down` ask you to type yes (ORRERY_YES=1 answers).
 
 Environment:
+  ORRERY_ENV         laptop (default) or ovh: ovh uses the ovh/ root and its own state directory
   ORRERY_YES=1       answer the confirmation of `down`
   ORRERY_NODES       the nodes file (make up NODES=<file>; default nodes.json): tofu gets -var nodes_file=<file>
   ORRERY_PREFLIGHT   the preflight script (tests; default scripts/preflight.sh)
@@ -56,8 +58,8 @@ if [[ "${sub}" == up ]]; then
     step "guard: the plan must not replace the network under running VMs"
     plan_dir=$(mktemp -d)
     cleanup_add "${plan_dir}"
-    "${here}/tofu.sh" machines plan -input=false -out="${plan_dir}/plan" "${NODES_VAR[@]}" >&2
-    "${here}/tofu.sh" machines show -json "${plan_dir}/plan" >"${plan_dir}/plan.json"
+    "${here}/tofu.sh" "${root}" plan -input=false -out="${plan_dir}/plan" "${NODES_VAR[@]}" >&2
+    "${here}/tofu.sh" "${root}" show -json "${plan_dir}/plan" >"${plan_dir}/plan.json"
     running=$("${here}/virt.sh" list | awk '$2 ~ /^orrery-/ && $3 == "running" {print $2}' | paste -sd' ')
     if ! verdict=$(python3 -I -c '
 import json, sys
@@ -82,16 +84,16 @@ for c in json.load(open(sys.argv[1]))["resource_changes"]:
 print("Plan: %d to add, %d to change, %d to destroy." % (n["create"], n["update"], n["delete"]))' "${plan_dir}/plan.json" >&2
     confirm "apply this plan to the machines?"
     step "tofu apply (machines): exactly the plan the guard read"
-    run "${here}/tofu.sh" machines apply "${plan_dir}/plan"
+    run "${here}/tofu.sh" "${root}" apply "${plan_dir}/plan"
   else
     step "tofu apply (machines)"
-    run "${here}/tofu.sh" machines apply "${NODES_VAR[@]}"
+    run "${here}/tofu.sh" "${root}" apply "${NODES_VAR[@]}"
   fi
   summary "the machines are up"
 else
   banner "machines down" "tofu destroy of the libvirt machines"
   confirm "This destroys the libvirt machines: the VMs, their disks (the Longhorn data disks included), the network and the pool."
   export TF_VAR_image_path=/nonexistent/destroy-placeholder.qcow2
-  run "${here}/tofu.sh" machines destroy "${NODES_VAR[@]}"
+  run "${here}/tofu.sh" "${root}" destroy "${NODES_VAR[@]}"
   summary "the machines are destroyed"
 fi

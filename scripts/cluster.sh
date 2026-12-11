@@ -13,7 +13,7 @@ Usage: scripts/cluster.sh [-q] up | down
        scripts/cluster.sh -h
 
 Subcommands:
-  up     `tofu apply` of talos/ (tofu asks its own confirmation), then write ~/.local/state/orrery/talosconfig and kubeconfig
+  up     `tofu apply` of talos/ (tofu asks its own confirmation), then write talosconfig and kubeconfig to ~/.local/state/orrery (ORRERY_ENV=ovh: ~/.local/state/orrery/ovh)
          through a file, mode 600, never to the terminal; then wait until /readyz answers and every node of the nodes file is Ready; then compare each node's
          Talos version with the pin: an older node (one added after an upgrade) ends the run with ✗, naming it and the exact
          `make upgrade-talos VERSION=<pin>`
@@ -43,7 +43,7 @@ case "${sub}" in
 esac
 require_lab
 
-state_dir="${HOME}/.local/state/orrery"
+state_dir=$(orrery_state_dir)
 
 # wait_ready: the API answers /readyz and every node in nodes.json is registered and Ready, all within ORRERY_READY_TIMEOUT.
 # On a timeout: the node list and a short talosctl health summary, then die.

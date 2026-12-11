@@ -39,3 +39,28 @@ run "laptop_render_is_unchanged" {
     error_message = "both roles share the common patch"
   }
 }
+
+run "env_variables_reach_the_render" {
+  command = plan
+
+  variables {
+    env             = "ovh"
+    install_disk    = "/dev/sda"
+    data_disk_match = "disk.dev_path == \"/dev/sdb\""
+  }
+
+  assert {
+    condition     = strcontains(data.talos_machine_configuration.controlplane.config_patches[0], "match: disk.dev_path == \"/dev/sda\"") && strcontains(data.talos_machine_configuration.controlplane.config_patches[0], "match: disk.dev_path == \"/dev/sdb\"\n")
+    error_message = "install_disk and data_disk_match must reach the common patch"
+  }
+}
+
+run "bad_env_is_refused" {
+  command = plan
+
+  variables {
+    env = "prod"
+  }
+
+  expect_failures = [var.env]
+}
