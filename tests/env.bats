@@ -74,12 +74,15 @@ state() { bash -c 'source "$1"; orrery_state_dir' _ "${COMMON}"; }
   grep -q "path=${HOME}/.local/state/orrery/talos.tfstate" "${BATS_TEST_TMPDIR}/calls"
   grep -q '^env=laptop$' "${BATS_TEST_TMPDIR}/calls"
   grep -q '^hosts_file=../network/hosts.json$' "${BATS_TEST_TMPDIR}/calls"
+  grep -q '^nodes_file=../nodes.json$' "${BATS_TEST_TMPDIR}/calls"
   : > "${BATS_TEST_TMPDIR}/calls"
   ORRERY_ENV=ovh run "${TOFU}" talos plan
   [ "${status}" -eq 0 ]
   grep -q "init -input=false -backend-config=path=${HOME}/.local/state/orrery/ovh/talos.tfstate" "${BATS_TEST_TMPDIR}/calls"
   grep -q '^env=ovh$' "${BATS_TEST_TMPDIR}/calls"
   grep -q '^hosts_file=../network/hosts-ovh.json$' "${BATS_TEST_TMPDIR}/calls"
+  # the talos root's nodes file follows the environment too (its default is the laptop's nodes.json)
+  grep -q '^nodes_file=../nodes-ovh.json$' "${BATS_TEST_TMPDIR}/calls"
 }
 
 @test "tofu.sh gives ovh its own OpenTofu data directory per root; the laptop keeps the root's .terraform" {
