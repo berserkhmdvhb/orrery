@@ -107,7 +107,8 @@ if [[ "${sub}" == snapshot ]]; then
   # The first control plane, in nodes.json order, whose etcd answers (one node down does not block a snapshot).
   src="" src_ip=""
   for i in "${!ips[@]}"; do
-    if "${TC[@]}" --nodes "${ips[i]}" --endpoints "${ips[i]}" etcd status >/dev/null 2>&1; then
+    ep=$(talos_endpoint "${ips[i]}")
+    if "${TC[@]}" --nodes "${ips[i]}" --endpoints "${ep}" etcd status >/dev/null 2>&1; then
       src="${cps[i]}" src_ip="${ips[i]}"
       break
     fi
@@ -121,7 +122,8 @@ if [[ "${sub}" == snapshot ]]; then
   PLAIN=$(mktemp -d "${XDG_RUNTIME_DIR}/orrery-etcd.XXXXXX")
   PART=$(mktemp "${outdir}/.snapshot.XXXXXX")
   step "snapshot of ${src}"
-  run "${TC[@]}" --nodes "${src_ip}" --endpoints "${src_ip}" etcd snapshot "${PLAIN}/snapshot.db"
+  ep=$(talos_endpoint "${src_ip}")
+  run "${TC[@]}" --nodes "${src_ip}" --endpoints "${ep}" etcd snapshot "${PLAIN}/snapshot.db"
   dry && summary "dry run: nothing was written"
   step "encrypt"
   age -r "${recipient}" -o "${PART}" "${PLAIN}/snapshot.db"
@@ -150,13 +152,15 @@ run age -d -i "${KEY}" -o "${PLAIN}" "${file}"
 
 step "reset EPHEMERAL (etcd's data) on every control plane; the data disk and the machine config stay"
 for ip in "${ips[@]}"; do
-  run "${TC[@]}" --nodes "${ip}" --endpoints "${ip}" reset --system-labels-to-wipe EPHEMERAL --graceful=false --reboot --wait=false
+  ep=$(talos_endpoint "${ip}")
+  run "${TC[@]}" --nodes "${ip}" --endpoints "${ep}" reset --system-labels-to-wipe EPHEMERAL --graceful=false --reboot --wait=false
 done
 
 # etcd_waiting IP: the node answers and its etcd service waits to be bootstrapped.
 etcd_waiting() {
-  local s
-  s=$("${TC[@]}" --nodes "$1" --endpoints "$1" service etcd) || return 1
+  local s ep
+  ep=$(talos_endpoint "$1")
+  s=$("${TC[@]}" --nodes "$1" --endpoints "${ep}" service etcd) || return 1
   grep -qE 'STATE[: ]+(Preparing|Waiting)' <<<"${s}"
 }
 for i in "${!ips[@]}"; do
@@ -164,20 +168,25 @@ for i in "${!ips[@]}"; do
 done
 
 step "bootstrap etcd from the snapshot on ${cps[0]}, and on no other node"
-run "${TC[@]}" --nodes "${first}" --endpoints "${first}" bootstrap --recover-from "${PLAIN}"
+ep=$(talos_endpoint "${first}")
+run "${TC[@]}" --nodes "${first}" --endpoints "${ep}" bootstrap --recover-from "${PLAIN}"
 
 # etcd_healthy: every control plane is a member exactly once, no member is a learner (Talos adds a joining member as a learner, then
 # promotes it), and each control plane answers. Columns of `etcd members`: NODE ID HOSTNAME PEER URLS CLIENT URLS LEARNER; the URLs hold no
 # spaces, so the hostname is field 3 and the learner flag the last field of each row after the header.
 etcd_healthy() {
-  local m ip rows n
-  rows=$("${TC[@]}" --nodes "${first}" --endpoints "${first}" etcd members | awk 'NR > 1 && NF {print $3, $NF}') || return 1
+  local m ip rows n ep
+  ep=$(talos_endpoint "${first}")
+  rows=$("${TC[@]}" --nodes "${first}" --endpoints "${ep}" etcd members | awk 'NR > 1 && NF {print $3, $NF}') || return 1
   [[ "$(wc -l <<<"${rows}")" -eq "${#cps[@]}" ]] || return 1
   for m in "${cps[@]}"; do
     n=$(grep -cx "${m} false" <<<"${rows}" || true)
     [[ "${n}" -eq 1 ]] || return 1
   done
-  for ip in "${ips[@]}"; do "${TC[@]}" --nodes "${ip}" --endpoints "${ip}" etcd status >/dev/null 2>&1 || return 1; done
+  for ip in "${ips[@]}"; do
+    ep=$(talos_endpoint "${ip}")
+    "${TC[@]}" --nodes "${ip}" --endpoints "${ep}" etcd status >/dev/null 2>&1 || return 1
+  done
 }
 # nodes_ready: every Node of nodes.json reports Ready.
 nodes_ready() {

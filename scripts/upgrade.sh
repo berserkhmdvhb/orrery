@@ -94,7 +94,11 @@ banner "upgrade ${sub}" "${version}"
 load_cluster
 
 # shows_version IP ENDPOINT: the node's `talosctl version` (the Server section) shows the version.
-node_version() { "${TC[@]}" --nodes "$1" --endpoints "$2" version | awk '/^Server:/ {s = 1} s && $1 == "Tag:" {print $2}'; }
+node_version() {
+  local ep
+  ep=$(talos_endpoint "$2")
+  "${TC[@]}" --nodes "$1" --endpoints "${ep}" version | awk '/^Server:/ {s = 1} s && $1 == "Tag:" {print $2}'
+}
 shows_version() { [[ "$(node_version "$1" "$2")" == "${version}" ]]; }
 # minor_of vX.Y.Z: Y.
 minor_of() {
@@ -129,7 +133,11 @@ if [[ "${sub}" == talos ]]; then
   confirm "This upgrades Talos to ${version} on every node, one at a time: each is drained, upgraded (it reboots) and uncordoned."
   stamp_output
 
-  upgrade_node() { run "${TC[@]}" --nodes "$1" --endpoints "$2" upgrade --image "${image}" --wait; }
+  upgrade_node() {
+    local ep
+    ep=$(talos_endpoint "$2")
+    run "${TC[@]}" --nodes "$1" --endpoints "${ep}" upgrade --image "${image}" --wait
+  }
   for node in ${todo}; do
     roll_node "${node}" "upgrade to ${version}" " and the node shows Talos ${version}" shows_version upgrade_node
   done
@@ -152,10 +160,11 @@ else
   confirm "This upgrades Kubernetes to ${version} on the whole cluster (talosctl upgrade-k8s)."
   stamp_output
   ip=$(ip_of "$(head -n 1 <<<"${cps}")")
+  ep=$(talos_endpoint "${ip}")
   step "plan (dry run)"
-  run "${TC[@]}" --nodes "${ip}" --endpoints "${ip}" upgrade-k8s --to "${version#v}" --dry-run
+  run "${TC[@]}" --nodes "${ip}" --endpoints "${ep}" upgrade-k8s --to "${version#v}" --dry-run
   step "upgrade"
-  run "${TC[@]}" --nodes "${ip}" --endpoints "${ip}" upgrade-k8s --to "${version#v}"
+  run "${TC[@]}" --nodes "${ip}" --endpoints "${ep}" upgrade-k8s --to "${version#v}"
   all_new() { ! nodes_table | awk '{print $4}' | grep -qvx "${version}"; }
   wait_for "every Node reports ${version}" all_new
   summary "Kubernetes ${version} runs on every node"
