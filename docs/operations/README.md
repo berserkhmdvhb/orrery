@@ -21,7 +21,7 @@ cd ~/Documents/projects/k8s/repo/orrery
 | Category | Page | Use it to |
 |---|---|---|
 | **End to end** | [end-to-end.md](end-to-end.md) | the whole path in order: prerequisites, checks, the cluster, GitOps, each add-on and step 6's checks verified, day to day, changes, teardown; timed from a fresh clone on 2026-12-10 ([timings](end-to-end.md#timings)) |
-| Setup | [setup.md](setup.md) | prepare the workstation once |
+| Setup | [setup.md](setup.md) | prepare the workstation once; [section 7](setup.md#7-ovhcloud-the-account-the-project-and-the-two-files-owner-once-step-7): the OVHcloud account, project, user and files (owner, once) |
 | Build | [build.md](build.md) | fetch the image, create the network, pool, volumes and three VMs, then the Talos cluster |
 | Build, by hand | [Talos by hand](../../records/01-build-by-hand-then-from-code.md) | build the Talos cluster with `talosctl` alone (Part A) |
 | Operate | [operate.md](operate.md) | stop, start, look at, and repair the nodes day to day |
@@ -36,7 +36,8 @@ cd ~/Documents/projects/k8s/repo/orrery
 | Debug | [debug.md](debug.md) | gather evidence first (Argo CD logs and conditions, Events, `talosctl` logs, the timed watchers), a sync stuck on an old revision, a node's missing logs, traces that do not arrive |
 | Operate, the app | [operate.md](operate.md#the-app), [the database](operate.md#the-apps-database-cloudnativepg), [Kyverno](operate.md#kyverno-only-signed-or-allowlisted-images-run-in-app), [the Gateway](operate.md#the-lab-ca-and-the-gateway-https-on-orrerytest), [the probe and a drain](operate.md#the-request-probe-and-draining-a-worker-safely), [records/app.md](../../records/app.md), [records/app-disruption.md](../../records/app-disruption.md) | the template app at `https://app.orrery.test`, CloudNativePG, the image policy, `make probe` and draining a worker |
 | Build, storage | [Longhorn, install and uninstall](../../records/addons-longhorn.md) | Longhorn through Argo CD, its teardown and the bug found there |
-| Teardown | [teardown.md](teardown.md) | remove everything orrery made |
+| Teardown | [teardown.md](teardown.md) | remove everything orrery made; [OVHcloud](teardown.md#ovhcloud-teardown-and-the-empty-check): teardown, a half-failed one and `make ovh-check` |
+| OVHcloud | [build.md](build.md#8b-ovhcloud-the-machines-and-the-cluster-step-7), [operate.md](operate.md#ovhcloud-your-address-changed), [cost](operate.md#ovhcloud-reading-the-cost), [debug.md](debug.md#ovhcloud-what-does-the-project-hold), [troubleshooting](troubleshooting.md#ovh-the-preflight-says-a-flavor-the-qos-policy-ext-net-or-the-quota-is-missing) | the OVHcloud environment (step 7, live checks pending) |
 | Build, from code | [build.md, section 5](build.md#5-from-code-the-talos-cluster), [Part B](../../records/01-build-by-hand-then-from-code.md#part-b-the-from-code-build) | configure the Talos cluster with the `talos/` root (`make up`), and compare it with Part A |
 
 ## Rules that hold on every page
