@@ -16,7 +16,9 @@ Subcommands:
   up     `tofu apply` of talos/ (tofu asks its own confirmation), then write talosconfig and kubeconfig to ~/.local/state/orrery (ORRERY_ENV=ovh: ~/.local/state/orrery/ovh)
          through a file, mode 600, never to the terminal; then wait until /readyz answers and every node of the nodes file is Ready; then compare each node's
          Talos version with the pin: an older node (one added after an upgrade) ends the run with ✗, naming it and the exact
-         `make upgrade-talos VERSION=<pin>`
+         `make upgrade-talos VERSION=<pin>`;
+         then wait until every Talos service of every node runs and is healthy (or has no health check), or end with ✗ naming
+         each node and service (ORRERY_SERVICES_TIMEOUT)
   down   ask to confirm, then `tofu destroy` of talos/ and remove those two files
 
 DRY_RUN=1 prints the commands (the ▶ lines) and runs none of them; no file is written. `down` asks you to type yes
@@ -26,6 +28,7 @@ Environment:
   ORRERY_YES=1  answer the confirmation of `down`
   ORRERY_NODES  the nodes file (make up NODES=<file>; default nodes.json): tofu gets -var nodes_file=<file>
   ORRERY_READY_TIMEOUT  seconds `up` waits for the API and the nodes (default 300)
+  ORRERY_SERVICES_TIMEOUT  seconds `up` waits for every Talos service to run (default 300)
 Examples:
   make cluster-up
   ORRERY_YES=1 make cluster-down
@@ -96,6 +99,63 @@ check_talos_versions() {
   [[ "${bad}" -eq 0 ]] || summary
   ok "every node runs Talos ${pin}"
 }
+# check_talos_services: every Talos service of every node runs and is healthy or has no health check (ServiceStatus: running, healthy,
+# unknown). Kubernetes can report Ready while a service (say ext-qemu-guest-agent, waiting for its virtio channel) never starts and the
+# boot sequence times out, so poll until all pass or ORRERY_SERVICES_TIMEOUT, then name each bad service.
+check_talos_services() {
+  local timeout="${ORRERY_SERVICES_TIMEOUT:-300}" poll="${ORRERY_SERVICES_POLL:-5}" n ip cp ep out bad nodes=0
+  local deadline=$((SECONDS + timeout))
+  local -a hosts=()
+  cp=$(python3 -I -c 'import json,sys; h = {x["name"]: x["ip"] for x in json.load(open(sys.argv[2]))}; print(next(h[k] for k, n in json.load(open(sys.argv[1])).items() if n["role"] == "controlplane"))' "${NODES_FILE}" "${HOSTS_FILE}")
+  ep=$(talos_endpoint "${cp}")
+  while read -r n ip; do hosts+=("${n}" "${ip}"); done < <(python3 -I -c 'import json,sys; h = {x["name"]: x["ip"] for x in json.load(open(sys.argv[2]))}; [print(k, h[k]) for k in json.load(open(sys.argv[1]))]' "${NODES_FILE}" "${HOSTS_FILE}")
+  step "waiting for every Talos service to run on ${#hosts[@]} nodes (up to ${timeout}s)"
+  while :; do
+    bad="" nodes=0
+    for ((i = 0; i < ${#hosts[@]}; i += 2)); do
+      n=${hosts[i]} ip=${hosts[i + 1]}
+      nodes=$((nodes + 1))
+      if out=$(talosctl --talosconfig "${state_dir}/talosconfig" --nodes "${ip}" --endpoints "${ep}" get services -o json 2>/dev/null); then
+        # one line per bad service: "<id> not running" or "<id> running but unhealthy"; none for a good one
+        out=$(python3 -I -c '
+import json, sys
+d, s, i = json.JSONDecoder(), sys.stdin.read(), 0
+n = 0
+while True:
+    while i < len(s) and s[i].isspace():
+        i += 1
+    if i >= len(s):
+        break
+    o, i = d.raw_decode(s, i)
+    n += 1
+    sp = o.get("spec", {})
+    if not sp.get("running"):
+        print(o["metadata"]["id"], "not running")
+    elif not (sp.get("healthy") or sp.get("unknown")):
+        print(o["metadata"]["id"], "running but unhealthy")
+if n == 0:
+    print("-", "services cannot be read (no output)")
+' <<<"${out}") || out="- services cannot be read (talosctl get services)"
+      else
+        out="- services cannot be read (talosctl get services)"
+      fi
+      [[ -z "${out}" ]] || bad+="${n} ${ip} ${out//$'\n'/$'\n'"${n} ${ip} "}"$'\n'
+    done
+    [[ -n "${bad}" ]] || break
+    if [[ "${SECONDS}" -ge "${deadline}" ]]; then
+      while read -r n ip id state; do
+        if [[ "${id}" == - ]]; then
+          fail "${n}: ${state}; run talosctl --nodes ${ip} services"
+        else
+          fail "${n}: ${id} is ${state}; the last event: talosctl --nodes ${ip} services"
+        fi
+      done <<<"${bad%$'\n'}"
+      summary
+    fi
+    sleep "${poll}"
+  done
+  ok "every Talos service runs on ${nodes} nodes"
+}
 if [[ "${sub}" == up ]]; then
   banner "cluster up" "tofu apply of the Talos cluster, then the client files"
   step "tofu apply (talos)"
@@ -113,6 +173,7 @@ if [[ "${sub}" == up ]]; then
   if ! dry; then
     wait_ready
     check_talos_versions
+    check_talos_services
     # The cluster's CAs, encrypted, outside the repository: a lost talosconfig is made again from it (make talosconfig-regain).
     "${here}/certs.sh" bundle
   fi

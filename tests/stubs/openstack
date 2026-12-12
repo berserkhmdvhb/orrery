@@ -1,6 +1,8 @@
 #!/bin/bash
 # Stub openstack: `flavor|qos policy|network show` fail for the names in STUB_OS_MISSING, `limits show` prints STUB_OS_LIMITS, `quota show --network` STUB_OS_NETQUOTA, `loadbalancer quota show` STUB_OS_LBQUOTA; records argv and which OS_* variables are set (never the password); `image list` prints STUB_OS_LIST;
 # the check's `<type> list` calls print STUB_OS_<TYPE> (SERVER, VOLUME, SNAPSHOT, FIP, LB, ROUTER, PORT, SUBNET, NETWORK, SECGROUP, SERVERGROUP), or STUB_OS_<TYPE>_<REGION> for the OS_REGION_NAME of the call (a `region=<OS_REGION_NAME> <args>` line per call goes to region-calls; --os-region-name for another region fails like the real client); STUB_OS_FAILCMD ("volume list") fails that call;
+# `image show` prints the properties JSON with hw_qemu_guest_agent from a state file (start: STUB_OS_AGENT, default none); `image create` or `image set` with
+# --property hw_qemu_guest_agent=yes writes it, unless STUB_OS_SET_NOSTICK is set (the set does not stick).
 # STUB_OS_CATALOG is the `catalog list` JSON (default: compute in DE1 and GRA11); `image create` records the --file path and a copy of the file, and prints STUB_OS_ID.
 printf 'openstack %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
 printf 'region=%s %s\n' "${OS_REGION_NAME:-}" "$*" >> "$BATS_TEST_TMPDIR/region-calls"
@@ -55,9 +57,15 @@ case " $* " in
     d='[{"Name":"max_total_instances","Value":8},{"Name":"total_instances_used","Value":0},{"Name":"max_total_cores","Value":34},{"Name":"total_cores_used","Value":0},{"Name":"max_total_ram_size","Value":92160},{"Name":"total_ram_used","Value":0},{"Name":"instances","Value":0},{"Name":"total_cores","Value":0},{"Name":"total_ram","Value":0},{"Name":"floating_ips","Value":0},{"Name":"max_server_groups","Value":10},{"Name":"server_groups_used","Value":0},{"Name":"max_server_group_members","Value":10}]'
     printf '%s' "${STUB_OS_LIMITS:-$d}"
     ;;
+  *" image show "*)
+    a=$(cat "$BATS_TEST_TMPDIR/agent" 2>/dev/null || printf '%s' "${STUB_OS_AGENT:-}")
+    printf '{"properties": {"orrery": "lab", "hw_qemu_guest_agent": "%s"}}\n' "$a" ;;
+  *" image set "*)
+    [[ " $* " != *" --property hw_qemu_guest_agent=yes "* ]] || [ -n "${STUB_OS_SET_NOSTICK:-}" ] || echo yes > "$BATS_TEST_TMPDIR/agent" ;;
   *" image list "*) printf '%s' "${STUB_OS_LIST:-}" ;;
   *" image create "*)
     f=""
+    [[ " $* " != *" --property hw_qemu_guest_agent=yes "* ]] || [ -n "${STUB_OS_SET_NOSTICK:-}" ] || echo yes > "$BATS_TEST_TMPDIR/agent"
     while [ $# -gt 0 ]; do
       [ "$1" != --file ] || f=$2
       shift
