@@ -189,3 +189,111 @@ clean() {
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"refuses to run in CI"* ]]
 }
+
+@test "prints a kept line for every copy that is kept: 1 copy gives 1, 9 copies give the newest 7" {
+  run "${OFF}"
+  [ "${status}" -eq 0 ]
+  [ "$(grep -c 'kept ' <<<"${output}")" -eq 1 ]
+  put 8
+  run "${OFF}"
+  [ "${status}" -eq 0 ]
+  [ "$(grep -c 'kept ' <<<"${output}")" -eq 7 ]
+  [[ "${output}" != *"kept 20260101T000000Z.db.age"* ]]
+}
+
+# --- fetch ---
+fetch_put() { printf 'age-encryption.org/v1\nenc\n' > "${STUB_S3_DIR}/orrery/${BUILD}/etcd/$1"; }
+
+@test "fetch downloads the newest copy, decrypts it, prints the status table, and removes both files and the directory" {
+  fetch_put 20261201T000000Z.db.age
+  fetch_put 20261202T000000Z.db.age
+  run "${OFF}" fetch
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"REVISION"* && "${output}" == *"48213"* ]]
+  grep -q "^s5cmd run" "${BATS_TEST_TMPDIR}/calls"
+  grep -qF "20261202T000000Z.db.age" "${BATS_TEST_TMPDIR}/s3cmds"
+  grep -q '^cp s3://.*20261202T000000Z.db.age ' "${BATS_TEST_TMPDIR}/s3cmds"
+  [ -z "$(grep '^cp s3://.*20261201T' "${BATS_TEST_TMPDIR}/s3cmds" || true)" ]
+  grep -q "^age -d -i ${HOME}/.config/orrery/backup-age.key -o .*20261202T000000Z.db " "${BATS_TEST_TMPDIR}/calls"
+  grep -q '^etcdutl snapshot status .*20261202T000000Z.db -w table' "${BATS_TEST_TMPDIR}/calls"
+  [[ "${output}" == *"removed"* ]]
+  d="$(sed -n 's/^cp s3:[^ ]* \(.*\)\/$/\1/p' "${BATS_TEST_TMPDIR}/s3cmds" | head -n 1)"
+  [ ! -e "${d}" ]
+  clean
+}
+
+@test "fetch NAME downloads that copy; a name that is not there, or not of the form, fails" {
+  fetch_put 20261201T000000Z.db.age
+  fetch_put 20261202T000000Z.db.age
+  run "${OFF}" fetch 20261201T000000Z.db.age
+  [ "${status}" -eq 0 ]
+  grep -q '^cp s3://.*20261201T000000Z.db.age ' "${BATS_TEST_TMPDIR}/s3cmds"
+  run "${OFF}" fetch 20261209T000000Z.db.age
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"✗"* || "${output}" == *"is not under"* ]]
+  run "${OFF}" fetch ../x.db.age
+  [ "${status}" -eq 2 ]
+}
+
+@test "fetch --build ID needs no cluster: no kubectl call, and no kubectl on the path is needed" {
+  mkdir -p "${STUB_S3_DIR}/orrery/deadbeef/etcd"
+  printf 'age-encryption.org/v1\nenc\n' > "${STUB_S3_DIR}/orrery/deadbeef/etcd/20261203T000000Z.db.age"
+  run "${OFF}" fetch --build deadbeef
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+  [ -z "$(calls | grep '^kubectl ' || true)" ]
+  grep -qF "orrery/deadbeef/etcd/" "${BATS_TEST_TMPDIR}/s3cmds"
+  run "${OFF}" fetch --build xyz
+  [ "${status}" -eq 2 ]
+}
+
+@test "fetch --to DIR makes DIR with mode 700, refuses the state directory, and --keep keeps both files with a plaintext warning (plain mode 600)" {
+  fetch_put 20261201T000000Z.db.age
+  run "${OFF}" fetch --to "${HOME}/.local/state/orrery/out"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"outside the state directory"* ]]
+  run "${OFF}" fetch --keep --to "${BATS_TEST_TMPDIR}/out"
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+  [ "$(stat -c %a "${BATS_TEST_TMPDIR}/out")" = 700 ]
+  [ "$(stat -c %a "${BATS_TEST_TMPDIR}/out/20261201T000000Z.db")" = 600 ]
+  [ -f "${BATS_TEST_TMPDIR}/out/20261201T000000Z.db.age" ]
+  [[ "${output}" == *"${BATS_TEST_TMPDIR}/out/20261201T000000Z.db"* && "${output}" == *"Secret"* ]]
+}
+
+@test "fetch with no copy, a failed download, a download without the age header, a failed decrypt: ✗, and no plaintext left" {
+  run "${OFF}" fetch
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"no copy"* ]]
+  fetch_put 20261201T000000Z.db.age
+  STUB_S3_GET_FAILS=1 run "${OFF}" fetch --to "${BATS_TEST_TMPDIR}/o1"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"download failed"* ]]
+  clean
+  printf 'plain\n' > "${STUB_S3_DIR}/orrery/${BUILD}/etcd/20261201T000000Z.db.age"
+  run "${OFF}" fetch --to "${BATS_TEST_TMPDIR}/o2"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"age-encryption.org/v1"* ]]
+  [ -z "$(ls -A "${BATS_TEST_TMPDIR}/o2")" ]
+  fetch_put 20261201T000000Z.db.age
+  STUB_AGE_FAILS=1 run "${OFF}" fetch --to "${BATS_TEST_TMPDIR}/o3"
+  [ "${status}" -ne 0 ]
+  [ -z "$(ls -A "${BATS_TEST_TMPDIR}/o3")" ]
+}
+
+@test "fetch passes the credentials through the environment and stdin only, and masks a client's error" {
+  fetch_put 20261201T000000Z.db.age
+  run "${OFF}" fetch
+  [ "${status}" -eq 0 ]
+  grep -qF "AWS_ACCESS_KEY_ID=${S_KEYID} AWS_SECRET_ACCESS_KEY=${S_SECRET} S3_ENDPOINT_URL=${S_ENDPOINT}" "${BATS_TEST_TMPDIR}/s3env"
+  STUB_S3_FAILS=1 run "${OFF}" fetch
+  [ "${status}" -ne 0 ]
+  clean
+}
+
+@test "fetch DRY_RUN=1 calls no client" {
+  DRY_RUN=1 run "${OFF}" fetch
+  [ "${status}" -eq 0 ]
+  [ -z "$(calls | grep -E '^(s5cmd|age|etcdutl) ' || true)" ]
+}

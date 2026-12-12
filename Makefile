@@ -15,7 +15,7 @@ ifdef UPGRADE_START
 export ORRERY_PINS_DIR := $(CURDIR)/image/upgrade-start
 endif
 
-.PHONY: help tools secrets actions scripts rules tofu check addons-verify addons-lock render-cilium render-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status backup-keygen etcd-snapshot etcd-offsite etcd-recover certs talos-bundle talos-secrets-import certs-rotate certs-restart talosconfig-regain ca-cert probe writer writer-verify admission-check upgrade-talos upgrade-k8s reboot capacity host-watch host-report image ovh-image ovh-firewall ovh-check machines-up machines-down cluster-up cluster-down up down stop start status
+.PHONY: help tools secrets actions scripts rules tofu check addons-verify addons-lock render-cilium render-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status backup-keygen etcd-snapshot etcd-offsite etcd-offsite-fetch etcd-recover certs talos-bundle talos-secrets-import certs-rotate certs-restart talosconfig-regain ca-cert probe writer writer-verify admission-check upgrade-talos upgrade-k8s reboot capacity host-watch host-report image ovh-image ovh-firewall ovh-check machines-up machines-down cluster-up cluster-down up down stop start status
 
 help:
 	@printf 'Available Makefile commands:\n'
@@ -40,6 +40,7 @@ help:
 	  backup-keygen "Write the age key that encrypts etcd snapshots to ~/.config/orrery (never overwrites)" \
 	  etcd-snapshot "Take an etcd snapshot, encrypted with age, into ~/.local/state/orrery/etcd (ORRERY_ENV=ovh: ~/.local/state/orrery/ovh/etcd); prints its path" \
 	  etcd-offsite "Take a fresh etcd snapshot, encrypt it with age, upload it to the R2 bucket under orrery/<build id>/etcd/ and keep the newest 7 (prints names and sizes only)" \
+	  etcd-offsite-fetch "Download the newest (or NAME=<UTC time>.db.age) off-site etcd copy, decrypt it, print its etcdutl status table, delete both (BUILD=<id> when the cluster is gone, DIR= where, ARGS=--keep keeps the plaintext)" \
 	  etcd-recover "Ask to confirm, then reset etcd on every control plane and recover it from a snapshot (make etcd-recover FILE=<.db.age>)" \
 	  certs "Read-only: each certificate's subject, issue date and expiry (✗ under CERT_MIN_DAYS, default 30); never a key or a body" \
 	  talos-bundle "Write the Talos secrets bundle (the CAs) from a control plane, age-encrypted, to ~/.config/orrery/talos-secrets.yaml.age" \
@@ -129,6 +130,9 @@ etcd-snapshot:
 
 etcd-offsite:
 	@scripts/etcd-offsite.sh
+
+etcd-offsite-fetch:
+	@scripts/etcd-offsite.sh fetch $(NAME) $(if $(BUILD),--build $(BUILD)) $(if $(DIR),--to $(DIR)) $(ARGS)
 
 etcd-recover:
 	@scripts/etcd.sh recover $(FILE)
