@@ -34,9 +34,19 @@ EOS
 echo "connect $2" >> "$BATS_TEST_TMPDIR/calls"
 # STUB_SILENT_PORT: this port never answers; STUB_OPEN_PORT: this port answers even under the TEST-NET list
 [ "$2" != "${STUB_SILENT_PORT:-}" ] || exit 124
-[ "$2" != "${STUB_OPEN_PORT:-}" ] || exit 1
+[ "$2" != "${STUB_OPEN_PORT:-}" ] || { echo "bash: /dev/tcp/$1/$2: Connection refused" >&2; exit 1; }
 last=$(grep '/ovh plan ' "$BATS_TEST_TMPDIR/calls" | tail -n 1)
+# STUB_ERR_MSG: stderr text with exit 1 (as bash prints it, with the address); STUB_ERR_PHASE: testnet or plain (default: both)
+if [ -n "${STUB_ERR_MSG:-}" ]; then
+  case "$last" in *192.0.2.1/32*) ph=testnet ;; *) ph=plain ;; esac
+  if [ -z "${STUB_ERR_PHASE:-}" ] || [ "$STUB_ERR_PHASE" = "$ph" ]; then
+    echo "bash: connect: $STUB_ERR_MSG: /dev/tcp/$1/$2" >&2
+    echo "bash: /dev/tcp/$1/$2: $STUB_ERR_MSG" >&2
+    exit 1
+  fi
+fi
 case "$last" in *192.0.2.1/32*) exit 124 ;; esac
+echo "bash: /dev/tcp/$1/$2: Connection refused" >&2
 exit "${STUB_ANSWER_CODE:-1}"
 EOS
   chmod +x "${BATS_TEST_TMPDIR}/preflight" "${BATS_TEST_TMPDIR}/connect"
@@ -99,15 +109,49 @@ line_of() { grep -nE "$1" "${BATS_TEST_TMPDIR}/calls" | tail -n 1 | cut -d: -f1 
   [ "$(calls | grep -c '/ovh apply ')" = 2 ]
 }
 
+@test "ovh-allowlist-check: Connection refused on stderr is answered, and no line shows the address" {
+  STUB_ERR_MSG="Connection refused" ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  # refused under the real list; under TEST-NET the stub is refused too, so phase 3 fails as "does not enforce"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"does not enforce"* && "${output}" != *"198.51.100.9"* ]]
+  STUB_ERR_MSG="Connection refused" STUB_ERR_PHASE=plain ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"198.51.100.9"* ]]
+}
+
+@test "ovh-allowlist-check: no route in phase 2 is a reason-only fail, and phase 3 never starts" {
+  STUB_ERR_MSG="No route to host" ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"could not test port 6443 from this computer (no-route)"* ]]
+  [[ "${output}" != *"198.51.100.9"* ]]
+  absent '192.0.2.1'
+  [ "$(calls | grep -c '/ovh apply ')" = 1 ]
+}
+
+@test "ovh-allowlist-check: unreachable in phase 3 is a reason-only fail, not 'does not enforce', and the real addresses are restored" {
+  STUB_ERR_MSG="Network is unreachable" STUB_ERR_PHASE=testnet ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"could not test port 50001 from this computer (unreachable)"* ]]
+  [[ "${output}" != *"does not enforce"* && "${output}" != *"198.51.100.9"* ]]
+  [ "$(calls | grep -c '/ovh apply ')" = 3 ]
+  [ "$(calls | grep '/ovh plan ' | tail -n 1 | grep -c '192.0.2.1')" = 0 ]
+}
+
+@test "ovh-allowlist-check: any other connect failure is the reason other" {
+  STUB_ERR_MSG="Name or service not known" ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"(other)"* && "${output}" != *"198.51.100.9"* ]]
+}
+
 @test "ovh-allowlist-check: a port that stays silent after the restore fails" {
   # silent under the real list too, but only from the third phase: the stub answers the first six connects, then goes silent
   cat > "${BATS_TEST_TMPDIR}/connect" <<'EOS'
 #!/bin/bash
 echo "connect $2" >> "$BATS_TEST_TMPDIR/calls"
 n=$(grep -c '^connect ' "$BATS_TEST_TMPDIR/calls")
-[ "$n" -le 6 ] && exit 1
-[ "$n" -le 12 ] && exit 124
-[ "$2" = 6443 ] && exit 124
+[ "$n" -le 12 ] && [ "$n" -gt 6 ] && exit 124
+[ "$n" -gt 12 ] && [ "$2" = 6443 ] && exit 124
+echo "bash: /dev/tcp/$1/$2: Connection refused" >&2
 exit 1
 EOS
   ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"

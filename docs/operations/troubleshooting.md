@@ -1859,7 +1859,7 @@ The preflight also reads the Octavia quota (`openstack loadbalancer quota show <
 
 ## OVH: allow-list check: a port answered under 192.0.2.1/32
 
-**Symptom.** `make ovh-allowlist-check` prints `✗ phase 3: port N answered` and `OVHcloud does not enforce the load balancer's allow-list: do not create servers.` It exits 1. A line `✗ phase 2: port N stayed silent for 5 s` is the other failure: the listener is silent for your own address.
+**Symptom.** `make ovh-allowlist-check` prints `✗ phase 3: port N answered` and `OVHcloud does not enforce the load balancer's allow-list: do not create servers.` It exits 1. A line `✗ phase 2: port N stayed silent for 5 s` is the other failure: the listener is silent for your own address. A line `✗ ... could not test port N from this computer (no-route)` (or `unreachable`, `other`) is not an OVHcloud fault: the cause is this computer's network (no route to the floating IP), so the check proves nothing. Fix your connection, then run it again; your real addresses were restored.
 
 **Check.** Your real addresses are back on the listeners (the script restores them on every way out). Confirm, and look at the listener limits:
 

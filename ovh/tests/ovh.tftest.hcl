@@ -160,7 +160,7 @@ run "apply_for_the_change_test" {
 }
 
 # A changed owner_cidrs must reach only the listeners: everything else keeps the identity it has in state.
-run "changed_owner_cidrs_touch_only_rules_and_listeners" {
+run "changed_owner_cidrs_touch_only_listeners" {
   command = plan
 
   variables {
@@ -179,6 +179,11 @@ run "changed_owner_cidrs_touch_only_rules_and_listeners" {
       openstack_networking_floatingip_v2.api.id != "",
     ])
     error_message = "a changed owner_cidrs must not replace servers, ports, the group, volumes, the load balancer, its pools, the router or the floating IP"
+  }
+  # The only resource type that reads owner_cidrs is the listener: no security group rule carries an address.
+  assert {
+    condition     = alltrue([for l in openstack_lb_listener_v2.api : jsonencode(l.allowed_cidrs) == jsonencode(["203.0.113.99/32"])]) && alltrue([for r in openstack_networking_secgroup_rule_v2.private : contains(["10.232.0.0/24", "10.231.128.0/17"], r.remote_ip_prefix)])
+    error_message = "only the listeners take the new owner_cidrs; the security group rules stay the node subnet and the Pod CIDR"
   }
 }
 

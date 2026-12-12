@@ -20,7 +20,8 @@ proves OVHcloud enforces that limit, with no server behind it. In order:
      floating IP, the listeners, pools and monitors; no server, port, volume or member). A plan that deletes anything is refused: with
      servers up, with_servers=false would remove them.
   2. from this computer, every listener port (6443, 80, 443, 50001, 50002, 50003) on the floating IP must answer: connect, or be
-     refused. Both mean the packet reached the load balancer. A port that stays silent for 5 s fails.
+     refused. Both mean the packet reached the load balancer. A port that stays silent for 5 s fails. A port this computer cannot test
+     (no route, network unreachable) is a separate ✗ naming only a reason word; it never counts as an answer, and it never blames OVHcloud.
   3. it applies owner_cidrs = 192.0.2.1/32 (an address that is not yours) through the same listeners-only guard as `make ovh-firewall`.
      Every port must now stay silent for 5 s. A port that answers exits 1 with "OVHcloud does not enforce the load balancer's allow-list:
      do not create servers."
@@ -32,8 +33,9 @@ Environment:
   ORRERY_ENV                must be ovh
   ORRERY_YES=1              answer the confirmation
   ORRERY_PREFLIGHT          the preflight script (tests; default scripts/preflight-ovh.sh)
-  ORRERY_ALLOWLIST_CONNECT  the connect command (tests): it is run as COMMAND HOST PORT; exit 124 means silent (timed out), any other
-                            exit means answered. Default: timeout 5 bash -c 'exec 3<>/dev/tcp/HOST/PORT'
+  ORRERY_ALLOWLIST_CONNECT  the connect command (tests): it is run as COMMAND HOST PORT; exit 0 means connected and exit 124 silent
+                            (timed out). Another exit is answered when its stderr says "Connection refused", else an error: "No route
+                            to host" (no-route), "Network is unreachable" (unreachable) or anything else (other). Default: timeout 5 bash -c 'exec 3<>/dev/tcp/HOST/PORT'
 Examples:
   ORRERY_ENV=ovh make ovh-allowlist-check
 EOS
@@ -53,25 +55,42 @@ testnet='owner_cidrs=["192.0.2.1/32"]'
 api=""
 restore_needed=0
 
-# connect_port PORT: 0 when the load balancer answered (connected or refused), 1 when it stayed silent (timeout, exit 124).
-# The address is never printed: the command's own messages carry it, so they go to /dev/null.
+# connect_port PORT: 0 when the load balancer answered (connected, or "Connection refused"), 1 when it stayed silent (timeout, exit 124),
+# 2 when this computer could not test it (no route, network unreachable, anything else; CONNECT_REASON holds a fixed word).
+# The address is never printed: the command's stderr carries it, so it is matched here and never shown.
 connect_port() {
-  local rc=0
+  local rc=0 err
+  CONNECT_REASON=""
   if [[ -n "${ORRERY_ALLOWLIST_CONNECT:-}" ]]; then
-    "${ORRERY_ALLOWLIST_CONNECT}" "${api}" "$1" >/dev/null 2>&1 || rc=$?
+    err=$("${ORRERY_ALLOWLIST_CONNECT}" "${api}" "$1" 2>&1 >/dev/null) || rc=$?
   else
     # shellcheck disable=SC2016 # $1 and $2 are for the inner bash
-    timeout 5 bash -c 'exec 3<>/dev/tcp/$1/$2' _ "${api}" "$1" >/dev/null 2>&1 || rc=$?
+    err=$(timeout 5 bash -c 'exec 3<>/dev/tcp/$1/$2' _ "${api}" "$1" 2>&1 >/dev/null) || rc=$?
   fi
-  [[ "${rc}" -ne 124 ]]
+  [[ "${rc}" -ne 124 ]] || return 1
+  [[ "${rc}" -ne 0 ]] || return 0
+  case "${err}" in
+    *"Connection refused"*) return 0 ;;
+    *"No route to host"*) CONNECT_REASON=no-route ;;
+    *"Network is unreachable"*) CONNECT_REASON=unreachable ;;
+    *) CONNECT_REASON=other ;;
+  esac
+  return 2
 }
 
-# check_ports LABEL answer|silent: one ✓ or ✗ line per port; returns 1 when a port did not behave as expected.
+# check_ports LABEL answer|silent: one ✓ or ✗ line per port; returns 1 when a port did not behave as expected or could not be tested.
+# PORT_ERRORS counts the ports that could not be tested (not an answer of OVHcloud's).
 check_ports() {
   local label="$1" want="$2" p got bad=0
+  PORT_ERRORS=0
   for p in "${ports[@]}"; do
-    if connect_port "${p}"; then got=answer; else got=silent; fi
-    if [[ "${got}" == "${want}" ]]; then
+    got=answer
+    connect_port "${p}" || { [[ $? -eq 1 ]] && got=silent || got=error; }
+    if [[ "${got}" == error ]]; then
+      fail "${label}: could not test port ${p} from this computer (${CONNECT_REASON})"
+      PORT_ERRORS=$((PORT_ERRORS + 1))
+      bad=1
+    elif [[ "${got}" == "${want}" ]]; then
       pass "${label}: port ${p} $([[ "${want}" == answer ]] && echo answers || echo 'stays silent for 5 s')"
     else
       fail "${label}: port ${p} $([[ "${got}" == answer ]] && echo answered || echo 'stayed silent for 5 s')"
@@ -142,7 +161,11 @@ step "phase 3: the listeners allow only 192.0.2.1/32; every port must stay silen
 restore_needed=1
 apply_listeners -var "${testnet}" || summary
 if ! check_ports "phase 3" silent; then
-  fail "OVHcloud does not enforce the load balancer's allow-list: do not create servers."
+  if [[ "${PORT_ERRORS}" == 0 ]]; then
+    fail "OVHcloud does not enforce the load balancer's allow-list: do not create servers."
+  else
+    fail "phase 3 is not proven: some ports could not be tested from this computer (a fault of this computer's network, not OVHcloud's)"
+  fi
   summary
 fi
 
