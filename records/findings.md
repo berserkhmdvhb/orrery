@@ -493,3 +493,9 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** this PR: a failed apply counts a failure ("phase 3 is not proven"), and the listeners are read back from the state before any port is judged.
 - **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
 - **Lodestar:** **applied (this PR).** A negative test reads back that its precondition took effect before it judges, and a failed step never falls through to a verdict.
+
+### The OVHcloud boot disk is /dev/vda, not the planned /dev/sda
+- **Happened:** the plan assumed `/dev/sda` and set it as the ovh default, with a note to confirm it on the first boot. After `machines-up`, the read-only `talosctl get disks --insecure` through each node's Talos listener showed `/dev/vda` (100 GiB, the system disk) and `/dev/vdb` (exactly 20 GiB, the Cinder volume) on all three nodes. With `/dev/sda`, the install disk selector would have matched no disk.
+- **Fix:** PR (this one): the install disk is `/dev/vda` for both environments. The data disk selector (`disk.size == 20u * GiB && !system_disk`) matched exactly one disk per node and stays as it is.
+- **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
+- **Lodestar:** **applied (this PR).** Read the platform's device names from a live node before a config depends on them, and select data disks by size or another stable property, not by a volume ID: virtio shortens a volume's serial to 20 characters.

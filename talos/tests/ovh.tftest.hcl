@@ -87,8 +87,8 @@ run "ovh_disks" {
   command = plan
 
   assert {
-    condition     = strcontains(data.talos_machine_configuration.controlplane.config_patches[0], "match: disk.dev_path == \"/dev/sda\"")
-    error_message = "the install disk defaults to /dev/sda"
+    condition     = strcontains(data.talos_machine_configuration.controlplane.config_patches[0], "match: disk.dev_path == \"/dev/vda\"")
+    error_message = "the install disk defaults to /dev/vda (the OVHcloud boot disk is virtio: talosctl get disks --insecure on all three nodes, 2026-12-12)"
   }
   assert {
     condition     = strcontains(data.talos_machine_configuration.controlplane.config_patches[0], "match: disk.size == 20u * GiB && !system_disk\n")

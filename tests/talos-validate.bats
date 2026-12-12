@@ -53,12 +53,12 @@
   inst="factory.talos.dev/installer/$(tr -d '[:space:]' < "${ROOT}/image/schematic.id"):$(tr -d '[:space:]' < "${ROOT}/image/talos-version")"
   cidr="$(tr -d '[:space:]' < "${ROOT}/pod-cidr")"
   gib="$(jq -r '[.[].data_disk_gib] | first' "${ROOT}/nodes-ovh.json")"
-  sed -e "s#\${installer_image}#${inst}#" -e 's#\${install_disk}#/dev/sda#' -e "s#\${data_disk_match}#disk.size == ${gib}u * GiB \&\& !system_disk#" "${P}/common.yaml" > "${d}/common.yaml"
+  sed -e "s#\${installer_image}#${inst}#" -e 's#\${install_disk}#/dev/vda#' -e "s#\${data_disk_match}#disk.size == ${gib}u * GiB \&\& !system_disk#" "${P}/common.yaml" > "${d}/common.yaml"
   sed -e "s#\${pod_cidr}#${cidr}#" -e "s#\${vip}#10.231.0.39#" "${P}/controlplane.yaml" | yq 'select(.kind != "Layer2VIPConfig")' > "${d}/controlplane-patch.yaml"
   sed -e 's#\${api_address}#203.0.113.9#' "${P}/ovh/controlplane.yaml" > "${d}/ovh-controlplane.yaml"
   yq -n '.apiVersion = "v1alpha1" | .kind = "KubeInlineManifestConfig" | .name = "cilium" | .manifest = load_str("'"${ROOT}"'/talos/manifests/cilium.yaml")' > "${d}/cilium.yaml"
   "${T}" gen secrets --output-file "${d}/secrets.yaml" > /dev/null 2>&1
-  "${T}" gen config orrery https://203.0.113.9:6443 --with-secrets "${d}/secrets.yaml" --output-dir "${d}" --install-disk /dev/sda \
+  "${T}" gen config orrery https://203.0.113.9:6443 --with-secrets "${d}/secrets.yaml" --output-dir "${d}" --install-disk /dev/vda \
     --talos-version "$(tr -d '[:space:]' < "${ROOT}/image/talos-version")" \
     --kubernetes-version "$(tr -d '[:space:]' < "${ROOT}/image/kubernetes-version")" \
     --config-patch "@${d}/common.yaml" --config-patch "@${P}/logging.yaml" --config-patch "@${P}/kubelet.yaml" --config-patch "@${P}/ovh/cluster.yaml" \
