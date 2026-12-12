@@ -1876,7 +1876,7 @@ openstack network qos policy list -c ID -c Name -f value
 
 ## OVH: allow-list check: a port answered under 192.0.2.1/32
 
-**Symptom.** `make ovh-allowlist-check` prints `✗ phase 3: port N answered` and `OVHcloud does not enforce the load balancer's allow-list: do not create servers.` It exits 1. A line `✗ phase 2: port N stayed silent for 5 s` is the other failure: the listener is silent for your own address. A line `✗ ... could not test port N from this computer (no-route)` (or `unreachable`, `other`) is not an OVHcloud fault: the cause is this computer's network (no route to the floating IP), so the check proves nothing. Fix your connection, then run it again; your real addresses were restored.
+**Symptom.** `make ovh-allowlist-check` prints `✗ phase 3: port N answered` and `OVHcloud does not enforce the load balancer's allow-list: do not create servers.` It exits 1. A line `✗ phase 2: port N stayed silent until the 120 s deadline (K tries)` is the other failure: the listener is silent for your own address. A just-attached floating IP takes a few seconds to route, so the check retries every port of the answer phases (2 and 4) up to `ORRERY_ALLOWLIST_SETTLE` seconds (default 120, `ORRERY_ALLOWLIST_PAUSE` s between tries, default 5); a port that answers late prints `answers (after N s)`. A line `✗ ... could not test port N from this computer (no-route)` (or `unreachable`, `other`) is not an OVHcloud fault: the cause is this computer's network (no route to the floating IP), so the check proves nothing. Fix your connection, then run it again; your real addresses were restored.
 
 **Check.** Your real addresses are back on the listeners (the script restores them on every way out). Confirm, and look at the listener limits:
 
@@ -1885,7 +1885,14 @@ ORRERY_ENV=ovh make ovh-firewall
 openstack loadbalancer listener list -c name -c protocol_port -c allowed_cidrs -f value
 ```
 
-*Expected:* `ovh-firewall` says `no changes`. For the other failure, check that your address is the one in `~/.config/orrery/ovh.env` (`curl -4 -s https://ifconfig.me`) and that the load balancer is `ONLINE` (`openstack loadbalancer list -c name -c operating_status -f value`).
+*Expected:* `ovh-firewall` says `no changes`. For a port still silent at the deadline, run the masked three-round connect test and look at the listeners (`API` is the floating IP: `API=$(scripts/tofu.sh ovh output -raw api_address)`; it is sensitive, so never paste it):
+
+```
+openstack loadbalancer listener list --loadbalancer orrery-api -c protocol_port -c provisioning_status -c operating_status -f value
+for p in 6443 80 443 50001 50002 50003; do timeout 8 bash -c "exec 3<>/dev/tcp/${API}/${p}" && echo "${p} connected" || echo "${p} rc=$?"; done
+```
+
+Run the loop three times. For the other failure, check that your address is the one in `~/.config/orrery/ovh.env` (`curl -4 -s https://ifconfig.me`) and that the load balancer is `ONLINE` (`openstack loadbalancer list -c name -c operating_status -f value`).
 
 **Cause.** For phase 3: the listener's `allowed_cidrs` did not keep the other address out. That is a platform fault, not a mistake of yours. For phase 2: your address changed, or the load balancer is not ready.
 
