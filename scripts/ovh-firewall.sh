@@ -16,12 +16,12 @@ It re-reads ovh.env (through tofu.sh), runs `tofu plan -out`, and refuses unless
 group rule (openstack_networking_secgroup_rule_v2) or a listener (openstack_lb_listener_v2). It prints the addresses and the actions of
 the changes, never a value (an address is a resource address: rules are keyed by position, not by your IP). Then it asks to confirm
 (type yes; ORRERY_YES=1 answers) and applies exactly that saved plan. With no change it says so and exits 0.
-The image ID is looked up as `machines.sh up` does (scripts/ovh-image.sh reuses the existing image).
+It never runs ovh-image.sh (no 4 GiB download or upload for a firewall change): the image ID is a placeholder, which the servers'
+lifecycle ignores. With no state the plan would create everything, and the type check refuses it.
 
 Environment:
   ORRERY_ENV      must be ovh
   ORRERY_YES=1    answer the confirmation
-  ORRERY_IMAGE    the image script (tests; default scripts/ovh-image.sh)
 Examples:
   ORRERY_ENV=ovh make ovh-firewall
 EOS
@@ -37,8 +37,7 @@ require_lab
 need_cmd jq
 
 banner "ovh-firewall" "plan, check that only rules and listeners change, apply that plan"
-img="$("${ORRERY_IMAGE:-${here}/ovh-image.sh}")"
-export TF_VAR_image_id="${img##* }"
+export TF_VAR_image_id=unchanged-placeholder
 plan_dir=$(mktemp -d)
 cleanup_add "${plan_dir}"
 step "tofu plan"

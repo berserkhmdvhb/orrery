@@ -199,6 +199,14 @@ plan_of() { local IFS=,; printf '{"resource_changes":[%s]}' "$*"; }
   absent ' apply'
 }
 
+@test "ovh-firewall never runs the image script: a placeholder image ID goes to tofu" {
+  export STUB_PLAN_JSON='{"resource_changes":[]}'
+  ORRERY_YES=1 run "${ROOT}/scripts/ovh-firewall.sh"
+  [ "${status}" -eq 0 ]
+  absent '^image$'
+  grep -q 'image_id=unchanged-placeholder$' "${BATS_TEST_TMPDIR}/ovh-tfenv"
+}
+
 @test "ovh-firewall: rule and listener changes apply exactly the saved plan" {
   export STUB_PLAN_JSON
   STUB_PLAN_JSON=$(plan_of "$(rc 'openstack_networking_secgroup_rule_v2.public["0-k8s"]' openstack_networking_secgroup_rule_v2 create)" "$(rc 'openstack_lb_listener_v2.api["6443"]' openstack_lb_listener_v2 update)" "$(rc 'openstack_compute_instance_v2.node["a"]' openstack_compute_instance_v2 no-op)")
@@ -268,4 +276,11 @@ plan_of() { local IFS=,; printf '{"resource_changes":[%s]}' "$*"; }
   [ -f "${ROOT}/ovh/.terraform.lock.hcl" ]
   grep -q 'provider "registry.opentofu.org/terraform-provider-openstack/openstack"' "${ROOT}/ovh/.terraform.lock.hcl"
   [ "$(grep -c '"h1:' "${ROOT}/ovh/.terraform.lock.hcl")" -eq "$(grep -c '"h1:' "${ROOT}/machines/.terraform.lock.hcl")" ]
+}
+
+@test "main.tf: the floating IP waits for the router interface, servers ignore image changes, ports follow the hosts, volumes are classic" {
+  awk '/^resource "openstack_networking_floatingip_v2"/,/^}/' "${ROOT}/ovh/main.tf" | grep -q 'depends_on = \[openstack_networking_router_interface_v2.nodes\]'
+  awk '/^resource "openstack_compute_instance_v2"/,/^}/' "${ROOT}/ovh/main.tf" | grep -q 'ignore_changes = \[image_id\]'
+  [ "$(awk '/^resource "openstack_networking_port_v2"/,/^}/' "${ROOT}/ovh/main.tf" | grep -c 'for_each *= local.raw_nodes')" = 2 ]
+  awk '/^resource "openstack_blockstorage_volume_v3"/,/^}/' "${ROOT}/ovh/main.tf" | grep -q 'volume_type *= "classic"'
 }

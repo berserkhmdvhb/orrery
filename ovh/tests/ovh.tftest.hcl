@@ -127,6 +127,10 @@ run "volumes_are_20_gb" {
     error_message = "one 20 GB volume per server"
   }
   assert {
+    condition     = alltrue([for v in openstack_blockstorage_volume_v3.data : v.volume_type == "classic"])
+    error_message = "the volumes must be of type classic"
+  }
+  assert {
     condition     = length(openstack_compute_volume_attach_v2.data) == 3
     error_message = "every volume must be attached"
   }

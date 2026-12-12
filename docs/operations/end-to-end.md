@@ -396,7 +396,7 @@ ORRERY_ENV=ovh make ovh-firewall
 ORRERY_ENV=ovh make machines-down
 ```
 
-*Expected:* the first `ovh-image` run downloads the factory image, uploads it and prints `orrery-talos-v1.14.7-<12 hex> <image ID>`; a second run prints the same line with `reusing` and no upload. `machines-up` runs the preflight, shows the plan's summary line, asks you to type yes and writes `endpoints.json` into `~/.local/state/orrery/ovh/`. `ovh-firewall` lists only rule and listener changes, or says `no changes`.
+*Expected:* the first `ovh-image` run downloads the factory image, uploads it and prints `orrery-talos-v1.14.7-<12 hex> <image ID>`; a second run prints the same line with `reusing` and no upload. `machines-up` runs the preflight, shows the plan's summary line, asks you to type yes and writes `endpoints.json` into `~/.local/state/orrery/ovh/`. `ovh-firewall` never touches the image (no download, no upload): it lists only rule and listener changes, or says `no changes`, and refuses anything else.
 
 ## Timings
 

@@ -128,14 +128,14 @@ resource "openstack_compute_servergroup_v2" "cp" {
 }
 
 resource "openstack_networking_port_v2" "private" {
-  for_each           = local.host_by
+  for_each           = local.raw_nodes
   name               = "${each.key}-private"
   network_id         = openstack_networking_network_v2.net.id
   security_group_ids = [openstack_networking_secgroup_v2.private.id]
   tags               = local.tags
   fixed_ip {
     subnet_id  = openstack_networking_subnet_v2.nodes.id
-    ip_address = each.value.ip
+    ip_address = local.host_by[each.key].ip
   }
   # Pod traffic leaves a node with the Pod's address: the port must let it.
   allowed_address_pairs {
@@ -144,7 +144,7 @@ resource "openstack_networking_port_v2" "private" {
 }
 
 resource "openstack_networking_port_v2" "public" {
-  for_each           = local.host_by
+  for_each           = local.raw_nodes
   name               = "${each.key}-public"
   network_id         = data.openstack_networking_network_v2.ext.id
   security_group_ids = [openstack_networking_secgroup_v2.public.id]
@@ -166,13 +166,19 @@ resource "openstack_compute_instance_v2" "node" {
   scheduler_hints {
     group = openstack_compute_servergroup_v2.cp.id
   }
+  lifecycle {
+    # The image is only for the first boot; upgrades go through talosctl (as machines/ ignores the base volume).
+    ignore_changes = [image_id]
+  }
 }
 
 resource "openstack_blockstorage_volume_v3" "data" {
   for_each = local.raw_nodes
   name     = "${each.key}-data"
   size     = each.value.data_disk_gib
-  metadata = { orrery = "lab" }
+  # Classic (decision 6A), named so a region's default type cannot change it.
+  volume_type = "classic"
+  metadata    = { orrery = "lab" }
 }
 
 resource "openstack_compute_volume_attach_v2" "data" {
@@ -191,7 +197,9 @@ resource "openstack_lb_loadbalancer_v2" "api" {
 resource "openstack_networking_floatingip_v2" "api" {
   pool    = "Ext-Net"
   port_id = openstack_lb_loadbalancer_v2.api.vip_port_id
-  tags    = local.tags
+  # Neutron refuses a floating IP on a port whose subnet no router connects to Ext-Net.
+  depends_on = [openstack_networking_router_interface_v2.nodes]
+  tags       = local.tags
 }
 
 resource "openstack_lb_listener_v2" "api" {
