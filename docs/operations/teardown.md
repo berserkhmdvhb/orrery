@@ -148,3 +148,54 @@ What stays, and why:
   ([operate.md](operate.md#back-up-and-restore-the-database-cloudflare-r2)). `~/.config/orrery/backup-s3.env` stays too (mode 600, never
   in the repository). To delete the backups, empty and delete the bucket and revoke the token in the Cloudflare dashboard (owner).
 
+
+## OVHcloud: teardown and the empty check
+
+Billing stops only when the resources are gone, so always finish with the check. The order is the laptop's: first what Argo CD made, then the cluster state and the machines.
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+ORRERY_ENV=ovh make gitops-down
+ORRERY_ENV=ovh make down
+ORRERY_ENV=ovh make ovh-check
+```
+
+- `gitops-down` asks you to type `yes` (it deletes every Application and the Longhorn volumes, data included).
+- `make down` asks once, then runs `cluster-down` (forgets the Talos state, removes `talosconfig` and `kubeconfig` from `~/.local/state/orrery/ovh`) and `machines-down` (`tofu destroy` of the `ovh/` root, then removes `endpoints.json`). The separate parts are `ORRERY_ENV=ovh make cluster-down` and `ORRERY_ENV=ovh make machines-down`; tofu asks its own `yes`.
+- `make ovh-check` is read-only. It checks the region of `ovh-openstack.env` and GRA11 (override: `ORRERY_OVH_CHECK_REGIONS="DE1 GRA11"`). It prints one line per region and type with its count (never an address, ID or name), and exits 1 if any server, volume, volume snapshot, floating IP, load balancer, router or private image remains. Networks, ports, security groups other than `default` and server groups cost nothing and are only listed. The Talos image is a private image: to keep it for the next build, `ORRERY_ENV=ovh make ovh-check ARGS=--keep-image`.
+
+*Expected:* a `✓` per region and type (`servers in DE1: 0`, ...) and `✓ 22 checks passed` for two regions. A `✗ ... could not be listed` is an outage or a credentials problem, not an empty project: fix it and run again.
+
+### A teardown that failed half way
+
+`make down` can stop part way (a timeout, a dependency tofu could not order). Do these in order:
+
+1. Run the destroy again. It continues from the state:
+
+   ```
+   ORRERY_ENV=ovh make machines-down
+   ORRERY_ENV=ovh make ovh-check
+   ```
+
+2. If `ovh-check` still shows a `✗` type, list that type in the region it names (names only; the lines are the project's and are not pasted anywhere), then delete by name, one resource at a time, in this order (servers first, the network last). Replace `REGION` and the names; never use an ID pasted from somewhere else.
+
+   ```
+   openstack --os-region-name REGION server list -c Name -f value
+   openstack --os-region-name REGION server delete NAME
+   openstack --os-region-name REGION loadbalancer list -c name -f value
+   openstack --os-region-name REGION loadbalancer delete --cascade NAME
+   openstack --os-region-name REGION floating ip list -c "Floating IP Address" -f value
+   openstack --os-region-name REGION floating ip delete ADDRESS
+   openstack --os-region-name REGION volume snapshot list -c Name -f value
+   openstack --os-region-name REGION volume snapshot delete NAME
+   openstack --os-region-name REGION volume list -c Name -f value
+   openstack --os-region-name REGION volume delete NAME
+   openstack --os-region-name REGION router list -c Name -f value
+   openstack --os-region-name REGION router unset --external-gateway NAME
+   openstack --os-region-name REGION router delete NAME
+   openstack --os-region-name REGION image list --private -c Name -f value
+   openstack --os-region-name REGION image delete NAME
+   ```
+
+   (A floating IP has no name: it is the address the first command printed; copy it from that output, not from a message. A router with a subnet still attached needs `openstack router remove subnet NAME SUBNET` first; free networks, ports and security groups can stay, they cost nothing, and `tofu destroy` removes them.) `openstack` here is the pinned CLI of `make tools` with the credentials file loaded: `set -a; source ~/.config/orrery/ovh-openstack.env; set +a` in a shell you close afterwards.
+3. Run `ORRERY_ENV=ovh make ovh-check` again. Repeat until it is `✓`. If the Terraform state still lists a resource you deleted by hand, `ORRERY_ENV=ovh make machines-down` forgets it (it plans a destroy of what is gone and removes it from the state).

@@ -428,3 +428,25 @@ the Cluster `app-db` names that ObjectStore, so without it `gitops-up` prints `â
 WAL piles up in `pg_wal` until the alert `DatabaseWalArchivingFailing` fires ([troubleshooting.md](troubleshooting.md#wal-archiving-fails-the-objectstore-or-its-secret-is-missing)).
 The bucket and token steps are in [operate.md](operate.md#back-up-and-restore-the-database-cloudflare-r2).
 
+
+## 8b. OVHcloud: the machines and the cluster (step 7)
+
+Needs [the owner's setup](setup.md#7-ovhcloud-the-account-the-project-and-the-two-files-owner-once-step-7) (both files, mode 600) and `make tools`. The laptop path above is untouched. Live checks are pending: the commands are built and tested against stubs only.
+
+```
+chmod 600 ~/.config/orrery/ovh-openstack.env ~/.config/orrery/ovh.env
+ORRERY_ENV=ovh make ovh-image
+ORRERY_ENV=ovh make machines-up
+ORRERY_ENV=ovh make up
+ORRERY_ENV=ovh make gitops-up
+ORRERY_ENV=ovh make ca-cert
+ORRERY_ENV=ovh make probe DURATION=60
+```
+
+- `make ovh-image` downloads the factory image (about 226 MiB), checks its sha256, uploads it as a private image and prints `orrery-talos-v1.14.7-<12 hex> <image ID>`; a second run prints `reusing` and uploads nothing. `make machines-up` runs it itself, so this step is only for a first look.
+- `make machines-up` runs the preflight (`âœ“` lines), plans, asks you to type `yes`, applies the `ovh/` root (network, three servers, load balancer, floating IP, security groups) and writes `endpoints.json` into `~/.local/state/orrery/ovh/` without printing it. Billing starts here.
+- `make up` is `machines-up` then `cluster-up`: the `talos/` root renders the ovh machine configs from `endpoints.json`, applies them and writes `talosconfig` and `kubeconfig` into `~/.local/state/orrery/ovh/`.
+- `make gitops-up` installs Argo CD with `env=ovh` in the root Application; *Expected:* every Application Synced and Healthy (not yet run live).
+- `make probe` goes through the load balancer's floating IP, port 443, and never prints the address.
+
+Details of what each does: [scripts.md, the ovh root](scripts.md#the-ovh-root-and-its-scripts-ovhcloud-step-7-being-built) and [the add-ons on ovh](scripts.md#the-add-ons-and-the-app-on-ovh-ovhcloud-step-7-being-built).

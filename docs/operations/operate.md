@@ -1281,3 +1281,19 @@ rm -f "${XDG_RUNTIME_DIR}/orrery-survivor.kubeconfig"
 
 *Expected:* no output. `ls "${XDG_RUNTIME_DIR}"/orrery-survivor.kubeconfig` finds nothing.
 
+
+## OVHcloud: your address changed
+
+The security group rules and the load balancer listeners hold only the addresses in `OWNER_CIDRS` (`~/.config/orrery/ovh.env`). When your provider gives you a new address, you are locked out until they are updated:
+
+```
+ip=$(curl -4 -s https://ifconfig.me); print -r -- "${ip}"
+(umask 077; printf 'OWNER_CIDRS=%s/32\n' "${ip}" > ~/.config/orrery/ovh.env)
+ORRERY_ENV=ovh make ovh-firewall
+```
+
+`ovh-firewall` plans, prints the changed rules and listeners (addresses of resources, never your IP), refuses any other change, asks you to type `yes` and applies exactly that plan. *Expected:* `no changes` when the file already matches the rules. It does not touch the image or the servers.
+
+## OVHcloud: reading the cost
+
+Billing is per hour of each resource; the servers, volumes, floating IP and load balancer are the cost, the networks, rules and security groups are free. To read it: OVHcloud control panel, the `orrery` project, **Cost center**, **Estimate of my next invoice** (the running total and the per-resource lines, a day or so behind), and **Consumption history** for past months. The EUR 20 on-demand alert from [the setup](setup.md#7-ovhcloud-the-account-the-project-and-the-two-files-owner-once-step-7) emails you when the estimate passes it. A cost that keeps growing after a teardown means something remains: run `ORRERY_ENV=ovh make ovh-check` ([teardown.md](teardown.md#ovhcloud-teardown-and-the-empty-check)).

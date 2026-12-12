@@ -1744,3 +1744,36 @@ done
 **Cause.** The working set (`container_memory_working_set_bytes`) includes active page cache. The kernel charges that cache to the first Pod that read the file, and reclaims it under pressure. A container that read a large file once can show several times its RSS (the Grafana Pod of record 04: working set 989 MiB, RSS 261, cache 796), and a replacement Pod minutes later reads a third. Only the RSS (anonymous memory) cannot be reclaimed without swap, so the check fails on the RSS and warns on the working set. An allowance in `capacity/unrequested.tsv` is judged the same way (Longhorn's engine image: RSS 0, page cache about 30-40 MiB).
 
 **Fix.** Nothing to raise, unless the RSS p95 is over the request. If it is (the `✗` line), set the request to 1.1 x the RSS p95, rounded up to 16 MiB, in the chart values. Prometheus is the exception: its cache is its own TSDB and an eviction costs a WAL replay, so its request covers its working set.
+
+## OVH: the preflight says a flavor, the QoS policy, Ext-Net or the quota is missing
+
+**Symptom.** `ORRERY_ENV=ovh make machines-up` stops at the preflight with a `✗` line: `compute flavor b3-16 is missing in REGION`, `load balancer flavor small is missing in REGION`, `QoS policy small_router is missing in REGION`, `network Ext-Net is missing in REGION`, or `free instances|cores|RAM (MB) is short: N, need M`.
+
+**Check.** The same read-only calls, by hand (credentials loaded as in [teardown.md](teardown.md#a-teardown-that-failed-half-way)):
+
+```
+openstack --os-region-name DE1 flavor list -c Name -f value | grep -E 'b3-16'
+openstack --os-region-name DE1 loadbalancer flavor list
+openstack --os-region-name DE1 network qos policy list -c Name -f value
+openstack --os-region-name DE1 network list --external -c Name -f value
+openstack --os-region-name DE1 limits show --absolute
+```
+
+**Cause.** A name the region does not offer (the region in `OS_REGION_NAME` is not DE1, or the catalogue changed), a role of the OpenStack user that cannot see load balancers or QoS policies, or a quota lower than 3 instances, 12 cores and 48 GB of RAM.
+
+**Fix.** Another region: change `OS_REGION_NAME` in the credentials file, or choose the flavor, which is a change of the `ovh/` root's variables and a new decision. A role: add the missing operator role to the user in the control panel. Quota: request an increase in the project's quota page, or free a resource (`make ovh-check` shows what the project holds). Run the preflight again: `ORRERY_ENV=ovh scripts/preflight-ovh.sh`.
+
+## OVH: the credentials or the owner file is refused
+
+**Symptom.** A `✗` or an error naming a file and a key or a line number, never a value: `line N is not KEY=value`, `unknown key`, `KEY is set twice`, `KEY is missing or empty`, a mode other than 600, or `OWNER_CIDRS entry N is not an IPv4 CIDR from /24 to /32 ...` (the world and broad blocks are refused).
+
+**Check.** Names and mode only:
+
+```
+cut -d= -f1 ~/.config/orrery/ovh-openstack.env
+ls -l ~/.config/orrery/ovh-openstack.env ~/.config/orrery/ovh.env
+```
+
+**Cause.** The RC file had another key name (an older one uses `OS_TENANT_ID`, which the setup command renames), a key was left out, or the file was edited by hand.
+
+**Fix.** Rewrite the credentials file with the command of [setup.md, section 7](setup.md#7-ovhcloud-the-account-the-project-and-the-two-files-owner-once-step-7); `chmod 600` both files; keep `ovh.env` to one line, `OWNER_CIDRS=<address>/32`.
