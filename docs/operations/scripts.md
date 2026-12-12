@@ -10,7 +10,7 @@ runbooks then show only what is specific to a step.
 | `scripts/lib/` | `common.sh`, the library. Source it; run directly it only says so. | n/a |
 | `scripts/check/` | The check scripts: `tools`, `versions`, `rules`, `render`, `actions`, `scripts`, `tofu`, `gitops-lint`. CI calls them only through the same `make` targets you run locally, so the two cannot drift. They never call `require_lab`. | yes |
 | `scripts/` (lab) | `machines`, `cluster`, `down`, `stop`, `start`, `status`, `gitops`, `nodes`, `upgrade`, `capacity`, `etcd`, `certs`, `writer`. They need libvirt and the VMs (gitops and writer: the cluster). They call `require_lab`, which exits 2 under `CI` or `GITHUB_ACTIONS=true`, and when `qemu:///system` is not reachable. | never |
-| `scripts/` (helpers) | `host` (read-only: reads /proc), `addons` (verify and render-check run in CI), `image`, `preflight`, `tofu`, `virt`. Called by the others. | partly |
+| `scripts/` (helpers) | `host` (read-only: reads /proc), `addons` (verify and render-check run in CI), `image`, `ovh-image`, `preflight`, `tofu`, `virt`. Called by the others. | partly |
 
 `make` targets are one line each: `make help` lists them.
 
@@ -166,3 +166,9 @@ Destroy complete! Resources: 13 destroyed.
 ```
 
 `-h` exits 0 and an unknown option exits 2 on every script under `scripts/` and `scripts/check/` (and on `lib/common.sh`, which says it is a library).
+
+## `ovh-image.sh` and `lib/ovh-env.sh` (OVHcloud, step 7, being built)
+
+`scripts/ovh-image.sh` (`ORRERY_ENV=ovh make ovh-image`) makes the Talos image for OVHcloud. It downloads the Image Factory's `openstack-amd64.raw.xz` for `image/schematic.id` and `image/talos-version` (about 226 MiB; 4.1 GiB decompressed), checks it against `image/openstack.sha256` (written on the first run, a mismatch refused), decompresses it into the image cache and uploads it with `openstack image create --private --disk-format raw --container-format bare`. The image is named `orrery-talos-<version>-<first 12 of the schematic ID>` and has the properties `orrery=lab`, `talos=<version>` and `schematic=<first 12>`. An active private image with those three properties is reused, with no download and no upload. The decompressed raw is deleted after the upload. stdout is the image name and ID on one line; the rest goes to stderr.
+
+`scripts/lib/ovh-env.sh` holds `ovh_env_load FILE`, which reads the credentials file, `${ORRERY_OVH_OPENSTACK_ENV:-~/.config/orrery/ovh-openstack.env}` (mode 600). It is read as data, never sourced: exactly the keys `OS_AUTH_URL`, `OS_IDENTITY_API_VERSION`, `OS_USER_DOMAIN_NAME`, `OS_PROJECT_DOMAIN_NAME`, `OS_PROJECT_ID`, `OS_USERNAME`, `OS_PASSWORD` and `OS_REGION_NAME`, each once and non-empty; blank lines and `#` lines are allowed; a value is literal (no quotes stripped, nothing expanded). A failure names the key or the line number, never a value.

@@ -383,6 +383,17 @@ troubleshooting entry. Where each symptom shows up:
 | `make gitops-down` | times out with a DNS error | [lookup argocd-repo-server i/o timeout](troubleshooting.md#make-gitops-down-times-out-applications-stuck-deleting-with-lookup-argocd-repo-server--io-timeout) |
 | `make gitops-down` | `longhorn-system` stuck Terminating | [stuck Terminating](troubleshooting.md#longhorn-system-stuck-terminating-after-gitops-down) |
 
+## OVHcloud (step 7, being built)
+
+Only the image step exists so far. It needs `~/.config/orrery/ovh-openstack.env` (mode 600, the eight `OS_*` keys of [scripts.md](scripts.md#ovh-imagesh-and-libovh-envsh-ovhcloud-step-7-being-built)) and `make tools`.
+
+```
+chmod 600 ~/.config/orrery/ovh-openstack.env
+ORRERY_ENV=ovh make ovh-image
+```
+
+*Expected:* the first run downloads the factory image, uploads it and prints `orrery-talos-v1.14.7-<12 hex> <image ID>`; a second run prints the same line with `reusing` and no upload.
+
 ## Timings
 
 The timed rebuild, 2026-12-10, from a fresh clone of main with the 20-minute wait, with its own `make tools`. Nodes: three control planes that also run workloads, 4 vCPU and 11 GiB each, 60 GiB system and 40 GiB data disks. The last column is the rebuild of 2026-12-08, for comparison:

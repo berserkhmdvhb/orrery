@@ -1,0 +1,20 @@
+#!/bin/bash
+# Stub openstack: records argv and which OS_* variables are set (never the password); `image list` prints STUB_OS_LIST;
+# `image create` records the --file path and a copy of the file, and prints STUB_OS_ID.
+printf 'openstack %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+printf 'OS_USERNAME=%s OS_REGION_NAME=%s password_set=%s\n' "${OS_USERNAME:-}" "${OS_REGION_NAME:-}" "${OS_PASSWORD:+yes}" >> "$BATS_TEST_TMPDIR/os-env"
+[ -z "${STUB_OS_FAIL:-}" ] || { echo "openstack: failed" >&2; exit 1; }
+case " $* " in
+  *" image list "*) printf '%s' "${STUB_OS_LIST:-}" ;;
+  *" image create "*)
+    f=""
+    while [ $# -gt 0 ]; do
+      [ "$1" != --file ] || f=$2
+      shift
+    done
+    printf '%s\n' "$f" >> "$BATS_TEST_TMPDIR/uploaded-from"
+    cp "$f" "$BATS_TEST_TMPDIR/uploaded"
+    printf '%s\n' "${STUB_OS_ID:-11111111-2222-3333-4444-555555555555}"
+    ;;
+esac
+exit 0
