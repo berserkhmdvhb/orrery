@@ -112,11 +112,11 @@ EOS
   [[ "${stderr}" != *"✓ 1"* ]]
 }
 
-@test "two regions: the credentials' region and GRA11, each listed once, each with --os-region-name" {
+@test "two regions: the credentials' region and GRA11, each listed once, each with its own OS_REGION_NAME" {
   run --separate-stderr "${SCRIPT}"
   [ "${status}" -eq 0 ]
-  grep -q -- "--os-region-name DE1 server list" "${BATS_TEST_TMPDIR}/calls"
-  grep -q -- "--os-region-name GRA11 server list" "${BATS_TEST_TMPDIR}/calls"
+  grep -q -- "^region=DE1 server list" "${BATS_TEST_TMPDIR}/region-calls"
+  grep -q -- "^region=GRA11 server list" "${BATS_TEST_TMPDIR}/region-calls"
   [[ "${stderr}" == *"servers in GRA11: 0"* ]]
 }
 
@@ -136,9 +136,9 @@ EOS
 @test "ORRERY_OVH_CHECK_REGIONS overrides the list" {
   ORRERY_OVH_CHECK_REGIONS="BHS5 SBG5" STUB_OS_CATALOG='[{"Type":"compute","Endpoints":[{"region":"BHS5"},{"region":"SBG5"}]}]' run --separate-stderr "${SCRIPT}"
   [ "${status}" -eq 0 ]
-  grep -q -- "--os-region-name BHS5 server list" "${BATS_TEST_TMPDIR}/calls"
-  grep -q -- "--os-region-name SBG5 server list" "${BATS_TEST_TMPDIR}/calls"
-  run ! grep -q -- "--os-region-name DE1" "${BATS_TEST_TMPDIR}/calls"
+  grep -q -- "^region=BHS5 server list" "${BATS_TEST_TMPDIR}/region-calls"
+  grep -q -- "^region=SBG5 server list" "${BATS_TEST_TMPDIR}/region-calls"
+  run ! grep -q -- "^region=DE1 server list" "${BATS_TEST_TMPDIR}/region-calls"
 }
 
 @test "it only lists: no create, delete, set or show" {
@@ -163,24 +163,24 @@ EOS
   STUB_OS_CATALOG='[{"Name":"nova","Type":"compute","Endpoints":[{"region":"DE1"}]}]' run --separate-stderr "${SCRIPT}"
   [ "${status}" -eq 0 ]
   [[ "${stderr}" == *"GRA11: not enabled in this project (no compute endpoint), nothing can exist there"* ]]
-  run ! grep -q -- "--os-region-name GRA11" "${BATS_TEST_TMPDIR}/calls"
+  run ! grep -q -- "^region=GRA11 server list" "${BATS_TEST_TMPDIR}/region-calls"
 }
 
 @test "both regions in the catalog: both are checked" {
   run --separate-stderr "${SCRIPT}"
   [ "${status}" -eq 0 ]
-  grep -q -- "--os-region-name DE1 server list" "${BATS_TEST_TMPDIR}/calls"
-  grep -q -- "--os-region-name GRA11 server list" "${BATS_TEST_TMPDIR}/calls"
+  grep -q -- "^region=DE1 server list" "${BATS_TEST_TMPDIR}/region-calls"
+  grep -q -- "^region=GRA11 server list" "${BATS_TEST_TMPDIR}/region-calls"
 }
 
 @test "the catalog's formatted-string Endpoints shape and region_id are read too" {
   STUB_OS_CATALOG='[{"Type":"compute","Endpoints":"DE1\n  public: https://x.invalid\nGRA11\n  public: https://y.invalid\n"}]' run --separate-stderr "${SCRIPT}"
   [ "${status}" -eq 0 ]
-  grep -q -- "--os-region-name GRA11 server list" "${BATS_TEST_TMPDIR}/calls"
-: > "${BATS_TEST_TMPDIR}/calls"
+  grep -q -- "^region=GRA11 server list" "${BATS_TEST_TMPDIR}/region-calls"
+  : > "${BATS_TEST_TMPDIR}/region-calls"
   STUB_OS_CATALOG='[{"Type":"compute","Endpoints":[{"region_id":"DE1"}]}]' run --separate-stderr "${SCRIPT}"
   [ "${status}" -eq 0 ]
-  run ! grep -q -- "--os-region-name GRA11" "${BATS_TEST_TMPDIR}/calls"
+  run ! grep -q -- "^region=GRA11 server list" "${BATS_TEST_TMPDIR}/region-calls"
 }
 
 @test "a failing catalog call is a ✗ and lists nothing" {
@@ -208,4 +208,18 @@ EOS
   [ "${status}" -eq 0 ]
   [[ "${stderr}" == *"subnets in DE1: 1"* ]]
   grep -q -- "subnet list .*--project" "${BATS_TEST_TMPDIR}/calls"
+}
+
+@test "the script never passes --os-region-name, the region is set per call in the environment" {
+  run ! grep -rn -- --os-region-name "${ROOT}/scripts"
+  run --separate-stderr "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  run ! grep -q -- --os-region-name "${BATS_TEST_TMPDIR}/calls"
+  [ "$(grep -c '^region=GRA11 server list' "${BATS_TEST_TMPDIR}/region-calls")" -gt 0 ]
+}
+
+@test "the stub fails --os-region-name for a region other than OS_REGION_NAME, like the real client" {
+  OS_REGION_NAME=DE1 run --separate-stderr openstack --os-region-name GRA11 server list
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"Region GRA11 is not a valid region name for cloud envvars. Valid choices are DE1."* ]]
 }

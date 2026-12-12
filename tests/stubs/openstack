@@ -1,13 +1,17 @@
 #!/bin/bash
 # Stub openstack: `flavor|qos policy|network show` fail for the names in STUB_OS_MISSING, `limits show` prints STUB_OS_LIMITS; records argv and which OS_* variables are set (never the password); `image list` prints STUB_OS_LIST;
-# the check's `<type> list` calls print STUB_OS_<TYPE> (SERVER, VOLUME, SNAPSHOT, FIP, LB, ROUTER, PORT, SUBNET, NETWORK, SECGROUP, SERVERGROUP), or STUB_OS_<TYPE>_<REGION> for the --os-region-name given; STUB_OS_FAILCMD ("volume list") fails that call;
+# the check's `<type> list` calls print STUB_OS_<TYPE> (SERVER, VOLUME, SNAPSHOT, FIP, LB, ROUTER, PORT, SUBNET, NETWORK, SECGROUP, SERVERGROUP), or STUB_OS_<TYPE>_<REGION> for the OS_REGION_NAME of the call (a `region=<OS_REGION_NAME> <args>` line per call goes to region-calls; --os-region-name for another region fails like the real client); STUB_OS_FAILCMD ("volume list") fails that call;
 # STUB_OS_CATALOG is the `catalog list` JSON (default: compute in DE1 and GRA11); `image create` records the --file path and a copy of the file, and prints STUB_OS_ID.
 printf 'openstack %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+printf 'region=%s %s\n' "${OS_REGION_NAME:-}" "$*" >> "$BATS_TEST_TMPDIR/region-calls"
 printf 'OS_USERNAME=%s OS_REGION_NAME=%s password_set=%s\n' "${OS_USERNAME:-}" "${OS_REGION_NAME:-}" "${OS_PASSWORD:+yes}" >> "$BATS_TEST_TMPDIR/os-env"
 [ -z "${STUB_OS_FAIL:-}" ] || { echo "openstack: failed" >&2; exit 1; }
-region=""
+# like openstacksdk with credentials in the environment: --os-region-name only accepts OS_REGION_NAME's own region
+region="${OS_REGION_NAME:-}"
 a=("$@")
-for i in "${!a[@]}"; do [ "${a[$i]}" != --os-region-name ] || region=${a[$((i + 1))]}; done
+for i in "${!a[@]}"; do
+  [ "${a[$i]}" != --os-region-name ] || [ "${a[$((i + 1))]}" = "${OS_REGION_NAME:-}" ] || { echo "Region ${a[$((i + 1))]} is not a valid region name for cloud envvars. Valid choices are ${OS_REGION_NAME:-}." >&2; exit 1; }
+done
 # list_out TYPE: the fixture of the type, for the region if it has its own
 list_out() {
   local r="STUB_OS_$1_${region}" d="STUB_OS_$1"
@@ -38,7 +42,7 @@ case " $* " in
     echo found
     ;;
   *" limits show "*)
-    d='[{"Name":"maxTotalInstances","Value":10},{"Name":"totalInstancesUsed","Value":0},{"Name":"maxTotalCores","Value":40},{"Name":"totalCoresUsed","Value":0},{"Name":"maxTotalRAMSize","Value":128000},{"Name":"totalRAMUsed","Value":0}]'
+    d='[{"Name":"max_total_instances","Value":8},{"Name":"total_instances_used","Value":0},{"Name":"max_total_cores","Value":34},{"Name":"total_cores_used","Value":0},{"Name":"max_total_ram_size","Value":92160},{"Name":"total_ram_used","Value":0},{"Name":"instances","Value":0},{"Name":"total_cores","Value":0},{"Name":"total_ram","Value":0},{"Name":"floating_ips","Value":0},{"Name":"max_server_groups","Value":10},{"Name":"server_groups_used","Value":0},{"Name":"max_server_group_members","Value":10}]'
     printf '%s' "${STUB_OS_LIMITS:-$d}"
     ;;
   *" image list "*) printf '%s' "${STUB_OS_LIST:-}" ;;

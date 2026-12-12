@@ -60,9 +60,9 @@ check() {
   local region="$1" label="$2" billable="$3" filter="$4" out n
   shift 4
   if [[ "${filter}" == sg ]]; then
-    out=$(openstack --os-region-name "${region}" "$@" -f json 2>/dev/null) && n=$(jq '[.[] | select(.Name != "default")] | length' <<<"${out}" 2>/dev/null) || n=""
+    out=$(OS_REGION_NAME="${region}" openstack "$@" -f json 2>/dev/null) && n=$(jq '[.[] | select(.Name != "default")] | length' <<<"${out}" 2>/dev/null) || n=""
   else
-    out=$(openstack --os-region-name "${region}" "$@" -f value -c ID 2>/dev/null) && n=$(grep -c . <<<"${out}" || true) || n=""
+    out=$(OS_REGION_NAME="${region}" openstack "$@" -f value -c ID 2>/dev/null) && n=$(grep -c . <<<"${out}" || true) || n=""
   fi
   if [[ ! "${n}" =~ ^[0-9]+$ ]]; then
     fail "${label} in ${region}: could not be listed, so it is not known to be empty"

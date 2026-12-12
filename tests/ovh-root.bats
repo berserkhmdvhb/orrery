@@ -166,15 +166,35 @@ nodes_json() { printf '{"orrery-ovh-cp1":{"private_ip":"10.232.0.11","public_ip"
   done
 }
 
-@test "preflight-ovh: a short quota names what is short" {
-  export STUB_OS_LIMITS='[{"Name":"maxTotalInstances","Value":10},{"Name":"totalInstancesUsed","Value":8},{"Name":"maxTotalCores","Value":40},{"Name":"totalCoresUsed","Value":30},{"Name":"maxTotalRAMSize","Value":128000},{"Name":"totalRAMUsed","Value":100000}]'
+@test "preflight-ovh: the real snake_case limits (the default fixture) pass, with the free quota shown" {
   run "${ROOT}/scripts/preflight-ovh.sh"
-  [ "${status}" -ne 0 ]
-  [[ "${output}" == *"instances"* && "${output}" == *"cores"* && "${output}" == *"RAM"* ]]
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"free instances: 8"* && "${output}" == *"free cores: 34"* && "${output}" == *"free RAM (MB): 92160"* ]]
 }
 
-@test "preflight-ovh: exactly the needed quota passes" {
+@test "preflight-ovh: the camelCase limits of older clients are read too" {
   export STUB_OS_LIMITS='[{"Name":"maxTotalInstances","Value":3},{"Name":"totalInstancesUsed","Value":0},{"Name":"maxTotalCores","Value":12},{"Name":"totalCoresUsed","Value":0},{"Name":"maxTotalRAMSize","Value":49152},{"Name":"totalRAMUsed","Value":0}]'
+  run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -eq 0 ]
+}
+
+@test "preflight-ovh: a short quota names what is short" {
+  export STUB_OS_LIMITS='[{"Name":"max_total_instances","Value":10},{"Name":"total_instances_used","Value":8},{"Name":"max_total_cores","Value":40},{"Name":"total_cores_used","Value":30},{"Name":"max_total_ram_size","Value":128000},{"Name":"total_ram_used","Value":100000}]'
+  run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"instances"* && "${output}" == *"cores"* && "${output}" == *"RAM"* && "${output}" == *"short"* ]]
+}
+
+@test "preflight-ovh: a limit found under neither name is a could-not-be-read ✗, never a 0" {
+  export STUB_OS_LIMITS='[{"Name":"max_total_instances","Value":8},{"Name":"total_instances_used","Value":0},{"Name":"max_total_cores","Value":34},{"Name":"total_cores_used","Value":0},{"Name":"total_ram_used","Value":0}]'
+  run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"the quota RAM (MB) could not be read (no max_total_ram_size or maxTotalRAMSize in \`openstack limits show --absolute\`)"* ]]
+  [[ "${output}" != *"short: 0"* ]]
+}
+
+@test "preflight-ovh: a max of -1 is unlimited and passes" {
+  export STUB_OS_LIMITS='[{"Name":"max_total_instances","Value":-1},{"Name":"total_instances_used","Value":5},{"Name":"max_total_cores","Value":-1},{"Name":"total_cores_used","Value":5},{"Name":"max_total_ram_size","Value":-1},{"Name":"total_ram_used","Value":5}]'
   run "${ROOT}/scripts/preflight-ovh.sh"
   [ "${status}" -eq 0 ]
 }
