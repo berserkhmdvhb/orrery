@@ -36,6 +36,8 @@ is a placeholder.
 Environment:
   ORRERY_ALLOWLIST_SETTLE   seconds phases 2 and 4 keep retrying a port that does not answer, one deadline per phase (default 120)
   ORRERY_ALLOWLIST_PAUSE    seconds between two tries of a port (default 5)
+  ORRERY_ALLOWLIST_RESTORE_TRIES  tries of the restore (a transient network or DNS error can fail one apply), a positive integer (default 3)
+  ORRERY_ALLOWLIST_RESTORE_PAUSE  seconds between two tries of the restore (default 15)
   ORRERY_ENV                must be ovh
   ORRERY_YES=1              answer the confirmation
   ORRERY_PREFLIGHT          the preflight script (tests; default scripts/preflight-ovh.sh)
@@ -57,6 +59,10 @@ settle="${ORRERY_ALLOWLIST_SETTLE:-120}" pause="${ORRERY_ALLOWLIST_PAUSE:-5}"
 [[ "${settle}" =~ ^[0-9]+$ ]] || usage_error "ORRERY_ALLOWLIST_SETTLE must be a non-negative integer (seconds), got: ${settle}"
 [[ "${pause}" =~ ^[0-9]+$ ]] || usage_error "ORRERY_ALLOWLIST_PAUSE must be a non-negative integer (seconds), got: ${pause}"
 settle=$((10#${settle})) pause=$((10#${pause}))
+restore_tries="${ORRERY_ALLOWLIST_RESTORE_TRIES:-3}" restore_pause="${ORRERY_ALLOWLIST_RESTORE_PAUSE:-15}"
+[[ "${restore_tries}" =~ ^0*[1-9][0-9]*$ ]] || usage_error "ORRERY_ALLOWLIST_RESTORE_TRIES must be a positive integer, got: ${restore_tries}"
+[[ "${restore_pause}" =~ ^[0-9]+$ ]] || usage_error "ORRERY_ALLOWLIST_RESTORE_PAUSE must be a non-negative integer (seconds), got: ${restore_pause}"
+restore_tries=$((10#${restore_tries})) restore_pause=$((10#${restore_pause}))
 require_lab
 need_cmd jq
 
@@ -178,13 +184,20 @@ listeners_read_back() {
 restore() {
   [[ "${restore_needed}" == 1 ]] || return 0
   step "restore your real addresses"
-  if apply_listeners; then
-    restore_needed=0
-    ok "your real addresses are back on the listeners"
-  else
-    err "could not restore your addresses on the listeners: run make ovh-firewall now"
-    return 1
-  fi
+  local try
+  for ((try = 1; try <= restore_tries; try++)); do
+    if apply_listeners; then
+      restore_needed=0
+      ok "your real addresses are back on the listeners"
+      return 0
+    fi
+    [[ "${try}" -eq "${restore_tries}" ]] || {
+      warn "restore try ${try} of ${restore_tries} failed; retrying in ${restore_pause} s"
+      sleep "${restore_pause}"
+    }
+  done
+  err "could not restore your addresses on the listeners: run make ovh-firewall now"
+  return 1
 }
 # The EXIT trap: restore on every way out, then common.sh's own cleanup, with the original exit code.
 on_exit() {
@@ -229,6 +242,7 @@ step "phase 3: the listeners allow only 192.0.2.1/32; every port must stay silen
 restore_needed=1
 printf 'OWNER_CIDRS=%s\n' "${testnet_cidr}" >"${plan_dir}/testnet-owner.env"
 chmod 600 "${plan_dir}/testnet-owner.env"
+# No retry here, unlike the restore: the restore is the safety step (it reopens your access); phase 3 is not, and fails closed.
 apply_listeners "${plan_dir}/testnet-owner.env" || {
   fail "phase 3 is not proven: the listeners could not be limited to ${testnet_cidr} (tofu apply failed); nothing about OVHcloud's enforcement is known"
   summary

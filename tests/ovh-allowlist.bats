@@ -10,7 +10,7 @@ setup() {
   export PATH="${BATS_TEST_DIRNAME}/stubs:${ROOT}/.tools/bin:${PATH}"
   unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES
   # no waiting between tries, and no retry window unless a test sets one
-  export ORRERY_ALLOWLIST_PAUSE=0 ORRERY_ALLOWLIST_SETTLE=0
+  export ORRERY_ALLOWLIST_PAUSE=0 ORRERY_ALLOWLIST_SETTLE=0 ORRERY_ALLOWLIST_RESTORE_PAUSE=0
   export ORRERY_ENV=ovh
   export HOME="${BATS_TEST_TMPDIR}/home"
   mkdir -p "${HOME}/.config/orrery" "${HOME}/.local/state/orrery"
@@ -294,4 +294,35 @@ EOS
   [ "$(calls | grep -c '^connect ')" = 6 ]
   [ "$(calls | grep -c '/ovh apply ')" = 3 ]
   [[ "${output}" != *"198.51.100.9"* && "${output}" != *"192.0.2.7"* ]]
+}
+
+@test "ovh-allowlist-check: a restore that fails once is retried, and the run passes" {
+  STUB_FAIL_RESTORE=1 ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"restore try 1 of 3 failed"* && "${output}" != *"restore try 2 of 3 failed"* ]]
+  [[ "${output}" != *"198.51.100.9"* && "${output}" != *"192.0.2.7"* ]]
+}
+
+@test "ovh-allowlist-check: a restore that fails 3 times is 'phase 4 is not proven'" {
+  STUB_FAIL_RESTORE=3 ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"restore try 1 of 3 failed"* && "${output}" == *"restore try 2 of 3 failed"* ]]
+  [[ "${output}" == *"phase 4 is not proven"* ]]
+}
+
+@test "ovh-allowlist-check: the TEST-NET apply is not retried" {
+  STUB_FAIL_APPLY=2 ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"phase 3 is not proven"* && "${output}" != *"restore try"* ]]
+  [ "$(calls | grep -c '/ovh plan .*192.0.2.1/32')" = 1 ]
+}
+
+@test "ovh-allowlist-check: ORRERY_ALLOWLIST_RESTORE_TRIES=0 or abc, or a bad RESTORE_PAUSE, is a usage error, with no tofu call" {
+  ORRERY_ALLOWLIST_RESTORE_TRIES=0 ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 2 ]
+  ORRERY_ALLOWLIST_RESTORE_TRIES=abc ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 2 ]
+  ORRERY_ALLOWLIST_RESTORE_PAUSE=-1 ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 2 ]
+  absent '/ovh '
 }
