@@ -182,7 +182,7 @@ nodes_json() { printf '{"orrery-ovh-cp1":{"private_ip":"10.232.0.11","talos_port
 @test "preflight-ovh: everything present and the quota free passes, with read-only calls only" {
   run "${ROOT}/scripts/preflight-ovh.sh"
   [ "${status}" -eq 0 ]
-  [ -z "$(calls | grep '^openstack' | grep -Ev '^openstack (flavor show|loadbalancer flavor show|network qos policy show|network show|limits show|quota show|loadbalancer quota show) ' || true)" ]
+  [ -z "$(calls | grep '^openstack' | grep -Ev '^openstack (flavor show|loadbalancer flavor show|network qos policy show|network show|limits show|server list|quota show|loadbalancer quota show) ' || true)" ]
   calls | grep -q '^openstack flavor show b3-16 '
   calls | grep -q '^openstack loadbalancer flavor show small '
   calls | grep -q '^openstack network qos policy show small_router '
@@ -230,6 +230,57 @@ nodes_json() { printf '{"orrery-ovh-cp1":{"private_ip":"10.232.0.11","talos_port
   export STUB_OS_LIMITS='[{"Name":"max_total_instances","Value":-1},{"Name":"total_instances_used","Value":5},{"Name":"max_total_cores","Value":-1},{"Name":"total_cores_used","Value":5},{"Name":"max_total_ram_size","Value":-1},{"Name":"total_ram_used","Value":5}]'
   run "${ROOT}/scripts/preflight-ovh.sh"
   [ "${status}" -eq 0 ]
+}
+
+# a limits fixture: free instances, cores and RAM (MB) as max minus used
+limits_free() { printf '[{"Name":"max_total_instances","Value":%s},{"Name":"total_instances_used","Value":0},{"Name":"max_total_cores","Value":%s},{"Name":"total_cores_used","Value":0},{"Name":"max_total_ram_size","Value":%s},{"Name":"total_ram_used","Value":0}]' "$1" "$2" "$3"; }
+
+@test "preflight-ovh: servers that all exist need no room: free RAM below the full need passes, and the line says so" {
+  export STUB_OS_SERVER=$'orrery-ovh-cp1\norrery-ovh-cp2\norrery-ovh-cp3'
+  export STUB_OS_LIMITS="$(limits_free 0 0 44160)"
+  run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"free RAM (MB): 44160, need 0 (3 of 3 servers exist)"* ]]
+  [[ "${output}" == *"free instances: 0, need 0 (3 of 3 servers exist)"* && "${output}" == *"free cores: 0, need 0 (3 of 3 servers exist)"* ]]
+  calls | grep -q "^openstack server list --name \^orrery-ovh- -f value -c Name"
+}
+
+@test "preflight-ovh: one server exists: the need is two servers' worth, both sides of the boundary" {
+  export STUB_OS_SERVER="orrery-ovh-cp2"
+  export STUB_OS_LIMITS="$(limits_free 2 8 32768)"
+  run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"free RAM (MB): 32768, need 32768 (1 of 3 servers exist)"* && "${output}" == *"free instances: 2, need 2 (1 of 3 servers exist)"* && "${output}" == *"free cores: 8, need 8 (1 of 3 servers exist)"* ]]
+  export STUB_OS_LIMITS="$(limits_free 1 7 32767)"
+  run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"free RAM (MB) is short: 32767, need 32768 (1 of 3 servers exist)"* && "${output}" == *"free instances is short: 1, need 2 (1 of 3 servers exist)"* && "${output}" == *"free cores is short: 7, need 8 (1 of 3 servers exist)"* ]]
+}
+
+@test "preflight-ovh: no server exists: the full need and today's wording" {
+  export STUB_OS_SERVER=""
+  export STUB_OS_LIMITS="$(limits_free 3 12 49151)"
+  run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"free RAM (MB) is short: 49151, need 49152"* && "${output}" != *"servers exist"* ]]
+  export STUB_OS_LIMITS="$(limits_free 3 12 49152)"
+  run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"free RAM (MB): 49152, at least 49152"* && "${output}" != *"servers exist"* ]]
+}
+
+@test "preflight-ovh: a server list that cannot be read is a failure, never 'none exist'" {
+  STUB_OS_FAILCMD="server list" run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"✗"*"server"* ]]
+}
+
+@test "preflight-ovh: an orrery-ovh server outside the nodes file is a warning naming it, and adds no need" {
+  export STUB_OS_SERVER=$'orrery-ovh-cp1\norrery-ovh-cp2\norrery-ovh-cp3\norrery-ovh-old'
+  export STUB_OS_LIMITS="$(limits_free 0 0 0)"
+  run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"⚠"*"orrery-ovh-old"* && "${output}" == *"need 0 (3 of 3 servers exist)"* ]]
 }
 
 @test "preflight-ovh: the security group quota has room (1 group, 4 rules), shown" {
