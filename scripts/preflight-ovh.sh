@@ -16,7 +16,7 @@ Usage: scripts/preflight-ovh.sh [-q]
 Checks, one ✓ or ✗ line each; the exit is 0, or 1 when any failed (a ✗ names what is missing or short):
   - the credentials file and the owner file (OWNER_CIDRS) are valid (a failure names the key or the line, never a value);
   - the compute flavor b3-16, the load balancer flavor small, the QoS policy small_router and the network Ext-Net exist;
-  - the free compute quota (`openstack limits show --absolute`: max minus used) holds 3 instances, 12 cores and 49152 MB of RAM.
+  - the free compute quota (`openstack limits show --absolute`: max minus used, snake_case or camelCase names, -1 is unlimited) holds 3 instances, 12 cores and 49152 MB of RAM.
 It only reads: no create, no delete, nothing is changed.
 
 Environment:
@@ -48,15 +48,28 @@ exists "QoS policy" small_router openstack network qos policy show small_router 
 exists "network" Ext-Net openstack network show Ext-Net -f value -c name
 
 if limits=$(openstack limits show --absolute -f json 2>/dev/null); then
-  # free WHAT MAX USED NEED: the quota left.
-  free() {
-    local have
-    have=$(jq -r --arg m "$2" --arg u "$3" '(([.[] | select(.Name == $m) | .Value] | first // 0) - ([.[] | select(.Name == $u) | .Value] | first // 0))' <<<"${limits}") || have=0
-    if [[ "${have}" =~ ^-?[0-9]+$ && "${have}" -ge "$4" ]]; then pass "free $1: ${have}, at least $4"; else fail "free $1 is short: ${have:-0}, need $4"; fi
+  # val NAME...: the value of the first of these limits that is present (empty when none is)
+  val() {
+    local n v
+    for n in "$@"; do
+      v=$(jq -r --arg n "${n}" '[.[] | select(.Name == $n) | .Value] | first // empty' <<<"${limits}" 2>/dev/null) || v=""
+      [[ -z "${v}" ]] || { printf '%s' "${v}"; return; }
+    done
   }
-  free instances maxTotalInstances totalInstancesUsed 3
-  free cores maxTotalCores totalCoresUsed 12
-  free "RAM (MB)" maxTotalRAMSize totalRAMUsed 49152
+  # free WHAT MAX_SNAKE MAX_CAMEL USED_SNAKE USED_CAMEL NEED: the quota left; OSC 10.x names the limits in snake_case, older clients in camelCase; a max of -1 is unlimited
+  free() {
+    local max used
+    max=$(val "$2" "$3")
+    used=$(val "$4" "$5")
+    if [[ ! "${max}" =~ ^-?[0-9]+$ ]]; then fail "the quota $1 could not be read (no $2 or $3 in \`openstack limits show --absolute\`)"; return; fi
+    if [[ ! "${used}" =~ ^-?[0-9]+$ ]]; then fail "the quota $1 could not be read (no $4 or $5 in \`openstack limits show --absolute\`)"; return; fi
+    if [[ "${max}" -eq -1 ]]; then pass "free $1: unlimited, at least $6"; return; fi
+    local have=$((max - used))
+    if [[ "${have}" -ge "$6" ]]; then pass "free $1: ${have}, at least $6"; else fail "free $1 is short: ${have}, need $6"; fi
+  }
+  free instances max_total_instances maxTotalInstances total_instances_used totalInstancesUsed 3
+  free cores max_total_cores maxTotalCores total_cores_used totalCoresUsed 12
+  free "RAM (MB)" max_total_ram_size maxTotalRAMSize total_ram_used totalRAMUsed 49152
 else
   fail "the quota could not be read (openstack limits show --absolute)"
 fi
