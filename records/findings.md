@@ -445,3 +445,33 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Lesson:** a drill script checks each step's exit code, not only its output.
 - **Record:** [14](14-offsite-restore.md).
 - **Lodestar:** **applied** in the second drill run (the script checks the probe's exit code). Drill scripts check each step's exit code, not only its output.
+
+### OVHcloud's security-group quota of 0 is enforced on a new project
+- **Happened:** a new project in UK1 had the network quota `security_groups` 0 and `security_group_rules` 0 (the default group uses 1 and 20). A probe's `security group create` returned 409 "Quota exceeded for resources: ['security_group']". OVHcloud's paid quota levels do not cover security groups; a support request does.
+- **Fix:** decision 10, PR #59: no public node addresses, every inbound connection through the load balancer's owner-only listeners, and `OVH_SECURITY_GROUP=on|off`. The preflight now checks the network quota. The support request is open.
+- **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
+- **Lodestar:** **applied (PR #59).** The preflight reads every quota the design needs, network quotas included, and the only way in is an allow-listed load balancer.
+
+### OVHcloud refuses a gateway router with an explicit QoS policy
+- **Happened:** the first live apply of the allow-list check failed with a 403 PolicyNotAuthorized on the router create. The same create without the policy works, and OVHcloud gives the gateway `small_router` by itself.
+- **Fix:** this PR: the router sets no policy, and a `check` block reads back that it is `small_router`.
+- **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
+- **Lodestar:** **applied (this PR).** Use the provider's documented default and verify the outcome with a check, rather than forcing a value that its policy may refuse. Read the provider's public issue tracker when an API refuses something its guide describes.
+
+### libvirt's AppArmor refused a volume-type disk's base image
+- **Happened:** the local transport proof's VM, with `<disk type='volume'>`, failed to start: "Could not open '<base image>': Permission denied". `type='file'` with an explicit `backingStore` (as `machines/` writes it) started.
+- **Lesson:** on AppArmor hosts, give libvirt file disks with the backing chain spelled out.
+- **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
+- **Lodestar:** not applicable: libvirt is the lab only.
+
+### Talos v1.14 refuses .machine.install next to the UnattendedInstallConfig document
+- **Happened:** the proof's config patch set `machine.install.disk`, and the apply returned InvalidArgument "UnattendedInstallConfig config is incompatible with v1alpha1 config (.machine.install)".
+- **Lesson:** write each setting in the document the Talos version generates, and run `talosctl validate --mode cloud` before an apply. The repo's configs already do.
+- **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
+- **Lodestar:** **applied.** Generated configs are validated in CI (`tests/talos-validate.bats`).
+
+### Talos through a port-shifted listener: the endpoint is address:port, the node is its private IP, and the address is in the certificate
+- **Happened:** on the local proof, maintenance mode answered through a proxy port, in every form. Once the node was configured, `-n <address>:<port>` was refused ("invalid target"), and an endpoint address missing from `machine.certSANs` failed with "x509: certificate is valid for ...".
+- **Fix:** PR #59: the endpoint is `<api_address>:<talos_port>`, the node is the private IP, and `machine.certSANs` carries the API address.
+- **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
+- **Lodestar:** **applied (PR #59).** A Talos API behind a load balancer or NAT needs the outside address in the machine certificate.
