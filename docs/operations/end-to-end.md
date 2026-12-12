@@ -38,7 +38,7 @@ The files under `~/.config/orrery/` (the directory is mode 700). Never `cat` the
 | `grafana-admin-password` | Grafana's `admin` login | 600 | `make gitops-up` on its first run |
 | `backup-age.key` | the age key that encrypts the etcd snapshots and the secrets bundle; keep a copy off this computer | 600 | `make backup-keygen`, once ([operate.md](operate.md#back-up-and-recover-etcd)) |
 | `backup-s3.env` | the R2 credentials for the database backups | 600 | **Owner:** writes it ([operate.md](operate.md#back-up-and-restore-the-database-cloudflare-r2)) |
-| `talos-secrets.yaml.age`, `talos-secrets.yaml.age.prev` | the encrypted Talos secrets bundle and its previous copy | 600 | `make up` (the bundle step; [operate.md](operate.md#the-encrypted-talos-secrets-bundle)) |
+| `talos-secrets.yaml.age`, `talos-secrets.yaml.age.prev` (ovh: `talos-secrets-ovh.yaml.age` and its `.prev`) | the environment's encrypted Talos secrets bundle and its previous copy | 600 | `make up` (the bundle step; [operate.md](operate.md#the-encrypted-talos-secrets-bundle)) |
 
 ```
 make tools
@@ -74,7 +74,7 @@ Read each plan, then type `yes` at both tofu prompts. Detail: [build.md](build.m
 
 *Expected:* `Apply complete! Resources: 13 added`, `✓ the machines are up`, `Apply complete! Resources: 7 added`,
 `==> waiting for the API and 3 Ready nodes (up to 300s)`, three `condition met` lines, then `✓ the cluster is up (...)`, then `✓ the secrets bundle is written`. `make up` took
-181 s, of which `✓ the cluster is up (170s)` is the cluster part. It also writes the encrypted Talos secrets bundle to `~/.config/orrery/talos-secrets.yaml.age` (mode 600, the plaintext removed; [operate.md](operate.md#the-encrypted-talos-secrets-bundle)). The `✓` means usable: the checks below
+181 s, of which `✓ the cluster is up (170s)` is the cluster part. It also writes the encrypted Talos secrets bundle to `~/.config/orrery/talos-secrets.yaml.age` (ovh: `talos-secrets-ovh.yaml.age`; mode 600, the plaintext removed; [operate.md](operate.md#the-encrypted-talos-secrets-bundle)). The `✓` means usable: the checks below
 are confirmations, not waits.
 
 ```

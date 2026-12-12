@@ -1958,3 +1958,29 @@ openstack loadbalancer member list <pool id> -c name -c operating_status -f valu
 **Cause.** The health monitors are TCP checks. Port 6443 opens when the control plane starts, and ports 80 and 443 when Cilium's Gateway runs. Port 50000 opens as soon as Talos boots, so `talosctl` and `make up` can already use the listeners.
 
 **Fix.** Nothing. Run `ORRERY_ENV=ovh make up`. The 6443 members go `ONLINE` after the bootstrap, and 80 and 443 after `make gitops-up`. If a Talos member stays `OFFLINE`, the node did not boot: look at the server's console in the control panel (`openstack console log show <server>`).
+
+## The Talos secrets bundle of one environment overwrote the other's
+
+**Symptom.** After an `ORRERY_ENV=ovh make cluster-up` run before this fix, `~/.config/orrery/talos-secrets.yaml.age` holds the OVHcloud cluster's bundle and `talos-secrets.yaml.age.prev` the laptop's (a second write in either environment would have lost it). On the laptop, `make talos-secrets-import` would import the OVHcloud cluster's secrets.
+
+**Check.** Read-only, no live call, prints no secret:
+
+```
+make talos-secrets-check
+ORRERY_ENV=ovh make talos-secrets-check
+```
+
+A `✗ ... does not belong to the ... cluster` names the wrong file.
+
+**Cause.** Both environments used one bundle path. Each environment now has its own (`talos-secrets.yaml.age` for the laptop, `talos-secrets-ovh.yaml.age` for ovh).
+
+**Fix.** Commands for the owner to run, in this order. Keep the copy of the laptop's bundle until both checks pass.
+
+```
+ORRERY_ENV=ovh scripts/certs.sh bundle      # the ovh bundle, fresh from the live cluster, to its own path
+cp -p ~/.config/orrery/talos-secrets-laptop.yaml.age.keep ~/.config/orrery/talos-secrets.yaml.age
+make talos-secrets-check
+ORRERY_ENV=ovh make talos-secrets-check
+```
+
+Only when both say `✓`, delete `~/.config/orrery/talos-secrets-laptop.yaml.age.keep`.

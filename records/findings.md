@@ -523,3 +523,9 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** PR #67: `tofu.sh` exports `TF_VAR_nodes_file` for the environment, for every root, and `tests/env.bats` checks it for both environments.
 - **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
 - **Lodestar:** **applied (PR #67).** A shared IaC root's per-environment inputs come from the one place that knows the environment (here `tofu.sh`). A root default may only name a file that every environment shares, and tests drive the root through that wrapper, not with variables the wrapper does not set.
+
+### One secrets bundle path served two clusters
+- **Happened:** the first `ORRERY_ENV=ovh make cluster-up` ran `certs.sh bundle`, which wrote the OVHcloud cluster's encrypted Talos secrets bundle to `~/.config/orrery/talos-secrets.yaml.age`, the laptop cluster's path. The laptop's bundle was rotated to `.prev`, so the next write in either environment would have lost it, and on the laptop `make talos-secrets-import` would have imported the OVHcloud cluster's secrets. A copy-only safeguard was made at once; the contents were never read. The same review found that `regain` set the talosconfig endpoints to the nodes' private IPs, which are unreachable on ovh.
+- **Fix:** this PR: `orrery_secrets_bundle` in `lib/common.sh` (ovh: `talos-secrets-ovh.yaml.age`), `certs.sh check-bundle` (`make talos-secrets-check`), `regain` sets `talos_endpoint` endpoints, and a static test that no script outside `common.sh` names the bundle path.
+- **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
+- **Lodestar:** **applied (this PR).** Every per-cluster secret or backup path is keyed by the environment in one function, a check proves a backup belongs to its cluster, and a backup is never rotated by another environment's run.

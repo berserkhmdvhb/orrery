@@ -623,7 +623,7 @@ To renew a client or serving certificate, rotate: [Rotate the Talos and Kubernet
 
 ## The encrypted Talos secrets bundle
 
-`~/.config/orrery/talos-secrets.yaml.age` (mode 600) holds the cluster's Talos secrets, including both CAs, encrypted with age to the recipient of `~/.config/orrery/backup-age.key` (`make backup-keygen`). It is what lets you make a new talosconfig after losing yours.
+`~/.config/orrery/talos-secrets.yaml.age` (the laptop cluster; the OVHcloud cluster's is `~/.config/orrery/talos-secrets-ovh.yaml.age`, with `ORRERY_ENV=ovh`; mode 600) holds the cluster's Talos secrets, including both CAs, encrypted with age to the recipient of `~/.config/orrery/backup-age.key` (`make backup-keygen`). It is what lets you make a new talosconfig after losing yours.
 
 ```
 make talos-bundle
@@ -631,7 +631,8 @@ make talos-bundle
 
 - `make cluster-up` writes it, and fails with a hint if the age key is missing. `make certs-rotate` rewrites it.
 - Run `make talos-bundle` yourself on a cluster built before this step. It reads the machine config of the first control plane that answers, checks 14 fields and that its CA equals your talosconfig's, and writes nothing if either check fails.
-- The previous bundle stays as `talos-secrets.yaml.age.prev`.
+- The previous bundle stays as `<bundle>.prev` (`talos-secrets.yaml.age.prev`, or `talos-secrets-ovh.yaml.age.prev` on ovh).
+- `make talos-secrets-check` (`ORRERY_ENV=ovh make talos-secrets-check`) proves, offline, that the environment's bundle holds the CA of that environment's talosconfig.
 - It is **never printed**, and the plaintext exists only in `$XDG_RUNTIME_DIR` (a tmpfs), removed on every exit. Do not decrypt it by hand. The age key is the only way in: keep a copy off this computer.
 
 ## Rotate the Talos and Kubernetes CAs
@@ -710,7 +711,7 @@ rm ~/.local/state/orrery/talosconfig.moved
 `~/.local/state/orrery`, directory mode 700, files mode 600. It holds `machines.tfstate` (encrypted), the encrypted etcd snapshots in `etcd/`,
 `talos.tfstate` (encrypted, with the cluster secrets), saved plans (encrypted), and the `talosconfig` and `kubeconfig` (mode 600). `talosconfig.pre-rotate` and `kubeconfig.pre-rotate` (transient: made by a rotation, deleted once you checked the old ones are refused), and `talos.tfstate.pre-import` (the encrypted state before the last import; delete it when the import worked). It is outside the repository so a
 `git add` can never pick it up, and the mode keeps other users out. The cache of the downloaded image is in
-`~/.cache/orrery` (not secret). The age-encrypted Talos secrets bundle is outside it, in `~/.config/orrery/talos-secrets.yaml.age` (mode 600) with its `.prev`, next to the age key and the state passphrase.
+`~/.cache/orrery` (not secret). The age-encrypted Talos secrets bundle is outside it, in `~/.config/orrery/talos-secrets.yaml.age` (laptop) and `~/.config/orrery/talos-secrets-ovh.yaml.age` (ovh), mode 600, each with its `.prev`, next to the age key and the state passphrase.
 
 ## Kyverno: only signed or allowlisted images run in `app`
 
