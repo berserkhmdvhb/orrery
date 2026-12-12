@@ -517,3 +517,9 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** PR #66: under `ORRERY_ENV=ovh`, `tofu.sh` sets `TF_DATA_DIR` to `~/.local/state/orrery/ovh/tf-data/<root>`; the laptop keeps the root's own `.terraform/`. `init -reconfigure` was rejected, because it would follow a wrong path into an empty state, and for `talos` that means new cluster secrets.
 - **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
 - **Lodestar:** **applied (PR #66).** An IaC root shared by several environments gets one data directory per environment (`TF_DATA_DIR`, or one workspace per environment). Never reconfigure the backend in place.
+
+### A shared root's default named one environment's file
+- **Happened:** the second `make cluster-up` on OVHcloud stopped in 2 s with `Invalid index`. The talos root's `nodes_file` defaults to the laptop's `nodes.json`, and `tofu.sh` passed only the hosts file per environment, so the laptop's node names met the ovh address plan. The ovh tftest set `nodes_file` itself, so the tests stayed green. Nothing was applied.
+- **Fix:** PR #67: `tofu.sh` exports `TF_VAR_nodes_file` for the environment, for every root, and `tests/env.bats` checks it for both environments.
+- **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
+- **Lodestar:** **applied (PR #67).** A shared IaC root's per-environment inputs come from the one place that knows the environment (here `tofu.sh`). A root default may only name a file that every environment shares, and tests drive the root through that wrapper, not with variables the wrapper does not set.

@@ -1914,6 +1914,20 @@ ORRERY_ENV=ovh scripts/tofu.sh ovh show -json | jq -r '[.values.root_module.reso
 
 **Fix.** This is fixed: the TEST-NET value goes through a temporary owner file (`ORRERY_OVH_ENV`) that both the plan and the apply read, and the listeners are read back before any port is judged. Update to the current `main`, and run the check again; your real addresses were restored.
 
+## OVH: cluster-up stops with "Invalid index" on local.host_ip
+
+**Symptom.** `ORRERY_ENV=ovh make cluster-up` stops within seconds at `tofu apply (talos)` with three `Error: Invalid index`, one per node: `k is "orrery-cp1"` against `local.host_ip is object with 3 attributes`. Nothing was applied.
+
+**Cause.** The talos root read the laptop's nodes file (`nodes.json`: `orrery-cp1..3`) and the ovh hosts file (`hosts-ovh.json`: `orrery-ovh-cp1..3`). The root is shared, and its `nodes_file` defaults to the laptop's. `tofu.sh` passed the hosts file per environment, but not the nodes file.
+
+**Check.** Do the node names of the two files match?
+
+```
+jq -r 'keys[]' nodes-ovh.json; jq -r '.[].name' network/hosts-ovh.json
+```
+
+**Fix.** This is fixed: `scripts/tofu.sh` exports `TF_VAR_nodes_file` for the environment (`nodes-ovh.json` on ovh). Run the command again. `make up NODES=<file>` still overrides it.
+
 ## OVH: cluster-up stops with "Backend configuration changed"
 
 **Symptom.** `ORRERY_ENV=ovh make cluster-up` (or `make up`) stops at once at `tofu apply (talos)` with `Error: Backend configuration changed`, and `✗ cluster.sh failed`. Nothing was applied.
