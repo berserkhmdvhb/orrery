@@ -53,7 +53,10 @@ if limits=$(openstack limits show --absolute -f json 2>/dev/null); then
     local n v
     for n in "$@"; do
       v=$(jq -r --arg n "${n}" '[.[] | select(.Name == $n) | .Value] | first // empty' <<<"${limits}" 2>/dev/null) || v=""
-      [[ -z "${v}" ]] || { printf '%s' "${v}"; return; }
+      [[ -z "${v}" ]] || {
+        printf '%s' "${v}"
+        return
+      }
     done
   }
   # free WHAT MAX_SNAKE MAX_CAMEL USED_SNAKE USED_CAMEL NEED: the quota left; OSC 10.x names the limits in snake_case, older clients in camelCase; a max of -1 is unlimited
@@ -61,9 +64,18 @@ if limits=$(openstack limits show --absolute -f json 2>/dev/null); then
     local max used
     max=$(val "$2" "$3")
     used=$(val "$4" "$5")
-    if [[ ! "${max}" =~ ^-?[0-9]+$ ]]; then fail "the quota $1 could not be read (no $2 or $3 in \`openstack limits show --absolute\`)"; return; fi
-    if [[ ! "${used}" =~ ^-?[0-9]+$ ]]; then fail "the quota $1 could not be read (no $4 or $5 in \`openstack limits show --absolute\`)"; return; fi
-    if [[ "${max}" -eq -1 ]]; then pass "free $1: unlimited, at least $6"; return; fi
+    if [[ ! "${max}" =~ ^-?[0-9]+$ ]]; then
+      fail "the quota $1 could not be read (no $2 or $3 in \`openstack limits show --absolute\`)"
+      return
+    fi
+    if [[ ! "${used}" =~ ^-?[0-9]+$ ]]; then
+      fail "the quota $1 could not be read (no $4 or $5 in \`openstack limits show --absolute\`)"
+      return
+    fi
+    if [[ "${max}" -eq -1 ]]; then
+      pass "free $1: unlimited, at least $6"
+      return
+    fi
     local have=$((max - used))
     if [[ "${have}" -ge "$6" ]]; then pass "free $1: ${have}, at least $6"; else fail "free $1 is short: ${have}, need $6"; fi
   }
