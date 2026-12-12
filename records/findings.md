@@ -218,21 +218,21 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 
 ### Restoring from the off-site copy must not source the credentials
 - **Happened:** the restore runbook sourced `backup-s3.env` into an interactive shell, against the repo's rule that the file is read only as data.
-- **Fix:** the target `etcd-offsite-fetch` (PR #57) downloads, checks, decrypts into a mode-700 directory and reads the newest copy; with `--build` it needs no cluster.
+- **Fix:** `make etcd-offsite-fetch` (PR #57, merged as 88e2cc8) downloads, checks, decrypts into a mode-700 directory and reads the newest copy; with `--build` it needs no cluster.
 - **Record:** [14](14-offsite-restore.md).
-- **Lodestar:** script the restore, so credentials are never sourced into an interactive shell.
+- **Lodestar:** **applied (PR #57).** Script the restore, so credentials are never sourced into an interactive shell.
 
 ### The kept-copies list was empty below the limit
 - **Happened:** with fewer than 7 copies the list of kept copies printed nothing: bash's `${a[@]: -7}` is empty on a shorter array.
 - **Fix:** PR #57, with tests for 1 and 9 copies.
 - **Record:** [14](14-offsite-restore.md).
-- **Lodestar:** test retention code at sizes below and above the limit.
+- **Lodestar:** **applied (PR #57).** Test retention code at sizes below and above the limit.
 
 ### A restore that says Completed may carry a warning nobody read
 - **Happened:** the Velero restore was `Completed` with 1 warning and 0 errors. Velero keeps the results in object storage; reading them needs the `velero` CLI (not pinned) or a DownloadRequest.
 - **Status:** open; the 4 restored objects and the identical ConfigMap data were the evidence.
 - **Record:** [14](14-offsite-restore.md).
-- **Lodestar:** make the restore result readable with the pinned tools before relying on "Completed".
+- **Lodestar:** **open.** Make the restore result readable with the pinned tools before relying on "Completed".
 
 ## Certificates (Talos and Kubernetes CAs)
 
@@ -438,10 +438,10 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Happened:** the 2026-12-11 rebuild made a new lab CA, but `~/.local/state/orrery/orrery-ca.crt` still held the 2026-12-10 one (subject key ID `78:11...` against the served certificate's authority key ID `33:62...`). `make probe` failed all requests with curl 60 until `make ca-cert`.
 - **Fix:** PR #57: `gitops-up` exports the CA at its end, and the probe hints at `make ca-cert` on curl 60.
 - **Record:** [14](14-offsite-restore.md).
-- **Lodestar:** export trust anchors as part of every rebuild, and make probes name the stale-trust case.
+- **Lodestar:** **applied (PR #57).** Export trust anchors as part of every rebuild, and make probes name the stale-trust case.
 
 ### A drill that ignored a step's exit code ran without its probe
 - **Happened:** the first drill run called `make probe` without `DURATION`, which exits 2 at usage. The drill went on; the probe ran in the second run.
 - **Lesson:** a drill script checks each step's exit code, not only its output.
 - **Record:** [14](14-offsite-restore.md).
-- **Lodestar:** drill scripts check each step's exit code, not only its output.
+- **Lodestar:** **applied** in the second drill run (the script checks the probe's exit code). Drill scripts check each step's exit code, not only its output.
