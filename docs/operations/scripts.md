@@ -47,6 +47,8 @@ runbooks then show only what is specific to a step.
 | `laptop` (default) | `~/.local/state/orrery` | `machines/` |
 | `ovh` | `~/.local/state/orrery/ovh` | `ovh/` |
 
+`orrery_secrets_bundle` names the age-encrypted Talos secrets bundle of the environment's cluster: `~/.config/orrery/talos-secrets.yaml.age` on the laptop, `~/.config/orrery/talos-secrets-ovh.yaml.age` on `ovh`. Each cluster has its own file, so one environment never writes, rotates or imports the other's. `scripts/certs.sh check-bundle` (`make talos-secrets-check`) is read-only and offline: it decrypts the environment's bundle in `$XDG_RUNTIME_DIR`, compares its `certs.os.crt` with the CA of the environment's talosconfig, prints one `✓` or `✗` line (never a key or certificate), and removes the plaintext on every exit. A test in `tests/certs.bats` fails when a script outside `lib/common.sh` names the bundle as a path.
+
 ```bash
 make up                      # the laptop, as always
 ORRERY_ENV=ovh scripts/machines.sh up        # the ovh root, state in ~/.local/state/orrery/ovh
@@ -76,7 +78,7 @@ Every script takes its state directory from `orrery_state_dir`, so all of them (
 | `scripts/nodes.sh reboot NODE` (`make reboot NODE=`) | the planned reboot: drain, primary off the node, reboot, wait, uncordon; `ORRERY_YES=1` answers |
 | `scripts/upgrade.sh talos VERSION`, `kubernetes VERSION` | upgrading every node (Talos, one at a time, drained) or the cluster's Kubernetes; `ORRERY_YES=1` answers |
 | `scripts/etcd.sh recover FILE` (`make etcd-recover FILE=`) | wiping etcd on every control plane and restoring it from an encrypted snapshot; `ORRERY_YES=1` answers |
-| `scripts/certs.sh import`, `rotate`, `restart`, `regain` (`make talos-secrets-import`, `certs-rotate`, `certs-restart SINCE=`, `talosconfig-regain`) | replacing the talos root's machine secrets in its state with the bundle; rotating the Talos and Kubernetes CAs (every older talosconfig and kubeconfig stops working), restarting the Pods that hold the old CA, and applying the talos root's plan when it passes the gate (rotate-ca's output holds CA keys and is never shown); restarting those Pods alone; installing a talosconfig made from the bundle. `check` (`make certs`) only reads and `bundle` (`make talos-bundle`, also run by `cluster-up`) only writes the encrypted bundle: neither asks. `ORRERY_YES=1` answers. |
+| `scripts/certs.sh import`, `rotate`, `restart`, `regain` (`make talos-secrets-import`, `certs-rotate`, `certs-restart SINCE=`, `talosconfig-regain`) | replacing the talos root's machine secrets in its state with the bundle; rotating the Talos and Kubernetes CAs (every older talosconfig and kubeconfig stops working), restarting the Pods that hold the old CA, and applying the talos root's plan when it passes the gate (rotate-ca's output holds CA keys and is never shown); restarting those Pods alone; installing a talosconfig made from the bundle. `check` (`make certs`) and `check-bundle` (`make talos-secrets-check`) only read and `bundle` (`make talos-bundle`, also run by `cluster-up`) only writes the encrypted bundle: neither asks. `ORRERY_YES=1` answers. |
 | `make stop` | only when a graceful shutdown timed out: it names the machines still running and says a forced power-off loses what the guests have not synced (etcd and Longhorn writes). Once per group (workers, then the control plane). A graceful stop never asks. |
 
 With no terminal and no `ORRERY_YES=1` it refuses with exit 2 and changes nothing. Unattended: `ORRERY_YES=1 make gitops-down`.

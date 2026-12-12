@@ -12,6 +12,7 @@ certs.sh: certificate dates, the encrypted Talos secrets bundle, CA rotation, an
 
 Usage: scripts/certs.sh [-q] check
        scripts/certs.sh [-q] bundle
+       scripts/certs.sh [-q] check-bundle
        scripts/certs.sh [-q] import
        scripts/certs.sh [-q] rotate
        scripts/certs.sh [-q] restart [--since TIME]
@@ -22,11 +23,14 @@ check    read-only. One line per certificate: its subject, its issue date and ti
          (default 30) are left, and exit 1 if any is ✗. The Talos CA and client certificate (the talosconfig's current context), the
          Kubernetes CA and client certificate (the kubeconfig), and the API server's serving certificate (openssl s_client to the
          kubeconfig's server). A key field is never read; no certificate's body is printed.
-bundle   write ~/.config/orrery/talos-secrets.yaml.age (mode 600) from the machine config of the first control plane that answers
+bundle   write ~/.config/orrery/talos-secrets.yaml.age (ORRERY_ENV=ovh: ~/.config/orrery/talos-secrets-ovh.yaml.age; mode 600) from the machine config of the first control plane that answers
          (talosctl get machineconfig v1alpha1 -o yaml, its .spec, then talosctl gen secrets --from-controlplane-config; it is checked for
          14 non-empty fields and for a certs.os.crt equal to the talosconfig's CA before anything is written), age-encrypted to the recipient
-         of ~/.config/orrery/backup-age.key (make backup-keygen). A bundle already there is kept as talos-secrets.yaml.age.prev. Never
-         read from the tofu state. make cluster-up runs it.
+         of ~/.config/orrery/backup-age.key (make backup-keygen). A bundle already there is kept as <bundle>.prev. Never
+         read from the tofu state. make cluster-up runs it. Each environment has its own bundle: one never writes the other's.
+check-bundle  read-only, no live call. Decrypts this environment's bundle under $XDG_RUNTIME_DIR and compares its certs.os.crt with the CA of
+         this environment's talosconfig: ✓ when they are the same, else ✗ (exit 1); also ✗ naming a missing bundle, talosconfig or key.
+         Prints no key or certificate; the plaintext is removed on every exit. make talos-secrets-check.
 import   put the bundle into the talos root's state: copy the state file to talos.tfstate.pre-import, decrypt the bundle, then
          tofu state rm and tofu import of talos_machine_secrets.this. Asks to confirm. If the import fails after the state rm, the state
          has no machine secrets: do not plan or apply the talos root; run it again, or restore talos.tfstate.pre-import.
@@ -46,7 +50,7 @@ restart  restart what holds the old Kubernetes CA in memory: every Pod in phase 
          kubectl rollout restart and rollout status for a Deployment, DaemonSet or StatefulSet nobody owns; one Pod at a time, each replacement
          ready, for one an operator owns (Prometheus); kubectl cnpg restart for a CloudNativePG Cluster, then until it is healthy. Afterwards a
          Pod still older than TIME is ✗. Asks to confirm.
-regain   a new talosconfig from the bundle (talosctl gen config orrery https://<vip>:6443 --with-secrets), its endpoints and node set,
+regain   a new talosconfig from the bundle (talosctl gen config orrery https://<vip>:6443 --with-secrets), its endpoints (talos_endpoint of each control plane) and node set,
          checked with talosctl version, then installed with mode 600. Refuses when a talosconfig exists (move it away first). Asks to confirm.
 
 Needs ~/.local/state/orrery/talosconfig (ORRERY_ENV=ovh: ~/.local/state/orrery/ovh) and kubeconfig (not regain). DRY_RUN=1 prints the commands that change something (the ▶ lines)
@@ -69,7 +73,7 @@ parse_args "$@"
 set -- "${ARGS[@]}"
 sub="${1:-}"
 case "${sub}" in
-  check | bundle | import | rotate | regain) [[ $# -eq 1 ]] || usage_error "${sub} takes no argument" ;;
+  check | bundle | check-bundle | import | rotate | regain) [[ $# -eq 1 ]] || usage_error "${sub} takes no argument" ;;
   restart)
     SINCE=""
     if [[ $# -eq 3 && "$2" == --since ]]; then
@@ -92,7 +96,7 @@ KCFG="${state_dir}/kubeconfig"
 export KUBECONFIG="${KCFG}" TALOSCONFIG="${TCFG}"
 STATE_FILE="${state_dir}/talos.tfstate"
 KEY="${conf_dir}/backup-age.key"
-BUNDLE="${conf_dir}/talos-secrets.yaml.age"
+BUNDLE=$(orrery_secrets_bundle)
 TC=(talosctl --talosconfig "${TCFG}")
 
 # The plaintext (a private directory under $XDG_RUNTIME_DIR) and the temporary names next to their targets are removed on EXIT, INT and TERM.
@@ -214,19 +218,24 @@ need_bundle() { [[ -f "${BUNDLE}" ]] || decline "${BUNDLE} is missing: make talo
 # --- bundle -----------------------------------------------------------------------------------------------------------------
 # fingerprint B64: the sha256 fingerprint of the certificate a config file holds as base64 (public; empty when it is not one).
 fingerprint() { base64 -d <<<"$1" 2>/dev/null | openssl x509 -noout -fingerprint -sha256 2>/dev/null | cut -d= -f2 || true; }
+# bundle_ca_matches: certs.os.crt of ${PLAIN}/secrets.yaml has the fingerprint of the talosconfig's CA.
+bundle_ca_matches() {
+  local a b
+  a=$(fingerprint "$(yq -r '.certs.os.crt' "${PLAIN}/secrets.yaml")")
+  # shellcheck disable=SC2016 # a yq variable
+  b=$(fingerprint "$(yq -r '.context as $c | .contexts[$c].ca' "${TCFG}")")
+  [[ -n "${a}" && "${a}" == "${b}" ]]
+}
 # check_bundle: the plaintext bundle holds the 14 fields, each a non-empty string, and its certs.os.crt is the talosconfig's CA. Names a field,
 # never a value; on any mismatch nothing is written.
 check_bundle() {
-  local f bad="" a b
+  local f bad=""
   for f in cluster.id cluster.secret secrets.bootstraptoken secrets.secretboxencryptionsecret trustdinfo.token certs.etcd.crt certs.etcd.key \
     certs.k8s.crt certs.k8s.key certs.k8saggregator.crt certs.k8saggregator.key certs.k8sserviceaccount.key certs.os.crt certs.os.key; do
     [[ "$(yq -r ".${f} | (tag == \"!!str\") and (length > 0)" "${PLAIN}/secrets.yaml" 2>/dev/null)" == true ]] || bad="${bad:+${bad}, }${f} is missing or empty"
   done
   if [[ -z "${bad}" ]]; then
-    a=$(fingerprint "$(yq -r '.certs.os.crt' "${PLAIN}/secrets.yaml")")
-    # shellcheck disable=SC2016 # a yq variable
-    b=$(fingerprint "$(yq -r '.context as $c | .contexts[$c].ca' "${TCFG}")")
-    [[ -n "${a}" && "${a}" == "${b}" ]] || bad="certs.os.crt is not the talosconfig's CA"
+    bundle_ca_matches || bad="certs.os.crt is not the talosconfig's CA"
   fi
   [[ -z "${bad}" ]] && return 0
   scrub
@@ -252,7 +261,7 @@ do_bundle() {
   dry || check_bundle
   step "encrypt"
   (umask 077 && mkdir -p "${conf_dir}")
-  if dry; then PART="${BUNDLE}.part"; else PART=$(mktemp "${conf_dir}/.talos-secrets.XXXXXX"); fi
+  if dry; then PART="${BUNDLE}.part"; else PART=$(mktemp "${conf_dir}/.${BUNDLE##*/}.XXXXXX"); fi
   run age -r "${recipient}" -o "${PART}" "${PLAIN}/secrets.yaml"
   run chmod 600 "${PART}"
   if [[ -f "${BUNDLE}" ]]; then
@@ -264,6 +273,28 @@ do_bundle() {
   scrub
   PLAIN=""
   ok "${BUNDLE} written (mode 600), the plaintext removed"
+}
+
+# --- check-bundle -----------------------------------------------------------------------------------------------------------
+# do_check_bundle: read-only and offline: does this environment's bundle hold the CA of this environment's talosconfig?
+do_check_bundle() {
+  need_cmd age yq openssl base64
+  [[ -f "${BUNDLE}" ]] || decline "${BUNDLE} is missing: ORRERY_ENV=${ORRERY_ENV} make talos-bundle writes it from the running cluster"
+  [[ -f "${TCFG}" ]] || decline "${TCFG} is missing: there is no CA to compare the bundle with"
+  [[ -f "${KEY}" ]] || decline "${KEY} is missing: run make backup-keygen"
+  need_runtime
+  PLAIN=$(mktemp -d "${XDG_RUNTIME_DIR}/orrery-certs.XXXXXX")
+  if ! (umask 077 && age -d -i "${KEY}" -o "${PLAIN}/secrets.yaml" "${BUNDLE}" >/dev/null 2>&1); then
+    decline "${BUNDLE} cannot be decrypted with ${KEY}"
+  fi
+  if bundle_ca_matches; then
+    pass "the bundle ${BUNDLE} belongs to the ${ORRERY_ENV} cluster (its CA is the talosconfig's)"
+  else
+    fail "the bundle ${BUNDLE} does not belong to the ${ORRERY_ENV} cluster (its CA is not the talosconfig's)"
+  fi
+  scrub
+  PLAIN=""
+  summary
 }
 
 # --- import -----------------------------------------------------------------------------------------------------------------
@@ -533,7 +564,9 @@ do_regain() {
   step "decrypt the bundle, make a talosconfig from it"
   run age -d -i "${KEY}" -o "${PLAIN}/secrets.yaml" "${BUNDLE}"
   run talosctl gen config orrery "https://${vip}:6443" --with-secrets "${PLAIN}/secrets.yaml" -t talosconfig -o "${PLAIN}/talosconfig"
-  run talosctl --talosconfig "${PLAIN}/talosconfig" config endpoint "${ips[@]}"
+  local eps=() ip
+  for ip in "${ips[@]}"; do eps+=("$(talos_endpoint "${ip}")"); done
+  run talosctl --talosconfig "${PLAIN}/talosconfig" config endpoint "${eps[@]}"
   run talosctl --talosconfig "${PLAIN}/talosconfig" config node "${ips[0]}"
   step "the new talosconfig must be accepted by a control plane before it is installed (a node may be down: they are tried in order)"
   local i ep answered=""
@@ -570,6 +603,7 @@ case "${sub}" in
     do_bundle
     summary "the secrets bundle is written"
     ;;
+  check-bundle) do_check_bundle ;;
   import)
     confirm "This replaces talos_machine_secrets.this in the talos root's state with the bundle (the state is copied to talos.tfstate.pre-import first)."
     do_import

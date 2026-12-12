@@ -15,7 +15,7 @@ ifdef UPGRADE_START
 export ORRERY_PINS_DIR := $(CURDIR)/image/upgrade-start
 endif
 
-.PHONY: help tools secrets actions scripts rules tofu check addons-verify addons-lock render-cilium render-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status backup-keygen etcd-snapshot etcd-offsite etcd-offsite-fetch etcd-recover certs talos-bundle talos-secrets-import certs-rotate certs-restart talosconfig-regain ca-cert probe writer writer-verify admission-check upgrade-talos upgrade-k8s reboot capacity host-watch host-report image ovh-image ovh-firewall ovh-allowlist-check ovh-check machines-up machines-down cluster-up cluster-down up down stop start status
+.PHONY: help tools secrets actions scripts rules tofu check addons-verify addons-lock render-cilium render-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status backup-keygen etcd-snapshot etcd-offsite etcd-offsite-fetch etcd-recover certs talos-bundle talos-secrets-check talos-secrets-import certs-rotate certs-restart talosconfig-regain ca-cert probe writer writer-verify admission-check upgrade-talos upgrade-k8s reboot capacity host-watch host-report image ovh-image ovh-firewall ovh-allowlist-check ovh-check machines-up machines-down cluster-up cluster-down up down stop start status
 
 help:
 	@printf 'Available Makefile commands:\n'
@@ -43,7 +43,8 @@ help:
 	  etcd-offsite-fetch "Download the newest (or NAME=<UTC time>.db.age) off-site etcd copy, decrypt it, print its etcdutl status table, delete both (BUILD=<id> when the cluster is gone, DIR= where, ARGS=--keep keeps the plaintext)" \
 	  etcd-recover "Ask to confirm, then reset etcd on every control plane and recover it from a snapshot (make etcd-recover FILE=<.db.age>)" \
 	  certs "Read-only: each certificate's subject, issue date and expiry (✗ under CERT_MIN_DAYS, default 30); never a key or a body" \
-	  talos-bundle "Write the Talos secrets bundle (the CAs) from a control plane, age-encrypted, to ~/.config/orrery/talos-secrets.yaml.age" \
+	  talos-bundle "Write the Talos secrets bundle (the CAs) from a control plane, age-encrypted, to ~/.config/orrery/talos-secrets.yaml.age (ORRERY_ENV=ovh: talos-secrets-ovh.yaml.age)" \
+	  talos-secrets-check "Read-only, no live call: does this environment's bundle hold the CA of this environment's talosconfig? (✓ or ✗; never prints a key or certificate)" \
 	  talos-secrets-import "Ask to confirm, then replace talos_machine_secrets.this in the talos root's state with the bundle" \
 	  certs-rotate "Ask to confirm, then rotate the Talos and Kubernetes CAs, restart the Pods that use the API, re-import the bundle, and apply the talos root's plan only if it passes the gate" \
 	  certs-restart "Ask to confirm, then restart the Pods that started before SINCE (RFC3339 UTC; default: the API serving certificate's notBefore) and use the API's token" \
@@ -144,6 +145,9 @@ certs:
 
 talos-bundle:
 	@scripts/certs.sh bundle
+
+talos-secrets-check:
+	@scripts/certs.sh check-bundle
 
 talos-secrets-import:
 	@scripts/certs.sh import

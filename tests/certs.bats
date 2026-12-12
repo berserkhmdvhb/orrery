@@ -44,7 +44,7 @@ setup() {
 
 calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 norm() {
-  sed -e "s#${XDG_RUNTIME_DIR}/orrery-certs\.[A-Za-z0-9]*#<PLAIN>#g" -e "s#${CONF}/\.talos-secrets\.[A-Za-z0-9]*#<PART>#g" \
+  sed -e "s#${XDG_RUNTIME_DIR}/orrery-certs\.[A-Za-z0-9]*#<PLAIN>#g" -e "s#${CONF}/\.talos-secrets[a-z.-]*\.[A-Za-z0-9]\{6\}#<PART>#g" \
     -e "s#${BATS_TEST_TMPDIR}#<TMP>#g" -e "s#${ROOT}#<REPO>#g"
 }
 golden() {
@@ -628,6 +628,149 @@ order() { # TEXT1 TEXT2: the first call matching TEXT1 comes before the first ma
   run "${CERTS}" regain
   [ "${status}" -eq 0 ]
   golden certs-regain.calls < "${BATS_TEST_TMPDIR}/calls"
+}
+
+# --- one bundle per environment ---------------------------------------------------------------------------------------------
+
+# ovh_env: the ovh environment's fixtures: its own state directory, talosconfig (its own CA), endpoints.json and nodes file.
+ovh_env() {
+  export ORRERY_ENV=ovh
+  unset ORRERY_NODES
+  OSTATE="${STATE}/ovh"
+  OBUNDLE="${CONF}/talos-secrets-ovh.yaml.age"
+  mkdir -p "${OSTATE}"
+  "${BATS_TEST_DIRNAME}/stubs/certs/mkca" "${BATS_TEST_TMPDIR}/ovhca"
+  cp "${BATS_TEST_TMPDIR}/ovhca/talosconfig" "${OSTATE}/talosconfig"
+  chmod 600 "${OSTATE}/talosconfig"
+  printf '{"api_address": "203.0.113.9", "nodes": {"orrery-ovh-cp1": {"talos_port": 50001}, "orrery-ovh-cp2": {"talos_port": 50002}, "orrery-ovh-cp3": {"talos_port": 50003}}}\n' > "${OSTATE}/endpoints.json"
+  export STUB_OS_CA="${BATS_TEST_TMPDIR}/ovhca/os-ca.crt"
+}
+secrets_bundle() { bash -c 'source "$1"; orrery_secrets_bundle' _ "${ROOT}/scripts/lib/common.sh"; }
+# plain_bundle CA OUT: a decrypted bundle whose certs.os.crt is the CA file (base64), as STUB_AGE_PLAIN.
+plain_bundle() { printf 'certs:\n  os:\n    crt: %s\n    key: SENTINEL-NOT-A-KEY-4b1e\n' "$(base64 -w0 < "$1")" > "$2"; }
+
+@test "orrery_secrets_bundle: the laptop path when unset or laptop, the ovh path under ovh, ✗ for any other value" {
+  run secrets_bundle
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "${CONF}/talos-secrets.yaml.age" ]
+  ORRERY_ENV=laptop run secrets_bundle
+  [ "${output}" = "${CONF}/talos-secrets.yaml.age" ]
+  ORRERY_ENV=ovh run secrets_bundle
+  [ "${output}" = "${CONF}/talos-secrets-ovh.yaml.age" ]
+  ORRERY_ENV=prod run secrets_bundle
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"✗"*"ORRERY_ENV"*prod* ]]
+}
+
+@test "bundle under ovh writes its own file and leaves the laptop's bundle byte-identical, with no .prev" {
+  ovh_env
+  cp -p "${BUNDLE}" "${BATS_TEST_TMPDIR}/laptop.before"
+  run "${CERTS}" bundle
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+  [ "$(head -n 1 "${OBUNDLE}")" = "age-encryption.org/v1" ]
+  [ "$(stat -c %a "${OBUNDLE}")" = 600 ]
+  cmp "${BUNDLE}" "${BATS_TEST_TMPDIR}/laptop.before"
+  [ ! -e "${BUNDLE}.prev" ]
+  no_plaintext
+}
+
+@test "bundle on the laptop leaves an ovh bundle untouched, with no ovh .prev" {
+  printf 'OVHCIPHERTEXT\n' > "${CONF}/talos-secrets-ovh.yaml.age"
+  cp -p "${CONF}/talos-secrets-ovh.yaml.age" "${BATS_TEST_TMPDIR}/ovh.before"
+  run "${CERTS}" bundle
+  [ "${status}" -eq 0 ]
+  cmp "${CONF}/talos-secrets-ovh.yaml.age" "${BATS_TEST_TMPDIR}/ovh.before"
+  [ ! -e "${CONF}/talos-secrets-ovh.yaml.age.prev" ]
+}
+
+@test "import under ovh decrypts only the ovh bundle; on the laptop only the laptop's" {
+  ovh_env
+  printf 'age-encryption.org/v1\nOVHCIPHERTEXT\n' > "${OBUNDLE}"
+  printf 'encrypted tfstate stand-in\n' > "${OSTATE}/talos.tfstate"
+  run "${CERTS}" import
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+  calls | grep -q "^age -d -i ${KEY} -o .* ${OBUNDLE}$"
+  no_call "talos-secrets.yaml.age"
+}
+
+@test "regain under ovh sets the talos_endpoint endpoints, never the private IPs; the laptop keeps the private IPs" {
+  ovh_env
+  printf 'age-encryption.org/v1\nOVHCIPHERTEXT\n' > "${OBUNDLE}"
+  rm "${OSTATE}/talosconfig"
+  run "${CERTS}" regain
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+  calls | grep -q -- ' config endpoint 203.0.113.9:50001 203.0.113.9:50002 203.0.113.9:50003$'
+  no_call 'config endpoint .*10\.232\.'
+  calls | grep -q "^age -d -i ${KEY} -o .* ${OBUNDLE}$"
+}
+
+# --- check-bundle -----------------------------------------------------------------------------------------------------------
+
+@test "check-bundle: ✓ when the bundle's CA is the talosconfig's, and nothing secret is printed or left" {
+  plain_bundle "${STUB_OS_CA}" "${BATS_TEST_TMPDIR}/plain.yaml"
+  STUB_AGE_PLAIN="${BATS_TEST_TMPDIR}/plain.yaml" run "${CERTS}" check-bundle
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓ the bundle ${BUNDLE} belongs to the laptop cluster (its CA is the talosconfig's)"* ]]
+  no_plaintext
+  no_sentinel
+  [[ "${output}" != *BEGIN* ]]
+}
+
+@test "check-bundle under ovh: ✓ for the ovh bundle, ✗ exit 1 for the laptop's CA in it" {
+  ovh_env
+  printf 'age-encryption.org/v1\nOVHCIPHERTEXT\n' > "${OBUNDLE}"
+  plain_bundle "${STUB_OS_CA}" "${BATS_TEST_TMPDIR}/plain.yaml"
+  STUB_AGE_PLAIN="${BATS_TEST_TMPDIR}/plain.yaml" run "${CERTS}" check-bundle
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓ the bundle ${OBUNDLE} belongs to the ovh cluster"* ]]
+  plain_bundle "${BATS_TEST_TMPDIR}/os/os-ca.crt" "${BATS_TEST_TMPDIR}/other.yaml"
+  STUB_AGE_PLAIN="${BATS_TEST_TMPDIR}/other.yaml" run "${CERTS}" check-bundle
+  echo "${output}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ the bundle ${OBUNDLE} does not belong to the ovh cluster"* ]]
+  no_plaintext
+  no_sentinel
+  [[ "${output}" != *BEGIN* ]]
+}
+
+@test "check-bundle: a missing bundle, talosconfig or key is ✗ naming the file, exit 1, nothing left" {
+  plain_bundle "${STUB_OS_CA}" "${BATS_TEST_TMPDIR}/plain.yaml"
+  export STUB_AGE_PLAIN="${BATS_TEST_TMPDIR}/plain.yaml"
+  local f
+  for f in "${BUNDLE}" "${STATE}/talosconfig" "${KEY}"; do
+    mv "${f}" "${f}.gone"
+    run "${CERTS}" check-bundle
+    echo "${f}: ${output}"
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *"✗"*"${f}"* ]]
+    no_plaintext
+    no_sentinel
+    [[ "${output}" != *BEGIN* ]]
+    mv "${f}.gone" "${f}"
+  done
+}
+
+@test "check-bundle: a failing decrypt is ✗, nothing left" {
+  STUB_AGE_FAILS=1 run "${CERTS}" check-bundle
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗"* ]]
+  no_plaintext
+  no_sentinel
+}
+
+@test "no script names talos-secrets as a path except lib/common.sh (help text and comments may)" {
+  cd "${BATS_TEST_DIRNAME}/.."
+  hits=$(find scripts -type f ! -path scripts/lib/common.sh -print0 | xargs -0 awk '
+    FNR == 1 { term = "" }
+    term != "" { if ($0 == term) term = ""; next }
+    /^[ \t]*#/ { next }
+    /talos-secrets(-[a-z]+)?\.yaml/ { print FILENAME ":" FNR ": " $0 }
+    match($0, /<<-?[ ]*.?[A-Z]+/) { t = substr($0, RSTART, RLENGTH); gsub(/[^A-Z]/, "", t); term = t }')
+  [ -z "${hits}" ] || { echo "${hits}"; false; }
 }
 
 # --- refusals and usage -----------------------------------------------------------------------------------------------------

@@ -276,18 +276,21 @@ parse_args() {
 ORRERY_ENV="${ORRERY_ENV:-laptop}"
 # orrery_state_dir: kubeconfig, talosconfig, tfstate and saved plans (laptop: unchanged). orrery_machines_root: the tofu root of the machines.
 # orrery_hosts_file (the address plan) and orrery_nodes_file (the nodes) are repo-relative paths.
+# orrery_secrets_bundle: the age-encrypted Talos secrets bundle of the environment's cluster (laptop: unchanged); one path per cluster, so one never overwrites another.
 case "${ORRERY_ENV}" in
   laptop)
     orrery_state_dir() { printf '%s\n' "${HOME}/.local/state/orrery"; }
     orrery_machines_root() { printf 'machines\n'; }
     orrery_hosts_file() { printf 'network/hosts.json\n'; }
     orrery_nodes_file() { printf 'nodes.json\n'; }
+    orrery_secrets_bundle() { printf '%s\n' "${HOME}/.config/orrery/talos-secrets.yaml.age"; }
     ;;
   ovh)
     orrery_state_dir() { printf '%s\n' "${HOME}/.local/state/orrery/ovh"; }
     orrery_machines_root() { printf 'ovh\n'; }
     orrery_hosts_file() { printf 'network/hosts-ovh.json\n'; }
     orrery_nodes_file() { printf 'nodes-ovh.json\n'; }
+    orrery_secrets_bundle() { printf '%s\n' "${HOME}/.config/orrery/talos-secrets-ovh.yaml.age"; }
     ;;
   *)
     fail "ORRERY_ENV must be laptop or ovh, got: ${ORRERY_ENV}"

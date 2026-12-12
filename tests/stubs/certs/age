@@ -8,7 +8,8 @@ out=$(arg -o)
 case "$*" in
   "-d "* | *" -d "*)
     grep -q 'AGE-SECRET-KEY-STUBSECRET' "$(arg -i)" || { echo "error: no identity matched" >&2; exit 1; }
-    printf 'secrets:\n  token: SENTINEL-NOT-A-KEY-4b1e\n' > "$out" ;;
+    # STUB_AGE_PLAIN=FILE: the decrypted bundle is that file (check-bundle needs a certs.os.crt)
+    if [ -n "${STUB_AGE_PLAIN:-}" ]; then cp "$STUB_AGE_PLAIN" "$out"; else printf 'secrets:\n  token: SENTINEL-NOT-A-KEY-4b1e\n' > "$out"; fi ;;
   *)
     [ "$(arg -r)" = "age1stubrecipient" ] || { echo "error: bad recipient" >&2; exit 1; }
     printf 'age-encryption.org/v1\n-> X25519 stub\nCIPHERTEXT\n' > "$out" ;;
