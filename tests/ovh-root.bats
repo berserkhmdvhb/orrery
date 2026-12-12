@@ -440,3 +440,9 @@ plan_of() { local IFS=,; printf '{"resource_changes":[%s]}' "$*"; }
   [ "$(awk '/^resource "openstack_compute_instance_v2"/,/^}/' "${ROOT}/ovh/main.tf" | grep -c '^  network {')" = 1 ]
   grep -q 'dns_nameservers *= \["213.186.33.99"\]' "${ROOT}/ovh/main.tf"
 }
+
+@test "ovh root: the router sets no QoS policy (OVHcloud refuses one with 403) and a check compares it with small_router" {
+  if grep -qE '^[[:space:]]*external_qos_policy_id[[:space:]]*=' "${ROOT}/ovh/main.tf"; then return 1; fi
+  grep -q 'check "gateway_is_small"' "${ROOT}/ovh/main.tf"
+  grep -q 'openstack_networking_router_v2.gw.external_qos_policy_id == data.openstack_networking_qos_policy_v2.small_router.id' "${ROOT}/ovh/main.tf"
+}
