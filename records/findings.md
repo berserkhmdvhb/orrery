@@ -481,3 +481,15 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** this PR: the answer phases retry a port that does not answer until one shared deadline (`ORRERY_ALLOWLIST_SETTLE`, default 120 s), and the silent phase stays single-shot.
 - **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
 - **Lodestar:** **applied (this PR).** A reachability check that follows a network change waits to a deadline before judging, and a negative check runs only after a positive one proved the path.
+
+### A saved plan's apply refuses an input that differs from the plan's
+- **Happened:** the third live run of the allow-list check planned phase 3 with `-var owner_cidrs=["192.0.2.1/32"]`, but `scripts/tofu.sh` always exports `TF_VAR_owner_cidrs` from the owner file. The apply of the saved plan failed with "Mismatch between input and plan variable value" (OpenTofu 1.13).
+- **Fix:** this PR: the TEST-NET value is written to a temporary owner file that both the plan and the apply read.
+- **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
+- **Lodestar:** **applied (this PR).** Pass a changed variable through the same channel for plan and apply.
+
+### A failed step was judged as a verdict
+- **Happened:** the check's phase 3 apply failed, yet the script went on (`|| summary` exits only when a failure was counted) and tested ports whose allow-list had never changed. It printed a false "OVHcloud does not enforce the load balancer's allow-list".
+- **Fix:** this PR: a failed apply counts a failure ("phase 3 is not proven"), and the listeners are read back from the state before any port is judged.
+- **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
+- **Lodestar:** **applied (this PR).** A negative test reads back that its precondition took effect before it judges, and a failed step never falls through to a verdict.

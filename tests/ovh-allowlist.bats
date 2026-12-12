@@ -37,14 +37,14 @@ echo "connect $2" >> "$BATS_TEST_TMPDIR/calls"
 # STUB_SILENT_PORT: this port never answers; STUB_OPEN_PORT: this port answers even under the TEST-NET list
 [ "$2" != "${STUB_SILENT_PORT:-}" ] || exit 124
 # STUB_SILENT_FIRST=PORT:N: that port is silent for its first N connects, then answers
-if [ "$2" = "${STUB_SILENT_FIRST%%:*}" ] && ! grep '/ovh plan ' "$BATS_TEST_TMPDIR/calls" | tail -n 1 | grep -q 192.0.2.1/32; then
+if [ "$2" = "${STUB_SILENT_FIRST%%:*}" ] && ! grep -q 192.0.2.1/32 "$BATS_TEST_TMPDIR/applied-owner"; then
   echo x >> "$BATS_TEST_TMPDIR/silentfirst"
   [ "$(wc -l < "$BATS_TEST_TMPDIR/silentfirst")" -gt "${STUB_SILENT_FIRST##*:}" ] || exit 124
   echo "bash: /dev/tcp/$1/$2: Connection refused" >&2
   exit 1
 fi
 [ "$2" != "${STUB_OPEN_PORT:-}" ] || { echo "bash: /dev/tcp/$1/$2: Connection refused" >&2; exit 1; }
-last=$(grep '/ovh plan ' "$BATS_TEST_TMPDIR/calls" | tail -n 1)
+last=$(cat "$BATS_TEST_TMPDIR/applied-owner" 2>/dev/null || true)
 # STUB_ERR_MSG: stderr text with exit 1 (as bash prints it, with the address); STUB_ERR_PHASE: testnet or plain (default: both)
 if [ -n "${STUB_ERR_MSG:-}" ]; then
   case "$last" in *192.0.2.1/32*) ph=testnet ;; *) ph=plain ;; esac
@@ -264,4 +264,34 @@ EOS
   run "${ROOT}/scripts/ovh-allowlist-check.sh" -h
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"Usage"* && "${output}" == *"ORRERY_ALLOWLIST_CONNECT"* ]]
+}
+
+@test "ovh-allowlist-check: the TEST-NET value goes through an owner file for plan and apply, never a -var" {
+  ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"Mismatch"* ]]
+  absent '-var owner_cidrs'
+  [[ "${output}" == *"phase 3: all 6 listeners hold only 192.0.2.1/32"* ]]
+  [[ "${output}" == *"phase 4: no listener holds only 192.0.2.1/32"* ]]
+}
+
+@test "ovh-allowlist-check: a failed phase 3 apply is 'not proven', never 'does not enforce', and restores" {
+  STUB_FAIL_APPLY=2 ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"phase 3 is not proven"* && "${output}" != *"does not enforce"* ]]
+  [ "$(calls | grep -c '^connect ')" = 6 ]
+  # the restore ran: a third plan and apply, with the real list
+  [ "$(calls | grep -c '/ovh plan ')" = 3 ]
+  [ "$(calls | grep '/ovh plan ' | tail -n 1 | grep -c '192.0.2.1')" = 0 ]
+  [[ "${output}" != *"198.51.100.9"* && "${output}" != *"192.0.2.7"* ]]
+}
+
+@test "ovh-allowlist-check: a listener that does not hold 192.0.2.1/32 after the apply is 'not proven', and no port is judged in phase 3" {
+  STUB_LISTENER_REAL=443 ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"phase 3 is not proven: listener 443 does not hold 192.0.2.1/32 after the apply"* ]]
+  [[ "${output}" != *"does not enforce"* && "${output}" != *"phase 3: port"* ]]
+  [ "$(calls | grep -c '^connect ')" = 6 ]
+  [ "$(calls | grep -c '/ovh apply ')" = 3 ]
+  [[ "${output}" != *"198.51.100.9"* && "${output}" != *"192.0.2.7"* ]]
 }

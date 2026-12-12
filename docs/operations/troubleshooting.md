@@ -1878,6 +1878,8 @@ openstack network qos policy list -c ID -c Name -f value
 
 **Symptom.** `make ovh-allowlist-check` prints `✗ phase 3: port N answered` and `OVHcloud does not enforce the load balancer's allow-list: do not create servers.` It exits 1. A line `✗ phase 2: port N stayed silent until the 120 s deadline (K tries)` is the other failure: the listener is silent for your own address. A just-attached floating IP takes a few seconds to route, so the check retries every port of the answer phases (2 and 4) up to `ORRERY_ALLOWLIST_SETTLE` seconds (default 120, `ORRERY_ALLOWLIST_PAUSE` s between tries, default 5); a port that answers late prints `answers (after N s)`. A line `✗ ... could not test port N from this computer (no-route)` (or `unreachable`, `other`) is not an OVHcloud fault: the cause is this computer's network (no route to the floating IP), so the check proves nothing. Fix your connection, then run it again; your real addresses were restored.
 
+A line `✗ phase 3 is not proven: ...` means nothing is known about enforcement: read the line above it (the apply failed, or a listener did not hold `192.0.2.1/32` after the apply) and see the entry below. Only `OVHcloud does not enforce ...`, printed after the listeners were read back as holding only `192.0.2.1/32`, is a verdict.
+
 **Check.** Your real addresses are back on the listeners (the script restores them on every way out). Confirm, and look at the listener limits:
 
 ```
@@ -1897,6 +1899,14 @@ Run the loop three times. For the other failure, check that your address is the 
 **Cause.** For phase 3: the listener's `allowed_cidrs` did not keep the other address out. That is a platform fault, not a mistake of yours. For phase 2: your address changed, or the load balancer is not ready.
 
 **Fix.** Phase 3: do not run `make machines-up`. The servers would have no other protection. Keep the project without servers, tell OVHcloud support, and run `ORRERY_ENV=ovh make machines-down` to remove the load balancer. Phase 2: run `ORRERY_ENV=ovh make ovh-firewall` after you fix `ovh.env`, wait until the load balancer is `ONLINE`, then run the check again.
+
+## OVH: the allow-list check: Mismatch between input and plan variable value
+
+**Symptom.** In phase 3, `make ovh-allowlist-check` prints `Error: Mismatch between input and plan variable value` during `tofu apply`, then `✗ phase 3 is not proven: the listeners could not be limited to 192.0.2.1/32 (tofu apply failed)`. It exits 1. (Before the fix, it went on to print a false `OVHcloud does not enforce ...`.)
+
+**Cause.** A saved plan's apply refuses an input that differs from the plan's. The check planned with `-var owner_cidrs=...`, while `scripts/tofu.sh` always sets `TF_VAR_owner_cidrs` from the owner file, so the apply saw another value.
+
+**Fix.** This is fixed: the TEST-NET value goes through a temporary owner file (`ORRERY_OVH_ENV`) that both the plan and the apply read, and the listeners are read back before any port is judged. Update to the current `main`, and run the check again; your real addresses were restored.
 
 ## OVH: a load balancer member is OFFLINE while its node is in maintenance mode
 
