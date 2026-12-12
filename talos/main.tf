@@ -28,10 +28,10 @@ locals {
   # Where talosctl connects for a node: its own IP on the laptop, its listener on ovh.
   connect_ep = { for k, n in local.nodes : k => local.ovh ? local.node_ep[k] : n.ip }
 
-  # The disks. Defaults by environment: the laptop's virtio disks; ovh's boot disk is /dev/sda (confirmed by `talosctl get disks --insecure`
-  # on the live boot, override with install_disk if it differs) and its data disk is the one Cinder volume of data_disk_gib that is not the
-  # system disk (no volume IDs are written down).
-  install_disk    = coalesce(var.install_disk, local.ovh ? "/dev/sda" : "/dev/vda")
+  # The disks. Both environments boot from a virtio disk, /dev/vda: on ovh `talosctl get disks --insecure` showed /dev/vda (100 GiB, the
+  # system disk) and /dev/vdb (the 20 GiB Cinder volume) on all three nodes (2026-12-12). ovh's data disk is the one disk of data_disk_gib that
+  # is not the system disk: no volume IDs are written down, and virtio shortens a volume's serial to its first 20 characters anyway.
+  install_disk    = coalesce(var.install_disk, "/dev/vda")
   data_disk_match = coalesce(var.data_disk_match, local.ovh ? "disk.size == ${try(local.nodes[local.cp_names[0]].data_disk_gib, 0)}u * GiB && !system_disk" : "disk.dev_path == \"/dev/vdb\" && !system_disk")
 
   pod_cidr = trimspace(file("${path.module}/../pod-cidr"))
