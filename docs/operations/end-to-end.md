@@ -385,12 +385,13 @@ troubleshooting entry. Where each symptom shows up:
 
 ## OVHcloud (step 7, being built)
 
-The image step and the machines exist so far (the Talos cluster on them comes with the next task). They need `~/.config/orrery/ovh-openstack.env` (mode 600, the eight `OS_*` keys of [scripts.md](scripts.md#ovh-imagesh-and-libovh-envsh-ovhcloud-step-7-being-built)), `~/.config/orrery/ovh.env` (mode 600, one line `OWNER_CIDRS=<your address>/32`, see [the ovh root](scripts.md#the-ovh-root-and-its-scripts-ovhcloud-step-7-being-built)) and `make tools`.
+The image step, the machines and the ovh machine configs exist so far (`ORRERY_ENV=ovh make up` now renders and applies them; the live run, the gitops step and the teardown check come with the next tasks). They need `~/.config/orrery/ovh-openstack.env` (mode 600, the eight `OS_*` keys of [scripts.md](scripts.md#ovh-imagesh-and-libovh-envsh-ovhcloud-step-7-being-built)), `~/.config/orrery/ovh.env` (mode 600, one line `OWNER_CIDRS=<your address>/32`, see [the ovh root](scripts.md#the-ovh-root-and-its-scripts-ovhcloud-step-7-being-built)) and `make tools`.
 
 ```
 chmod 600 ~/.config/orrery/ovh-openstack.env ~/.config/orrery/ovh.env
 ORRERY_ENV=ovh make ovh-image
 ORRERY_ENV=ovh make machines-up
+ORRERY_ENV=ovh make up        # renders the ovh configs from endpoints.json and applies them (scripts.md, ovh/)
 # your address changed: edit OWNER_CIDRS in ovh.env, then
 ORRERY_ENV=ovh make ovh-firewall
 ORRERY_ENV=ovh make machines-down

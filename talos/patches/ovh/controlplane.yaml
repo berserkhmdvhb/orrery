@@ -1,0 +1,12 @@
+# The API server's certificate carries the load balancer's floating IP (the cluster endpoint, https://<api_address>:6443). The KubeAPIServerConfig
+# document of the control plane patch owns the API server; a v1alpha1 cluster.apiServer.certSANs would clash with it.
+apiVersion: v1alpha1
+kind: KubeAPIServerConfig
+certExtraSANs:
+  - ${api_address}
+---
+# etcd has no v1.14 document, so its advertised subnet stays in cluster.etcd (control planes only: a worker config refuses it).
+cluster:
+  etcd:
+    advertisedSubnets:
+      - 10.232.0.0/24

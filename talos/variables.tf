@@ -52,13 +52,15 @@ variable "endpoints_file" {
   default = ""
 }
 
+# null: the environment's default (laptop /dev/vda, ovh /dev/sda; talos/main.tf).
 variable "install_disk" {
   type    = string
-  default = "/dev/vda"
+  default = null
 }
 
 # The match expression of the UserVolumeConfig disk selector (Longhorn's disk). `!system_disk` keeps the install disk out of reach.
+# null: the environment's default (laptop: /dev/vdb; ovh: the one disk of data_disk_gib that is not the system disk; talos/main.tf).
 variable "data_disk_match" {
   type    = string
-  default = "disk.dev_path == \"/dev/vdb\" && !system_disk"
+  default = null
 }

@@ -16,6 +16,8 @@ output "vip" {
   value = var.vip
 }
 
+# On ovh the endpoint is the load balancer's floating IP, an owner-only address that is not for logs: sensitive (a conditional is not allowed here).
 output "endpoint" {
-  value = local.endpoint
+  value     = local.endpoint
+  sensitive = true
 }
