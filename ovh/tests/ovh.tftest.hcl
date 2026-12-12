@@ -1,10 +1,4 @@
-mock_provider "openstack" {
-  mock_resource "openstack_networking_port_v2" {
-    defaults = {
-      all_fixed_ips = ["203.0.113.10", "2001:db8::10"]
-    }
-  }
-}
+mock_provider "openstack" {}
 
 variables {
   state_passphrase = "tftest-only-not-a-secret"
@@ -25,7 +19,7 @@ run "three_servers_one_anti_affinity_group" {
     error_message = "every server must be flavor b3-16 and boot var.image_id"
   }
   assert {
-    condition     = jsonencode(openstack_compute_servergroup_v2.cp.policies) == jsonencode(["anti-affinity"]) && openstack_compute_servergroup_v2.cp.name == "orrery-cp"
+    condition     = jsonencode(openstack_compute_servergroup_v2.cp[0].policies) == jsonencode(["anti-affinity"]) && openstack_compute_servergroup_v2.cp[0].name == "orrery-cp"
     error_message = "one anti-affinity server group orrery-cp"
   }
   assert {
@@ -60,41 +54,20 @@ run "pod_cidr_does_not_overlap_the_node_subnet" {
   }
 }
 
-run "public_rules_are_the_owner_only" {
-  command = plan
-
-  assert {
-    condition     = alltrue([for r in openstack_networking_secgroup_rule_v2.public : contains(var.owner_cidrs, r.remote_ip_prefix) && r.direction == "ingress"])
-    error_message = "every orrery-public rule must be ingress with a remote_ip_prefix from owner_cidrs"
-  }
-  assert {
-    condition     = toset([for r in openstack_networking_secgroup_rule_v2.public : r.port_range_min if r.protocol == "tcp"]) == toset([50000, 6443]) && toset([for r in openstack_networking_secgroup_rule_v2.public : r.port_range_max if r.protocol == "tcp"]) == toset([50000, 6443])
-    error_message = "public inbound TCP ports must be exactly 50000 and 6443"
-  }
-  assert {
-    condition     = toset([for r in openstack_networking_secgroup_rule_v2.public : r.protocol]) == toset(["tcp", "icmp", "ipv6-icmp"])
-    error_message = "the public protocols must be tcp and ICMP only"
-  }
-  assert {
-    condition     = length(openstack_networking_secgroup_rule_v2.public) == length(var.owner_cidrs) * 3
-    error_message = "one rule per owner CIDR for 50000, 6443 and ICMP"
-  }
-}
-
 run "listeners_are_the_owner_only" {
   command = plan
 
   assert {
-    condition     = toset([for l in openstack_lb_listener_v2.api : l.protocol_port]) == toset([6443, 80, 443])
-    error_message = "the listener ports must be exactly 6443, 80 and 443"
+    condition     = toset([for l in openstack_lb_listener_v2.api : l.protocol_port]) == toset([6443, 80, 443, 50001, 50002, 50003]) && length(openstack_lb_listener_v2.api) == 6
+    error_message = "the listener ports must be exactly 6443, 80, 443, 50001, 50002 and 50003"
   }
   assert {
     condition     = alltrue([for l in openstack_lb_listener_v2.api : jsonencode(l.allowed_cidrs) == jsonencode(var.owner_cidrs) && l.protocol == "TCP"])
     error_message = "every listener must be TCP with allowed_cidrs equal to owner_cidrs"
   }
   assert {
-    condition     = length(openstack_lb_pool_v2.api) == 3 && length(openstack_lb_monitor_v2.api) == 3 && length(openstack_lb_member_v2.api) == 9
-    error_message = "three pools with a monitor each, and the three nodes in every pool"
+    condition     = length(openstack_lb_pool_v2.api) == 6 && length(openstack_lb_monitor_v2.api) == 6 && length(openstack_lb_member_v2.api) == 12
+    error_message = "six pools with a monitor each: the three nodes in the 6443, 80 and 443 pools, one node in each Talos pool"
   }
   assert {
     condition     = alltrue([for m in openstack_lb_monitor_v2.api : m.type == "TCP"])
@@ -102,11 +75,27 @@ run "listeners_are_the_owner_only" {
   }
 }
 
+run "each_talos_listener_has_one_member_the_right_node_on_50000" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for i, n in ["orrery-ovh-cp1", "orrery-ovh-cp2", "orrery-ovh-cp3"] :
+      openstack_lb_member_v2.api["${50001 + i}-${n}"].address == "10.232.0.1${i + 1}" && openstack_lb_member_v2.api["${50001 + i}-${n}"].protocol_port == 50000
+    ])
+    error_message = "orrery-ovh-cp1..3 must sit behind 50001..3, on their private IP, port 50000"
+  }
+  assert {
+    condition     = length([for k, m in openstack_lb_member_v2.api : k if m.protocol_port == 50000]) == 3
+    error_message = "exactly three members on 50000, one per Talos pool"
+  }
+}
+
 run "no_world_open_ingress" {
   command = plan
 
   assert {
-    condition     = alltrue([for r in concat(values(openstack_networking_secgroup_rule_v2.public), values(openstack_networking_secgroup_rule_v2.private)) : r.remote_ip_prefix != "0.0.0.0/0" && r.remote_ip_prefix != "::/0"])
+    condition     = alltrue([for r in values(openstack_networking_secgroup_rule_v2.private) : r.remote_ip_prefix != "0.0.0.0/0" && r.remote_ip_prefix != "::/0"])
     error_message = "no ingress rule may name 0.0.0.0/0 or ::/0"
   }
   assert {
@@ -157,8 +146,12 @@ run "outputs_hide_addresses" {
     error_message = "nodes is a map of the three names"
   }
   assert {
-    condition     = alltrue([for n in output.nodes : n.public_ip == "203.0.113.10" && startswith(n.private_ip, "10.232.0.") && n.data_volume_id != "" && n.private_mac != ""])
-    error_message = "each node carries private_ip, an IPv4 public_ip, private_mac and data_volume_id"
+    condition     = alltrue([for n in output.nodes : startswith(n.private_ip, "10.232.0.") && n.data_volume_id != "" && n.private_mac != "" && !contains(keys(n), "public_ip")])
+    error_message = "each node carries private_ip, private_mac, talos_port and data_volume_id, and no public_ip"
+  }
+  assert {
+    condition     = [for k in sort(keys(output.nodes)) : output.nodes[k].talos_port] == [50001, 50002, 50003]
+    error_message = "talos_port is 50001.. in sorted node-name order"
   }
 }
 
@@ -166,7 +159,7 @@ run "apply_for_the_change_test" {
   command = apply
 }
 
-# A changed owner_cidrs must reach only the public rules and the listeners: everything else keeps the identity it has in state.
+# A changed owner_cidrs must reach only the listeners: everything else keeps the identity it has in state.
 run "changed_owner_cidrs_touch_only_rules_and_listeners" {
   command = plan
 
@@ -177,17 +170,15 @@ run "changed_owner_cidrs_touch_only_rules_and_listeners" {
   assert {
     condition = alltrue([
       openstack_compute_instance_v2.node["orrery-ovh-cp1"].id != "",
-      openstack_networking_port_v2.public["orrery-ovh-cp1"].id != "",
       openstack_networking_port_v2.private["orrery-ovh-cp1"].id != "",
-      openstack_networking_secgroup_v2.public.id != "",
-      openstack_networking_secgroup_v2.private.id != "",
+      openstack_networking_secgroup_v2.private[0].id != "",
       openstack_blockstorage_volume_v3.data["orrery-ovh-cp1"].id != "",
       openstack_lb_loadbalancer_v2.api.id != "",
       openstack_lb_pool_v2.api["6443"].id != "",
       openstack_networking_router_v2.gw.id != "",
       openstack_networking_floatingip_v2.api.id != "",
     ])
-    error_message = "a changed owner_cidrs must not replace servers, ports, groups, volumes, the load balancer, its pools, the router or the floating IP"
+    error_message = "a changed owner_cidrs must not replace servers, ports, the group, volumes, the load balancer, its pools, the router or the floating IP"
   }
 }
 
@@ -239,4 +230,101 @@ run "a_malformed_entry_is_refused" {
   }
 
   expect_failures = [var.owner_cidrs]
+}
+
+run "no_ext_net_port_and_one_network_block_per_server" {
+  command = plan
+
+  assert {
+    condition     = length(openstack_networking_port_v2.private) == 3
+    error_message = "one port per node, on orrery-net; no Ext-Net port"
+  }
+  assert {
+    condition     = alltrue([for s in openstack_compute_instance_v2.node : length(s.network) == 1])
+    error_message = "every server must have exactly one network block"
+  }
+}
+
+run "the_switch_on_puts_orrery_private_on_every_port" {
+  command = plan
+
+  assert {
+    condition     = length(openstack_networking_secgroup_v2.private) == 1 && length(openstack_networking_secgroup_rule_v2.private) == 2
+    error_message = "orrery-private and its two rules"
+  }
+  assert {
+    condition     = alltrue([for p in openstack_networking_port_v2.private : length(p.security_group_ids) == 1])
+    error_message = "orrery-private must be on every port"
+  }
+}
+
+run "the_switch_off_makes_no_security_group_and_sets_none_on_ports" {
+  command = plan
+
+  variables {
+    private_security_group = false
+  }
+
+  assert {
+    condition     = length(openstack_networking_secgroup_v2.private) == 0 && length(openstack_networking_secgroup_rule_v2.private) == 0
+    error_message = "no security group resources with the switch off"
+  }
+  assert {
+    condition     = alltrue([for p in openstack_networking_port_v2.private : p.security_group_ids == null])
+    error_message = "the ports must not set security_group_ids, so Neutron gives them the project's default group"
+  }
+  assert {
+    condition     = length(openstack_compute_instance_v2.node) == 3 && length(openstack_lb_listener_v2.api) == 6
+    error_message = "the rest stays"
+  }
+}
+
+run "the_subnet_uses_the_ovhcloud_resolver" {
+  command = plan
+
+  assert {
+    condition     = jsonencode(openstack_networking_subnet_v2.nodes.dns_nameservers) == jsonencode(["213.186.33.99"])
+    error_message = "dns_nameservers must be OVHcloud's resolver 213.186.33.99"
+  }
+}
+
+run "no_output_holds_a_public_ip" {
+  command = plan
+
+  assert {
+    condition     = !strcontains(jsonencode(output.nodes), "public_ip") && !strcontains(jsonencode(output.network), "public")
+    error_message = "no output may carry a public_ip"
+  }
+}
+
+run "without_servers_only_the_network_and_the_listeners_remain" {
+  command = plan
+
+  variables {
+    with_servers = false
+  }
+
+  assert {
+    condition = alltrue([
+      length(openstack_compute_instance_v2.node) == 0,
+      length(openstack_networking_port_v2.private) == 0,
+      length(openstack_blockstorage_volume_v3.data) == 0,
+      length(openstack_compute_volume_attach_v2.data) == 0,
+      length(openstack_compute_servergroup_v2.cp) == 0,
+      length(openstack_lb_member_v2.api) == 0,
+    ])
+    error_message = "with_servers=false must make no server group, port, server, volume, attachment or member"
+  }
+  assert {
+    condition     = length(openstack_lb_listener_v2.api) == 6 && alltrue([for l in openstack_lb_listener_v2.api : jsonencode(l.allowed_cidrs) == jsonencode(var.owner_cidrs)])
+    error_message = "the listeners must still carry the allow-list"
+  }
+  assert {
+    condition     = length(openstack_lb_pool_v2.api) == 6 && length(openstack_lb_monitor_v2.api) == 6 && openstack_networking_router_interface_v2.nodes.router_id != null && openstack_networking_floatingip_v2.api.pool == "Ext-Net"
+    error_message = "the pools, monitors, router interface and floating IP stay"
+  }
+  assert {
+    condition     = length(output.nodes) == 0
+    error_message = "no nodes output without servers"
+  }
 }

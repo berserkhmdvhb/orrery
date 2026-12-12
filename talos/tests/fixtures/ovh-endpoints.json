@@ -1,1 +1,1 @@
-{"api_address": "203.0.113.9", "nodes": {"orrery-ovh-cp1": {"public_ip": "198.51.100.11", "private_mac": "fa:16:3e:00:00:01"}, "orrery-ovh-cp2": {"public_ip": "198.51.100.12", "private_mac": "fa:16:3e:00:00:02"}, "orrery-ovh-cp3": {"public_ip": "198.51.100.13", "private_mac": "fa:16:3e:00:00:03"}}}
+{"api_address": "203.0.113.9", "nodes": {"orrery-ovh-cp1": {"talos_port": 50001, "private_mac": "fa:16:3e:00:00:01"}, "orrery-ovh-cp2": {"talos_port": 50002, "private_mac": "fa:16:3e:00:00:02"}, "orrery-ovh-cp3": {"talos_port": 50003, "private_mac": "fa:16:3e:00:00:03"}}}

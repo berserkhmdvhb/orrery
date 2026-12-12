@@ -30,6 +30,7 @@ Environment:
   TF_VAR_image_path  the Talos image (machines apply; destroy takes a placeholder)
   ORRERY_OVH_OPENSTACK_ENV  the OVHcloud credentials file (default ~/.config/orrery/ovh-openstack.env), the ovh root only
   ORRERY_OVH_ENV     the owner file with OWNER_CIDRS (default ~/.config/orrery/ovh.env), the ovh root only
+  OVH_SECURITY_GROUP on (default) or off, the ovh root only: TF_VAR_private_security_group true or false. Off makes no orrery-private group; the ports get the project's default group. Anything else is exit 2
   TF_VAR_image_id    the Glance image (the ovh root; machines.sh gets it from scripts/ovh-image.sh)
   ORRERY_PINS_DIR    the directory of the Talos and Kubernetes pins (make up UPGRADE_START=1); tofu gets it as TF_VAR_pins_dir
 Examples:
@@ -63,6 +64,7 @@ need_cmd tofu
 if [[ "${root}" == ovh ]]; then
   ovh_env_load "${ORRERY_OVH_OPENSTACK_ENV:-${HOME}/.config/orrery/ovh-openstack.env}"
   ovh_owner_cidrs_load "${ORRERY_OVH_ENV:-${HOME}/.config/orrery/ovh.env}"
+  ovh_security_group_load
   # shellcheck disable=SC2154 # OS_REGION_NAME comes from ovh_env_load
   export TF_VAR_region="${OS_REGION_NAME}"
 fi
@@ -76,7 +78,7 @@ export TF_VAR_state_passphrase
 state_dir=$(orrery_state_dir)
 TF_VAR_hosts_file="../$(orrery_hosts_file)"
 export TF_VAR_env="${ORRERY_ENV}" TF_VAR_hosts_file # relative to the talos root: the laptop value is the variable default
-# talos under ovh: the file machines.sh up wrote (the API address, the public IPs, the private MACs).
+# talos under ovh: the file machines.sh up wrote (the API address, the Talos listener ports, the private MACs).
 [[ "${root}:${ORRERY_ENV}" != talos:ovh ]] || export TF_VAR_endpoints_file="${state_dir}/endpoints.json"
 mkdir -p "${state_dir}"
 chmod 700 "${state_dir}"

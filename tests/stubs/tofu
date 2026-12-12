@@ -15,3 +15,7 @@ case " $* " in *" output -raw talosconfig "*) [ -z "${STUB_TALOSCONFIG_FILE:-}" 
 [ -z "${TF_VAR_region:-}" ] || printf "region=%s owner_cidrs=%s image_id=%s\n" "$TF_VAR_region" "${TF_VAR_owner_cidrs:-}" "${TF_VAR_image_id:-}" >> "$BATS_TEST_TMPDIR/ovh-tfenv"
 case " $* " in *" output -json api_address "*) printf '%s\n' "${STUB_API_JSON:-\"\"}" ;; esac
 case " $* " in *" output -json nodes "*) printf '%s\n' "${STUB_NODES_JSON:-"{}"}" ;; esac
+[ -z "${TF_VAR_private_security_group:-}" ] || printf "private_security_group=%s\n" "$TF_VAR_private_security_group" >> "$BATS_TEST_TMPDIR/ovh-tfenv"
+[ -z "${STUB_RECORD_ENV:-}" ] || [ -z "${TF_VAR_private_security_group:-}" ] || printf "private_security_group=%s\n" "$TF_VAR_private_security_group" >> "$BATS_TEST_TMPDIR/calls"
+# STUB_FAIL_ARGS: an extended regex; a call whose arguments match it fails (after it was recorded)
+[ -z "${STUB_FAIL_ARGS:-}" ] || ! [[ " $* " =~ ${STUB_FAIL_ARGS} ]] || { echo "tofu: stub failure" >&2; exit 1; }

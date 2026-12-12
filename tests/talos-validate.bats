@@ -44,7 +44,7 @@
 
 # The ovh configs, rendered as talos/main.tf renders them (the laptop's Layer2VIPConfig document left out, the ovh patches added, each node's
 # network document and hostname applied last), from fake inputs: documentation addresses and fake MACs. Nothing here is a real address.
-@test "the three ovh node configs pass talosctl validate --mode cloud, with KubePrism on, the API address in the SANs and no ens3" {
+@test "the three ovh node configs pass talosctl validate --mode cloud, with KubePrism on, the API address in both certificates, one private link and no ens3" {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   T="${ROOT}/.tools/bin/talosctl"
   P="${ROOT}/talos/patches"
@@ -72,8 +72,11 @@
     echo "cp${i}: ${output}"
     [ "${status}" -eq 0 ]
     [ "$(yq 'select(.kind == "LinkAliasConfig" and .name == "private") | .selector.match' "${d}/cp${i}.yaml")" = "mac(link.permanent_addr) == \"fa:16:3e:00:00:0${i}\"" ]
-    [ "$(yq 'select(.kind == "DHCPv4Config" and .name == "private") | .routeMetric' "${d}/cp${i}.yaml")" = 4096 ]
-    [ "$(yq 'select(.kind == "DHCPv4Config" and .name == "public") | .name' "${d}/cp${i}.yaml")" = public ]
+    [ "$(yq 'select(.kind == "DHCPv4Config" and .name == "private") | .routeMetric' "${d}/cp${i}.yaml")" = null ]
+    [ "$(yq 'select(.kind == "DHCPv4Config") | .name' "${d}/cp${i}.yaml")" = private ]
+    [ "$(yq 'select(.kind == "LinkAliasConfig") | .name' "${d}/cp${i}.yaml")" = private ]
+    [ "$(yq 'select(.machine) | .machine.certSANs[0]' "${d}/cp${i}.yaml")" = 203.0.113.9 ]
+    ! grep -Eq '4096|public' "${d}/cp${i}.yaml"
     [ "$(yq 'select(.kind == "KubeAPIServerConfig") | .certExtraSANs[0]' "${d}/cp${i}.yaml")" = 203.0.113.9 ]
     [ "$(yq 'select(.kind == "KubeClusterConfig") | .endpoint' "${d}/cp${i}.yaml")" = https://203.0.113.9:6443 ]
     [ "$(yq 'select(.machine) | .cluster.etcd.advertisedSubnets[0]' "${d}/cp${i}.yaml")" = 10.232.0.0/24 ]

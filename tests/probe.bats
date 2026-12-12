@@ -161,7 +161,7 @@ ovh_state() {
   export ORRERY_ENV=ovh
   mkdir -p "${HOME}/.local/state/orrery/ovh"
   : > "${HOME}/.local/state/orrery/ovh/orrery-ca.crt"
-  printf '{"api_address": "203.0.113.9", "nodes": {"orrery-cp1": {"public_ip": "203.0.113.11", "private_mac": "fa:16:3e:00:00:01"}}}\n' > "${HOME}/.local/state/orrery/ovh/endpoints.json"
+  printf '{"api_address": "203.0.113.9", "nodes": {"orrery-cp1": {"talos_port": 50001, "private_mac": "fa:16:3e:00:00:01"}}}\n' > "${HOME}/.local/state/orrery/ovh/endpoints.json"
 }
 
 @test "ovh: the probe targets api_address from endpoints.json on 443 with the laptop's host name, and never prints the address" {

@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# ovh-allowlist-check.sh: does the OVHcloud load balancer enforce its allow-list? Proved before any server exists.
+set -Eeuo pipefail
+# shellcheck source=lib/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+# shellcheck source=lib/ovh-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/ovh-env.sh"
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
+usage() {
+  cat <<'EOS'
+ovh-allowlist-check.sh: does the load balancer's allow-list really keep everyone else out? Run it once, before the first servers.
+
+Usage: ORRERY_ENV=ovh scripts/ovh-allowlist-check.sh [-q]      (make ovh-allowlist-check ORRERY_ENV=ovh)
+       scripts/ovh-allowlist-check.sh -h
+
+The nodes have no public address: the load balancer's listeners, each limited to your OWNER_CIDRS, are the only way in. This
+proves OVHcloud enforces that limit, with no server behind it. In order:
+  1. the preflight, then one confirmation, then `tofu apply` with with_servers=false (the network, the router, the load balancer, its
+     floating IP, the listeners, pools and monitors; no server, port, volume or member). A plan that deletes anything is refused: with
+     servers up, with_servers=false would remove them.
+  2. from this computer, every listener port (6443, 80, 443, 50001, 50002, 50003) on the floating IP must answer: connect, or be
+     refused. Both mean the packet reached the load balancer. A port that stays silent for 5 s fails.
+  3. it applies owner_cidrs = 192.0.2.1/32 (an address that is not yours) through the same listeners-only guard as `make ovh-firewall`.
+     Every port must now stay silent for 5 s. A port that answers exits 1 with "OVHcloud does not enforce the load balancer's allow-list:
+     do not create servers."
+  4. it applies your real OWNER_CIDRS again, on every way out after step 3 began (a trap), and every port must answer again.
+One ✓ or ✗ line per port and phase. The floating IP and your addresses are never printed. It never runs the image script: the image ID
+is a placeholder.
+
+Environment:
+  ORRERY_ENV                must be ovh
+  ORRERY_YES=1              answer the confirmation
+  ORRERY_PREFLIGHT          the preflight script (tests; default scripts/preflight-ovh.sh)
+  ORRERY_ALLOWLIST_CONNECT  the connect command (tests): it is run as COMMAND HOST PORT; exit 124 means silent (timed out), any other
+                            exit means answered. Default: timeout 5 bash -c 'exec 3<>/dev/tcp/HOST/PORT'
+Examples:
+  ORRERY_ENV=ovh make ovh-allowlist-check
+EOS
+  help_common
+}
+parse_args "$@"
+[[ $# -eq 0 ]] || usage_error "no argument expected, got: $*"
+[[ "${ORRERY_ENV}" == ovh ]] || {
+  fail "ovh-allowlist-check needs ORRERY_ENV=ovh (it checks the OVHcloud load balancer, not the laptop)"
+  summary
+}
+require_lab
+need_cmd jq
+
+ports=(6443 80 443 50001 50002 50003) # the listeners of ovh/main.tf: 3 shared pools, then 1 Talos pool per node
+testnet='owner_cidrs=["192.0.2.1/32"]'
+api=""
+restore_needed=0
+
+# connect_port PORT: 0 when the load balancer answered (connected or refused), 1 when it stayed silent (timeout, exit 124).
+# The address is never printed: the command's own messages carry it, so they go to /dev/null.
+connect_port() {
+  local rc=0
+  if [[ -n "${ORRERY_ALLOWLIST_CONNECT:-}" ]]; then
+    "${ORRERY_ALLOWLIST_CONNECT}" "${api}" "$1" >/dev/null 2>&1 || rc=$?
+  else
+    # shellcheck disable=SC2016 # $1 and $2 are for the inner bash
+    timeout 5 bash -c 'exec 3<>/dev/tcp/$1/$2' _ "${api}" "$1" >/dev/null 2>&1 || rc=$?
+  fi
+  [[ "${rc}" -ne 124 ]]
+}
+
+# check_ports LABEL answer|silent: one ✓ or ✗ line per port; returns 1 when a port did not behave as expected.
+check_ports() {
+  local label="$1" want="$2" p got bad=0
+  for p in "${ports[@]}"; do
+    if connect_port "${p}"; then got=answer; else got=silent; fi
+    if [[ "${got}" == "${want}" ]]; then
+      pass "${label}: port ${p} $([[ "${want}" == answer ]] && echo answers || echo 'stays silent for 5 s')"
+    else
+      fail "${label}: port ${p} $([[ "${got}" == answer ]] && echo answered || echo 'stayed silent for 5 s')"
+      bad=1
+    fi
+  done
+  [[ "${bad}" == 0 ]]
+}
+
+# apply_listeners [TOFU-ARGS...]: plan with with_servers=false through the listeners-only guard, then apply that plan.
+apply_listeners() {
+  ovh_plan_listeners_only "${plan_dir}" -var with_servers=false "$@" || return 1
+  [[ "${OVH_PLAN_CHANGES}" == 0 ]] || run "${here}/tofu.sh" ovh apply "${plan_dir}/plan" || return 1
+}
+
+# restore: the real OWNER_CIDRS again (the listeners-only plan without the TEST-NET variable); only when phase 3 has begun.
+restore() {
+  [[ "${restore_needed}" == 1 ]] || return 0
+  step "restore your real addresses"
+  if apply_listeners; then
+    restore_needed=0
+    ok "your real addresses are back on the listeners"
+  else
+    err "could not restore your addresses on the listeners: run make ovh-firewall now"
+    return 1
+  fi
+}
+# The EXIT trap: restore on every way out, then common.sh's own cleanup, with the original exit code.
+on_exit() {
+  local rc=$?
+  trap - ERR
+  set +e
+  (restore) || true
+  (exit "${rc}")
+  _on_exit
+  exit "${rc}"
+}
+trap on_exit EXIT
+
+banner "ovh-allowlist-check" "preflight, apply without servers, ports answer, TEST-NET silences them, restore"
+export TF_VAR_image_id=unchanged-placeholder
+plan_dir=$(mktemp -d)
+cleanup_add "${plan_dir}"
+
+step "preflight"
+run "${ORRERY_PREFLIGHT:-${here}/preflight-ovh.sh}"
+confirm "apply the OVHcloud network and load balancer without servers, then limit the listeners to a TEST-NET address and back?"
+
+step "phase 1: apply with_servers=false"
+ovh_plan "${plan_dir}" -var with_servers=false
+deletes=$(jq -r '.resource_changes[]? | select(.change.actions | index("delete")) | "\(.address) (\(.change.actions | join(",")))"' "${plan_dir}/plan.json") ||
+  die "could not read the plan (tofu show -json)"
+if [[ -n "${deletes}" ]]; then
+  while IFS= read -r line; do fail "the plan would delete ${line}: with servers up this check would remove them; nothing was applied"; done <<<"${deletes}"
+  summary
+fi
+run "${here}/tofu.sh" ovh apply "${plan_dir}/plan"
+api=$("${here}/tofu.sh" ovh output -json api_address | jq -r '. // empty')
+[[ -n "${api}" ]] || die "the floating IP is not in the state (tofu output api_address)"
+
+step "phase 2: every listener answers from this computer"
+check_ports "phase 2" answer || {
+  fail "a listener is silent for your own address: nothing was changed; see troubleshooting (allow-list check)"
+  summary
+}
+
+step "phase 3: the listeners allow only 192.0.2.1/32; every port must stay silent"
+restore_needed=1
+apply_listeners -var "${testnet}" || summary
+if ! check_ports "phase 3" silent; then
+  fail "OVHcloud does not enforce the load balancer's allow-list: do not create servers."
+  summary
+fi
+
+step "phase 4: restore, every port answers again"
+restore
+check_ports "phase 4" answer || summary
+summary "the load balancer enforces the allow-list"

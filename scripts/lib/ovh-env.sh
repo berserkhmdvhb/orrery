@@ -66,6 +66,51 @@ print(json.dumps(cidrs, separators=(",", ":")))') || die "${file}: OWNER_CIDRS e
   export TF_VAR_owner_cidrs="${out}"
 }
 
+# ovh_security_group_load: read OVH_SECURITY_GROUP (on, the default, or off) and export TF_VAR_private_security_group (true or false).
+# Anything else is a usage error (exit 2). The caller defines usage(). Off: no orrery-private group, the ports get the project's default one.
+ovh_security_group_load() {
+  case "${OVH_SECURITY_GROUP-on}" in
+    on) export TF_VAR_private_security_group=true ;;
+    off) export TF_VAR_private_security_group=false ;;
+    *) usage_error "OVH_SECURITY_GROUP must be on or off (make ... OVH_SECURITY_GROUP=off)" ;;
+  esac
+}
+
+# ovh_plan DIR [TOFU-ARGS...]: `tofu plan -out` of the ovh root into DIR (plan, plan.json). Needs ORRERY_ENV=ovh and the image ID in the environment.
+ovh_plan() {
+  local dir="$1" tofu_sh
+  shift
+  tofu_sh="$(dirname "${BASH_SOURCE[0]}")/../tofu.sh"
+  # explicit returns: the callers use this in `||` and `if`, where errexit is off, and a failed plan must never read as "no changes"
+  "${tofu_sh}" ovh plan -input=false -out="${dir}/plan" "$@" >&2 || return 1
+  "${tofu_sh}" ovh show -json "${dir}/plan" >"${dir}/plan.json" || return 1
+}
+
+# ovh_plan_listeners_only DIR [TOFU-ARGS...]: ovh_plan, then the guard: every resource change must be a listener (openstack_lb_listener_v2).
+# It prints the address and actions of each change, never a value. Returns 0 (OVH_PLAN_CHANGES holds the number of changes, 0 for none) or
+# 1 after a ✗ for every other change. The caller confirms and applies exactly DIR/plan.
+ovh_plan_listeners_only() {
+  local dir="$1" changes type addr actions
+  ovh_plan "$@" || die "tofu plan failed: nothing was applied"
+  # One line per change: address and actions. Never a value.
+  changes=$(jq -r '.resource_changes[]? | select(.change.actions != ["no-op"] and .change.actions != ["read"]) | "\(.type)\t\(.address)\t\(.change.actions | join(","))"' "${dir}/plan.json") ||
+    die "could not read the plan (tofu show -json)"
+  OVH_PLAN_CHANGES=0
+  [[ -n "${changes}" ]] || return 0
+  local bad=0
+  while IFS=$'\t' read -r type addr actions; do
+    OVH_PLAN_CHANGES=$((OVH_PLAN_CHANGES + 1))
+    case "${type}" in
+      openstack_lb_listener_v2) info "change: ${addr} (${actions})" ;;
+      *)
+        fail "the plan also changes ${addr} (${actions}): this is not an allow-list change; nothing was applied (use make machines-up)"
+        bad=1
+        ;;
+    esac
+  done <<<"${changes}"
+  [[ "${bad}" == 0 ]]
+}
+
 # Run directly, this file is only a library.
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   usage() {

@@ -16,10 +16,16 @@ Usage: scripts/preflight-ovh.sh [-q]
 Checks, one ✓ or ✗ line each; the exit is 0, or 1 when any failed (a ✗ names what is missing or short):
   - the credentials file and the owner file (OWNER_CIDRS) are valid (a failure names the key or the line, never a value);
   - the compute flavor b3-16, the load balancer flavor small, the QoS policy small_router and the network Ext-Net exist;
-  - the free compute quota (`openstack limits show --absolute`: max minus used, snake_case or camelCase names, -1 is unlimited) holds 3 instances, 12 cores and 49152 MB of RAM.
+  - the free compute quota (`openstack limits show --absolute`: max minus used, snake_case or camelCase names, -1 is unlimited) holds 3 instances, 12 cores and 49152 MB of RAM;
+  - with OVH_SECURITY_GROUP=on (the default), the network quota (`openstack quota show --network --usage`) leaves room for 1 security group
+    and 4 rules on top of what is in use (a limit of -1 is unlimited); short is a ✗ naming OVH_SECURITY_GROUP=off and the quota request.
+    With off, a ⚠ line says the private ports use the project's default group, and the quota is not read;
+  - the Octavia quota of the project (`openstack loadbalancer quota show <project>`) allows 6 listeners, 6 pools, 6 health monitors and
+    12 members (-1 is unlimited); too few is a ✗, a quota the user cannot read (a command error, or a missing key) is a ⚠. The project ID is never printed.
 It only reads: no create, no delete, nothing is changed.
 
 Environment:
+  OVH_SECURITY_GROUP        on (default) or off; anything else is exit 2
   ORRERY_OVH_OPENSTACK_ENV  the credentials file, mode 600 (default ~/.config/orrery/ovh-openstack.env)
   ORRERY_OVH_ENV            the owner file, mode 600 (default ~/.config/orrery/ovh.env)
 Examples:
@@ -28,9 +34,10 @@ EOS
   help_common
 }
 parse_args "$@"
+ovh_security_group_load
 need_cmd openstack jq
 
-banner "preflight (OVHcloud)" "credentials, flavors, QoS policy, Ext-Net, quota"
+banner "preflight (OVHcloud)" "credentials, flavors, QoS policy, Ext-Net, quotas"
 ovh_env_load "${ORRERY_OVH_OPENSTACK_ENV:-${HOME}/.config/orrery/ovh-openstack.env}"
 ovh_owner_cidrs_load "${ORRERY_OVH_ENV:-${HOME}/.config/orrery/ovh.env}"
 pass "the credentials file and the owner file are valid"
@@ -84,5 +91,51 @@ if limits=$(openstack limits show --absolute -f json 2>/dev/null); then
   free "RAM (MB)" max_total_ram_size maxTotalRAMSize total_ram_used totalRAMUsed 49152
 else
   fail "the quota could not be read (openstack limits show --absolute)"
+fi
+
+# room USED LIMIT NEED: 0 when a limit of -1 or LIMIT - USED >= NEED
+room() { [[ "$2" -eq -1 || $(($2 - $1)) -ge "$3" ]]; }
+if [[ "${TF_VAR_private_security_group}" == false ]]; then
+  info "⚠ OVH_SECURITY_GROUP=off: the private ports use the project's default group, and the security group quota is not checked"
+elif netq=$(openstack quota show --network --usage -f json 2>/dev/null); then
+  # nq RESOURCE FIELD: that field of that entry (Limit or "In Use"), empty when absent
+  nq() { jq -r --arg r "$1" --arg f "$2" '[.[] | select(.Resource == $r)] | first | .[$f] // empty' <<<"${netq}" 2>/dev/null || true; }
+  sg_short=0
+  for want in "security_groups:security groups:1" "security_group_rules:security group rules:4"; do
+    IFS=: read -r res label need <<<"${want}"
+    lim=$(nq "${res}" Limit)
+    used=$(nq "${res}" "In Use")
+    if [[ ! "${lim}" =~ ^-?[0-9]+$ || ! "${used}" =~ ^-?[0-9]+$ ]]; then
+      fail "the quota ${label} could not be read (no ${res} in \`openstack quota show --network --usage\`)"
+      sg_short=1
+    elif room "${used}" "${lim}" "${need}"; then
+      pass "room for ${need} ${label}: limit ${lim}, in use ${used}"
+    else
+      fail "no room for ${need} ${label}: limit ${lim}, in use ${used}"
+      sg_short=1
+    fi
+  done
+  [[ "${sg_short}" == 0 ]] || info "the security group quota leaves no room: ask OVHcloud to raise it (the open quota request), or build with OVH_SECURITY_GROUP=off (the ports then use the project's default group)"
+else
+  fail "the security group quota could not be read (openstack quota show --network --usage)"
+fi
+
+# The Octavia quota: the project ID comes from the credentials file and is never printed. Key names differ between versions, so the
+# usual spellings are accepted; a quota the user cannot read, or a key that is absent, is a ⚠ (the apply would say if it is short).
+# shellcheck disable=SC2154 # OS_PROJECT_ID comes from ovh_env_load
+if lbq=$(openstack loadbalancer quota show "${OS_PROJECT_ID}" -f json 2>/dev/null); then
+  for want in "listeners:listener,listeners:6" "pools:pool,pools:6" "health monitors:healthmonitor,health_monitor,health_monitors:6" "members:member,members:12"; do
+    IFS=: read -r label keys need <<<"${want}"
+    lim=$(jq -r --arg k "${keys}" '. as $o | [($k | split(",")[]) | $o[.]? | select(. != null)] | first // empty' <<<"${lbq}" 2>/dev/null || true)
+    if [[ ! "${lim}" =~ ^-?[0-9]+$ ]]; then
+      info "⚠ the Octavia quota for ${label} could not be read (none of ${keys} in the answer)"
+    elif [[ "${lim}" -eq -1 || "${lim}" -ge "${need}" ]]; then
+      pass "Octavia ${label}: limit ${lim}, need ${need}"
+    else
+      fail "Octavia ${label} is short: limit ${lim}, need ${need}"
+    fi
+  done
+else
+  info "⚠ the Octavia quota could not be read (openstack loadbalancer quota show): the apply will say if it is short"
 fi
 summary
