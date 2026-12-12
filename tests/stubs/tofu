@@ -1,11 +1,41 @@
 #!/bin/bash
 # tofu stub: records its arguments and whether the passphrase variable reached it.
-printf 'tofu %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+# The ovh allow-list check's saved-plan rule (OpenTofu 1.13): the owner_cidrs a plan saw (a -var wins over TF_VAR_owner_cidrs) must be what
+# the apply of that plan sees. The applied value is what `show -json` (the state) reports and what the connect stub keys off.
+owner=${TF_VAR_owner_cidrs:-}
+prev=""
+for a in "$@"; do
+  [ "$prev" != -var ] || case "$a" in owner_cidrs=*) owner=${a#owner_cidrs=} ;; esac
+  case "$a" in -out=*) planout=${a#-out=} ;; esac
+  prev=$a
+done
+mark=""
+case " $* " in *" plan "*) case "$owner" in *192.0.2.1/32*) mark=" owner_cidrs=192.0.2.1/32" ;; esac ;; esac
+printf 'tofu %s%s\n' "$*" "$mark" >> "$BATS_TEST_TMPDIR/calls"
+case " $* " in *" plan "*) [ -z "${planout:-}" ] || printf '%s' "$owner" > "$planout.owner" ;; esac
+case " $* " in *" apply "*)
+  planfile=${!#}
+  if [ -f "$planfile.owner" ] && [ "$(cat "$planfile.owner")" != "$owner" ]; then
+    echo "Error: Mismatch between input and plan variable value" >&2
+    exit 1
+  fi
+  # STUB_FAIL_APPLY=N: the Nth apply fails (after it was recorded), changing nothing
+  n=$(grep -c ' apply ' "$BATS_TEST_TMPDIR/calls")
+  [ "$n" != "${STUB_FAIL_APPLY:-}" ] || { echo "tofu: stub apply failure" >&2; exit 1; }
+  [ ! -f "$planfile.owner" ] || cp "$planfile.owner" "$BATS_TEST_TMPDIR/applied-owner" ;;
+esac
 [ "${TF_VAR_state_passphrase:-}" != "fixture-pass" ] || printf 'passphrase-in-env\n' >> "$BATS_TEST_TMPDIR/calls"
 printf "umask %s\n" "$(umask)" >> "$BATS_TEST_TMPDIR/calls"
 [ -z "${TF_VAR_image_path:-}" ] || printf "image_path=%s\n" "$TF_VAR_image_path" >> "$BATS_TEST_TMPDIR/calls"
 [ -z "${TF_VAR_pins_dir:-}" ] || printf "pins_dir=%s\n" "$TF_VAR_pins_dir" >> "$BATS_TEST_TMPDIR/calls"
-case " $* " in *" show -json "*) j=${STUB_PLAN_JSON:-}; [ -n "$j" ] || j='{"resource_changes":[]}'; printf '%s\n' "$j" ;; esac
+# `show -json` without a plan file is the state: the six api listeners hold the last applied owner list (STUB_LISTENER_REAL=PORT: that one keeps the real list)
+case "$*" in *"show -json")
+  applied=$(cat "$BATS_TEST_TMPDIR/applied-owner" 2>/dev/null || true); [ -n "$applied" ] || applied=${TF_VAR_owner_cidrs:-[]}
+  for p in 6443 80 443 50001 50002 50003; do
+    v=$applied; [ "$p" != "${STUB_LISTENER_REAL:-}" ] || v='["192.0.2.7/32"]'
+    printf '{"index":"%s","type":"openstack_lb_listener_v2","name":"api","values":{"allowed_cidrs":%s}}\n' "$p" "$v"
+  done | jq -s '{values:{root_module:{resources:.}}}' ;;
+*) case " $* " in *" show -json "*) j=${STUB_PLAN_JSON:-}; [ -n "$j" ] || j='{"resource_changes":[]}'; printf '%s\n' "$j" ;; esac ;; esac
 # STUB_TALOSCONFIG_FILE: `output -raw talosconfig` prints that file (a fixture made at test time)
 case " $* " in *" output -raw talosconfig "*) [ -z "${STUB_TALOSCONFIG_FILE:-}" ] || cat "$STUB_TALOSCONFIG_FILE" ;; esac
 [ -z "${STUB_RECORD_ENV:-}" ] || [ -z "${TF_VAR_env:-}" ] || printf "env=%s\n" "$TF_VAR_env" >> "$BATS_TEST_TMPDIR/calls"
@@ -18,4 +48,4 @@ case " $* " in *" output -json nodes "*) printf '%s\n' "${STUB_NODES_JSON:-"{}"}
 [ -z "${TF_VAR_private_security_group:-}" ] || printf "private_security_group=%s\n" "$TF_VAR_private_security_group" >> "$BATS_TEST_TMPDIR/ovh-tfenv"
 [ -z "${STUB_RECORD_ENV:-}" ] || [ -z "${TF_VAR_private_security_group:-}" ] || printf "private_security_group=%s\n" "$TF_VAR_private_security_group" >> "$BATS_TEST_TMPDIR/calls"
 # STUB_FAIL_ARGS: an extended regex; a call whose arguments match it fails (after it was recorded)
-[ -z "${STUB_FAIL_ARGS:-}" ] || ! [[ " $* " =~ ${STUB_FAIL_ARGS} ]] || { echo "tofu: stub failure" >&2; exit 1; }
+[ -z "${STUB_FAIL_ARGS:-}" ] || ! [[ " $*$mark " =~ ${STUB_FAIL_ARGS} ]] || { echo "tofu: stub failure" >&2; exit 1; }

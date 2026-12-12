@@ -23,10 +23,13 @@ proves OVHcloud enforces that limit, with no server behind it. In order:
      refused. Both mean the packet reached the load balancer. A port that is silent or not testable is retried until
      the ORRERY_ALLOWLIST_SETTLE deadline (a just-attached floating IP takes a few seconds to route); still silent then, it fails. A port this computer cannot test
      (no route, network unreachable) is a separate ✗ naming only a reason word; it never counts as an answer, and it never blames OVHcloud.
-  3. it applies owner_cidrs = 192.0.2.1/32 (an address that is not yours) through the same listeners-only guard as `make ovh-firewall`.
+  3. it applies owner_cidrs = 192.0.2.1/32 (an address that is not yours) through the same listeners-only guard as `make ovh-firewall`:
+     the value goes through a temporary owner file (mode 600) read by both the plan and the apply. It then reads every listener's
+     allow-list back from the state: only when all six hold exactly 192.0.2.1/32 are the ports judged; else "phase 3 is not proven".
      Every port must now stay silent for 5 s. A port that answers exits 1 with "OVHcloud does not enforce the load balancer's allow-list:
      do not create servers."
-  4. it applies your real OWNER_CIDRS again, on every way out after step 3 began (a trap), and every port must answer again.
+  4. it applies your real OWNER_CIDRS again, on every way out after step 3 began (a trap), reads the listeners back (none may still hold
+     only 192.0.2.1/32), and every port must answer again.
 One ✓ or ✗ line per port and phase. The floating IP and your addresses are never printed. It never runs the image script: the image ID
 is a placeholder.
 
@@ -58,8 +61,9 @@ require_lab
 need_cmd jq
 
 ports=(6443 80 443 50001 50002 50003) # the listeners of ovh/main.tf: 3 shared pools, then 1 Talos pool per node
-testnet='owner_cidrs=["192.0.2.1/32"]'
+testnet_cidr=192.0.2.1/32
 api=""
+orig_env_set="${ORRERY_OVH_ENV+1}" orig_env="${ORRERY_OVH_ENV:-}" # the caller's owner file setting, put back by use_owner_file
 restore_needed=0
 
 # connect_port PORT: 0 when the load balancer answered (connected, or "Connection refused"), 1 when it stayed silent (timeout, exit 124),
@@ -128,10 +132,46 @@ check_ports() {
   [[ "${bad}" == 0 ]]
 }
 
-# apply_listeners [TOFU-ARGS...]: plan with with_servers=false through the listeners-only guard, then apply that plan.
+# use_owner_file [FILE]: tofu.sh reads the owner's addresses from ORRERY_OVH_ENV. With FILE it reads that file; without, the caller's own setting.
+use_owner_file() {
+  if [[ -n "${1:-}" ]]; then
+    export ORRERY_OVH_ENV="$1"
+  elif [[ -n "${orig_env_set}" ]]; then
+    export ORRERY_OVH_ENV="${orig_env}"
+  else
+    unset ORRERY_OVH_ENV
+  fi
+}
+
+# apply_listeners [OWNER-FILE]: plan with with_servers=false through the listeners-only guard, then apply that plan. Plan and apply both read the
+# owner's addresses from OWNER-FILE (the caller's own setting without it): a saved plan's apply refuses an input that differs from the plan's.
 apply_listeners() {
-  ovh_plan_listeners_only "${plan_dir}" -var with_servers=false "$@" || return 1
-  [[ "${OVH_PLAN_CHANGES}" == 0 ]] || run "${here}/tofu.sh" ovh apply "${plan_dir}/plan" || return 1
+  local rc=0
+  use_owner_file "${1:-}"
+  ovh_plan_listeners_only "${plan_dir}" -var with_servers=false || rc=1
+  [[ "${rc}" == 1 || "${OVH_PLAN_CHANGES}" == 0 ]] || run "${here}/tofu.sh" ovh apply "${plan_dir}/plan" || rc=1
+  use_owner_file
+  return "${rc}"
+}
+
+# listeners_read_back: read every api listener's allowed_cidrs from the state (never printed). LISTENERS_HOLD counts the listeners holding exactly
+# ["192.0.2.1/32"], LISTENERS_MISSING those not in the state, LISTENERS_FIRST_NOT the first port that does not hold it (empty when all do).
+# Returns 1 when the state cannot be read.
+listeners_read_back() {
+  local state rows port hold
+  state=$("${here}/tofu.sh" ovh show -json) || return 1
+  rows=$(jq -r --arg c "${testnet_cidr}" --argjson ports "$(printf '%s\n' "${ports[@]}" | jq -R . | jq -s .)" \
+    '[.values.root_module.resources[]? | select(.type == "openstack_lb_listener_v2" and .name == "api")] as $l
+     | $ports[] as $p | ($l | map(select(.index == $p)) | first) as $x
+     | "\($p) \(if $x == null then "x" elif $x.values.allowed_cidrs == [$c] then 1 else 0 end)"' <<<"${state}") || return 1
+  LISTENERS_HOLD=0 LISTENERS_MISSING=0 LISTENERS_FIRST_NOT=""
+  while read -r port hold; do
+    case "${hold}" in
+      1) LISTENERS_HOLD=$((LISTENERS_HOLD + 1)) ;;
+      x) LISTENERS_MISSING=$((LISTENERS_MISSING + 1)) LISTENERS_FIRST_NOT="${LISTENERS_FIRST_NOT:-${port}}" ;;
+      *) LISTENERS_FIRST_NOT="${LISTENERS_FIRST_NOT:-${port}}" ;;
+    esac
+  done <<<"${rows}"
 }
 
 # restore: the real OWNER_CIDRS again (the listeners-only plan without the TEST-NET variable); only when phase 3 has begun.
@@ -187,7 +227,17 @@ check_ports "phase 2" answer || {
 
 step "phase 3: the listeners allow only 192.0.2.1/32; every port must stay silent"
 restore_needed=1
-apply_listeners -var "${testnet}" || summary
+printf 'OWNER_CIDRS=%s\n' "${testnet_cidr}" >"${plan_dir}/testnet-owner.env"
+chmod 600 "${plan_dir}/testnet-owner.env"
+apply_listeners "${plan_dir}/testnet-owner.env" || {
+  fail "phase 3 is not proven: the listeners could not be limited to ${testnet_cidr} (tofu apply failed); nothing about OVHcloud's enforcement is known"
+  summary
+}
+if ! listeners_read_back || [[ "${LISTENERS_HOLD}" -ne "${#ports[@]}" ]]; then
+  fail "phase 3 is not proven: listener ${LISTENERS_FIRST_NOT:-?} does not hold ${testnet_cidr} after the apply; nothing about OVHcloud's enforcement is known"
+  summary
+fi
+pass "phase 3: all ${#ports[@]} listeners hold only ${testnet_cidr}"
 if ! check_ports "phase 3" silent; then
   # One port that answered is proof enough, even when others could not be tested.
   if [[ "${PORT_WRONG}" -gt 0 ]]; then
@@ -199,6 +249,14 @@ if ! check_ports "phase 3" silent; then
 fi
 
 step "phase 4: restore, every port answers again"
-restore
+restore || {
+  fail "phase 4 is not proven: your real addresses could not be restored on the listeners (run make ovh-firewall now)"
+  summary
+}
+if ! listeners_read_back || [[ "${LISTENERS_HOLD}" -ne 0 || "${LISTENERS_MISSING}" -ne 0 ]]; then
+  fail "phase 4 is not proven: a listener still holds only ${testnet_cidr} after the restore (run make ovh-firewall now)"
+  summary
+fi
+pass "phase 4: no listener holds only ${testnet_cidr}"
 check_ports "phase 4" answer || summary
 summary "the load balancer enforces the allow-list"
