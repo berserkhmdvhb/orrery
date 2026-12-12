@@ -1,0 +1,191 @@
+#!/usr/bin/env bats
+# shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
+
+bats_require_minimum_version 1.5.0
+
+# scripts/etcd-offsite.sh (make etcd-offsite): a fresh age-encrypted etcd snapshot to the second company's storage, the newest 7 kept.
+# Fake backup-s3.env and age key files in a temp HOME; talosctl, age, age-keygen, kubectl and s5cmd are the stubs of tests/stubs/etcd.
+# The values below are unique sentinels that must never be printed or in argv.
+
+S_ENDPOINT="https://SENTINELacct4f1b.r2.example.invalid"
+S_BUCKET="sentinel-bucket-7c1e"
+S_KEYID="SENTINELKEYID5d2b"
+S_SECRET="SENTINELSECRET8a40"
+BUILD=9f3c2a1b
+
+setup() {
+  ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
+  OFF="${ROOT}/scripts/etcd-offsite.sh"
+  export PATH="${BATS_TEST_DIRNAME}/stubs/etcd:${ROOT}/.tools/bin:${PATH}"
+  unset CI GITHUB_ACTIONS DRY_RUN NO_COLOR ORRERY_BACKUP_S3_FILE
+  export ORRERY_YES=1 ORRERY_NODE_POLL=0 ORRERY_NODE_TIMEOUT=2 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
+  export ORRERY_NODES="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json" STUB_NODE_COUNT=5
+  export HOME="${BATS_TEST_TMPDIR}/home"
+  export XDG_RUNTIME_DIR="${BATS_TEST_TMPDIR}/run"
+  export STUB_S3_DIR="${BATS_TEST_TMPDIR}/s3"
+  mkdir -p "${HOME}/.local/state/orrery" "${HOME}/.config/orrery" "${XDG_RUNTIME_DIR}" "${STUB_S3_DIR}/orrery/${BUILD}/etcd"
+  chmod 700 "${XDG_RUNTIME_DIR}"
+  printf '# created: stub\nAGE-SECRET-KEY-STUBSECRET\n' > "${HOME}/.config/orrery/backup-age.key"
+  chmod 600 "${HOME}/.config/orrery/backup-age.key"
+  cat > "${HOME}/.config/orrery/backup-s3.env" <<EOS
+# fake
+S3_ENDPOINT=${S_ENDPOINT}
+S3_BUCKET="${S_BUCKET}"
+S3_ACCESS_KEY_ID=${S_KEYID}
+S3_SECRET_ACCESS_KEY='${S_SECRET}'
+EOS
+  chmod 600 "${HOME}/.config/orrery/backup-s3.env"
+  : > "${BATS_TEST_TMPDIR}/calls"
+}
+
+calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
+# put N: N old copies in the fake bucket, 20260101T000000Z.db.age and on
+put() {
+  local i
+  for i in $(seq 1 "$1"); do printf 'age-encryption.org/v1\nold %s\n' "${i}" > "${STUB_S3_DIR}/orrery/${BUILD}/etcd/$(printf '202601%02dT000000Z' "${i}").db.age"; done
+}
+remote() { ls "${STUB_S3_DIR}/orrery/${BUILD}/etcd"; }
+# nothing of the file's values, the key or the snapshot in the output or in any argv
+clean() {
+  local v
+  for v in "${S_ENDPOINT}" "${S_ENDPOINT#https://}" "${S_BUCKET}" "${S_KEYID}" "${S_SECRET}" SNAPSHOT-SECRET-BYTES AGE-SECRET-KEY age1stubrecipient; do
+    [[ "${output}" != *"${v}"* ]]
+    [[ "$(calls | grep -E '^(s5cmd|kubectl) ')" != *"${v}"* ]]
+  done
+}
+
+@test "uploads etcd/<UTC time>.db.age under the build's path and prints the object name and size, with <bucket> for the bucket" {
+  run "${OFF}"
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+  [ "$(remote | wc -l)" -eq 1 ]
+  [[ "$(remote)" =~ ^[0-9]{8}T[0-9]{6}Z\.db\.age$ ]]
+  [ "$(head -n 1 "${STUB_S3_DIR}/orrery/${BUILD}/etcd/$(remote)")" = "age-encryption.org/v1" ]
+  [[ "${output}" == *"<bucket>/orrery/${BUILD}/etcd/$(remote)"* ]]
+  [[ "${output}" =~ [0-9]+\ bytes ]]
+  clean
+}
+
+@test "keeps the newest 7: with 9 copies there and a new one, the 3 oldest are deleted by name, and the output names them" {
+  put 9
+  run "${OFF}"
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+  [ "$(remote | wc -l)" -eq 7 ]
+  [ ! -e "${STUB_S3_DIR}/orrery/${BUILD}/etcd/20260101T000000Z.db.age" ]
+  [ ! -e "${STUB_S3_DIR}/orrery/${BUILD}/etcd/20260103T000000Z.db.age" ]
+  [ -e "${STUB_S3_DIR}/orrery/${BUILD}/etcd/20260104T000000Z.db.age" ]
+  [[ "${output}" == *"20260101T000000Z.db.age"* ]]
+  [ "$(grep -c '^rm ' "${BATS_TEST_TMPDIR}/s3cmds")" -eq 3 ]
+  clean
+}
+
+@test "deletes nothing when there are 7 or fewer copies" {
+  put 6
+  run "${OFF}"
+  [ "${status}" -eq 0 ]
+  [ "$(remote | wc -l)" -eq 7 ]
+  [ -z "$(grep '^rm ' "${BATS_TEST_TMPDIR}/s3cmds" || true)" ]
+}
+
+@test "never deletes an object whose name is not a timestamped .db.age" {
+  put 8
+  : > "${STUB_S3_DIR}/orrery/${BUILD}/etcd/notes.txt"
+  run "${OFF}"
+  [ "${status}" -eq 0 ]
+  [ -e "${STUB_S3_DIR}/orrery/${BUILD}/etcd/notes.txt" ]
+  files=("${STUB_S3_DIR}/orrery/${BUILD}/etcd/"*.db.age)
+  [ "${#files[@]}" -eq 7 ]
+}
+
+@test "the listing may name objects by full URL: retention works the same" {
+  put 9
+  STUB_S3_LS_FULL=1 run "${OFF}"
+  [ "${status}" -eq 0 ]
+  [ "$(remote | wc -l)" -eq 7 ]
+}
+
+@test "refuses to upload a file without the age header, and uploads nothing" {
+  put 2
+  STUB_AGE_PLAIN=1 run "${OFF}"
+  echo "${output}"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"age-encryption.org/v1"* ]]
+  [ -z "$(calls | grep '^s5cmd ' || true)" ]
+  [ "$(remote | wc -l)" -eq 2 ]
+  clean
+}
+
+@test "credentials reach the client through its environment, the bucket and keys go on stdin: no value in any argv" {
+  run "${OFF}"
+  [ "${status}" -eq 0 ]
+  grep -q "^s5cmd run" "${BATS_TEST_TMPDIR}/calls"
+  [ "$(grep -c '^s5cmd ' "${BATS_TEST_TMPDIR}/calls")" -ge 2 ]
+  grep -qF "AWS_ACCESS_KEY_ID=${S_KEYID} AWS_SECRET_ACCESS_KEY=${S_SECRET} S3_ENDPOINT_URL=${S_ENDPOINT}" "${BATS_TEST_TMPDIR}/s3env"
+  grep -qF "s3://${S_BUCKET}/orrery/${BUILD}/etcd/" "${BATS_TEST_TMPDIR}/s3cmds"
+  clean
+}
+
+@test "a failing client prints a masked error: not the bucket, the endpoint, the key id or the secret" {
+  STUB_S3_FAILS=1 run "${OFF}"
+  echo "${output}"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *InvalidAccessKeyId* ]]
+  clean
+}
+
+@test "the build id is the first 8 characters of the kube-system UID; an empty UID fails with nothing uploaded" {
+  STUB_KS_UID=abcdef12-3456 run "${OFF}"
+  [ "${status}" -eq 0 ]
+  [ -d "${STUB_S3_DIR}/orrery/abcdef12/etcd" ]
+  STUB_KS_UID='' run "${OFF}"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"kube-system"*"UID"* ]]
+}
+
+@test "no output holds the snapshot's bytes, the age key or its recipient, and no plaintext is left" {
+  run "${OFF}"
+  [ "${status}" -eq 0 ]
+  clean
+  [ -z "$(ls -A "${XDG_RUNTIME_DIR}")" ]
+}
+
+@test "refuses a backup-s3.env with mode 644, a missing one, and a value missing from it, without printing any value" {
+  chmod 644 "${HOME}/.config/orrery/backup-s3.env"
+  run "${OFF}"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *600* ]]
+  chmod 600 "${HOME}/.config/orrery/backup-s3.env"
+  sed -i '/S3_BUCKET/d' "${HOME}/.config/orrery/backup-s3.env"
+  run "${OFF}"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *S3_BUCKET* ]]
+  clean
+  rm "${HOME}/.config/orrery/backup-s3.env"
+  run "${OFF}"
+  [ "${status}" -ne 0 ]
+  [ -z "$(calls | grep '^s5cmd ' || true)" ]
+}
+
+@test "does not execute the backup file: it is read as KEY=value lines, never sourced" {
+  printf 'S3_BUCKET=$(touch %s/pwned)\n' "${BATS_TEST_TMPDIR}" >> "${HOME}/.config/orrery/backup-s3.env"
+  run "${OFF}"
+  [ ! -e "${BATS_TEST_TMPDIR}/pwned" ]
+}
+
+@test "DRY_RUN=1 takes no snapshot and calls no client" {
+  DRY_RUN=1 run "${OFF}"
+  [ "${status}" -eq 0 ]
+  [ -z "$(calls | grep -E '^(s5cmd|talosctl) ' || true)" ]
+}
+
+@test "-h exits 0, an argument exits 2, and it refuses in CI" {
+  run "${OFF}" -h
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"Usage: scripts/etcd-offsite.sh"* ]]
+  run "${OFF}" extra
+  [ "${status}" -eq 2 ]
+  CI=true run "${OFF}"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"refuses to run in CI"* ]]
+}

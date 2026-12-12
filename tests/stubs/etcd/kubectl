@@ -2,6 +2,7 @@
 # kubectl stub for tests/etcd.bats: records argv; `get nodes` prints one Ready condition per Node of nodes.json (STUB_NOT_READY=1: False).
 printf 'kubectl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
 case "$*" in
+  *"get namespace kube-system -o jsonpath"*) printf '%s' "${STUB_KS_UID-9f3c2a1be4d7-5678-4abc-8def-0123456789ab}" ;;
   *"get nodes"*) for _ in $(seq "${STUB_NODE_COUNT:-3}"); do if [ -n "${STUB_NOT_READY:-}" ]; then echo False; else echo True; fi; done ;;
 esac
 exit 0

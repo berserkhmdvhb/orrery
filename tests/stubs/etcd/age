@@ -12,7 +12,7 @@ case "$*" in
     echo "SNAPSHOT-SECRET-BYTES" > "$out" ;;
   *)
     [ "$(arg -r)" = "age1stubrecipient" ] || { echo "error: bad recipient" >&2; exit 1; }
-    printf 'age-encryption.org/v1\n-> X25519 stub\nCIPHERTEXT\n' > "$out" ;;
+    if [ -n "${STUB_AGE_PLAIN:-}" ]; then echo "SNAPSHOT-SECRET-BYTES" > "$out"; else printf 'age-encryption.org/v1\n-> X25519 stub\nCIPHERTEXT\n' > "$out"; fi ;;
 esac
 [ -z "${STUB_AGE_FAILS:-}" ] || { echo "error: age failed" >&2; exit 1; }
 exit 0

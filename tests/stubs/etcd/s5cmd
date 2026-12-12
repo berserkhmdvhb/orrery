@@ -1,0 +1,30 @@
+#!/bin/bash
+# s5cmd stub for tests/etcd-offsite.bats: only `s5cmd run`, with the commands on stdin (the bucket and the object keys never reach argv).
+# Records argv (calls), stdin (s3cmds) and the three variables the client reads (s3env). The "bucket" is the directory $STUB_S3_DIR.
+# cp SRC URL stores SRC; ls URL lists the files under it (relative names; STUB_S3_LS_FULL=1: full URLs); rm URL... deletes.
+# STUB_S3_FAILS=1: fail, with the bucket and the endpoint in the message, as a real error would have them.
+printf 's5cmd %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+in=$(cat)
+printf '%s\n' "${in}" >> "$BATS_TEST_TMPDIR/s3cmds"
+printf 'AWS_ACCESS_KEY_ID=%s AWS_SECRET_ACCESS_KEY=%s S3_ENDPOINT_URL=%s\n' "${AWS_ACCESS_KEY_ID:-}" "${AWS_SECRET_ACCESS_KEY:-}" "${S3_ENDPOINT_URL:-}" >> "$BATS_TEST_TMPDIR/s3env"
+[ "$1" = run ] || { echo "stub: only run" >&2; exit 1; }
+if [ -n "${STUB_S3_FAILS:-}" ]; then
+  echo "ERROR \"cp x s3://sentinel-bucket-7c1e/y\": InvalidAccessKeyId at ${S3_ENDPOINT_URL} key ${AWS_ACCESS_KEY_ID} secret ${AWS_SECRET_ACCESS_KEY}" >&2
+  exit 1
+fi
+d="${STUB_S3_DIR:-$BATS_TEST_TMPDIR/s3}"
+key() { local u="${1#s3://}"; echo "${u#*/}"; }
+while read -r cmd a b; do
+  case "${cmd}" in
+    cp) mkdir -p "${d}/$(dirname "$(key "${b}")")"; cp "${a}" "${d}/$(key "${b}")"; echo "cp ${a} ${b}" ;;
+    ls)
+      p="$(key "${a%\*}")"
+      for f in "${d}/${p}"*; do
+        [ -f "${f}" ] || continue
+        n="${f#"${d}/${p}"}"
+        if [ -n "${STUB_S3_LS_FULL:-}" ]; then n="${a%\*}${n}"; fi
+        printf '2026/12/12 10:00:00 %12s %s\n' "$(stat -c %s "${f}")" "${n}"
+      done ;;
+    rm) rm -f "${d}/$(key "${a}")"; echo "rm ${a}" ;;
+  esac
+done <<<"${in}"
