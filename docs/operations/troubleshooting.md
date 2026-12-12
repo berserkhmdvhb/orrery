@@ -1857,6 +1857,23 @@ openstack quota show --network --usage -f json | jq '.[] | select(.Resource | st
 
 The preflight also reads the Octavia quota (`openstack loadbalancer quota show <project>`). It needs 6 listeners, 6 pools, 6 health monitors and 12 members. Too few is a `✗` that names the kind. A quota it cannot read is a `⚠` and the build goes on: the apply says if it is short. Ask OVHcloud for more listeners, pools, health monitors or members if the `✗` appears.
 
+## OVH: 403 PolicyNotAuthorized when creating the router orrery-gw
+
+**Symptom.** `tofu apply` of the `ovh/` root fails on `openstack_networking_router_v2.gw` with HTTP 403: `{"NeutronError": {"type": "PolicyNotAuthorized", "message": "(rule:create_router and (rule:create_router:external_gateway_info and (rule:create_router:external_gateway_info:network_id and rule:create_router:external_gateway_info:qos_policy_id))) is disallowed by policy"}}`.
+
+**Check.** Credentials loaded as in [teardown.md](teardown.md#a-teardown-that-failed-half-way). Both calls only read:
+
+```
+openstack router show orrery-gw -c external_gateway_info -f json
+openstack network qos policy list -c ID -c Name -f value
+```
+
+*Expected when the gateway is fine:* the router's `qos_policy_id` is the ID listed next to `small_router`.
+
+**Cause.** OVHcloud's policy refuses a router create that sets a QoS policy on the gateway ([the open issue](https://github.com/ovh/public-cloud-roadmap/issues/1237)). The same create without a policy works, and OVHcloud then applies `small_router` (size S) by itself, as [its guide](https://docs.ovhcloud.com/en/guides/public-cloud/network-services/create-private-network-gateway) says.
+
+**Fix.** The root sets no policy, so this 403 should not come back; run the apply again. The check `gateway_is_small` reads the policy back and warns (it never fails the apply) if the gateway got another size. In that case open the Control Panel (Public Cloud, then Gateway), where the size can be changed.
+
 ## OVH: allow-list check: a port answered under 192.0.2.1/32
 
 **Symptom.** `make ovh-allowlist-check` prints `✗ phase 3: port N answered` and `OVHcloud does not enforce the load balancer's allow-list: do not create servers.` It exits 1. A line `✗ phase 2: port N stayed silent for 5 s` is the other failure: the listener is silent for your own address. A line `✗ ... could not test port N from this computer (no-route)` (or `unreachable`, `other`) is not an OVHcloud fault: the cause is this computer's network (no route to the floating IP), so the check proves nothing. Fix your connection, then run it again; your real addresses were restored.

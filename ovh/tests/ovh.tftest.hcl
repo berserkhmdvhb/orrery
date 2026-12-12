@@ -1,4 +1,12 @@
-mock_provider "openstack" {}
+# OVHcloud gives the router its default policy; the mock gives the router the data source's id, so the check passes.
+mock_provider "openstack" {
+  mock_data "openstack_networking_qos_policy_v2" {
+    defaults = { id = "mock-small-router-policy" }
+  }
+  mock_resource "openstack_networking_router_v2" {
+    defaults = { external_qos_policy_id = "mock-small-router-policy" }
+  }
+}
 
 variables {
   state_passphrase = "tftest-only-not-a-secret"
@@ -129,13 +137,25 @@ run "router_and_names" {
   command = plan
 
   assert {
-    condition     = openstack_networking_router_v2.gw.name == "orrery-gw" && openstack_networking_router_v2.gw.external_qos_policy_id != null
-    error_message = "router orrery-gw with a QoS policy on its gateway"
+    condition     = openstack_networking_router_v2.gw.name == "orrery-gw"
+    error_message = "router orrery-gw (the configuration sets no QoS policy: tests/ovh-root.bats; the gateway_is_small check reads OVHcloud's back)"
   }
   assert {
     condition     = openstack_lb_loadbalancer_v2.api.name == "orrery-api" && openstack_networking_network_v2.net.name == "orrery-net"
     error_message = "load balancer orrery-api on network orrery-net"
   }
+}
+
+# The check fires when OVHcloud gives the gateway another size: here the router comes back with a policy that is not small_router.
+run "gateway_is_small_fires_for_another_size" {
+  command = plan
+
+  override_resource {
+    target = openstack_networking_router_v2.gw
+    values = { external_qos_policy_id = "mock-large-router-policy" }
+  }
+
+  expect_failures = [check.gateway_is_small]
 }
 
 run "outputs_hide_addresses" {

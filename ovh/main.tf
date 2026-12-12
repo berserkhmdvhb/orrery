@@ -81,11 +81,21 @@ resource "openstack_networking_subnet_v2" "nodes" {
   tags = local.tags
 }
 
+# No external_qos_policy_id: OVHcloud refuses an explicit QoS policy on create (403 PolicyNotAuthorized,
+# https://github.com/ovh/public-cloud-roadmap/issues/1237) and applies small_router (size S) by default.
+# The check below reads it back.
 resource "openstack_networking_router_v2" "gw" {
-  name                   = "orrery-gw"
-  external_network_id    = data.openstack_networking_network_v2.ext.id
-  external_qos_policy_id = data.openstack_networking_qos_policy_v2.small_router.id
-  tags                   = local.tags
+  name                = "orrery-gw"
+  external_network_id = data.openstack_networking_network_v2.ext.id
+  tags                = local.tags
+}
+
+# A check warns and never fails an apply: the size is OVHcloud's default, so we verify it, not force it.
+check "gateway_is_small" {
+  assert {
+    condition     = openstack_networking_router_v2.gw.external_qos_policy_id == data.openstack_networking_qos_policy_v2.small_router.id
+    error_message = "The gateway orrery-gw did not get OVHcloud's default size S (small_router). Look as in docs/operations/troubleshooting.md, \"OVH: 403 PolicyNotAuthorized when creating the router orrery-gw\"."
+  }
 }
 
 resource "openstack_networking_router_interface_v2" "nodes" {
