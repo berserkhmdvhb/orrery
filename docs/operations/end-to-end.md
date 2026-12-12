@@ -385,14 +385,18 @@ troubleshooting entry. Where each symptom shows up:
 
 ## OVHcloud (step 7, being built)
 
-Only the image step exists so far. It needs `~/.config/orrery/ovh-openstack.env` (mode 600, the eight `OS_*` keys of [scripts.md](scripts.md#ovh-imagesh-and-libovh-envsh-ovhcloud-step-7-being-built)) and `make tools`.
+The image step and the machines exist so far (the Talos cluster on them comes with the next task). They need `~/.config/orrery/ovh-openstack.env` (mode 600, the eight `OS_*` keys of [scripts.md](scripts.md#ovh-imagesh-and-libovh-envsh-ovhcloud-step-7-being-built)), `~/.config/orrery/ovh.env` (mode 600, one line `OWNER_CIDRS=<your address>/32`, see [the ovh root](scripts.md#the-ovh-root-and-its-scripts-ovhcloud-step-7-being-built)) and `make tools`.
 
 ```
-chmod 600 ~/.config/orrery/ovh-openstack.env
+chmod 600 ~/.config/orrery/ovh-openstack.env ~/.config/orrery/ovh.env
 ORRERY_ENV=ovh make ovh-image
+ORRERY_ENV=ovh make machines-up
+# your address changed: edit OWNER_CIDRS in ovh.env, then
+ORRERY_ENV=ovh make ovh-firewall
+ORRERY_ENV=ovh make machines-down
 ```
 
-*Expected:* the first run downloads the factory image, uploads it and prints `orrery-talos-v1.14.7-<12 hex> <image ID>`; a second run prints the same line with `reusing` and no upload.
+*Expected:* the first `ovh-image` run downloads the factory image, uploads it and prints `orrery-talos-v1.14.7-<12 hex> <image ID>`; a second run prints the same line with `reusing` and no upload. `machines-up` runs the preflight, shows the plan's summary line, asks you to type yes and writes `endpoints.json` into `~/.local/state/orrery/ovh/`. `ovh-firewall` never touches the image (no download, no upload): it lists only rule and listener changes, or says `no changes`, and refuses anything else.
 
 ## Timings
 

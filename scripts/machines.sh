@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The libvirt machines: preflight, the image, then tofu apply (up); tofu destroy (down).
+# The machines: preflight, the image, then tofu apply (up); tofu destroy (down). Libvirt VMs, or OVHcloud servers with ORRERY_ENV=ovh.
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
@@ -20,14 +20,18 @@ Subcommands:
   down   ask to confirm, then `tofu destroy` of machines/ (image_path is only read when creating the base volume, so destroy
          gets a placeholder and downloads nothing)
 
+With ORRERY_ENV=ovh: `up` runs preflight-ovh.sh (the flavors, the QoS policy, Ext-Net and the quota), then ovh-image.sh (an existing
+image is reused; its ID is TF_VAR_image_id), plans the ovh/ root (no libvirt guard), asks, applies that plan, and writes endpoints.json
+(name to public IP, mode 600) into the state directory without printing it. `down` destroys the ovh root and removes endpoints.json.
+
 DRY_RUN=1 prints the commands (the ▶ lines) and runs none of them. `up` and `down` ask you to type yes (ORRERY_YES=1 answers).
 
 Environment:
   ORRERY_ENV         laptop (default) or ovh: ovh uses the ovh/ root and its own state directory
   ORRERY_YES=1       answer the confirmation of `down`
   ORRERY_NODES       the nodes file (make up NODES=<file>; default nodes.json): tofu gets -var nodes_file=<file>
-  ORRERY_PREFLIGHT   the preflight script (tests; default scripts/preflight.sh)
-  ORRERY_IMAGE       the image script (tests; default scripts/image.sh)
+  ORRERY_PREFLIGHT   the preflight script (tests; default scripts/preflight.sh, scripts/preflight-ovh.sh with ovh)
+  ORRERY_IMAGE       the image script (tests; default scripts/image.sh, scripts/ovh-image.sh with ovh: it prints "<name> <id>")
 Examples:
   make machines-up
   ORRERY_YES=1 make machines-down
@@ -49,19 +53,28 @@ need_cmd python3
 if [[ "${sub}" == up ]]; then
   banner "machines up" "preflight, image, tofu apply"
   step "preflight"
-  run "${ORRERY_PREFLIGHT:-${here}/preflight.sh}"
-  step "image"
-  img="$(run "${ORRERY_IMAGE:-${here}/image.sh}")"
-  : "${img:=<image path>}"
-  export TF_VAR_image_path="${img}"
+  if [[ "${ORRERY_ENV}" == ovh ]]; then
+    run "${ORRERY_PREFLIGHT:-${here}/preflight-ovh.sh}"
+    step "image"
+    img="$(run "${ORRERY_IMAGE:-${here}/ovh-image.sh}")"
+    : "${img:=<name> <image id>}"
+    export TF_VAR_image_id="${img##* }"
+  else
+    run "${ORRERY_PREFLIGHT:-${here}/preflight.sh}"
+    step "image"
+    img="$(run "${ORRERY_IMAGE:-${here}/image.sh}")"
+    : "${img:=<image path>}"
+    export TF_VAR_image_path="${img}"
+  fi
   if ! dry; then
-    step "guard: the plan must not replace the network under running VMs"
+    if [[ "${ORRERY_ENV}" == ovh ]]; then step "plan"; else step "guard: the plan must not replace the network under running VMs"; fi
     plan_dir=$(mktemp -d)
     cleanup_add "${plan_dir}"
     "${here}/tofu.sh" "${root}" plan -input=false -out="${plan_dir}/plan" "${NODES_VAR[@]}" >&2
     "${here}/tofu.sh" "${root}" show -json "${plan_dir}/plan" >"${plan_dir}/plan.json"
-    running=$("${here}/virt.sh" list | awk '$2 ~ /^orrery-/ && $3 == "running" {print $2}' | paste -sd' ')
-    if ! verdict=$(python3 -I -c '
+    if [[ "${ORRERY_ENV}" != ovh ]]; then
+      running=$("${here}/virt.sh" list | awk '$2 ~ /^orrery-/ && $3 == "running" {print $2}' | paste -sd' ')
+      if ! verdict=$(python3 -I -c '
 import json, sys
 try:
     changes = json.load(open(sys.argv[1]))["resource_changes"]
@@ -69,11 +82,12 @@ except Exception:
     print("could not read the plan"); sys.exit(2)
 bad = [c["address"] for c in changes if c.get("type") == "libvirt_network" and "delete" in c["change"]["actions"]]
 print(" ".join(bad)); sys.exit(1 if bad and sys.argv[2] else 0)' "${plan_dir}/plan.json" "${running}"); then
-      if [[ "${verdict}" == "could not read the plan" ]]; then die "guard: could not read the plan (tofu show -json)"; fi
-      fail "the plan replaces or destroys ${verdict} while ${running} run: stop the VMs first (make down)"
-      summary
+        if [[ "${verdict}" == "could not read the plan" ]]; then die "guard: could not read the plan (tofu show -json)"; fi
+        fail "the plan replaces or destroys ${verdict} while ${running} run: stop the VMs first (make down)"
+        summary
+      fi
+      ok "no network replace under running VMs"
     fi
-    ok "no network replace under running VMs"
     python3 -I -c '
 import json, sys
 n = {"create": 0, "update": 0, "delete": 0}
@@ -85,6 +99,11 @@ print("Plan: %d to add, %d to change, %d to destroy." % (n["create"], n["update"
     confirm "apply this plan to the machines?"
     step "tofu apply (machines): exactly the plan the guard read"
     run "${here}/tofu.sh" "${root}" apply "${plan_dir}/plan"
+    if [[ "${ORRERY_ENV}" == ovh ]]; then
+      step "endpoints.json: the public IPs, for the next step (mode 600, not printed)"
+      need_cmd jq
+      (umask 077 && "${here}/tofu.sh" "${root}" output -json nodes | jq -c 'map_values(.public_ip)' >"$(orrery_state_dir)/endpoints.json")
+    fi
   else
     step "tofu apply (machines)"
     run "${here}/tofu.sh" "${root}" apply "${NODES_VAR[@]}"
@@ -92,8 +111,15 @@ print("Plan: %d to add, %d to change, %d to destroy." % (n["create"], n["update"
   summary "the machines are up"
 else
   banner "machines down" "tofu destroy of the libvirt machines"
-  confirm "This destroys the libvirt machines: the VMs, their disks (the Longhorn data disks included), the network and the pool."
-  export TF_VAR_image_path=/nonexistent/destroy-placeholder.qcow2
-  run "${here}/tofu.sh" "${root}" destroy "${NODES_VAR[@]}"
+  if [[ "${ORRERY_ENV}" == ovh ]]; then
+    confirm "This destroys the OVHcloud machines: the servers, their data volumes, the load balancer, the router and the network."
+    export TF_VAR_image_id=destroy-placeholder
+    run "${here}/tofu.sh" "${root}" destroy "${NODES_VAR[@]}"
+    run rm -f "$(orrery_state_dir)/endpoints.json"
+  else
+    confirm "This destroys the libvirt machines: the VMs, their disks (the Longhorn data disks included), the network and the pool."
+    export TF_VAR_image_path=/nonexistent/destroy-placeholder.qcow2
+    run "${here}/tofu.sh" "${root}" destroy "${NODES_VAR[@]}"
+  fi
   summary "the machines are destroyed"
 fi

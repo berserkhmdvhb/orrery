@@ -62,7 +62,7 @@ fixture() { printf 'fixture-pass\n' > "${HOME}/.config/orrery/state-passphrase";
 scratch_repo() {
   mkdir -p "${BATS_TEST_TMPDIR}/repo/scripts/lib" "${BATS_TEST_TMPDIR}/repo/machines" "${BATS_TEST_TMPDIR}/bin"
   cp "${BATS_TEST_DIRNAME}/../scripts/tofu.sh" "${BATS_TEST_TMPDIR}/repo/scripts/"
-  cp "${BATS_TEST_DIRNAME}/../scripts/lib/common.sh" "${BATS_TEST_TMPDIR}/repo/scripts/lib/"
+  cp "${BATS_TEST_DIRNAME}/../scripts/lib/common.sh" "${BATS_TEST_DIRNAME}/../scripts/lib/ovh-env.sh" "${BATS_TEST_TMPDIR}/repo/scripts/lib/"
   for s in id sg; do cp "${BATS_TEST_DIRNAME}/stubs/${s}" "${BATS_TEST_TMPDIR}/bin/"; done
   PATH="${BATS_TEST_TMPDIR}/bin:/usr/bin:/bin"
 }

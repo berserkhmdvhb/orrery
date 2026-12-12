@@ -1,0 +1,5 @@
+{
+  "orrery-ovh-cp1": {"role": "controlplane", "vcpu": 4, "memory_mib": 16384, "disk_gib": 100, "data_disk_gib": 20},
+  "orrery-ovh-cp2": {"role": "controlplane", "vcpu": 4, "memory_mib": 16384, "disk_gib": 100, "data_disk_gib": 20},
+  "orrery-ovh-cp3": {"role": "controlplane", "vcpu": 4, "memory_mib": 16384, "disk_gib": 100, "data_disk_gib": 20}
+}

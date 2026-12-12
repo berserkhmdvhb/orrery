@@ -4,6 +4,8 @@ set -Eeuo pipefail
 umask 077
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+# shellcheck source=lib/ovh-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/ovh-env.sh"
 data_script # stdout can be `output -raw`, and the callers print their own banner
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
@@ -18,12 +20,17 @@ It runs `tofu init` first (the init output goes to stderr, so `output -raw` can 
 `tofu -chdir=ROOT TOFU-ARGS`. The state passphrase goes in the environment only (never argv, never echoed); it is read from
 ~/.config/orrery/state-passphrase, which must exist with mode 600. The state is ~/.local/state/orrery/ROOT.tfstate
 (~/.local/state/orrery/ovh/ROOT.tfstate with ORRERY_ENV=ovh). It runs
-through the libvirt group, because the libvirt provider needs the socket. apply and destroy ask tofu's own confirmation:
+through the libvirt group, because the libvirt provider needs the socket (the ovh root does not). The ovh root also reads the
+credentials file (the OS_* keys; TF_VAR_region is OS_REGION_NAME) and the owner file (OWNER_CIDRS, as TF_VAR_owner_cidrs): as data,
+and a failure names the key or the line, never a value. apply and destroy ask tofu's own confirmation:
 there is no -auto-approve here.
 
 Environment:
   ORRERY_ENV         laptop (default) or ovh: the state directory (and, for talos, TF_VAR_env)
   TF_VAR_image_path  the Talos image (machines apply; destroy takes a placeholder)
+  ORRERY_OVH_OPENSTACK_ENV  the OVHcloud credentials file (default ~/.config/orrery/ovh-openstack.env), the ovh root only
+  ORRERY_OVH_ENV     the owner file with OWNER_CIDRS (default ~/.config/orrery/ovh.env), the ovh root only
+  TF_VAR_image_id    the Glance image (the ovh root; machines.sh gets it from scripts/ovh-image.sh)
   ORRERY_PINS_DIR    the directory of the Talos and Kubernetes pins (make up UPGRADE_START=1); tofu gets it as TF_VAR_pins_dir
 Examples:
   scripts/tofu.sh machines plan
@@ -52,6 +59,14 @@ case "${root}:${ORRERY_ENV}" in machines:laptop | talos:* | ovh:ovh) ;; *) {
 command -v tofu >/dev/null || PATH=${here}/../.tools/bin:${PATH}
 need_cmd tofu
 
+# The ovh root: the credentials and the owner's addresses, read at script level (a failure exits this shell), never printed.
+if [[ "${root}" == ovh ]]; then
+  ovh_env_load "${ORRERY_OVH_OPENSTACK_ENV:-${HOME}/.config/orrery/ovh-openstack.env}"
+  ovh_owner_cidrs_load "${ORRERY_OVH_ENV:-${HOME}/.config/orrery/ovh.env}"
+  # shellcheck disable=SC2154 # OS_REGION_NAME comes from ovh_env_load
+  export TF_VAR_region="${OS_REGION_NAME}"
+fi
+
 pass_file=${HOME}/.config/orrery/state-passphrase
 need_file "${pass_file}" 600 "create it as the README says"
 TF_VAR_state_passphrase=$(<"${pass_file}")
@@ -65,6 +80,8 @@ mkdir -p "${state_dir}"
 chmod 700 "${state_dir}"
 
 tofu=$(command -v tofu)
-with_libvirt_group "${tofu}" -chdir="${here}/../${root}" init -input=false \
+# The libvirt provider needs the socket; the openstack one does not.
+if [[ "${root}" == ovh ]]; then tf=("${tofu}"); else tf=(with_libvirt_group "${tofu}"); fi
+"${tf[@]}" -chdir="${here}/../${root}" init -input=false \
   -backend-config="path=${state_dir}/${root}.tfstate" >&2
-with_libvirt_group "${tofu}" -chdir="${here}/../${root}" "$@"
+"${tf[@]}" -chdir="${here}/../${root}" "$@"
