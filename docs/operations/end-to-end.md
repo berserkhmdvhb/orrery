@@ -385,19 +385,22 @@ troubleshooting entry. Where each symptom shows up:
 
 ## OVHcloud (step 7, being built)
 
-The image step, the machines and the ovh machine configs exist so far (`ORRERY_ENV=ovh make up` now renders and applies them; the live run, the gitops step and the teardown check come with the next tasks). They need `~/.config/orrery/ovh-openstack.env` (mode 600, the eight `OS_*` keys of [scripts.md](scripts.md#ovh-imagesh-and-libovh-envsh-ovhcloud-step-7-being-built)), `~/.config/orrery/ovh.env` (mode 600, one line `OWNER_CIDRS=<your address>/32`, see [the ovh root](scripts.md#the-ovh-root-and-its-scripts-ovhcloud-step-7-being-built)) and `make tools`.
+The image step, the machines and the ovh machine configs exist so far (`ORRERY_ENV=ovh make up` now renders and applies them; the gitops step is written but has not run live; the live run and the teardown check come with the next tasks). They need `~/.config/orrery/ovh-openstack.env` (mode 600, the eight `OS_*` keys of [scripts.md](scripts.md#ovh-imagesh-and-libovh-envsh-ovhcloud-step-7-being-built)), `~/.config/orrery/ovh.env` (mode 600, one line `OWNER_CIDRS=<your address>/32`, see [the ovh root](scripts.md#the-ovh-root-and-its-scripts-ovhcloud-step-7-being-built)) and `make tools`.
 
 ```
 chmod 600 ~/.config/orrery/ovh-openstack.env ~/.config/orrery/ovh.env
 ORRERY_ENV=ovh make ovh-image
 ORRERY_ENV=ovh make machines-up
 ORRERY_ENV=ovh make up        # renders the ovh configs from endpoints.json and applies them (scripts.md, ovh/)
+ORRERY_ENV=ovh make gitops-up   # the root Application gets env=ovh (scripts.md, "The add-ons and the app on ovh")
+ORRERY_ENV=ovh make ca-cert
+ORRERY_ENV=ovh make probe DURATION=60   # through the load balancer's floating IP, port 443
 # your address changed: edit OWNER_CIDRS in ovh.env, then
 ORRERY_ENV=ovh make ovh-firewall
 ORRERY_ENV=ovh make machines-down
 ```
 
-*Expected:* the first `ovh-image` run downloads the factory image, uploads it and prints `orrery-talos-v1.14.7-<12 hex> <image ID>`; a second run prints the same line with `reusing` and no upload. `machines-up` runs the preflight, shows the plan's summary line, asks you to type yes and writes `endpoints.json` into `~/.local/state/orrery/ovh/`. `ovh-firewall` never touches the image (no download, no upload): it lists only rule and listener changes, or says `no changes`, and refuses anything else.
+*Expected:* `gitops-up` ends with every Application Synced and Healthy (not yet run live); `probe` prints `✓` lines and never the address. The first `ovh-image` run downloads the factory image, uploads it and prints `orrery-talos-v1.14.7-<12 hex> <image ID>`; a second run prints the same line with `reusing` and no upload. `machines-up` runs the preflight, shows the plan's summary line, asks you to type yes and writes `endpoints.json` into `~/.local/state/orrery/ovh/`. `ovh-firewall` never touches the image (no download, no upload): it lists only rule and listener changes, or says `no changes`, and refuses anything else.
 
 ## Timings
 

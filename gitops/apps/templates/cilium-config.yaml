@@ -14,7 +14,8 @@ spec:
   source:
     repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
     targetRevision: "{{ .Values.targetRevision }}"
-    path: gitops/cilium-config
+    # ovh has no L2 network, so no pool and no announcement policy: its directory holds no manifest (only a README).
+    path: 'gitops/cilium-config{{ if eq .Values.env "ovh" }}/ovh{{ end }}'
   destination:
     server: https://kubernetes.default.svc
     namespace: kube-system

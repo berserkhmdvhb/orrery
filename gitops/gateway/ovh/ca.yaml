@@ -1,0 +1,42 @@
+# The lab CA. A self-signed issuer signs a CA certificate (ECDSA P-256, 10 years) held in the Secret cert-manager/orrery-ca, and the
+# ClusterIssuer orrery-ca signs with it. The CA lives only in the cluster, so every install makes a new one: `make ca-cert` exports
+# the public certificate again after each `gitops-up`. The waves order the creation: issuer, CA certificate, then the issuer that uses it.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: orrery-selfsigned
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: orrery-ca
+  namespace: cert-manager
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  isCA: true
+  commonName: orrery lab CA
+  secretName: orrery-ca
+  duration: 87600h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    name: orrery-selfsigned
+    kind: ClusterIssuer
+    group: cert-manager.io
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: orrery-ca
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  ca:
+    secretName: orrery-ca

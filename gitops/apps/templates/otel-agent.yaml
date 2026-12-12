@@ -22,6 +22,8 @@ spec:
         releaseName: otel-agent
         valueFiles:
           - $values/gitops/values/otel-agent.yaml
+          - "$values/gitops/values/{{ .Values.env }}/otel-agent.yaml"
+        ignoreMissingValueFiles: true
     - repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
       targetRevision: "{{ .Values.targetRevision }}"
       ref: values

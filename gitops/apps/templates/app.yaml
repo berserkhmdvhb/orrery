@@ -24,6 +24,8 @@ spec:
         valueFiles:
           - values.production.yaml
           - $values/gitops/values/app.yaml
+          - "$values/gitops/values/{{ .Values.env }}/app.yaml"
+        ignoreMissingValueFiles: true
     - repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
       targetRevision: "{{ .Values.targetRevision }}"
       ref: values

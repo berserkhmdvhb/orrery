@@ -437,9 +437,9 @@ cmd_up() {
   # The AppProjects first: the root Application is in the platform project, which must exist before it.
   helm template root "${ROOT}/gitops/apps" --show-only templates/projects.yaml \
     --set-string "repoURL=${url}" --set-string "targetRevision=${REVISION}" | apply_ssa_force
-  root="$(U="${url}" R="${REVISION}" yq '
+  root="$(U="${url}" R="${REVISION}" E="${ORRERY_ENV}" yq '
     .spec.source.repoURL = strenv(U) | .spec.source.targetRevision = strenv(R) |
-    .spec.source.helm.parameters = [{"name": "repoURL", "value": strenv(U)}, {"name": "targetRevision", "value": strenv(R)}]' "${ROOT}/gitops/root.yaml")"
+    .spec.source.helm.parameters = [{"name": "repoURL", "value": strenv(U)}, {"name": "targetRevision", "value": strenv(R)}, {"name": "env", "value": strenv(E)}]' "${ROOT}/gitops/root.yaml")"
   apply_ssa <<<"${root}"
   backup_objectstore
   local deadline=$((SECONDS + TIMEOUT)) bad

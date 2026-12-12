@@ -22,7 +22,8 @@ Usage: scripts/probe.sh run SECONDS
 
 Environment:
   PROBE_HOST    the host name (default app.orrery.test)
-  PROBE_ADDR    the Gateway's address (default: spec.addresses[0].value of the Gateway in gitops/gateway/gateway.yaml)
+  PROBE_ADDR    the address to connect to (default: spec.addresses[0].value of the Gateway in gitops/gateway/gateway.yaml; ORRERY_ENV=ovh:
+                api_address in endpoints.json of the state dir, the load balancer's floating IP, port 443; it is never printed)
   PROBE_CACERT  the CA certificate (default ~/.local/state/orrery/orrery-ca.crt (ORRERY_ENV=ovh: ~/.local/state/orrery/ovh); make ca-cert writes it)
 Examples:
   make probe DURATION=300
@@ -40,7 +41,14 @@ need_cmd curl
 host="${PROBE_HOST:-app.orrery.test}"
 cacert="${PROBE_CACERT:-$(orrery_state_dir)/orrery-ca.crt}"
 [[ -f "${cacert}" ]] || die "${cacert} is missing: run make ca-cert"
-if [[ -z "${PROBE_ADDR:-}" ]]; then
+if [[ -z "${PROBE_ADDR:-}" && "${ORRERY_ENV}" == ovh ]]; then
+  # The Gateway runs on the host network behind the load balancer: the address is the floating IP, which only the state dir knows.
+  need_cmd yq
+  ep="$(orrery_state_dir)/endpoints.json"
+  [[ -f "${ep}" ]] || die "${ep} is missing: run make up ORRERY_ENV=ovh, or set PROBE_ADDR"
+  PROBE_ADDR="$(yq -o=yaml '.api_address' "${ep}")"
+  [[ "${PROBE_ADDR}" =~ ^[0-9A-Fa-f:.]+$ ]] || die "no usable api_address in ${ep}: set PROBE_ADDR"
+elif [[ -z "${PROBE_ADDR:-}" ]]; then
   need_cmd yq
   PROBE_ADDR="$(yq 'select(.kind == "Gateway") | .spec.addresses[0].value' "${ORRERY_ROOT}/gitops/gateway/gateway.yaml")"
   [[ -n "${PROBE_ADDR}" && "${PROBE_ADDR}" != null ]] || die "no spec.addresses[0].value in gitops/gateway/gateway.yaml: set PROBE_ADDR"

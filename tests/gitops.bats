@@ -157,6 +157,15 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   grep -qE 'value: main$' "${BATS_TEST_TMPDIR}/stdin"
 }
 
+@test "up passes the environment to the root Application as the helm parameter env (laptop by default, ORRERY_ENV=ovh on ovh)" {
+  run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  [ "$(grep -A1 -x '        - name: env' "${BATS_TEST_TMPDIR}/stdin")" = $'        - name: env\n          value: laptop' ]
+  ORRERY_ENV=ovh run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  [ "$(grep -A1 -x '        - name: env' "${BATS_TEST_TMPDIR}/stdin" | tail -n 1)" = '          value: ovh' ]
+}
+
 @test "up takes the revision from GITOPS_REVISION" {
   GITOPS_REVISION=feat/try run "${GITOPS}" up
   [ "${status}" -eq 0 ]
@@ -887,7 +896,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "$(yq '.spec.syncPolicy.managedNamespaceMetadata.labels["pod-security.kubernetes.io/enforce"]' "${a}")" = restricted ]
   g="${ROOT}/gitops/apps/templates/gateway.yaml"
   [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${g}")" = 1 ]
-  [ "$(yq '.spec.source.path' "${g}")" = gitops/gateway ]
+  [ "$(yq '.spec.source.path' "${g}")" = 'gitops/gateway{{ if eq .Values.env "ovh" }}/ovh{{ end }}' ]
 }
 
 @test "cert-manager: CRDs from the chart, no startup check Job, one replica each, a ServiceMonitor, memory requests and limits and no CPU limit" {
@@ -1443,7 +1452,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${a}")" = 3 ]
   [ "$(yq '.spec.project' "${a}")" = apps ]
   [ "$(yq '.spec.sources[] | select(.chart) | .chart + " " + .repoURL + " " + .targetRevision' "${a}")" = "your-service-name ghcr.io/lodestar-platform/fullstack_template/charts 4.5.2" ]
-  [ "$(yq '.spec.sources[] | select(.chart) | .helm.valueFiles | join(",")' "${a}")" = 'values.production.yaml,$values/gitops/values/app.yaml' ]
+  [ "$(yq '.spec.sources[] | select(.chart) | .helm.valueFiles | join(",")' "${a}")" = 'values.production.yaml,$values/gitops/values/app.yaml,$values/gitops/values/{{ .Values.env }}/app.yaml' ]
   [ "$(yq '.spec.sources[] | select(.ref) | .ref' "${a}")" = values ]
   [ "$(yq '.spec.sources[] | select(.path) | .path' "${a}")" = gitops/app-extra ]
   [ "$(yq '.spec.destination.namespace' "${a}")" = app ]
