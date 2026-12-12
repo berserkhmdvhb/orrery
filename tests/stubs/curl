@@ -16,5 +16,5 @@ if [ "$post" = POST ] && [[ "$url" == */schematics ]]; then
 else
   [ -z "${STUB_CURL_FAIL_GET:-}" ] || { echo "curl: (22) The requested URL returned error: 404" >&2; exit 22; }
   printf 'GET %s\n' "$url" >> "$BATS_TEST_TMPDIR/downloads"
-  printf '%s' "${STUB_IMAGE_BYTES:-fake-image-bytes}" > "$out"
+  if [ -n "${STUB_CURL_FILE:-}" ]; then cp "$STUB_CURL_FILE" "$out"; else printf '%s' "${STUB_IMAGE_BYTES:-fake-image-bytes}" > "$out"; fi
 fi
