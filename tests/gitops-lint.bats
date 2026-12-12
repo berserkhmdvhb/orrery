@@ -208,3 +208,63 @@ rc_script() {
 @test "gitops-lint runs the memory-request check over the render of every chart, the Cilium manifest and the directory manifests, strictly" {
   grep -qF '"${here}/requests.sh" --strict "${t}" talos/manifests/cilium.yaml gitops/*/*.yaml' "${F}"
 }
+
+# velero_checks FILE...: Velero renders as cluster objects only, to a location that is not in git (offline here, on tests/fixtures/render-checks/velero.yaml).
+vc_script() {
+  {
+    printf '#!/bin/bash\nsource "%s/scripts/lib/common.sh"\n' "${ROOT}"
+    sed -n '/^velero_checks() {/,/^}/p' "${F}"
+    printf 'velero_checks "$@"\nsummary\n'
+  } >"${BATS_TEST_TMPDIR}/v.sh"
+  chmod +x "${BATS_TEST_TMPDIR}/v.sh"
+  cp "${ROOT}/tests/fixtures/render-checks/velero.yaml" "${BATS_TEST_TMPDIR}/velero.yaml"
+}
+
+@test "velero_checks passes on the render: no location in git, no node agent, no 0.0.0.0/0, the daily Schedule, images by digest" {
+  vc_script
+  run "${BATS_TEST_TMPDIR}/v.sh" "${BATS_TEST_TMPDIR}/velero.yaml"
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓ velero"* ]]
+}
+
+@test "velero_checks names a BackupStorageLocation or VolumeSnapshotLocation in git, a node agent and a 0.0.0.0/0" {
+  vc_script
+  V="${BATS_TEST_TMPDIR}/velero.yaml"
+  printf -- '---\napiVersion: velero.io/v1\nkind: BackupStorageLocation\nmetadata:\n  name: r2\n---\napiVersion: velero.io/v1\nkind: VolumeSnapshotLocation\nmetadata:\n  name: v\n---\napiVersion: apps/v1\nkind: DaemonSet\nmetadata:\n  name: node-agent\n---\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: c\ndata:\n  cidr: 0.0.0.0/0\n' >> "${V}"
+  run "${BATS_TEST_TMPDIR}/v.sh" "${V}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"a BackupStorageLocation is in git"* ]]
+  [[ "${output}" == *"a VolumeSnapshotLocation is in git"* ]]
+  [[ "${output}" == *"a node agent is rendered"* ]]
+  [[ "${output}" == *"the render holds 0.0.0.0/0"* ]]
+}
+
+@test "velero_checks names a missing Schedule, a wrong ttl, volume snapshots on, an image pinned by a tag and a wrong memory request" {
+  vc_script
+  V="${BATS_TEST_TMPDIR}/velero.yaml"
+  sed -i 's/ttl: 72h/ttl: 24h/; s/snapshotVolumes: false/snapshotVolumes: true/; s/@sha256:[0-9a-f]*"/"/; s/memory: 96Mi/memory: 32Mi/' "${V}"
+  run "${BATS_TEST_TMPDIR}/v.sh" "${V}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"expected 72h/false/r2, found 24h/true/r2"* ]]
+  [[ "${output}" == *"is not pinned by @sha256:"* ]]
+  [[ "${output}" == *"expected 96Mi, found 32Mi"* ]]
+  sed -i 's/^kind: Schedule/kind: ConfigMap/' "${V}"
+  run "${BATS_TEST_TMPDIR}/v.sh" "${V}"
+  [[ "${output}" == *"no Schedule is rendered"* ]]
+}
+
+@test "gitops-lint calls velero_checks on the render of every chart" {
+  grep -q '^velero_checks "${t}"$' "${F}"
+}
+
+@test "the real values keep Velero to cluster objects: no location, no node agent, no volume snapshots, and a daily Schedule of 72 h" {
+  V="${ROOT}/gitops/values/velero.yaml"
+  [ "$(yq '.configuration.backupStorageLocation | length' "${V}")" = 0 ]
+  [ "$(yq '.configuration.volumeSnapshotLocation | length' "${V}")" = 0 ]
+  [ "$(yq '.deployNodeAgent' "${V}")" = false ]
+  [ "$(yq '.snapshotsEnabled' "${V}")" = false ]
+  [ "$(yq '.schedules.daily.template.snapshotVolumes' "${V}")" = false ]
+  [ "$(yq '.schedules.daily.template.ttl' "${V}")" = 72h ]
+  [ "$(yq '.schedules.daily.template.storageLocation' "${V}")" = r2 ]
+}

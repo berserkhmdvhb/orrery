@@ -60,6 +60,7 @@ Keep a copy somewhere safe: without it the encrypted state cannot be read.
 | `make writer-verify FILE=<.acks>` | Read-only: counts the acknowledged writes of a writer run that the table `writer_drill` lacks; exits 1 if any |
 | `make backup-keygen` | Writes the age key for the etcd snapshots and the secrets bundle to `~/.config/orrery` (never overwrites) |
 | `make etcd-snapshot`, `make etcd-recover FILE=<.db.age>` | Take an encrypted etcd snapshot; recover every control plane from one (asks you to confirm) |
+| `make etcd-offsite` | Take a fresh encrypted etcd snapshot, upload it to the R2 bucket, keep the newest 7 (prints names and sizes only) |
 | `make certs` | Read-only: the expiry of the Talos and Kubernetes CAs, the client certificates and the API server certificate |
 | `make talos-bundle`, `make talos-secrets-import` | Write the encrypted Talos secrets bundle; import it into the state |
 | `make certs-rotate`, `make certs-restart`, `make talosconfig-regain` | Rotate the CAs; restart the API clients after it; make a lost talosconfig again from the bundle |

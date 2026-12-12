@@ -65,6 +65,7 @@ exes_for() {
     bats) echo "bats-core-${VER}/bin/bats:bats" ;;
     shellcheck) echo "shellcheck-v${VER}/shellcheck:shellcheck" ;;
     age) echo "age/age:age age/age-keygen:age-keygen" ;;
+    etcdutl) echo "etcd-v${VER}-linux-amd64/etcdutl:etcdutl" ;;
     promtool) echo "prometheus-${VER}.linux-amd64/promtool:promtool" ;;
     *) echo "$1:$1" ;;
   esac

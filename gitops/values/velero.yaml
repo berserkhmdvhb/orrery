@@ -1,0 +1,74 @@
+# Velero's values, read by the velero Application. Everything not set here is the chart's default (vmware-tanzu velero 12.2.5, appVersion 1.18.2).
+# Cluster objects only (decision 9A): Kubernetes objects to a second company's storage (Cloudflare R2). The database has its own backups (the
+# Barman Cloud plugin), so there is no volume snapshot, no node agent and no file-system backup.
+
+# Both images by digest of the multi-arch index (tag@digest, as barman-cloud.yaml). Velero 1.18.2 is the chart's appVersion; the AWS plugin
+# v1.14.5 (2026-11-30) is the newest 1.14 release, the line that pairs with Velero 1.18 (its README, "Compatibility"; 1.15 is for Velero 1.19).
+image:
+  tag: v1.18.2@sha256:37396519f399536e5f01427d723565ae69294ec3fb5625cf1c87c09eaa9de16b
+initContainers:
+  - name: velero-plugin-for-aws
+    image: docker.io/velero/velero-plugin-for-aws:v1.14.5@sha256:10e721576fcdad8b3cf2824015f8bab859d86282bb70f4492be80bec00ff5d84
+    imagePullPolicy: IfNotPresent
+    volumeMounts:
+      - mountPath: /target
+        name: plugins
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: [ALL]
+    # Copies one file and exits: a Pod's effective request is the larger of its init containers and the sum of its containers.
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        memory: 64Mi
+
+# No BackupStorageLocation and no VolumeSnapshotLocation in git: the endpoint holds the Cloudflare account ID and the path the build id.
+# `scripts/gitops.sh up` makes the BackupStorageLocation r2 and its credentials Secret velero-r2-credentials (key cloud) from
+# ~/.config/orrery/backup-s3.env, once the chart's CRDs are there. The Schedule below names it.
+configuration:
+  backupStorageLocation: []
+  volumeSnapshotLocation: []
+credentials:
+  useSecret: true
+  existingSecret: velero-r2-credentials
+snapshotsEnabled: false
+deployNodeAgent: false
+
+# Argo CD applies the chart's crds/ directory itself; the chart's hook Job that upgrades them (a kubectl image by tag) is not needed.
+upgradeCRDs: false
+cleanUpCRDs: false
+
+# A first guess for a Go controller with an idle cluster of this size; to be re-measured live (records/14-offsite-restore.md).
+resources:
+  requests:
+    cpu: 15m
+    memory: 96Mi
+  limits:
+    memory: 256Mi
+
+# The namespace is restricted (the Application sets it): non-root, no capabilities, the runtime's seccomp profile.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65534
+  runAsGroup: 65534
+  seccompProfile:
+    type: RuntimeDefault
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: [ALL]
+
+# Daily at 03:00 UTC, kept 72 h (three copies): the API objects of every namespace and the cluster-scoped ones, no volume data.
+# The location r2 is made at run time (above): until `up` has made it, the Schedule's backups fail validation and say so.
+schedules:
+  daily:
+    schedule: "0 3 * * *"
+    template:
+      ttl: 72h
+      storageLocation: r2
+      snapshotVolumes: false
+      defaultVolumesToFsBackup: false
+      includeClusterResources: true

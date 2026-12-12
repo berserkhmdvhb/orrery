@@ -26,6 +26,9 @@ case "$*" in
   *"get crd objectstores.barmancloud.cnpg.io"*)
     # The plugin's CRD, which gitops.sh up waits for before it makes the ObjectStore. STUB_NO_OBJECTSTORE_CRD: it never appears.
     [ -n "${STUB_NO_OBJECTSTORE_CRD:-}" ] || echo customresourcedefinition.apiextensions.k8s.io/objectstores.barmancloud.cnpg.io ;;
+  *"get crd backupstoragelocations.velero.io"*)
+    # Velero's CRD, which gitops.sh up waits for before it makes the BackupStorageLocation. STUB_NO_VELERO_CRD: it never appears.
+    [ -n "${STUB_NO_VELERO_CRD:-}" ] || echo customresourcedefinition.apiextensions.k8s.io/backupstoragelocations.velero.io ;;
   *"get crd settings.longhorn.io"*|*"get settings.longhorn.io"*)
     [ -z "${STUB_LONGHORN_GET_FAILS:-}" ] || { echo "stub: the server is unreachable" >&2; exit 1; }
     [ -n "${STUB_NO_LONGHORN:-}" ] || echo customresourcedefinition/settings.longhorn.io ;;
@@ -86,7 +89,8 @@ case "$*" in
         customresourcedefinition.apiextensions.k8s.io/certificates.cert-manager.io customresourcedefinition.apiextensions.k8s.io/challenges.acme.cert-manager.io \
         customresourcedefinition.apiextensions.k8s.io/clusterpolicies.kyverno.io customresourcedefinition.apiextensions.k8s.io/imagevalidatingpolicies.policies.kyverno.io \
         customresourcedefinition.apiextensions.k8s.io/clusterephemeralreports.reports.kyverno.io customresourcedefinition.apiextensions.k8s.io/policyreports.wgpolicyk8s.io \
-        customresourcedefinition.apiextensions.k8s.io/clusters.postgresql.cnpg.io customresourcedefinition.apiextensions.k8s.io/objectstores.barmancloud.cnpg.io
+        customresourcedefinition.apiextensions.k8s.io/clusters.postgresql.cnpg.io customresourcedefinition.apiextensions.k8s.io/objectstores.barmancloud.cnpg.io \
+        customresourcedefinition.apiextensions.k8s.io/backupstoragelocations.velero.io
     fi ;;
   *"get nodes -o name"*) sleep "${STUB_NODES_SLEEP:-0}"; for i in $(seq 1 "${STUB_NODE_COUNT:-3}"); do echo "node/orrery-n${i}"; done ;;
   *"get nodes"*) printf '%s\n' "NAME STATUS ROLES" "orrery-cp1 NotReady control-plane" ;;
@@ -124,6 +128,7 @@ policies Synced Healthy
 cnpg Synced Healthy
 app-db Synced Healthy
 barman-cloud Synced Healthy
+velero Synced Healthy
 app Synced Healthy}"
     fi ;;
 esac

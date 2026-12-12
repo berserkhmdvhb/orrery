@@ -21,6 +21,9 @@
 # its .sha256sum file, equal to the sha256 of the downloaded tarball.
 # Task 3 pin (published at least 7 days before 2026-12-09): age and age-keygen, from the one archive of age v1.4.0 of 2026-12-01 (the newest release; v1.3.2
 # of 2026-08-29 is the one before it); the sha256 is the GitHub release-asset digest, equal to the sha256 of the downloaded archive.
+# Task 8 pins (step 7): s5cmd v2.3.0 of 2024-12-16, the newest release (its s5cmd_checksums.txt), the S3 client of `make etcd-offsite` (configured through its
+# environment only); etcdutl from the etcd v3.7.4 release of 2026-11-19 (its SHA256SUMS), the etcd version Talos v1.14.7 ships
+# (DefaultEtcdVersion in pkg/machinery/constants), for `etcdutl snapshot status` on a downloaded off-site copy.
 # Rows with url uv:<pkg> are Python tools installed from hash-pinned tools/requirements/<name>.txt.
 tofu	1.13.10	linux-amd64	https://github.com/opentofu/opentofu/releases/download/v1.13.10/tofu_1.13.10_linux_amd64.tar.gz	f606b6117ee03177374806d56d580bde7b512aff69f86d2b9f3148dced4ca375
 talosctl	v1.14.7	linux-amd64	https://github.com/siderolabs/talos/releases/download/v1.14.7/talosctl-linux-amd64	823deb86e20d79f08d000b266e63e4bffc772ee80364ce405bad5659bcacfb18
@@ -47,3 +50,5 @@ age	v1.4.0	linux-amd64	https://github.com/FiloSottile/age/releases/download/v1.4
 # Step 7 pin (python-octaviaclient 3.15.0 of 2026-08-27 is the newest release at least 7 days old on 2026-12-12; python-openstackclient 10.7.0 as the plan says): the
 # openstack CLI, from tools/requirements/openstack.txt, compiled with --exclude-newer 2026-12-05 over both packages, hashes for the whole dependency set.
 openstack	10.7.0	any	uv:python-openstackclient	-
+s5cmd	2.3.0	linux-amd64	https://github.com/peak/s5cmd/releases/download/v2.3.0/s5cmd_2.3.0_Linux-64bit.tar.gz	de0fdbfa3aceae55e069ba81a0fc17b2026567637603734a387b2fca06c299b4
+etcdutl	3.7.4	linux-amd64	https://github.com/etcd-io/etcd/releases/download/v3.7.4/etcd-v3.7.4-linux-amd64.tar.gz	a0d47d07d081c12611fe69dc81a16ae8dd758401c0fe3a83d508823a1dac558e

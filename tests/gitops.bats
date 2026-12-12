@@ -543,7 +543,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 @test "down ends with a check that no CRD of the owned groups remains" {
   run "${GITOPS}" down
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"✓ no CRD of longhorn.io, monitoring.coreos.com, cert-manager.io, acme.cert-manager.io, kyverno.io, policies.kyverno.io, reports.kyverno.io, wgpolicyk8s.io, postgresql.cnpg.io, barmancloud.cnpg.io or argoproj.io remains"* ]]
+  [[ "${output}" == *"✓ no CRD of longhorn.io, monitoring.coreos.com, cert-manager.io, acme.cert-manager.io, kyverno.io, policies.kyverno.io, reports.kyverno.io, wgpolicyk8s.io, postgresql.cnpg.io, barmancloud.cnpg.io, velero.io or argoproj.io remains"* ]]
 }
 
 @test "down fails, naming what is left, when a CRD of an owned group remains" {
@@ -563,7 +563,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 @test "the final check names every group it checked, Argo CD's own included" {
   run "${GITOPS}" down
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"✓ no CRD of longhorn.io, monitoring.coreos.com, cert-manager.io, acme.cert-manager.io, kyverno.io, policies.kyverno.io, reports.kyverno.io, wgpolicyk8s.io, postgresql.cnpg.io, barmancloud.cnpg.io or argoproj.io remains"* ]]
+  [[ "${output}" == *"✓ no CRD of longhorn.io, monitoring.coreos.com, cert-manager.io, acme.cert-manager.io, kyverno.io, policies.kyverno.io, reports.kyverno.io, wgpolicyk8s.io, postgresql.cnpg.io, barmancloud.cnpg.io, velero.io or argoproj.io remains"* ]]
   STUB_CRD_REMAIN=1 run "${GITOPS}" down
   [ "${status}" -eq 1 ]
   [[ "${output}" == *applications.argoproj.io* ]]
@@ -576,7 +576,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 }
 
 @test "every Application has an explicit sync wave, and each is the wave its dependencies need" {
-  declare -A want=([longhorn]=-1 [argocd]=0 [cilium-config]=0 [coredns]=-2 [monitoring]=0 [loki]=0 [tempo]=0 [otel-agent]=0 [otel-cluster]=0 [monitors]=1 [cert-manager]=0 [gateway]=1 [kyverno]=0 [policies]=1 [cnpg]=0 [barman-cloud]=1 [app-db]=2 [app]=3)
+  declare -A want=([longhorn]=-1 [argocd]=0 [cilium-config]=0 [coredns]=-2 [monitoring]=0 [loki]=0 [tempo]=0 [otel-agent]=0 [otel-cluster]=0 [monitors]=1 [cert-manager]=0 [gateway]=1 [kyverno]=0 [policies]=1 [cnpg]=0 [barman-cloud]=1 [app-db]=2 [velero]=1 [app]=3)
   n=0
   for f in "${ROOT}"/gitops/apps/templates/*.yaml; do
     [ "$(yq '.kind' "${f}" | head -1)" = Application ] || continue
@@ -1790,4 +1790,83 @@ backup_docs() {
   [ "$(yq '[.spec.ingress[].fromEndpoints[]?.matchLabels["k8s:io.kubernetes.pod.namespace"]] | join(",")' <<< "${p}")" = cnpg-system ]
   # the policy is removed with the Cluster: the runbook deletes both
   grep -q 'delete ciliumnetworkpolicy app-db-restore' "${ROOT}/docs/operations/operate.md"
+}
+
+# Velero (task 8 of step 7): the chart and its values are in git; the BackupStorageLocation r2 and its Secret are made by `up` from the same
+# file as the ObjectStore, after the chart's CRD is there, and are never printed or in argv.
+velero_docs() { sed 's/^--- kubectl.*/---/' "${BATS_TEST_TMPDIR}/stdin" > "${BATS_TEST_TMPDIR}/docs.yaml"; }
+
+@test "up with the backup file makes the Secret velero-r2-credentials (an AWS credentials file under the key cloud) and the BackupStorageLocation r2 in namespace velero" {
+  backup_file
+  STUB_KS_UID=abcdef12-3456-7890-abcd-ef1234567890 run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  velero_docs
+  d="${BATS_TEST_TMPDIR}/docs.yaml"
+  [ "$(yq 'select(.kind == "Secret" and .metadata.name == "velero-r2-credentials") | .metadata.namespace' "${d}")" = velero ]
+  [ "$(yq 'select(.metadata.name == "velero-r2-credentials") | .stringData.cloud' "${d}")" = "$(printf '[default]\naws_access_key_id=%s\naws_secret_access_key=%s' "${S_KEYID}" "${S_SECRET}")" ]
+  b="$(yq 'select(.kind == "BackupStorageLocation")' "${d}")"
+  [ "$(yq '.apiVersion + " " + .metadata.name + " " + .metadata.namespace + " " + .spec.provider + " " + .spec.default' <<< "${b}")" = "velero.io/v1 r2 velero aws true" ]
+  [ "$(yq '.spec.objectStorage.bucket + " " + .spec.objectStorage.prefix' <<< "${b}")" = "${S_BUCKET} orrery/abcdef12/velero" ]
+  [ "$(yq '.spec.credential.name + " " + .spec.credential.key' <<< "${b}")" = "velero-r2-credentials cloud" ]
+  [ "$(yq '.spec.config.region + " " + .spec.config.s3ForcePathStyle + " " + .spec.config.s3Url' <<< "${b}")" = "auto true ${S_ENDPOINT}" ]
+  # an empty checksumAlgorithm: the plugin's default (CRC32) checksums break on R2
+  [ "$(yq '.spec.config | has("checksumAlgorithm")' <<< "${b}")" = true ]
+  [ "$(yq '.spec.config.checksumAlgorithm' <<< "${b}")" = "" ]
+  [ -z "$(calls | grep ' apply ' | grep -v -- '--server-side' || true)" ]
+}
+
+@test "up: not one value of the backup file is in the output or in kubectl's argv when it makes the Velero location" {
+  backup_file
+  run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  for v in "${S_ENDPOINT}" "${S_BUCKET}" "${S_KEYID}" "${S_SECRET}" "${S_ENDPOINT#https://}"; do
+    [[ "${output}" != *"${v}"* ]]
+    [[ "$(calls)" != *"${v}"* ]]
+  done
+  [[ "${output}" == *"velero"* ]]
+}
+
+@test "up waits for the BackupStorageLocation CRD before it makes the location, and names it when it never appears" {
+  backup_file
+  STUB_NO_VELERO_CRD=1 run "${GITOPS}" up
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *backupstoragelocations.velero.io* ]]
+  [ -z "$(grep 'kind: BackupStorageLocation' "${BATS_TEST_TMPDIR}/stdin" || true)" ]
+  [ -z "$(grep 'velero-r2-credentials' "${BATS_TEST_TMPDIR}/stdin" || true)" ]
+}
+
+@test "up without the backup file makes no Velero location and no credentials" {
+  run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  [ -z "$(grep 'BackupStorageLocation\|velero-r2-credentials' "${BATS_TEST_TMPDIR}/stdin" || true)" ]
+}
+
+@test "velero is wave 1, chart 12.2.5 from the vmware-tanzu repository in namespace velero (restricted), locked, in the platform project" {
+  a="${ROOT}/gitops/apps/templates/velero.yaml"
+  [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${a}")" = 1 ]
+  [ "$(yq '.spec.sources[0].repoURL + " " + .spec.sources[0].chart + " " + .spec.sources[0].targetRevision' "${a}")" = "https://vmware-tanzu.github.io/helm-charts velero 12.2.5" ]
+  [ "$(yq '.spec.destination.namespace + " " + .spec.project' "${a}")" = "velero platform" ]
+  [ "$(yq '.spec.syncPolicy.managedNamespaceMetadata.labels["pod-security.kubernetes.io/enforce"]' "${a}")" = restricted ]
+  grep -qE '^https://vmware-tanzu\.github\.io/helm-charts velero 12\.2\.5 [0-9a-f]{64}$' "${ROOT}/addons/charts.lock"
+  p="${ROOT}/gitops/apps/templates/projects.yaml"
+  grep -q 'https://vmware-tanzu.github.io/helm-charts' "${p}"
+  [ "$(grep -c '^      namespace: velero$' "${p}")" = 1 ]
+}
+
+@test "velero values: both images by digest, the AWS plugin as an init container, the credentials Secret named, and the pinned plugin is the 1.14 line" {
+  v="${ROOT}/gitops/values/velero.yaml"
+  [[ "$(yq '.image.tag' "${v}")" =~ ^v1\.18\.[0-9]+@sha256:[0-9a-f]{64}$ ]]
+  [[ "$(yq '.initContainers[0].image' "${v}")" =~ ^docker\.io/velero/velero-plugin-for-aws:v1\.14\.[0-9]+@sha256:[0-9a-f]{64}$ ]]
+  [ "$(yq '.credentials.existingSecret' "${v}")" = velero-r2-credentials ]
+  [ "$(yq '.initContainers[0].resources.requests.memory' "${v}")" = 32Mi ]
+}
+
+@test "down removes the velero namespace and sweeps the velero.io CRDs, and its final check covers them" {
+  run "${GITOPS}" down
+  [ "${status}" -eq 0 ]
+  [[ "$(calls | grep 'delete namespace velero')" == *velero* ]]
+  [[ "$(calls | grep 'delete customresourcedefinition')" == *backupstoragelocations.velero.io* ]]
+  STUB_CRD_REMAIN=1 run "${GITOPS}" down
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *backupstoragelocations.velero.io* ]]
 }
