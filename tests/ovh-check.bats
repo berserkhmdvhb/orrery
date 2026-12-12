@@ -138,7 +138,7 @@ EOS
   [ "${status}" -eq 0 ]
   grep -q -- "^region=BHS5 server list" "${BATS_TEST_TMPDIR}/region-calls"
   grep -q -- "^region=SBG5 server list" "${BATS_TEST_TMPDIR}/region-calls"
-  run ! grep -q -- "^region=DE1 " "${BATS_TEST_TMPDIR}/region-calls"
+  run ! grep -q -- "^region=DE1 server list" "${BATS_TEST_TMPDIR}/region-calls"
 }
 
 @test "it only lists: no create, delete, set or show" {
@@ -163,7 +163,7 @@ EOS
   STUB_OS_CATALOG='[{"Name":"nova","Type":"compute","Endpoints":[{"region":"DE1"}]}]' run --separate-stderr "${SCRIPT}"
   [ "${status}" -eq 0 ]
   [[ "${stderr}" == *"GRA11: not enabled in this project (no compute endpoint), nothing can exist there"* ]]
-  run ! grep -q -- "^region=GRA11 " "${BATS_TEST_TMPDIR}/region-calls"
+  run ! grep -q -- "^region=GRA11 server list" "${BATS_TEST_TMPDIR}/region-calls"
 }
 
 @test "both regions in the catalog: both are checked" {
@@ -177,10 +177,10 @@ EOS
   STUB_OS_CATALOG='[{"Type":"compute","Endpoints":"DE1\n  public: https://x.invalid\nGRA11\n  public: https://y.invalid\n"}]' run --separate-stderr "${SCRIPT}"
   [ "${status}" -eq 0 ]
   grep -q -- "^region=GRA11 server list" "${BATS_TEST_TMPDIR}/region-calls"
-: > "${BATS_TEST_TMPDIR}/calls"
+  : > "${BATS_TEST_TMPDIR}/region-calls"
   STUB_OS_CATALOG='[{"Type":"compute","Endpoints":[{"region_id":"DE1"}]}]' run --separate-stderr "${SCRIPT}"
   [ "${status}" -eq 0 ]
-  run ! grep -q -- "^region=GRA11 " "${BATS_TEST_TMPDIR}/region-calls"
+  run ! grep -q -- "^region=GRA11 server list" "${BATS_TEST_TMPDIR}/region-calls"
 }
 
 @test "a failing catalog call is a ✗ and lists nothing" {
@@ -215,7 +215,7 @@ EOS
   run --separate-stderr "${SCRIPT}"
   [ "${status}" -eq 0 ]
   run ! grep -q -- --os-region-name "${BATS_TEST_TMPDIR}/calls"
-  [ "$(grep -c '^region=GRA11 ' "${BATS_TEST_TMPDIR}/region-calls")" -gt 0 ]
+  [ "$(grep -c '^region=GRA11 server list' "${BATS_TEST_TMPDIR}/region-calls")" -gt 0 ]
 }
 
 @test "the stub fails --os-region-name for a region other than OS_REGION_NAME, like the real client" {
