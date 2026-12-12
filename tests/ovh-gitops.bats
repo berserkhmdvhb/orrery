@@ -52,9 +52,10 @@ apps() { helm template apps "${ROOT}/gitops/apps" --set repoURL=https://example.
     for f in "${ROOT}"/gitops/apps/templates/*.yaml; do
       a="$(yq 'select(.kind == "Application") | .metadata.name' "${f}")"
       [ -n "${a}" ] && [ "${a}" != '---' ] || continue
-      [ "$(yq 'select(.metadata.name == "'"${a}"'") | [.spec.sources // [.spec.source] | .[] | .helm.valueFiles // [] | select(length > 0)] | length' <<<"${out}")" -gt 0 ] || continue
+      last="$(yq 'select(.metadata.name == "'"${a}"'") | (.spec.sources // [.spec.source])[] | select(.helm.valueFiles) | .helm.valueFiles[-1]' <<<"${out}")"
+      [ -n "${last}" ] || continue
       n=$((n + 1))
-      [ "$(yq 'select(.metadata.name == "'"${a}"'") | (.spec.sources // [.spec.source]) | .[] | select(.helm.valueFiles) | .helm.valueFiles[-1]' <<<"${out}")" = "\$values/gitops/values/${e}/${f##*/}" ]
+      [ "${last}" = "\$values/gitops/values/${e}/${f##*/}" ]
       [ "$(yq 'select(.metadata.name == "'"${a}"'") | (.spec.sources // [.spec.source]) | .[] | select(.helm.valueFiles) | .helm.ignoreMissingValueFiles' <<<"${out}")" = true ]
     done
     [ "${n}" -ge 12 ]

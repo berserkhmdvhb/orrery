@@ -23,6 +23,8 @@ spec:
         releaseName: plugin-barman-cloud
         valueFiles:
           - $values/gitops/values/barman-cloud.yaml
+          - "$values/gitops/values/{{ .Values.env }}/barman-cloud.yaml"
+        ignoreMissingValueFiles: true
     - repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
       targetRevision: "{{ .Values.targetRevision }}"
       ref: values

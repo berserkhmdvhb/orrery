@@ -16,6 +16,11 @@ spec:
     repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
     targetRevision: "{{ .Values.targetRevision }}"
     path: gitops/gateway
+    # laptop: gateway.yaml (the Gateway has the static address 10.231.0.210 of the L2 pool). ovh: ovh/gateway.yaml, the same documents
+    # with no spec.addresses (the Gateway runs on the host network behind the load balancer); tests/ovh-gitops.bats keeps the two in step.
+    directory:
+      recurse: true
+      exclude: '{{ if eq .Values.env "ovh" }}gateway.yaml{{ else }}ovh/*{{ end }}'
   destination:
     server: https://kubernetes.default.svc
     namespace: gateway-system

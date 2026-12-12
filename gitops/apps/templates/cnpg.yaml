@@ -22,6 +22,8 @@ spec:
         releaseName: cnpg
         valueFiles:
           - $values/gitops/values/cnpg.yaml
+          - "$values/gitops/values/{{ .Values.env }}/cnpg.yaml"
+        ignoreMissingValueFiles: true
     - repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
       targetRevision: "{{ .Values.targetRevision }}"
       ref: values

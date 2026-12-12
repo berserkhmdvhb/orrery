@@ -2,3 +2,6 @@
 # The repository URL has the owner's login in it, so it is never committed: the empty default makes the render fail.
 repoURL: ""
 targetRevision: main
+# The environment (laptop or ovh), set by the root Application (a helm parameter, from ORRERY_ENV): the value files gitops/values/<env>/<app>.yaml
+# and the directories of cilium-config and gateway follow it.
+env: laptop

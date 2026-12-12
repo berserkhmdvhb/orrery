@@ -22,6 +22,8 @@ spec:
         releaseName: cert-manager
         valueFiles:
           - $values/gitops/values/cert-manager.yaml
+          - "$values/gitops/values/{{ .Values.env }}/cert-manager.yaml"
+        ignoreMissingValueFiles: true
     - repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
       targetRevision: "{{ .Values.targetRevision }}"
       ref: values

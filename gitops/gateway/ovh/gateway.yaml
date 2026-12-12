@@ -1,0 +1,94 @@
+# The ovh copy of gateway.yaml: the same documents, the Gateway without spec.addresses. There is no L2 pool or announcement on ovh: Cilium
+# runs the Gateway's Envoy on the host network (addons/cilium/values-ovh.yaml) and the Octavia load balancer forwards TCP 80 and 443 to
+# the nodes. The gateway Application reads this file on ovh (and gateway.yaml on the laptop); tests/ovh-gitops.bats fails when the two differ
+# in anything but spec.addresses. HTTPS on *.orrery.test with the certificate below, and HTTP on 80 that only redirects.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: gateway-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: orrery-gateway-tls
+  namespace: gateway-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  secretName: orrery-gateway-tls
+  dnsNames:
+    - "*.orrery.test"
+    - orrery.test
+  duration: 2160h
+  renewBefore: 720h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    name: orrery-ca
+    kind: ClusterIssuer
+    group: cert-manager.io
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: orrery-gateway
+  namespace: gateway-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  gatewayClassName: cilium
+  listeners:
+    - name: https
+      port: 443
+      protocol: HTTPS
+      hostname: "*.orrery.test"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: orrery-gateway-tls
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values: [app, gateway-system]
+    - name: http
+      port: 80
+      protocol: HTTP
+      hostname: "*.orrery.test"
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values: [app, gateway-system]
+---
+# Every request on the http listener goes to https, 301.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: https-redirect
+  namespace: gateway-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  parentRefs:
+    - name: orrery-gateway
+      sectionName: http
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301
