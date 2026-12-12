@@ -146,6 +146,18 @@ run "router_and_names" {
   }
 }
 
+# The check fires when OVHcloud gives the gateway another size: here the router comes back with a policy that is not small_router.
+run "gateway_is_small_fires_for_another_size" {
+  command = plan
+
+  override_resource {
+    target = openstack_networking_router_v2.gw
+    values = { external_qos_policy_id = "mock-large-router-policy" }
+  }
+
+  expect_failures = [check.gateway_is_small]
+}
+
 run "outputs_hide_addresses" {
   command = plan
 
