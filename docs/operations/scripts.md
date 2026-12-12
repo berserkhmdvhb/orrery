@@ -40,7 +40,7 @@ runbooks then show only what is specific to a step.
 
 ### Environments
 
-`orrery_state_dir` and `orrery_machines_root` (in `scripts/lib/common.sh`) hold what differs. Kubeconfig, talosconfig, the tofu state and saved plans live in the state directory. `scripts/tofu.sh` takes the roots `machines`, `talos` and `ovh`; `tofu.sh` also gives the talos root `TF_VAR_env`. For the `ovh` root it also reads, as data and at script level, the credentials file (`ORRERY_OVH_OPENSTACK_ENV`) and the owner file (`ORRERY_OVH_ENV`, see below), exports `TF_VAR_region` (from `OS_REGION_NAME`) and `TF_VAR_owner_cidrs` (a JSON list), and runs tofu without the libvirt group; nothing prints these values.
+`orrery_state_dir` and `orrery_machines_root` (in `scripts/lib/common.sh`) hold what differs. Kubeconfig, talosconfig, the tofu state and saved plans live in the state directory. `scripts/tofu.sh` takes the roots `machines`, `talos` and `ovh`; `tofu.sh` also gives the talos root `TF_VAR_env`. Under `ORRERY_ENV=ovh` it sets `TF_DATA_DIR` to `<state directory>/tf-data/<root>`, so the ovh environment keeps its own OpenTofu data directory. The `talos` root is shared, and one `.terraform/` holds only one backend path. The laptop keeps each root's own `.terraform/`. For the `ovh` root it also reads, as data and at script level, the credentials file (`ORRERY_OVH_OPENSTACK_ENV`) and the owner file (`ORRERY_OVH_ENV`, see below), exports `TF_VAR_region` (from `OS_REGION_NAME`) and `TF_VAR_owner_cidrs` (a JSON list), and runs tofu without the libvirt group; nothing prints these values.
 
 | `ORRERY_ENV` | State directory | Machines root |
 |---|---|---|
