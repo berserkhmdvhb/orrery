@@ -1,0 +1,49 @@
+# Velero (values in gitops/values/velero.yaml): backups of the cluster's objects, not of its volumes (decision 9A), to Cloudflare R2.
+# The chart brings its CRDs (large: ServerSideApply) and keeps them on delete; `scripts/gitops.sh down` sweeps the velero.io group.
+# The BackupStorageLocation and its credentials Secret are not in git (the endpoint holds the account ID): `scripts/gitops.sh up` makes them
+# from ~/.config/orrery/backup-s3.env. The Schedule in the values names that location (r2). The namespace is restricted.
+# Wave 1: after the wave-0 add-ons (cert-manager, the monitoring CRDs), with the other backup add-on.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: velero
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  sources:
+    - repoURL: https://vmware-tanzu.github.io/helm-charts
+      chart: velero
+      targetRevision: 12.2.5
+      helm:
+        releaseName: velero
+        valueFiles:
+          - $values/gitops/values/velero.yaml
+          - "$values/gitops/values/{{ .Values.env }}/velero.yaml"
+        ignoreMissingValueFiles: true
+    - repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
+      targetRevision: "{{ .Values.targetRevision }}"
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: velero
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - SkipDryRunOnMissingResource=true
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/enforce: restricted
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

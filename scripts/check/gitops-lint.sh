@@ -49,17 +49,17 @@ conform() {
 }
 # The floors: the fewest resources kubeconform must find in each step. A render that silently shrinks (or a file kubeconform ignores:
 # it reads only *.yaml, *.yml and *.json, and says "0 resource found in 0 file") then fails instead of passing on nothing.
-# To update after a deliberate change, read the real counts from the ✓ lines of `make gitops-lint` (21, 44 and 439 on 2026-12-10, after the Barman Cloud plugin came in; the 439 holds the 81 CRDs kubeconform skips)
+# To update after a deliberate change, read the real counts from the ✓ lines of `make gitops-lint` (22, 44 and 460 on 2026-12-12, after Velero came in; the 460 holds the 94 CRDs kubeconform skips)
 # and set the floors to them.
-FLOOR_APPS=21
+FLOOR_APPS=22
 FLOOR_DIRS=44
-FLOOR_RENDER=439
+FLOOR_RENDER=460
 FLOOR_POLICY_TESTS=10
 # ovh's own floors: the same apps (cilium-config's Application stays, pointing at a directory with no manifest), the directories without gitops/cilium-config (2 resources),
 # and the same chart-backed renders (nothing differs on ovh yet).
-FLOOR_OVH_APPS=21
+FLOOR_OVH_APPS=22
 FLOOR_OVH_DIRS=42
-FLOOR_OVH_RENDER=439
+FLOOR_OVH_RENDER=460
 
 # step_check LABEL FLOOR CMD...: the output shows only when the step fails; the last line is kubeconform's summary, and the count in it
 # must be at least FLOOR.
@@ -202,6 +202,37 @@ ROWS
     for d in "${bad[@]}"; do fail "rendered charts: ${d}"; done
   fi
 }
+# velero_checks FILE...: what the Velero render must and must not hold (decision 9A: cluster objects only, to a location made at run time).
+# No BackupStorageLocation or VolumeSnapshotLocation (the endpoint holds the account ID and the path the build id: `up` makes the location),
+# no node agent, no 0.0.0.0/0 anywhere, the daily Schedule (72 h, no volume snapshots, the location r2) and both images by digest.
+velero_checks() {
+  local bad=() v k n img
+  local files=("$@")
+  q() { yq "$1" "${files[@]}" 2>/dev/null | grep -v '^---$' | head -n 1 || true; }
+  for k in BackupStorageLocation VolumeSnapshotLocation; do
+    [[ -z "$(q "select(.kind == \"${k}\") | .metadata.name")" ]] || bad+=("a ${k} is in git: it is made at run time")
+  done
+  if grep -q '0\.0\.0\.0/0' "${files[@]}"; then bad+=("the render holds 0.0.0.0/0"); fi
+  [[ -z "$(q 'select(.kind == "DaemonSet" and .metadata.name == "node-agent") | .metadata.name')" ]] || bad+=("a node agent is rendered")
+  v="$(q 'select(.kind == "Schedule") | .metadata.name')"
+  [[ -n "${v}" ]] || bad+=("no Schedule is rendered")
+  v="$(q 'select(.kind == "Schedule") | .spec.template.ttl + "/" + (.spec.template.snapshotVolumes | tostring) + "/" + .spec.template.storageLocation')"
+  [[ -z "${v}" || "${v}" == 72h/false/r2 ]] || bad+=("the Schedule's ttl/snapshotVolumes/storageLocation: expected 72h/false/r2, found ${v}")
+  v="$(q 'select(.kind == "Deployment" and .metadata.name == "velero") | .spec.template.spec.containers[0].resources.requests.memory')"
+  [[ "${v}" == 96Mi ]] || bad+=("the memory request of velero/velero: expected 96Mi, found ${v:-nothing}")
+  n=0
+  while IFS= read -r img; do
+    [[ -n "${img}" && "${img}" != --- ]] || continue
+    n=$((n + 1))
+    [[ "${img}" =~ @sha256:[0-9a-f]{64}$ ]] || bad+=("the Velero image ${img} is not pinned by @sha256: and 64 hex digits")
+  done < <(yq 'select(.kind == "Deployment" and .metadata.name == "velero") | (.spec.template.spec.initContainers[].image, .spec.template.spec.containers[].image)' "${files[@]}" 2>/dev/null || true)
+  [[ "${n}" -ge 2 ]] || bad+=("fewer than two Velero images found (the server and the AWS plugin)")
+  if [[ "${#bad[@]}" -eq 0 ]]; then
+    pass "velero: no BackupStorageLocation or VolumeSnapshotLocation in git, no node agent, no 0.0.0.0/0, the daily Schedule (72h, no volume snapshots, location r2), both images by digest"
+  else
+    for v in "${bad[@]}"; do fail "velero: ${v}"; done
+  fi
+}
 # policy_tests DIR FLOOR: kyverno test over DIR; every case must pass, and at least FLOOR of them must have run.
 policy_tests() {
   local dir="$1" floor="$2" out n
@@ -251,6 +282,7 @@ ovh_checks() {
 ovh_checks "${o}" gitops/gateway/ovh/gateway.yaml talos/manifests/cilium-ovh.yaml
 
 policy_tests gitops/policies/tests "${FLOOR_POLICY_TESTS}"
+velero_checks "${t}"
 render_checks "${t}" gitops/cilium-config/*.yaml gitops/coredns/*.yaml gitops/cnpg-extra/*.yaml gitops/barman-cloud-extra/*.yaml
 # Every container of every shipped workload has a memory request or is on the allowlist (capacity/no-memory-request.tsv); the allowlist may not
 # hold a line that matches nothing.
