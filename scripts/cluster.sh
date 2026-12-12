@@ -145,9 +145,9 @@ if n == 0:
     if [[ "${SECONDS}" -ge "${deadline}" ]]; then
       while read -r n ip id state; do
         if [[ "${id}" == - ]]; then
-          fail "${n}: ${state}; run talosctl --nodes ${ip} services"
+          fail "${n}: ${state}; run $(_mask_api "talosctl --nodes ${ip} -e ${ep} services")"
         else
-          fail "${n}: ${id} is ${state}; the last event: talosctl --nodes ${ip} services"
+          fail "${n}: ${id} is ${state}; the last event: $(_mask_api "talosctl --nodes ${ip} -e ${ep} services")"
         fi
       done <<<"${bad%$'\n'}"
       summary
@@ -172,10 +172,11 @@ if [[ "${sub}" == up ]]; then
   ok "wrote ${state_dir}/talosconfig and ${state_dir}/kubeconfig (mode 600)"
   if ! dry; then
     wait_ready
+    # The cluster's CAs, encrypted, outside the repository: a lost talosconfig is made again from it (make talosconfig-regain). It needs the
+    # Talos API of the first control plane (`get machineconfig`), so it runs once the API answers, before the health checks that may end the run.
+    "${here}/certs.sh" bundle
     check_talos_versions
     check_talos_services
-    # The cluster's CAs, encrypted, outside the repository: a lost talosconfig is made again from it (make talosconfig-regain).
-    "${here}/certs.sh" bundle
   fi
   summary "the cluster is up"
 else

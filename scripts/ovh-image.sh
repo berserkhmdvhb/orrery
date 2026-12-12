@@ -51,19 +51,29 @@ props=(--property orrery=lab --property "talos=${version}" --property "schematic
 # The schematic has the qemu-guest-agent extension, which waits for /dev/virtio-ports/org.qemu.guest_agent.0. Nova adds that channel only
 # when the Glance image has hw_qemu_guest_agent=yes; without it the boot sequence times out after about 70 minutes and Talos reboots.
 agent=hw_qemu_guest_agent=yes
-# agent_ready ID: read the property back (the post-check: the result, not the command's exit code).
+# agent_prop ID: the image's hw_qemu_guest_agent, read back; "" when absent or unparseable. properties is an object (new clients) or one
+# string like "a='b', hw_qemu_guest_agent='yes'" (old ones): only the exact key=value counts, so nothing unclear reads as yes.
+agent_prop() {
+  openstack image show "$1" -f json -c properties 2>/dev/null | jq -r '
+    .properties as $p
+    | if ($p | type) == "object" then ($p.hw_qemu_guest_agent // "" | tostring)
+      elif ($p | type) == "string" then (if ($p | test("(^|[, ])hw_qemu_guest_agent=\u0027?yes\u0027?(,|$)")) then "yes" else "" end)
+      else "" end' 2>/dev/null || true
+}
+# agent_ready ID: the post-check: the property read back (the result, not the command's exit code).
 agent_ready() {
-  local v
-  v=$(openstack image show "$1" -f json -c properties | jq -r '.properties.hw_qemu_guest_agent // ""')
-  [[ "${v}" == yes ]] || die "✗ image $1: hw_qemu_guest_agent is '${v}', not 'yes': the nodes would not get the guest-agent channel"
-  info "✓ image $1 has ${agent}"
+  [[ "$(agent_prop "$1")" == yes ]] || {
+    fail "image $1: hw_qemu_guest_agent is not 'yes': the nodes would not get the guest-agent channel"
+    exit 1
+  }
+  ok "image $1 has ${agent}"
 }
 
 step "looking for ${name}"
 found=$(openstack image list --private --status active "${props[@]}" -f value -c ID | head -n 1)
 if [[ -n "${found}" ]]; then
   info "reusing ${name}"
-  if [[ "$(openstack image show "${found}" -f json -c properties | jq -r '.properties.hw_qemu_guest_agent // ""')" != yes ]]; then
+  if [[ "$(agent_prop "${found}")" != yes ]]; then
     info "setting ${agent} on ${found} (Nova adds the guest-agent channel only for it)"
     openstack image set --property "${agent}" "${found}"
   fi

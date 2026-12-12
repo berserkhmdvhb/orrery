@@ -59,7 +59,13 @@ case " $* " in
     ;;
   *" image show "*)
     a=$(cat "$BATS_TEST_TMPDIR/agent" 2>/dev/null || printf '%s' "${STUB_OS_AGENT:-}")
-    printf '{"properties": {"orrery": "lab", "hw_qemu_guest_agent": "%s"}}\n' "$a" ;;
+    # STUB_OS_PROPS_FORM: string (an old client: one string), none (no such property), junk (not JSON)
+    case "${STUB_OS_PROPS_FORM:-}" in
+      string) printf '{"properties": "orrery='"'"'lab'"'"', hw_qemu_guest_agent='"'"'%s'"'"', talos='"'"'v1'"'"'"}\n' "$a" ;;
+      none) printf '{"properties": {"orrery": "lab"}}\n' ;;
+      junk) printf 'not json\n' ;;
+      *) printf '{"properties": {"orrery": "lab", "hw_qemu_guest_agent": "%s"}}\n' "$a" ;;
+    esac ;;
   *" image set "*)
     [[ " $* " != *" --property hw_qemu_guest_agent=yes "* ]] || [ -n "${STUB_OS_SET_NOSTICK:-}" ] || echo yes > "$BATS_TEST_TMPDIR/agent" ;;
   *" image list "*) printf '%s' "${STUB_OS_LIST:-}" ;;

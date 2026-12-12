@@ -168,6 +168,26 @@ EOS
   [[ "${stderr}" == *"✗"*"hw_qemu_guest_agent"* ]]
 }
 
+@test "properties as one string (an old client): yes is read, so no set call; no is not" {
+  STUB_OS_PROPS_FORM=string STUB_OS_AGENT=yes STUB_OS_LIST="99999999-aaaa-bbbb-cccc-dddddddddddd" run --separate-stderr "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [ "$(grep -c "image set" "${BATS_TEST_TMPDIR}/calls")" = 0 ]
+  STUB_OS_PROPS_FORM=string STUB_OS_AGENT=no STUB_OS_SET_NOSTICK=1 STUB_OS_LIST="99999999-aaaa-bbbb-cccc-dddddddddddd" run --separate-stderr "${SCRIPT}"
+  [ "${status}" -ne 0 ]
+  [[ "${stderr}" == *"✗"* ]]
+}
+
+@test "a missing property, and output that is not JSON, read as not yes: a set, then a failure when it does not stick" {
+  for form in none junk; do
+    STUB_OS_PROPS_FORM=${form} STUB_OS_SET_NOSTICK=1 STUB_OS_LIST="99999999-aaaa-bbbb-cccc-dddddddddddd" run --separate-stderr "${SCRIPT}"
+    [ "${status}" -ne 0 ]
+    [[ "${stderr}" == *"✗ image"* ]]
+    [[ "${stderr}" != *"✓"* ]]
+    [ -z "${output}" ]
+  done
+  grep -q "image set --property hw_qemu_guest_agent=yes" "${BATS_TEST_TMPDIR}/calls"
+}
+
 # the guard: an image with the qemu-guest-agent extension needs the property on OVHcloud (Nova adds the channel only then) and the channel on libvirt
 @test "static guard: the guest-agent extension, the OVH image property and the libvirt channel go together" {
   if grep -q 'siderolabs/qemu-guest-agent' "${ROOT}/image/schematic.yaml"; then
