@@ -1120,6 +1120,21 @@ kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno logs deploy/kyv
 - Many 429 answers under a fast loop are the app's rate limiter, not a fault.
 - The migration Job disappears after 24 h and Argo CD recreates it, running the migration again: expected until the template release with `migration.ttlSecondsAfterFinished` and `migration.jobName: checksum`.
 
+## probe: every request fails with curl 60
+
+**Symptom.** `make probe DURATION=N` prints `✗ HH:MM:SS 0/5 (000 ×5: curl 60 ×5)` for every second and ends with `the CA file does not match the cluster's CA (curl 60): run make ca-cert`.
+
+**Cause.** `~/.local/state/orrery/orrery-ca.crt` (ORRERY_ENV=ovh: `.../ovh/orrery-ca.crt`) is the lab CA of an earlier build. Every install makes a new CA, and the file is not renewed with it. `make gitops-up` now exports the CA when it ends; a file from before that change, or from a `gitops-up` that failed before its end, is stale.
+
+**Fix.**
+
+```
+make ca-cert
+make probe DURATION=10
+```
+
+*Expected:* `✓ wrote the CA certificate to ~/.local/state/orrery/orrery-ca.crt`, then `✓ ... 5/5` lines.
+
 ## The probe shows ✗, or a drain blocks
 
 **Symptom.** `make probe DURATION=N` prints `✗ HH:MM:SS 3/5 (503 ×3)` or `000`, or `kubectl drain` repeats `Cannot evict pod ... would violate the pod's disruption budget`.
@@ -1800,10 +1815,10 @@ The message and the log name the S3 error code (`XAmzContentSHA256Mismatch` or `
 
 ## etcd-offsite fails or lists nothing
 
-**Symptom.** `make etcd-offsite` ends in `✗`, or `s5cmd ls` of the etcd prefix shows nothing after a successful run.
+**Symptom.** `make etcd-offsite` ends in `✗`, or `make etcd-offsite-fetch` finds no copy after a successful run.
 
-**Cause.** The message says which step failed, with the bucket as `<bucket>` and every value of the file masked. `backup-s3.env` is missing or has a mode other than 600 (named, no value shown); the kube-system namespace UID could not be read (the cluster is down, or `~/.local/state/orrery/kubeconfig` is missing: the build id comes from it); the snapshot step failed (no control plane answered etcd: [make etcd-snapshot](operate.md#back-up-and-recover-etcd)); the file lacked the age header (refused, nothing uploaded); or the client's error (`InvalidAccessKeyId`, `AccessDenied`, `NoSuchBucket`, a network error). A listing under the wrong build id shows nothing: a rebuilt cluster has a new id.
+**Cause.** The message says which step failed, with the bucket as `<bucket>` and every value of the file masked. `backup-s3.env` is missing or has a mode other than 600 (named, no value shown); the kube-system namespace UID could not be read (the cluster is down, or `~/.local/state/orrery/kubeconfig` is missing: the build id comes from it); the snapshot step failed (no control plane answered etcd: [make etcd-snapshot](operate.md#back-up-and-recover-etcd)); the file lacked the age header (refused, nothing uploaded); or the client's error (`InvalidAccessKeyId`, `AccessDenied`, `NoSuchBucket`, a network error). A listing under the wrong build id shows nothing: a rebuilt cluster has a new id (`make etcd-offsite-fetch BUILD=<id>` names it).
 
-**Check.** The build id: `kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get namespace kube-system -o jsonpath='{.metadata.uid}' | cut -c1-8`. The bucket, with the environment of [the off-site restore](operate.md#keep-etcd-off-site-and-restore-from-the-off-site-copy): `.tools/bin/s5cmd ls "s3://${S3_BUCKET}/orrery/*/etcd/*"`.
+**Check.** The build id: `kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get namespace kube-system -o jsonpath='{.metadata.uid}' | cut -c1-8`. The copies under a build id: `make etcd-offsite-fetch BUILD=<id>` ([the off-site restore](operate.md#keep-etcd-off-site-and-restore-from-the-off-site-copy)).
 
 **Fix.** Correct the named cause and run `make etcd-offsite` again; it is safe to repeat (each run uploads one new copy and keeps the newest 7). The local encrypted snapshot from the failed run stays in `~/.local/state/orrery/etcd/`.
