@@ -237,7 +237,7 @@ limits_free() { printf '[{"Name":"max_total_instances","Value":%s},{"Name":"tota
 
 @test "preflight-ovh: servers that all exist need no room: free RAM below the full need passes, and the line says so" {
   export STUB_OS_SERVER=$'orrery-ovh-cp1\norrery-ovh-cp2\norrery-ovh-cp3'
-  export STUB_OS_LIMITS="$(limits_free 0 0 44160)"
+  STUB_OS_LIMITS="$(limits_free 0 0 44160)"; export STUB_OS_LIMITS
   run "${ROOT}/scripts/preflight-ovh.sh"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"free RAM (MB): 44160, need 0 (3 of 3 servers exist)"* ]]
@@ -247,11 +247,11 @@ limits_free() { printf '[{"Name":"max_total_instances","Value":%s},{"Name":"tota
 
 @test "preflight-ovh: one server exists: the need is two servers' worth, both sides of the boundary" {
   export STUB_OS_SERVER="orrery-ovh-cp2"
-  export STUB_OS_LIMITS="$(limits_free 2 8 32768)"
+  STUB_OS_LIMITS="$(limits_free 2 8 32768)"; export STUB_OS_LIMITS
   run "${ROOT}/scripts/preflight-ovh.sh"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"free RAM (MB): 32768, need 32768 (1 of 3 servers exist)"* && "${output}" == *"free instances: 2, need 2 (1 of 3 servers exist)"* && "${output}" == *"free cores: 8, need 8 (1 of 3 servers exist)"* ]]
-  export STUB_OS_LIMITS="$(limits_free 1 7 32767)"
+  STUB_OS_LIMITS="$(limits_free 1 7 32767)"; export STUB_OS_LIMITS
   run "${ROOT}/scripts/preflight-ovh.sh"
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"free RAM (MB) is short: 32767, need 32768 (1 of 3 servers exist)"* && "${output}" == *"free instances is short: 1, need 2 (1 of 3 servers exist)"* && "${output}" == *"free cores is short: 7, need 8 (1 of 3 servers exist)"* ]]
@@ -259,11 +259,11 @@ limits_free() { printf '[{"Name":"max_total_instances","Value":%s},{"Name":"tota
 
 @test "preflight-ovh: no server exists: the full need and today's wording" {
   export STUB_OS_SERVER=""
-  export STUB_OS_LIMITS="$(limits_free 3 12 49151)"
+  STUB_OS_LIMITS="$(limits_free 3 12 49151)"; export STUB_OS_LIMITS
   run "${ROOT}/scripts/preflight-ovh.sh"
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"free RAM (MB) is short: 49151, need 49152"* && "${output}" != *"servers exist"* ]]
-  export STUB_OS_LIMITS="$(limits_free 3 12 49152)"
+  STUB_OS_LIMITS="$(limits_free 3 12 49152)"; export STUB_OS_LIMITS
   run "${ROOT}/scripts/preflight-ovh.sh"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"free RAM (MB): 49152, at least 49152"* && "${output}" != *"servers exist"* ]]
@@ -277,7 +277,7 @@ limits_free() { printf '[{"Name":"max_total_instances","Value":%s},{"Name":"tota
 
 @test "preflight-ovh: an orrery-ovh server outside the nodes file is a warning naming it, and adds no need" {
   export STUB_OS_SERVER=$'orrery-ovh-cp1\norrery-ovh-cp2\norrery-ovh-cp3\norrery-ovh-old'
-  export STUB_OS_LIMITS="$(limits_free 0 0 0)"
+  STUB_OS_LIMITS="$(limits_free 0 0 0)"; export STUB_OS_LIMITS
   run "${ROOT}/scripts/preflight-ovh.sh"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"⚠"*"orrery-ovh-old"* && "${output}" == *"need 0 (3 of 3 servers exist)"* ]]
