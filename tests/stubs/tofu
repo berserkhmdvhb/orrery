@@ -22,6 +22,10 @@ case " $* " in *" apply "*)
   # STUB_FAIL_APPLY=N: the Nth apply fails (after it was recorded), changing nothing
   n=$(grep -c ' apply ' "$BATS_TEST_TMPDIR/calls")
   [ "$n" != "${STUB_FAIL_APPLY:-}" ] || { echo "tofu: stub apply failure" >&2; exit 1; }
+  # STUB_FAIL_RESTORE=N: the first N applies of the real list made while the listeners hold TEST-NET (the restore) fail, changing nothing
+  if grep -q 192.0.2.1/32 "$BATS_TEST_TMPDIR/applied-owner" 2>/dev/null && ! grep -q 192.0.2.1/32 "$planfile.owner" 2>/dev/null; then
+    [ "$(cat "$BATS_TEST_TMPDIR/restore-fails" 2>/dev/null | wc -l)" -ge "${STUB_FAIL_RESTORE:-0}" ] || { echo x >> "$BATS_TEST_TMPDIR/restore-fails"; echo "Error: OpenStack connection error, retries exhausted" >&2; exit 1; }
+  fi
   [ ! -f "$planfile.owner" ] || cp "$planfile.owner" "$BATS_TEST_TMPDIR/applied-owner" ;;
 esac
 [ "${TF_VAR_state_passphrase:-}" != "fixture-pass" ] || printf 'passphrase-in-env\n' >> "$BATS_TEST_TMPDIR/calls"
