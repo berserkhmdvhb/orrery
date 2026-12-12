@@ -475,3 +475,9 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** PR #59: the endpoint is `<api_address>:<talos_port>`, the node is the private IP, and `machine.certSANs` carries the API address.
 - **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
 - **Lodestar:** **applied (PR #59).** A Talos API behind a load balancer or NAT needs the outside address in the machine certificate.
+
+### A just-attached floating IP is not routed for a few seconds
+- **Happened:** `make ovh-allowlist-check` phase 1 attached a new floating IP to the load balancer, and phase 2 started at once. Port 6443, tested first, stayed silent for 5 s, so the check printed "phase 2: port 6443 stayed silent for 5 s"; the other five ports, tested right after, all answered. A minute later, three rounds of connects to all six ports connected in about 100 ms each.
+- **Fix:** this PR: the answer phases retry a port that does not answer until one shared deadline (`ORRERY_ALLOWLIST_SETTLE`, default 120 s), and the silent phase stays single-shot.
+- **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
+- **Lodestar:** **applied (this PR).** A reachability check that follows a network change waits to a deadline before judging, and a negative check runs only after a positive one proved the path.
