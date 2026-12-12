@@ -15,7 +15,7 @@ ifdef UPGRADE_START
 export ORRERY_PINS_DIR := $(CURDIR)/image/upgrade-start
 endif
 
-.PHONY: help tools secrets actions scripts rules tofu check addons-verify addons-lock render-cilium render-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status backup-keygen etcd-snapshot etcd-recover certs talos-bundle talos-secrets-import certs-rotate certs-restart talosconfig-regain ca-cert probe writer writer-verify admission-check upgrade-talos upgrade-k8s reboot capacity host-watch host-report image machines-up machines-down cluster-up cluster-down up down stop start status
+.PHONY: help tools secrets actions scripts rules tofu check addons-verify addons-lock render-cilium render-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status backup-keygen etcd-snapshot etcd-recover certs talos-bundle talos-secrets-import certs-rotate certs-restart talosconfig-regain ca-cert probe writer writer-verify admission-check upgrade-talos upgrade-k8s reboot capacity host-watch host-report image ovh-image machines-up machines-down cluster-up cluster-down up down stop start status
 
 help:
 	@printf 'Available Makefile commands:\n'
@@ -58,6 +58,7 @@ help:
 	  host-report "Read-only: the laptop's budget for the VMs from a watch file (make host-report FILE=... MARGIN=10 SCRATCH=8)" \
 	  upgrade-k8s "Upgrade Kubernetes with talosctl upgrade-k8s, after a dry run (make upgrade-k8s VERSION=v1.36.7)" \
 	  image "Fetch the Talos image into the cache, pinned by sha256" \
+	  ovh-image "Upload the Talos image for OVHcloud once (ORRERY_ENV=ovh make ovh-image): the factory's openstack-amd64.raw.xz, pinned by sha256; prints the image name and ID" \
 	  machines-up "Preflight, then tofu apply the libvirt machines (asks to confirm)" \
 	  machines-down "Ask to confirm, then tofu destroy the libvirt machines" \
 	  cluster-up "tofu apply the Talos cluster, then write talosconfig and kubeconfig (asks to confirm)" \
@@ -186,6 +187,10 @@ host-report:
 
 image:
 	@scripts/image.sh
+
+# Needs ~/.config/orrery/ovh-openstack.env (mode 600) and the openstack CLI of make tools; uploads once, reuses after.
+ovh-image:
+	@scripts/ovh-image.sh
 
 # machines-down, cluster-down and down ask you to type yes (ORRERY_YES=1 answers); tofu asks its own confirmation: no -auto-approve.
 machines-up:
