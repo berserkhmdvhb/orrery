@@ -1777,3 +1777,33 @@ ls -l ~/.config/orrery/ovh-openstack.env ~/.config/orrery/ovh.env
 **Cause.** The RC file had another key name (an older one uses `OS_TENANT_ID`, which the setup command renames), a key was left out, or the file was edited by hand.
 
 **Fix.** Rewrite the credentials file with the command of [setup.md, section 7](setup.md#7-ovhcloud-the-account-the-project-and-the-two-files-owner-once-step-7); `chmod 600` both files; keep `ovh.env` to one line, `OWNER_CIDRS=<address>/32`.
+
+## Velero's location is not Available
+
+**Symptom.** `kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n velero get backupstoragelocations.velero.io` shows no `r2`, or its `PHASE` is `Unavailable`; or the Pod `velero` is `ContainerCreating`; or a backup is `PartiallyFailed` or `FailedValidation`.
+
+**Cause.** One of four. (1) `scripts/gitops.sh up` has not made the location: `backup-s3.env` did not exist, or the `velero` Application was not Synced when `up` waited for its CRD (it names `backupstoragelocations.velero.io` and stops). (2) The Secret `velero-r2-credentials` is missing, so the Pod waits for its volume. (3) The AWS plugin attached its default CRC32 checksum, which R2 refuses; the location's `config.checksumAlgorithm` must be the empty string (`up` sets it). (4) The key is wrong or lacks write access to the bucket.
+
+**Check.**
+
+```
+K=~/.local/state/orrery/kubeconfig
+kubectl --kubeconfig "${K}" -n argocd get applications.argoproj.io velero
+kubectl --kubeconfig "${K}" -n velero get secrets velero-r2-credentials
+kubectl --kubeconfig "${K}" -n velero get backupstoragelocations.velero.io r2 -o jsonpath='{.status.phase} {.status.message}{"\n"}'
+kubectl --kubeconfig "${K}" -n velero logs deployment/velero --tail 50
+```
+
+The message and the log name the S3 error code (`XAmzContentSHA256Mismatch` or `NotImplemented`: the checksum; `InvalidAccessKeyId` or `AccessDenied`: the key). They are the provider's errors; they do not hold the key.
+
+**Fix.** Make `~/.config/orrery/backup-s3.env` (mode 600, [build.md](build.md)) and run `make gitops-up` again once the Application `velero` is Synced: it makes the Secret and the location again, server-side, and prints nothing from the file. For the checksum, `kubectl --kubeconfig "${K}" -n velero get backupstoragelocations.velero.io r2 -o jsonpath='{.spec.config}{"\n"}'` must show `"checksumAlgorithm":""`.
+
+## etcd-offsite fails or lists nothing
+
+**Symptom.** `make etcd-offsite` ends in `✗`, or `s5cmd ls` of the etcd prefix shows nothing after a successful run.
+
+**Cause.** The message says which step failed, with the bucket as `<bucket>` and every value of the file masked. `backup-s3.env` is missing or has a mode other than 600 (named, no value shown); the kube-system namespace UID could not be read (the cluster is down, or `~/.local/state/orrery/kubeconfig` is missing: the build id comes from it); the snapshot step failed (no control plane answered etcd: [make etcd-snapshot](operate.md#back-up-and-recover-etcd)); the file lacked the age header (refused, nothing uploaded); or the client's error (`InvalidAccessKeyId`, `AccessDenied`, `NoSuchBucket`, a network error). A listing under the wrong build id shows nothing: a rebuilt cluster has a new id.
+
+**Check.** The build id: `kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get namespace kube-system -o jsonpath='{.metadata.uid}' | cut -c1-8`. The bucket, with the environment of [the off-site restore](operate.md#keep-etcd-off-site-and-restore-from-the-off-site-copy): `.tools/bin/s5cmd ls "s3://${S3_BUCKET}/orrery/*/etcd/*"`.
+
+**Fix.** Correct the named cause and run `make etcd-offsite` again; it is safe to repeat (each run uploads one new copy and keeps the newest 7). The local encrypted snapshot from the failed run stays in `~/.local/state/orrery/etcd/`.

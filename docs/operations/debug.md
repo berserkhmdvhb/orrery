@@ -203,6 +203,21 @@ Work from the node outwards.
    *Expected:* `ready`, and the traces within about a minute of sending (a search right after sending can show only some of them).
 4. Is the trace older than 48 hours? Tempo keeps 48 hours (`tempo.retention`).
 
+## Off-site backups: what is in the bucket, and what does Velero say?
+
+Read-only. Never print `backup-s3.env`: the bucket name and the endpoint are private. For evidence on Velero, ask the cluster; for the bucket, the client with the environment of [the off-site restore](operate.md#keep-etcd-off-site-and-restore-from-the-off-site-copy) (the first three lines of its block).
+
+```
+K=~/.local/state/orrery/kubeconfig
+kubectl --kubeconfig "${K}" -n velero get backupstoragelocations.velero.io -o custom-columns=N:.metadata.name,PHASE:.status.phase,LAST:.status.lastValidationTime
+kubectl --kubeconfig "${K}" -n velero get backups.velero.io,restores.velero.io -o custom-columns=KIND:.kind,N:.metadata.name,PHASE:.status.phase,ERR:.status.errors,EXPIRES:.status.expiration
+kubectl --kubeconfig "${K}" -n velero logs deployment/velero --tail 50
+kubectl --kubeconfig "${K}" -n velero describe backups.velero.io <name>
+.tools/bin/s5cmd ls "s3://${S3_BUCKET}/orrery/*/etcd/*"     # the etcd copies, by build id
+```
+
+The location's `PHASE` is `Available` when Velero could write and read a test object; the log names the reason otherwise. Argo CD's view of the Application: `kubectl --kubeconfig "${K}" -n argocd get applications.argoproj.io velero`.
+
 ## OVHcloud: what does the project hold?
 
 Before reading logs, know what exists. `ORRERY_ENV=ovh make ovh-check` counts it per region and type, read-only, without printing an address, ID or name ([teardown.md](teardown.md#ovhcloud-teardown-and-the-empty-check)). For evidence on one resource, list by type with the pinned CLI (the credentials file loaded as in [teardown.md](teardown.md#a-teardown-that-failed-half-way)); every call here only reads:
