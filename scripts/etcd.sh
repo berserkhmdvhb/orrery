@@ -15,7 +15,7 @@ Usage: scripts/etcd.sh [-q] snapshot
 
 snapshot       talosctl etcd snapshot of the first control plane (in nodes.json order) whose etcd answers, into a private directory under $XDG_RUNTIME_DIR, age-encrypted to the
                recipient of ~/.config/orrery/backup-age.key (make backup-keygen), written as
-               ~/.local/state/orrery/etcd/<UTC (ORRERY_ENV=ovh: ~/.local/state/orrery/ovh) yyyymmddThhmmssZ>.db.age (mode 600, through a temporary name and a rename, so a failure
+               ~/.local/state/orrery/etcd/<UTC yyyymmddThhmmssZ>.db.age (ORRERY_ENV=ovh: under ~/.local/state/orrery/ovh) (mode 600, through a temporary name and a rename, so a failure
                never leaves a half-written file). The plaintext is removed on every exit. It prints the path on stdout.
 recover FILE   FILE is a .db.age from snapshot. It refuses (✗, nothing changed) when FILE is missing, unreadable or not an age file,
                when the key is missing, or when XDG_RUNTIME_DIR is not a directory. It asks you to type yes, then, in this order:
