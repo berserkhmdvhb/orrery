@@ -117,7 +117,7 @@ check_ports() {
       fi
     else
       if [[ "${want}" == answer ]]; then
-        fail "${label}: port ${p} stayed silent until the ${settle} s deadline (${tries} tries)"
+        fail "${label}: port ${p} stayed silent until the ${settle} s deadline (${tries} $([[ "${tries}" -eq 1 ]] && echo try || echo tries))"
       else
         fail "${label}: port ${p} answered"
       fi

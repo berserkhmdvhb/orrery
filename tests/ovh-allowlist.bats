@@ -150,8 +150,8 @@ exit 1
 EOS
   ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"port 6443 stayed silent until the 0 s deadline (1 tries)"* ]]
-  [[ "${output}" == *"port 80 stayed silent until the 0 s deadline (1 tries)"* ]]
+  [[ "${output}" == *"port 6443 stayed silent until the 0 s deadline (1 try)"* ]]
+  [[ "${output}" == *"port 80 stayed silent until the 0 s deadline (1 try)"* ]]
   [ "$(calls | grep -c '^connect 443$')" = 1 ]
 }
 
