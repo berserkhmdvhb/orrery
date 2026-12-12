@@ -390,7 +390,8 @@ The image step, the machines and the ovh machine configs exist so far (`ORRERY_E
 ```
 chmod 600 ~/.config/orrery/ovh-openstack.env ~/.config/orrery/ovh.env
 ORRERY_ENV=ovh make ovh-image
-ORRERY_ENV=ovh make machines-up
+ORRERY_ENV=ovh make ovh-allowlist-check   # once, before the first servers: proves the load balancer's allow-list, makes no server
+ORRERY_ENV=ovh make machines-up           # OVH_SECURITY_GROUP=off if the preflight says the security group quota has no room
 ORRERY_ENV=ovh make up        # renders the ovh configs from endpoints.json and applies them (scripts.md, ovh/)
 ORRERY_ENV=ovh make gitops-up   # the root Application gets env=ovh (scripts.md, "The add-ons and the app on ovh")
 ORRERY_ENV=ovh make ca-cert
@@ -404,7 +405,7 @@ ORRERY_ENV=ovh make ovh-check          # read-only: nothing billable left (ARGS=
 
 The owner's one-time steps (account, project, vRack, quota, OpenStack user, the two files, the EUR 20 alert) are in [setup.md, section 7](setup.md#7-ovhcloud-the-account-the-project-and-the-two-files-owner-once-step-7); the build in [build.md](build.md#8b-ovhcloud-the-machines-and-the-cluster-step-7); a changed address, the cost center and the teardown in [operate.md](operate.md#ovhcloud-your-address-changed), [operate.md](operate.md#ovhcloud-reading-the-cost) and [teardown.md](teardown.md#ovhcloud-teardown-and-the-empty-check); the failures in [troubleshooting.md](troubleshooting.md#ovh-the-preflight-says-a-flavor-the-qos-policy-ext-net-or-the-quota-is-missing).
 
-*Expected:* `gitops-up` ends with every Application Synced and Healthy (not yet run live); `probe` prints `✓` lines and never the address. The first `ovh-image` run downloads the factory image, uploads it and prints `orrery-talos-v1.14.7-<12 hex> <image ID>`; a second run prints the same line with `reusing` and no upload. `machines-up` runs the preflight, shows the plan's summary line, asks you to type yes and writes `endpoints.json` into `~/.local/state/orrery/ovh/`. `ovh-firewall` never touches the image (no download, no upload): it lists only rule and listener changes, or says `no changes`, and refuses anything else.
+*Expected:* `gitops-up` ends with every Application Synced and Healthy (not yet run live); `probe` prints `✓` lines and never the address. The first `ovh-image` run downloads the factory image, uploads it and prints `orrery-talos-v1.14.7-<12 hex> <image ID>`; a second run prints the same line with `reusing` and no upload. `machines-up` runs the preflight, shows the plan's summary line, asks you to type yes and writes `endpoints.json` into `~/.local/state/orrery/ovh/`. `ovh-firewall` never touches the image (no download, no upload): it lists only listener changes, or says `no changes`, and refuses anything else. `ovh-allowlist-check` makes no server and restores your addresses on every way out.
 
 ## Timings
 

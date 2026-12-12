@@ -1762,7 +1762,7 @@ done
 
 ## OVH: the preflight says a flavor, the QoS policy, Ext-Net or the quota is missing
 
-**Symptom.** `ORRERY_ENV=ovh make machines-up` stops at the preflight with a `✗` line: `compute flavor b3-16 is missing in REGION`, `load balancer flavor small is missing in REGION`, `QoS policy small_router is missing in REGION`, `network Ext-Net is missing in REGION`, or `free instances|cores|RAM (MB) is short: N, need M`.
+**Symptom.** `ORRERY_ENV=ovh make machines-up` stops at the preflight with a `✗` line: `compute flavor b3-16 is missing in REGION`, `load balancer flavor small is missing in REGION`, `QoS policy small_router is missing in REGION`, `network Ext-Net is missing in REGION`, or `free instances|cores|RAM (MB) is short: N, need M`. Two more checks have their own entries: [the security group quota](#ovh-preflight-security-group-quota-leaves-no-room) and the Octavia quota (see below).
 
 **Check.** The same read-only calls, by hand (credentials loaded as in [teardown.md](teardown.md#a-teardown-that-failed-half-way)):
 
@@ -1822,3 +1822,71 @@ The message and the log name the S3 error code (`XAmzContentSHA256Mismatch` or `
 **Check.** The build id: `kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get namespace kube-system -o jsonpath='{.metadata.uid}' | cut -c1-8`. The copies under a build id: `make etcd-offsite-fetch BUILD=<id>` ([the off-site restore](operate.md#keep-etcd-off-site-and-restore-from-the-off-site-copy)).
 
 **Fix.** Correct the named cause and run `make etcd-offsite` again; it is safe to repeat (each run uploads one new copy and keeps the newest 7). The local encrypted snapshot from the failed run stays in `~/.local/state/orrery/etcd/`.
+
+## OVH: x509: certificate is valid for ..., not <address>
+
+**Symptom.** `talosctl` through the load balancer fails with `x509: certificate is valid for 10.232.0.11, 127.0.0.1, ..., not <floating IP>`, or `Unavailable ... tls: failed to verify certificate`.
+
+**Check.** Which names the node's Talos certificate carries (the node is named by its private IP, the endpoint by its listener). The node must already have its configuration:
+
+```
+talosctl --talosconfig ~/.local/state/orrery/ovh/talosconfig -e <floating IP>:50001 -n 10.232.0.11 get machineconfig -o yaml | grep -A3 certSANs
+```
+
+*Expected:* `certSANs` holds the floating IP. Before the configuration is applied, a node in maintenance mode answers without a certificate check: use `--insecure` then.
+
+**Cause.** The configuration was applied while `endpoints.json` held another floating IP (for example after a `make machines-down` and a new `make machines-up`: the address changed), or `machine.certSANs` is missing from `talos/patches/ovh/controlplane.yaml`.
+
+**Fix.** Run `ORRERY_ENV=ovh make up` again: the `talos/` root renders the configuration with the current address and applies it. If the node refuses the new configuration through the old address, apply it once with `talosctl apply-config --insecure` only while the node is in maintenance mode, or rebuild with `make down` and `make up`.
+
+## OVH: preflight, security group quota leaves no room
+
+**Symptom.** `ORRERY_ENV=ovh make machines-up` stops at the preflight with `✗ no room for 1 security groups: limit 0, in use 1` or `✗ no room for 4 security group rules: ...`.
+
+**Check.** The same read-only call, by hand (credentials loaded as in [teardown.md](teardown.md#a-teardown-that-failed-half-way)):
+
+```
+openstack quota show --network --usage -f json | jq '.[] | select(.Resource | startswith("security_group"))'
+```
+
+*Expected when it is this:* a `Limit` that is 0 or that is less than `In Use` plus 1 (groups) or plus 4 (rules). `-1` means unlimited.
+
+**Cause.** The project's network quota allows no new security group. The `ovh/` root makes one group, `orrery-private`, with two rules (and the project's default group uses some rules too).
+
+**Fix.** Ask OVHcloud to raise the quota (the open quota request), or build without the group: `OVH_SECURITY_GROUP=off ORRERY_ENV=ovh make machines-up`. With `off`, the ports get the project's default group and the preflight prints a `⚠` line. Use the same value on every `ovh` command of that build, `make ovh-firewall` and `make machines-down` included.
+
+The preflight also reads the Octavia quota (`openstack loadbalancer quota show <project>`). It needs 6 listeners, 6 pools, 6 health monitors and 12 members. Too few is a `✗` that names the kind. A quota it cannot read is a `⚠` and the build goes on: the apply says if it is short. Ask OVHcloud for more listeners, pools, health monitors or members if the `✗` appears.
+
+## OVH: allow-list check: a port answered under 192.0.2.1/32
+
+**Symptom.** `make ovh-allowlist-check` prints `✗ phase 3: port N answered` and `OVHcloud does not enforce the load balancer's allow-list: do not create servers.` It exits 1. A line `✗ phase 2: port N stayed silent for 5 s` is the other failure: the listener is silent for your own address.
+
+**Check.** Your real addresses are back on the listeners (the script restores them on every way out). Confirm, and look at the listener limits:
+
+```
+ORRERY_ENV=ovh make ovh-firewall
+openstack loadbalancer listener list -c name -c protocol_port -c allowed_cidrs -f value
+```
+
+*Expected:* `ovh-firewall` says `no changes`. For the other failure, check that your address is the one in `~/.config/orrery/ovh.env` (`curl -4 -s https://ifconfig.me`) and that the load balancer is `ONLINE` (`openstack loadbalancer list -c name -c operating_status -f value`).
+
+**Cause.** For phase 3: the listener's `allowed_cidrs` did not keep the other address out. That is a platform fault, not a mistake of yours. For phase 2: your address changed, or the load balancer is not ready.
+
+**Fix.** Phase 3: do not run `make machines-up`. The servers would have no other protection. Keep the project without servers, tell OVHcloud support, and run `ORRERY_ENV=ovh make machines-down` to remove the load balancer. Phase 2: run `ORRERY_ENV=ovh make ovh-firewall` after you fix `ovh.env`, wait until the load balancer is `ONLINE`, then run the check again.
+
+## OVH: a load balancer member is OFFLINE while its node is in maintenance mode
+
+**Symptom.** After `machines-up` and before `up` has finished, `openstack loadbalancer member list <pool>` shows `operating_status` `OFFLINE` or `ERROR` for the members of the 6443, 80 and 443 pools. The Talos pools (50001, 50002, 50003) show `ONLINE`.
+
+**Check.**
+
+```
+openstack loadbalancer pool list -c name -c id -f value
+openstack loadbalancer member list <pool id> -c name -c operating_status -f value
+```
+
+*Expected:* the Talos members `ONLINE` (a node in maintenance mode answers on port 50000); the members of 6443, 80 and 443 `OFFLINE` or `ERROR` (nothing listens there yet).
+
+**Cause.** The health monitors are TCP checks. Port 6443 opens when the control plane starts, and ports 80 and 443 when Cilium's Gateway runs. Port 50000 opens as soon as Talos boots, so `talosctl` and `make up` can already use the listeners.
+
+**Fix.** Nothing. Run `ORRERY_ENV=ovh make up`. The 6443 members go `ONLINE` after the bootstrap, and 80 and 443 after `make gitops-up`. If a Talos member stays `OFFLINE`, the node did not boot: look at the server's console in the control panel (`openstack console log show <server>`).
