@@ -36,6 +36,7 @@ A record is one exercise, written as course material for a learner who has never
 | [10-point-in-time-restore.md](10-point-in-time-restore.md) | step 6: database backups to Cloudflare R2 through the Barman Cloud plugin, and a restore to a chosen minute after the table was emptied |
 | [11-refused-images.md](11-refused-images.md) | step 6: `make admission-check`, five dry runs that show which rule of the image policy refuses each image |
 | [12-node-pressure.md](12-node-pressure.md) | step 6: a full disk and then memory pressure on one node, debugged the Talos way: the evictions, Talos's OOM controller, and what etcd, the API and the app saw |
+| [14-offsite-restore.md](14-offsite-restore.md) | step 7: an encrypted etcd copy off site in R2 and fetched without the cluster, and a Velero backup and restore of a namespace's objects with the probe running |
 | [findings.md](findings.md) | the lab's most useful surprises, one short entry each, with what applies to Lodestar (a log, not an exercise) |
 | [app-disruption.md](app-disruption.md) | step 5: a request probe, the app under a worker drain, the network policies, the memory |
 
