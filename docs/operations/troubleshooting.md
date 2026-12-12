@@ -1900,6 +1900,12 @@ Run the loop three times. For the other failure, check that your address is the 
 
 **Fix.** Phase 3: do not run `make machines-up`. The servers would have no other protection. Keep the project without servers, tell OVHcloud support, and run `ORRERY_ENV=ovh make machines-down` to remove the load balancer. Phase 2: run `ORRERY_ENV=ovh make ovh-firewall` after you fix `ovh.env`, wait until the load balancer is `ONLINE`, then run the check again.
 
+**Transient case.** A restore apply can fail on a passing network or DNS error (`OpenStack connection error, retries exhausted ... lookup ...`). The script retries the restore up to `ORRERY_ALLOWLIST_RESTORE_TRIES` times (default 3, `ORRERY_ALLOWLIST_RESTORE_PAUSE` s apart, default 15), printing `restore try N of 3 failed`, and the EXIT trap restores again on the way out. If it still prints `phase 4 is not proven: your real addresses could not be restored`, run `ORRERY_ENV=ovh make ovh-firewall`, then read the listeners back (it never prints an address; every line must say `testnet=false`):
+
+```
+ORRERY_ENV=ovh scripts/tofu.sh ovh show -json | jq -r '[.values.root_module.resources[] | select(.type=="openstack_lb_listener_v2" and .name=="api")] | .[] | "\(.index) testnet=\(.values.allowed_cidrs == ["192.0.2.1/32"])"'
+```
+
 ## OVH: the allow-list check: Mismatch between input and plan variable value
 
 **Symptom.** In phase 3, `make ovh-allowlist-check` prints `Error: Mismatch between input and plan variable value` during `tofu apply`, then `✗ phase 3 is not proven: the listeners could not be limited to 192.0.2.1/32 (tofu apply failed)`. It exits 1. (Before the fix, it went on to print a false `OVHcloud does not enforce ...`.)
