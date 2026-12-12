@@ -514,6 +514,6 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 
 ### One OpenTofu data directory cannot serve two environments
 - **Happened:** the first `make cluster-up` on OVHcloud stopped at once with "Backend configuration changed". The `talos` root is shared by the laptop and ovh environments, its `.terraform/` held the laptop's backend path, and `tofu.sh` initialized it for the ovh state path. Nothing was applied.
-- **Fix:** PR (this one): under `ORRERY_ENV=ovh`, `tofu.sh` sets `TF_DATA_DIR` to `~/.local/state/orrery/ovh/tf-data/<root>`; the laptop keeps the root's own `.terraform/`. `init -reconfigure` was rejected, because it would follow a wrong path into an empty state, and for `talos` that means new cluster secrets.
+- **Fix:** PR #66: under `ORRERY_ENV=ovh`, `tofu.sh` sets `TF_DATA_DIR` to `~/.local/state/orrery/ovh/tf-data/<root>`; the laptop keeps the root's own `.terraform/`. `init -reconfigure` was rejected, because it would follow a wrong path into an empty state, and for `talos` that means new cluster secrets.
 - **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
-- **Lodestar:** **applied (this PR).** An IaC root shared by several environments gets one data directory per environment (`TF_DATA_DIR`, or one workspace per environment). Never reconfigure the backend in place.
+- **Lodestar:** **applied (PR #66).** An IaC root shared by several environments gets one data directory per environment (`TF_DATA_DIR`, or one workspace per environment). Never reconfigure the backend in place.
