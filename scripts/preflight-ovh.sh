@@ -16,7 +16,10 @@ Usage: scripts/preflight-ovh.sh [-q]
 Checks, one ✓ or ✗ line each; the exit is 0, or 1 when any failed (a ✗ names what is missing or short):
   - the credentials file and the owner file (OWNER_CIDRS) are valid (a failure names the key or the line, never a value);
   - the compute flavor b3-16, the load balancer flavor small, the QoS policy small_router and the network Ext-Net exist;
-  - the free compute quota (`openstack limits show --absolute`: max minus used, snake_case or camelCase names, -1 is unlimited) holds 3 instances, 12 cores and 49152 MB of RAM;
+  - the free compute quota (`openstack limits show --absolute`: max minus used, snake_case or camelCase names, -1 is unlimited) holds the servers
+    still missing: 4 cores and 16384 MB of RAM each (all 3 nodes: 3 instances, 12 cores, 49152 MB). The servers that exist (`openstack server list`)
+    are already in the quota's "in use", so they add no need; an `orrery-ovh-*` server outside the nodes file is a ⚠ (the apply leaves it alone);
+    a server list that cannot be read is a ✗;
   - with OVH_SECURITY_GROUP=on (the default), the network quota (`openstack quota show --network --usage`) leaves room for 1 security group
     and 4 rules on top of what is in use (a limit of -1 is unlimited); short is a ✗ naming OVH_SECURITY_GROUP=off and the quota request.
     With off, a ⚠ line says the private ports use the project's default group, and the quota is not read;
@@ -54,7 +57,25 @@ exists "load balancer flavor" small openstack loadbalancer flavor show small -f 
 exists "QoS policy" small_router openstack network qos policy show small_router -f value -c name
 exists "network" Ext-Net openstack network show Ext-Net -f value -c name
 
-if limits=$(openstack limits show --absolute -f json 2>/dev/null); then
+# The servers still missing: the nodes of the nodes file with no server of that name. The existing ones are in the quota's "in use" already.
+total=0 missing=0 sfx=""
+if ! existing=$(openstack server list --name '^orrery-ovh-' -f value -c Name 2>/dev/null); then
+  fail "the existing servers could not be read (openstack server list): the capacity checks cannot tell what is still missing"
+elif ! want_nodes=$(jq -r 'keys[]' "${NODES_FILE}" 2>/dev/null) || [[ -z "${want_nodes}" ]]; then
+  fail "the nodes file ${NODES_FILE} could not be read"
+else
+  while IFS= read -r n; do
+    [[ -n "${n}" ]] || continue
+    if ! grep -qxF -- "${n}" <<<"${want_nodes}"; then info "⚠ the server ${n} is not in the nodes file: the apply leaves it alone"; fi
+  done <<<"${existing}"
+  while IFS= read -r n; do
+    total=$((total + 1))
+    grep -qxF -- "${n}" <<<"${existing}" || missing=$((missing + 1))
+  done <<<"${want_nodes}"
+  [[ "${missing}" -eq "${total}" ]] || sfx=" ($((total - missing)) of ${total} servers exist)"
+fi
+
+if [[ -n "${want_nodes:-}" ]] && limits=$(openstack limits show --absolute -f json 2>/dev/null); then
   # val NAME...: the value of the first of these limits that is present (empty when none is)
   val() {
     local n v
@@ -83,13 +104,14 @@ if limits=$(openstack limits show --absolute -f json 2>/dev/null); then
       pass "free $1: unlimited, at least $6"
       return
     fi
-    local have=$((max - used))
-    if [[ "${have}" -ge "$6" ]]; then pass "free $1: ${have}, at least $6"; else fail "free $1 is short: ${have}, need $6"; fi
+    local have=$((max - used)) word="at least"
+    [[ -z "${sfx}" ]] || word="need"
+    if [[ "${have}" -ge "$6" ]]; then pass "free $1: ${have}, ${word} $6${sfx}"; else fail "free $1 is short: ${have}, need $6${sfx}"; fi
   }
-  free instances max_total_instances maxTotalInstances total_instances_used totalInstancesUsed 3
-  free cores max_total_cores maxTotalCores total_cores_used totalCoresUsed 12
-  free "RAM (MB)" max_total_ram_size maxTotalRAMSize total_ram_used totalRAMUsed 49152
-else
+  free instances max_total_instances maxTotalInstances total_instances_used totalInstancesUsed "${missing}"
+  free cores max_total_cores maxTotalCores total_cores_used totalCoresUsed $((missing * 4))
+  free "RAM (MB)" max_total_ram_size maxTotalRAMSize total_ram_used totalRAMUsed $((missing * 16384))
+elif [[ -n "${want_nodes:-}" ]]; then
   fail "the quota could not be read (openstack limits show --absolute)"
 fi
 

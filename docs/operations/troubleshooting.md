@@ -1942,6 +1942,24 @@ ls -d talos/.terraform ~/.local/state/orrery/ovh/tf-data/* 2>/dev/null
 
 **Fix.** This is fixed: under `ORRERY_ENV=ovh`, `scripts/tofu.sh` sets `TF_DATA_DIR=~/.local/state/orrery/ovh/tf-data/<root>`, so each environment keeps its own init. Run the command again. Never run `tofu init -reconfigure` or `-migrate-state` by hand in `talos/`. `-reconfigure` follows any path, including a wrong one, into an empty state, which for `talos` means new cluster secrets. `-migrate-state` would copy one environment's cluster state into the other's.
 
+## OVH: make up stops at the preflight with 'free RAM is short' although the servers exist
+
+**Symptom.** `ORRERY_ENV=ovh make up` (machines-up, then cluster-up) stops at the preflight with `✗ free RAM (MB) is short: 44160, need 49152`, although the three servers `orrery-ovh-cp1..3` already exist. Instances and cores can be short the same way.
+
+**Cause.** The capacity checks asked room for every node of `nodes-ovh.json`, but the servers that exist are already in the project's quota "in use", so a rerun with the machines up could never pass. This is fixed: the checks count only the servers still missing, and the line says `need 0 (3 of 3 servers exist)`.
+
+**Check.**
+
+```
+openstack server list --name '^orrery-ovh-' -c Name -c Status
+openstack quota show --usage
+openstack limits show --absolute
+```
+
+*Expected:* the servers `ACTIVE`; the compute rows of `quota show --usage` hold their in-use values. If the preflight still says short after the update, the quota is really short for the missing servers: see [the preflight entry](#ovh-the-preflight-says-a-flavor-the-qos-policy-ext-net-or-the-quota-is-missing).
+
+**Fix.** Update to the current `main` and run `ORRERY_ENV=ovh make up` again.
+
 ## OVH: a load balancer member is OFFLINE while its node is in maintenance mode
 
 **Symptom.** After `machines-up` and before `up` has finished, `openstack loadbalancer member list <pool>` shows `operating_status` `OFFLINE` or `ERROR` for the members of the 6443, 80 and 443 pools. The Talos pools (50001, 50002, 50003) show `ONLINE`.
