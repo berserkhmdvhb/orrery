@@ -508,6 +508,6 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 
 ### The scripts' talosctl calls assumed reachable node IPs
 - **Happened:** before the first `make up` on OVHcloud, a read of `cluster.sh` showed `--endpoints <private IP>` in `check_talos_versions`, and the same in `certs.sh`, `etcd.sh`, `upgrade.sh`, `nodes.sh` (and `lib/rolling.sh`). Decision 10 made those addresses unreachable from the owner's computer, and Task 4b changed only the Terraform/Talos side.
-- **Fix:** this PR (`talos_endpoint`).
+- **Fix:** PR #65 (`talos_endpoint`).
 - **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
-- **Lodestar:** **applied (this PR).** When reachability changes (private nodes, a bastion, a load balancer), grep every client call site, not only the IaC. Route the endpoint choice through one helper per environment.
+- **Lodestar:** **applied (PR #65).** When reachability changes (private nodes, a bastion, a load balancer), grep every client call site, not only the IaC. Route the endpoint choice through one helper per environment.
