@@ -88,11 +88,31 @@ apps() { helm template apps "${ROOT}/gitops/apps" --set repoURL=https://example.
   [ "${status}" -eq 1 ]
 }
 
-@test "the gateway Application reads gateway.yaml on the laptop and only gateway/ovh on ovh" {
-  [ "$(apps | yq 'select(.metadata.name == "gateway") | .spec.source.directory.exclude')" = 'ovh/*' ]
-  [ "$(apps --set env=ovh | yq 'select(.metadata.name == "gateway") | .spec.source.directory.exclude')" = gateway.yaml ]
-  [ "$(apps | yq 'select(.metadata.name == "gateway") | .spec.source.directory.recurse')" = true ]
+@test "the gateway Application: the laptop's source is as at 8be8a28 (path gitops/gateway, no directory block); ovh's path ends in /ovh" {
   [ "$(apps | yq 'select(.metadata.name == "gateway") | .spec.source.path')" = gitops/gateway ]
+  [ "$(apps | yq 'select(.metadata.name == "gateway") | .spec.source | has("directory")')" = false ]
+  [ "$(apps --set env=ovh | yq 'select(.metadata.name == "gateway") | .spec.source.path')" = gitops/gateway/ovh ]
+  [ "$(apps --set env=ovh | yq 'select(.metadata.name == "gateway") | .spec.source | has("directory")')" = false ]
+}
+
+@test "gitops/gateway/ovh holds every file of gitops/gateway: ca.yaml identical, gateway.yaml the same documents" {
+  [ "$(find "${ROOT}/gitops/gateway" -maxdepth 1 -type f -printf '%f\n' | sort)" = "$(find "${ROOT}/gitops/gateway/ovh" -maxdepth 1 -type f -printf '%f\n' | sort)" ]
+  cmp "${ROOT}/gitops/gateway/ca.yaml" "${ROOT}/gitops/gateway/ovh/ca.yaml"
+}
+
+@test "the laptop's rendered child Applications differ from 8be8a28's only by the values/laptop file entries and ignoreMissingValueFiles" {
+  git -C "${ROOT}" cat-file -e 8be8a28:gitops/apps/Chart.yaml 2>/dev/null || skip "8be8a28 is not in this clone"
+  old="${BATS_TEST_TMPDIR}/old"
+  mkdir -p "${old}"
+  git -C "${ROOT}" archive 8be8a28 gitops/apps | tar -x -C "${old}"
+  helm template apps "${old}/gitops/apps" --set repoURL=https://example.invalid/repo.git > "${old}/render.yaml"
+  apps > "${BATS_TEST_TMPDIR}/new.yaml"
+  # one JSON line per document; take the added entries out of the new render and it must equal the old one
+  yq -o=json -I0 '.' "${old}/render.yaml" > "${old}/old.json"
+  yq -o=json -I0 '.' "${BATS_TEST_TMPDIR}/new.yaml" | sed -E 's|,"\$values/gitops/values/laptop/[^"]*"||g; s|,"ignoreMissingValueFiles":true||g' > "${old}/new.json"
+  cmp "${old}/old.json" "${old}/new.json"
+  [ "$(grep -c 'values/laptop/' "${BATS_TEST_TMPDIR}/new.yaml")" -eq 12 ]
+  [ "$(grep -c 'ignoreMissingValueFiles: true' "${BATS_TEST_TMPDIR}/new.yaml")" -eq 12 ]
 }
 
 @test "the ovh Gateway has no static address, and is the laptop's Gateway file otherwise (same documents, minus spec.addresses)" {
