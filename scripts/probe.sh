@@ -140,6 +140,9 @@ skip=''
 if ((failed > 0)); then
   printf '✗ %s requests, %s failed; %s; longest failed run %s s; first failed %s, last failed %s%s\n' \
     "${total}" "${failed}" "${detail}" "${longest}" "${first_fail}" "${last_fail}" "${skip}"
+  if grep -qsE ' 60$' "${dir}"/*.*; then
+    printf 'the CA file does not match the cluster'"'"'s CA (curl 60): run make ca-cert\n' >&2
+  fi
   exit 1
 fi
 printf '✓ %s requests, 0 failed; %s; longest failed run 0 s%s\n' "${total}" "${detail}" "${skip}"

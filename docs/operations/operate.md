@@ -552,25 +552,21 @@ make etcd-offsite
 
 It runs `scripts/etcd.sh snapshot` (a fresh snapshot, encrypted with age to the recipient of `~/.config/orrery/backup-age.key`; only the public recipient is used), refuses to go on unless the file starts with `age-encryption.org/v1`, uploads it as `etcd/<UTC time>.db.age` under `orrery/<build id>/` (the build id is the first 8 characters of the kube-system namespace UID, as for the database's backups), and deletes all but the newest 7 copies by name. It prints only object names and sizes, the bucket as `<bucket>`; the credentials reach `s5cmd` through its environment and its commands (with the bucket in them) on stdin, never in argv. *Expected:* `✓ uploaded <bucket>/orrery/<build id>/etcd/<UTC time>.db.age (<N> bytes)`, one `✓ kept <name> (<N> bytes)` for each of up to 7 copies, and `✓ etcd snapshot <UTC time>.db.age is off site (the newest 7 kept)`. Run it before a risky step and daily while the lab is up; nothing schedules it.
 
-**Restore from an off-site copy** (the laptop's state is gone, or you want to check a copy). You need `~/.config/orrery/backup-s3.env` and `~/.config/orrery/backup-age.key` (your copies from the password manager) and `make tools` (it installs `s5cmd`, `age` and `etcdutl`). The commands below are for your own shell; the scratch directory is on the per-user tmpfs, outside the state directory, and the plaintext never leaves it.
+**Restore from an off-site copy** (the laptop's state is gone, or you want to check a copy). You need `~/.config/orrery/backup-s3.env` and `~/.config/orrery/backup-age.key` (your copies from the password manager) and `make tools` (it installs `s5cmd`, `age` and `etcdutl`). `make etcd-offsite-fetch` does the download, the header check, the decryption and the check in one step; the file `backup-s3.env` is read as data and never sourced.
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-set -a; source ~/.config/orrery/backup-s3.env; set +a          # your own file, in your own shell: it sets S3_ENDPOINT, S3_BUCKET and the two keys
-export AWS_ACCESS_KEY_ID="${S3_ACCESS_KEY_ID}" AWS_SECRET_ACCESS_KEY="${S3_SECRET_ACCESS_KEY}" S3_ENDPOINT_URL="${S3_ENDPOINT}" AWS_REGION=auto
-.tools/bin/s5cmd ls "s3://${S3_BUCKET}/orrery/*/etcd/*"          # every copy of every build; pick the build id and the newest name
-D="$(mktemp -d "${XDG_RUNTIME_DIR}/etcd-offsite.XXXXXX")"
-.tools/bin/s5cmd cp "s3://${S3_BUCKET}/orrery/<build id>/etcd/<UTC time>.db.age" "${D}/"
-head -c 21 "${D}/<UTC time>.db.age"; echo                        # age-encryption.org/v1
-age -d -i ~/.config/orrery/backup-age.key -o "${D}/snapshot.db" "${D}/<UTC time>.db.age"
-.tools/bin/etcdutl snapshot status "${D}/snapshot.db" -w table   # hash, revision, total keys, total size
-rm -f "${D}/snapshot.db"
-make etcd-recover FILE="${D}/<UTC time>.db.age"                  # the existing recovery, above; type yes
-rm -rf "${D}"
-unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY S3_ENDPOINT_URL S3_ENDPOINT S3_BUCKET S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY
+make etcd-offsite-fetch                                          # the newest copy of the running cluster's build
+make etcd-offsite-fetch NAME=<UTC time>.db.age                   # a named copy, such as 20261211T101500Z.db.age
+make etcd-offsite-fetch BUILD=<build id>                         # the cluster is gone: 8 hex characters; no cluster needed
+make etcd-offsite-fetch BUILD=<build id> DIR=~/etcd-copy ARGS=--keep   # keep the files in DIR (made with mode 700, outside ~/.local/state/orrery)
+make etcd-recover FILE=~/etcd-copy/<UTC time>.db.age             # the existing recovery, above; type yes
+rm -rf ~/etcd-copy
 ```
 
-*Expected:* the header line, then a table with a revision and a total key count that are not zero. `make etcd-recover` decrypts the `.db.age` itself, so the plaintext is removed before it. Keep `etcdutl` at the etcd version Talos ships (`tools/pins.tsv`). If a command fails, see [etcd-offsite fails or lists nothing](troubleshooting.md#etcd-offsite-fails-or-lists-nothing).
+It lists `s3://<bucket>/orrery/<build id>/etcd/`, downloads the copy into a new `mktemp -d` directory (or `DIR`), refuses a file that lacks the `age-encryption.org/v1` header, decrypts it with `~/.config/orrery/backup-age.key` to a mode 600 file, prints `etcdutl snapshot status` of it (hash, revision, total keys, total size) and deletes the plaintext and the download. With `ARGS=--keep` both stay and it warns: the plaintext is etcd, every Secret of the cluster, so delete it when done. The build id of a gone cluster is the one in the `uploaded <bucket>/orrery/<build id>/etcd/...` line of its last `make etcd-offsite`.
+
+*Expected:* the table with a revision and a total key count that are not zero, then `removed the decrypted file and the download`. `make etcd-recover` decrypts the `.db.age` itself, so use `--keep` for the recovery and delete the directory after it. Keep `etcdutl` at the etcd version Talos ships (`tools/pins.tsv`). If a command fails, see [etcd-offsite fails or lists nothing](troubleshooting.md#etcd-offsite-fails-or-lists-nothing).
 
 ## Velero: back up and restore a namespace's objects
 

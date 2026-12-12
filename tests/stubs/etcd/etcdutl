@@ -1,0 +1,13 @@
+#!/bin/bash
+# etcdutl stub for tests/etcd-offsite.bats: records argv; `snapshot status FILE -w table` prints a table (never the file's content).
+# STUB_ETCDUTL_FAILS=1: fails.
+printf 'etcdutl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+[ -z "${STUB_ETCDUTL_FAILS:-}" ] || { echo "Error: bad snapshot" >&2; exit 1; }
+[ -f "$3" ] || { echo "Error: no file" >&2; exit 1; }
+cat <<'EOS'
++----------+----------+------------+------------+
+|   HASH   | REVISION | TOTAL KEYS | TOTAL SIZE |
++----------+----------+------------+------------+
+| 5d1f2a3b |    48213 |       1337 |      21 MB |
++----------+----------+------------+------------+
+EOS
