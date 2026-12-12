@@ -543,7 +543,7 @@ Stop if a plan touches a `libvirt_volume.data`, `talos_machine_bootstrap` or `ta
 
 ## Keep etcd off site, and restore from the off-site copy
 
-A snapshot on the laptop's disk does not survive the laptop. `make etcd-offsite` keeps an encrypted copy in the R2 bucket of `~/.config/orrery/backup-s3.env` (the second company's storage, decision 9A). The record (14, off-site restore) is written after the live check.
+A snapshot on the laptop's disk does not survive the laptop. `make etcd-offsite` keeps an encrypted copy in the R2 bucket of `~/.config/orrery/backup-s3.env` (the second company's storage, decision 9A). The record is [14](../../records/14-offsite-restore.md).
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
