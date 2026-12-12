@@ -21,7 +21,9 @@ Usage: scripts/check/gitops-lint.sh [-q]
      kubeconform (the CustomResourceDefinition kind itself has no schema in either location: it is skipped, the CRs are checked)
   4. the collector configs validated with the pinned otelcol binaries and the StatefulSet PVC retention checked (check/render.sh)
   5. kyverno test over gitops/policies/tests (the cases that need no network), with a floor on the number of results
-  6. render_checks: replicas and PodDisruptionBudgets in the rendered Kyverno and CloudNativePG charts (and the coredns PDB)
+  6. the same for ORRERY_ENV=ovh, each with its own floors (steps 1 to 3), then ovh_checks: no L2 announcement policy or pool, a Gateway with
+     no static address, and Cilium's ovh render without L2 and with the Gateway on the host network
+  7. render_checks: replicas and PodDisruptionBudgets in the rendered Kyverno and CloudNativePG charts (and the coredns PDB)
 One ✓ or ✗ line per step, then the result line.
 
 Examples:
@@ -53,6 +55,11 @@ FLOOR_APPS=21
 FLOOR_DIRS=44
 FLOOR_RENDER=439
 FLOOR_POLICY_TESTS=10
+# ovh's own floors: the same apps (cilium-config's Application stays, pointing at a directory with no manifest), the directories without gitops/cilium-config (2 resources),
+# and the same chart-backed renders (nothing differs on ovh yet).
+FLOOR_OVH_APPS=21
+FLOOR_OVH_DIRS=42
+FLOOR_OVH_RENDER=439
 
 # step_check LABEL FLOOR CMD...: the output shows only when the step fails; the last line is kubeconform's summary, and the count in it
 # must be at least FLOOR.
@@ -83,7 +90,7 @@ a="$(mktemp --suffix=.yaml)"
 cleanup_add "${a}"
 apps_chart() { helm template apps gitops/apps --set repoURL=https://example.invalid/repo.git >"${a}" && conform "${a}"; }
 step_check "gitops/apps (rendered)" "${FLOOR_APPS}" apps_chart
-step_check "gitops/cilium-config, gitops/coredns, gitops/gateway, gitops/policies, gitops/app-db, gitops/app-extra, gitops/cnpg-extra, gitops/barman-cloud-extra, gitops/monitors, gitops/root.yaml" "${FLOOR_DIRS}" conform gitops/cilium-config gitops/coredns gitops/gateway gitops/policies/*.yaml gitops/app-db gitops/app-extra gitops/cnpg-extra gitops/barman-cloud-extra gitops/monitors gitops/root.yaml
+step_check "gitops/cilium-config, gitops/coredns, gitops/gateway, gitops/policies, gitops/app-db, gitops/app-extra, gitops/cnpg-extra, gitops/barman-cloud-extra, gitops/monitors, gitops/root.yaml" "${FLOOR_DIRS}" conform gitops/cilium-config gitops/coredns gitops/gateway/*.yaml gitops/policies/*.yaml gitops/app-db gitops/app-extra gitops/cnpg-extra gitops/barman-cloud-extra gitops/monitors gitops/root.yaml
 
 t="$(mktemp --suffix=.yaml)"
 cleanup_add "${t}"
@@ -213,6 +220,36 @@ policy_tests() {
     pass "${n} kyverno tests passed (${dir})"
   fi
 }
+# ovh: the same steps with ORRERY_ENV=ovh and its own floors, then what must not be there. The laptop's L2 pool and policy and the Gateway's
+# static address are not read on ovh (gitops/cilium-config/ovh holds no manifest, gitops/gateway/ovh/gateway.yaml has no spec.addresses).
+ovh_apps_chart() { helm template apps gitops/apps --set repoURL=https://example.invalid/repo.git --set env=ovh >"${a}" && conform "${a}"; }
+step_check "ovh: gitops/apps (rendered)" "${FLOOR_OVH_APPS}" ovh_apps_chart
+step_check "ovh: gitops/coredns, gitops/gateway/ca.yaml and gateway/ovh, gitops/policies, gitops/app-db, gitops/app-extra, gitops/cnpg-extra, gitops/barman-cloud-extra, gitops/monitors, gitops/root.yaml" "${FLOOR_OVH_DIRS}" conform gitops/coredns gitops/gateway/ca.yaml gitops/gateway/ovh gitops/policies/*.yaml gitops/app-db gitops/app-extra gitops/cnpg-extra gitops/barman-cloud-extra gitops/monitors gitops/root.yaml
+o="$(mktemp --suffix=.yaml)"
+cleanup_add "${o}"
+ovh_rendered_apps() { ORRERY_ENV=ovh "${here}/../addons.sh" render-apps >"${o}" && conform -skip CustomResourceDefinition "${o}"; }
+step_check "ovh: every chart-backed Application (locked archive, valueFiles)" "${FLOOR_OVH_RENDER}" ovh_rendered_apps
+# ovh_checks FILE...: the Application directory gitops/cilium-config/ovh holds no manifest, no CiliumL2AnnouncementPolicy, no CiliumLoadBalancerIPPool, a Gateway with no static address, and Cilium's ovh render without L2
+# announcements and with the Gateway on the host network.
+ovh_checks() {
+  local bad=() k
+  [[ -z "$(ls gitops/cilium-config/ovh/*.y*ml gitops/cilium-config/ovh/*.json 2>/dev/null)" ]] || bad+=("gitops/cilium-config/ovh holds a manifest")
+  for k in CiliumL2AnnouncementPolicy CiliumLoadBalancerIPPool; do
+    [[ -z "$(yq "select(.kind == \"${k}\") | .kind" "$@" 2>/dev/null | grep -v '^---$')" ]] || bad+=("a ${k} is in the ovh render")
+  done
+  [[ "$(yq 'select(.kind == "Gateway") | .metadata.name' "$@" 2>/dev/null | grep -vc '^---$')" -ge 1 ]] || bad+=("the ovh render has no Gateway")
+  [[ -z "$(yq 'select(.kind == "Gateway") | .spec.addresses | select(. != null) | .[0].value' "$@" 2>/dev/null | grep -v '^---$')" ]] || bad+=("the ovh Gateway has a static address")
+  cm() { yq -N 'select(.kind == "ConfigMap" and .metadata.name == "cilium-config") | .data["'"$1"'"]' talos/manifests/cilium-ovh.yaml; }
+  [[ "$(cm enable-l2-announcements)" != true ]] || bad+=("talos/manifests/cilium-ovh.yaml enables L2 announcements")
+  [[ "$(cm gateway-api-hostnetwork-enabled)" == true ]] || bad+=("talos/manifests/cilium-ovh.yaml does not run the Gateway on the host network")
+  if [[ "${#bad[@]}" -eq 0 ]]; then
+    pass "ovh: no L2 announcement policy or pool, a Gateway with no static address, Cilium with host-network Gateway mode and no L2"
+  else
+    for k in "${bad[@]}"; do fail "ovh: ${k}"; done
+  fi
+}
+ovh_checks "${o}" gitops/gateway/ovh/gateway.yaml talos/manifests/cilium-ovh.yaml
+
 policy_tests gitops/policies/tests "${FLOOR_POLICY_TESTS}"
 render_checks "${t}" gitops/cilium-config/*.yaml gitops/coredns/*.yaml gitops/cnpg-extra/*.yaml gitops/barman-cloud-extra/*.yaml
 # Every container of every shipped workload has a memory request or is on the allowlist (capacity/no-memory-request.tsv); the allowlist may not

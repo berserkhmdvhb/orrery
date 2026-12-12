@@ -26,10 +26,12 @@ Subcommands:
                  (exit 1 on a missing lock line or a sha256 mismatch); used by gitops.sh
   render-apps    helm template of every chart-backed Application in the rendered gitops/apps chart, on stdout: the locked
                  archive, the Application's release name, namespace and valueFiles (a $values/ prefix means this repository);
+                 for the environment ORRERY_ENV (laptop, or ovh: values/ovh/<app>.yaml is read when it exists);
                  exit 1 on any failure (used by make gitops-lint)
   render-cilium  write talos/manifests/cilium.yaml: the Gateway API CRDs, then helm template of addons/cilium (chart and CRD
-                 file checked against the lock first)
-  render-check   exit 1 with a diff summary when the committed render is stale (needs network; CI runs it)
+                 file checked against the lock first); and talos/manifests/cilium-ovh.yaml, the same with addons/cilium/values-ovh.yaml
+                 over values.yaml
+  render-check   exit 1 with a diff summary when a committed render (laptop or ovh) is stale (needs network; CI runs it)
 
 An OCI chart is a repo URL starting oci://; an Argo CD OCI source has no scheme (registry/path) and is read as oci://.
 Lock line: <repo-url> <chart> <version> <sha256>, one per line, sorted; '#' comments are kept. fetch and render-apps print data
@@ -198,7 +200,7 @@ cmd_render_apps() {
   local -a vals
   tmp
   apps="${TMP}/apps.yaml"
-  helm template apps "${ROOT}/gitops/apps" --set repoURL=https://example.invalid/repo.git >"${apps}"
+  helm template apps "${ROOT}/gitops/apps" --set repoURL=https://example.invalid/repo.git --set "env=${ORRERY_ENV}" >"${apps}"
   kv="$(tr -d '[:space:]' <"${ROOT}/image/kubernetes-version")"
   # shellcheck disable=SC2016
   while IFS=$'\t' read -r n i url chart ver rel ns; do
@@ -209,6 +211,8 @@ cmd_render_apps() {
     while read -r f; do
       [[ -z "${f}" ]] && continue
       if [[ "${f}" == '$values/'* ]]; then
+        # the environment's file may be missing (ignoreMissingValueFiles in the Application); any other missing file is an error
+        [[ "${f}" != */values/"${ORRERY_ENV}"/* || -f "${ROOT}/${f#\$values/}" ]] || continue
         vals+=(-f "${ROOT}/${f#\$values/}")
       else # no $values/ prefix: a file inside the chart (the template's values.production.yaml), as Argo CD reads it
         tar -xzOf "${TMP}/${chart}-${ver}/${chart}-${ver}.tgz" "${chart}/${f}" >"${TMP}/${chart}-${ver}/${f##*/}" || die "${f} is not in ${chart} ${ver}"
