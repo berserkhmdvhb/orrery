@@ -36,7 +36,7 @@ EOS
 calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 # absent PATTERN: no recorded call matches (a bare ! does not fail a bats test)
 absent() { if grep -qE "$1" "${BATS_TEST_TMPDIR}/calls"; then echo "unexpected call: $1"; return 1; fi; }
-nodes_json() { printf '{"orrery-ovh-cp1":{"private_ip":"10.232.0.11","public_ip":"203.0.113.11","data_volume_id":"v1"},"orrery-ovh-cp2":{"private_ip":"10.232.0.12","public_ip":"203.0.113.12","data_volume_id":"v2"}}'; }
+nodes_json() { printf '{"orrery-ovh-cp1":{"private_ip":"10.232.0.11","public_ip":"203.0.113.11","private_mac":"fa:16:3e:00:00:01","data_volume_id":"v1"},"orrery-ovh-cp2":{"private_ip":"10.232.0.12","public_ip":"203.0.113.12","private_mac":"fa:16:3e:00:00:02","data_volume_id":"v2"}}'; }
 
 # --- tofu.sh with the ovh root ---------------------------------------------------------------------------------------
 
@@ -74,11 +74,22 @@ nodes_json() { printf '{"orrery-ovh-cp1":{"private_ip":"10.232.0.11","public_ip"
   [ ! -e "${BATS_TEST_TMPDIR}/ovh-tfenv" ]
 }
 
+@test "tofu.sh talos under ovh points endpoints_file at the state directory's endpoints.json; the laptop gets none" {
+  STUB_RECORD_ENV=1 run "${ROOT}/scripts/tofu.sh" talos plan
+  [ "${status}" -eq 0 ]
+  calls | grep -qx "endpoints_file=${HOME}/.local/state/orrery/ovh/endpoints.json"
+  : > "${BATS_TEST_TMPDIR}/calls"
+  ORRERY_ENV=laptop STUB_RECORD_ENV=1 run "${ROOT}/scripts/tofu.sh" talos plan
+  [ "${status}" -eq 0 ]
+  absent '^endpoints_file='
+}
+
 # --- machines.sh with ovh --------------------------------------------------------------------------------------------
 
 @test "machines.sh up ovh: preflight, the image, the plan, the apply of that plan, then endpoints.json (mode 600), printing no address" {
   STUB_NODES_JSON="$(nodes_json)"
-  export STUB_NODES_JSON
+  STUB_API_JSON='"198.51.100.9"'
+  export STUB_NODES_JSON STUB_API_JSON
   ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" up
   [ "${status}" -eq 0 ]
   [ "$(calls | grep -n '^preflight' | cut -d: -f1)" -lt "$(calls | grep -n '^image$' | cut -d: -f1)" ]
@@ -88,8 +99,8 @@ nodes_json() { printf '{"orrery-ovh-cp1":{"private_ip":"10.232.0.11","public_ip"
   grep -q 'image_id=11111111-2222-3333-4444-555555555555$' "${BATS_TEST_TMPDIR}/ovh-tfenv"
   f="${HOME}/.local/state/orrery/ovh/endpoints.json"
   [ "$(stat -c %a "${f}")" = 600 ]
-  [ "$(jq -c . "${f}")" = '{"orrery-ovh-cp1":"203.0.113.11","orrery-ovh-cp2":"203.0.113.12"}' ]
-  [[ "${output}" != *"203.0.113"* && "${output}" != *"192.0.2.7"* ]]
+  [ "$(jq -c . "${f}")" = '{"api_address":"198.51.100.9","nodes":{"orrery-ovh-cp1":{"public_ip":"203.0.113.11","private_mac":"fa:16:3e:00:00:01"},"orrery-ovh-cp2":{"public_ip":"203.0.113.12","private_mac":"fa:16:3e:00:00:02"}}}' ]
+  [[ "${output}" != *"203.0.113"* && "${output}" != *"198.51.100"* && "${output}" != *"fa:16:3e"* && "${output}" != *"192.0.2.7"* ]]
 }
 
 @test "machines.sh up ovh refuses under CI but needs no libvirt socket" {

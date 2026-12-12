@@ -157,8 +157,8 @@ run "outputs_hide_addresses" {
     error_message = "nodes is a map of the three names"
   }
   assert {
-    condition     = alltrue([for n in output.nodes : n.public_ip == "203.0.113.10" && startswith(n.private_ip, "10.232.0.") && n.data_volume_id != ""])
-    error_message = "each node carries private_ip, an IPv4 public_ip and data_volume_id"
+    condition     = alltrue([for n in output.nodes : n.public_ip == "203.0.113.10" && startswith(n.private_ip, "10.232.0.") && n.data_volume_id != "" && n.private_mac != ""])
+    error_message = "each node carries private_ip, an IPv4 public_ip, private_mac and data_volume_id"
   }
 }
 

@@ -22,7 +22,7 @@ Subcommands:
 
 With ORRERY_ENV=ovh: `up` runs preflight-ovh.sh (the flavors, the QoS policy, Ext-Net and the quota), then ovh-image.sh (an existing
 image is reused; its ID is TF_VAR_image_id), plans the ovh/ root (no libvirt guard), asks, applies that plan, and writes endpoints.json
-(name to public IP, mode 600) into the state directory without printing it. `down` destroys the ovh root and removes endpoints.json.
+({"api_address", "nodes": {name: {public_ip, private_mac}}}, mode 600) into the state directory without printing it. `down` destroys the ovh root and removes endpoints.json.
 
 DRY_RUN=1 prints the commands (the ▶ lines) and runs none of them. `up` and `down` ask you to type yes (ORRERY_YES=1 answers).
 
@@ -100,9 +100,10 @@ print("Plan: %d to add, %d to change, %d to destroy." % (n["create"], n["update"
     step "tofu apply (machines): exactly the plan the guard read"
     run "${here}/tofu.sh" "${root}" apply "${plan_dir}/plan"
     if [[ "${ORRERY_ENV}" == ovh ]]; then
-      step "endpoints.json: the public IPs, for the next step (mode 600, not printed)"
+      step "endpoints.json: the API address, the public IPs and the private MACs, for the next step (mode 600, not printed)"
       need_cmd jq
-      (umask 077 && "${here}/tofu.sh" "${root}" output -json nodes | jq -c 'map_values(.public_ip)' >"$(orrery_state_dir)/endpoints.json")
+      (umask 077 && { "${here}/tofu.sh" "${root}" output -json api_address && "${here}/tofu.sh" "${root}" output -json nodes; } |
+        jq -c -s '{api_address: .[0], nodes: (.[1] | map_values({public_ip, private_mac}))}' >"$(orrery_state_dir)/endpoints.json")
     fi
   else
     step "tofu apply (machines)"
