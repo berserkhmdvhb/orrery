@@ -52,7 +52,7 @@ variable "endpoints_file" {
   default = ""
 }
 
-# null: the environment's default (laptop /dev/vda, ovh /dev/sda; talos/main.tf).
+# null: /dev/vda, the virtio boot disk of both environments (talos/main.tf).
 variable "install_disk" {
   type    = string
   default = null
