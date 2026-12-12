@@ -102,8 +102,11 @@ With no terminal and no `ORRERY_YES=1` it refuses with exit 2 and changes nothin
 | `cleanup_add PATH...` | An EXIT trap removes each path, whatever the exit. |
 | `pass TEXT`, `fail TEXT`, `summary [TEXT]` | The `✓`/`✗` lines, and the result line with the time taken (exit 1 if any `fail`). |
 | `parse_args "$@"` | The leading `-h` and `-q`; other leading options go to the script's `script_opt`; the rest is in `ARGS`. |
+| `talos_endpoint IP` | Where talosctl connects for the node at IP; assign it first: `ep=$(talos_endpoint "${ip}")`, then `--nodes "${ip}" --endpoints "${ep}"`. Laptop: the IP. `ovh`: `<api_address>:<talos_port>` from `endpoints.json` (see below). |
 | `with_libvirt_group CMD...` | Run directly in the libvirt group, else through `sg libvirt -c`. |
 | `data_script` | For scripts whose stdout is data or that run in loops (`virt.sh`): no banner, no result line. |
+
+`talos_endpoint` exists because the OVHcloud nodes have only a private address (decision 10): from your computer the only way to a node is the load balancer, one Talos listener port per node (`50001` for the first, and so on). On `ovh` it finds the node by its private IP in `network/hosts-ovh.json` and reads `api_address` and that node's `talos_port` from `endpoints.json` in the state directory, so every `talosctl` call is `-e <api_address>:<port> -n <private IP>` (the form proved in Task 4b; `-n` may name another node, as apid proxies). A missing `endpoints.json` stops with "run ORRERY_ENV=ovh make machines-up first"; no message shows its content. `run` (and `show` in `certs.sh`) print the address as `<api>` on `ovh`, while the command runs with the real value. `tests/talos-endpoint.bats` fails any `--endpoints` that does not come from `talos_endpoint`.
 
 ## Tests
 

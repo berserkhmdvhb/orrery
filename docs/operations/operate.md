@@ -1349,6 +1349,10 @@ rm -f "${XDG_RUNTIME_DIR}/orrery-survivor.kubeconfig"
 *Expected:* no output. `ls "${XDG_RUNTIME_DIR}"/orrery-survivor.kubeconfig` finds nothing.
 
 
+## OVHcloud: talosctl by hand
+
+The nodes have no public address, so run talosctl through the load balancer's listener of the node: `talosctl --talosconfig ~/.local/state/orrery/ovh/talosconfig -e <api>:<5000N> -n <private IP>` (`<api>` is the load balancer's address, `<5000N>` is `50001` for `orrery-ovh-cp1`, `50002` for `cp2`, and so on; the scripts print the address as `<api>`; the talosconfig's endpoints are already the listeners). `-n` may name another node.
+
 ## OVHcloud: your address changed
 
 The load balancer listeners hold the only copy of the addresses in `OWNER_CIDRS` (`~/.config/orrery/ovh.env`). When your provider gives you a new address, you are locked out until they are updated:
