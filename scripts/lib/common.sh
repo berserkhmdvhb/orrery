@@ -95,6 +95,27 @@ need_file() {
   [[ -f "$1" ]] || die "$1 is missing${3:+ ($3)}"
   [[ -z "${2:-}" || "$(stat -c %a "$1")" == "$2" ]] || die "$1 must have mode $2 (run: chmod $2 $1)"
 }
+# backup_read: the owner's R2 file ${BACKUP_S3} (mode checked by the caller, with need_file) into the array BK, read line by line as KEY=value
+# (an optional pair of quotes around the value is dropped), never sourced, so nothing in it runs. Used by gitops.sh and etcd-offsite.sh.
+declare -A BK=()
+# shellcheck disable=SC2154 # BACKUP_S3 is the caller's
+backup_read() {
+  local line key val n=0 k
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    n=$((n + 1))
+    line="${line%$'\r'}"
+    [[ "${line}" =~ ^[[:space:]]*(#.*)?$ ]] && continue
+    [[ "${line}" =~ ^[[:space:]]*([A-Z0-9_]+)=(.*)$ ]] || die "${BACKUP_S3}, line ${n}, is neither a comment nor KEY=value (its content is not shown)"
+    key="${BASH_REMATCH[1]}"
+    val="${BASH_REMATCH[2]}"
+    [[ "${val}" =~ ^\"(.*)\"$ || "${val}" =~ ^\'(.*)\'$ ]] && val="${BASH_REMATCH[1]}"
+    BK["${key}"]="${val}"
+  done <"${BACKUP_S3}"
+  for k in S3_ENDPOINT S3_BUCKET S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY; do
+    [[ -n "${BK[${k}]:-}" ]] || die "${BACKUP_S3} has no value for ${k}"
+  done
+  [[ "${BK[S3_ENDPOINT]}" == https://* ]] || die "S3_ENDPOINT in ${BACKUP_S3} must start with https:// (the value is not shown)"
+}
 # confirm PROMPT: type yes. ORRERY_YES=1 answers for you; with no terminal and no ORRERY_YES it refuses.
 confirm() {
   local ans=''

@@ -541,6 +541,77 @@ make etcd-recover FILE=~/.local/state/orrery/etcd/<UTC time>.db.age
 
 Stop if a plan touches a `libvirt_volume.data`, `talos_machine_bootstrap` or `talos_machine_secrets`. The data disk is found by its selector (`talos/patches/common.yaml`) and is not formatted. *Expected:* about 16 minutes in all, and the rows written after the snapshot still there.
 
+## Keep etcd off site, and restore from the off-site copy
+
+A snapshot on the laptop's disk does not survive the laptop. `make etcd-offsite` keeps an encrypted copy in the R2 bucket of `~/.config/orrery/backup-s3.env` (the second company's storage, decision 9A). The record (14, off-site restore) is written after the live check.
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+make etcd-offsite
+```
+
+It runs `scripts/etcd.sh snapshot` (a fresh snapshot, encrypted with age to the recipient of `~/.config/orrery/backup-age.key`; only the public recipient is used), refuses to go on unless the file starts with `age-encryption.org/v1`, uploads it as `etcd/<UTC time>.db.age` under `orrery/<build id>/` (the build id is the first 8 characters of the kube-system namespace UID, as for the database's backups), and deletes all but the newest 7 copies by name. It prints only object names and sizes, the bucket as `<bucket>`; the credentials reach `s5cmd` through its environment and its commands (with the bucket in them) on stdin, never in argv. *Expected:* `✓ uploaded <bucket>/orrery/<build id>/etcd/<UTC time>.db.age (<N> bytes)`, one `✓ kept <name> (<N> bytes)` for each of up to 7 copies, and `✓ etcd snapshot <UTC time>.db.age is off site (the newest 7 kept)`. Run it before a risky step and daily while the lab is up; nothing schedules it.
+
+**Restore from an off-site copy** (the laptop's state is gone, or you want to check a copy). You need `~/.config/orrery/backup-s3.env` and `~/.config/orrery/backup-age.key` (your copies from the password manager) and `make tools` (it installs `s5cmd`, `age` and `etcdutl`). The commands below are for your own shell; the scratch directory is on the per-user tmpfs, outside the state directory, and the plaintext never leaves it.
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+set -a; source ~/.config/orrery/backup-s3.env; set +a          # your own file, in your own shell: it sets S3_ENDPOINT, S3_BUCKET and the two keys
+export AWS_ACCESS_KEY_ID="${S3_ACCESS_KEY_ID}" AWS_SECRET_ACCESS_KEY="${S3_SECRET_ACCESS_KEY}" S3_ENDPOINT_URL="${S3_ENDPOINT}" AWS_REGION=auto
+.tools/bin/s5cmd ls "s3://${S3_BUCKET}/orrery/*/etcd/*"          # every copy of every build; pick the build id and the newest name
+D="$(mktemp -d "${XDG_RUNTIME_DIR}/etcd-offsite.XXXXXX")"
+.tools/bin/s5cmd cp "s3://${S3_BUCKET}/orrery/<build id>/etcd/<UTC time>.db.age" "${D}/"
+head -c 21 "${D}/<UTC time>.db.age"; echo                        # age-encryption.org/v1
+age -d -i ~/.config/orrery/backup-age.key -o "${D}/snapshot.db" "${D}/<UTC time>.db.age"
+.tools/bin/etcdutl snapshot status "${D}/snapshot.db" -w table   # hash, revision, total keys, total size
+rm -f "${D}/snapshot.db"
+make etcd-recover FILE="${D}/<UTC time>.db.age"                  # the existing recovery, above; type yes
+rm -rf "${D}"
+unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY S3_ENDPOINT_URL S3_ENDPOINT S3_BUCKET S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY
+```
+
+*Expected:* the header line, then a table with a revision and a total key count that are not zero. `make etcd-recover` decrypts the `.db.age` itself, so the plaintext is removed before it. Keep `etcdutl` at the etcd version Talos ships (`tools/pins.tsv`). If a command fails, see [etcd-offsite fails or lists nothing](troubleshooting.md#etcd-offsite-fails-or-lists-nothing).
+
+## Velero: back up and restore a namespace's objects
+
+Velero keeps the cluster's objects (not volume data: the database has its own backups) in the same bucket, under `orrery/<build id>/velero`. The Application `velero` (`gitops/values/velero.yaml`) installs it with no node agent and no snapshots; `scripts/gitops.sh up` makes the `BackupStorageLocation` `r2` and its Secret `velero-r2-credentials` from `backup-s3.env` (never in git). A `Schedule` `velero-daily` backs up every namespace at 03:00 UTC and keeps each backup 72 hours. The commands use `kubectl` with the full resource names (`backups.velero.io`, not `backups`, which Longhorn also defines).
+
+```
+K=~/.local/state/orrery/kubeconfig
+kubectl --kubeconfig "${K}" -n velero get backupstoragelocations.velero.io                       # r2, PHASE Available
+kubectl --kubeconfig "${K}" -n velero get schedules.velero.io,backups.velero.io                  # velero-daily and its backups
+kubectl --kubeconfig "${K}" create namespace drill
+kubectl --kubeconfig "${K}" -n drill create configmap probe --from-literal=k=v
+kubectl --kubeconfig "${K}" apply -f - <<'EOS'
+apiVersion: velero.io/v1
+kind: Backup
+metadata:
+  name: drill-1
+  namespace: velero
+spec:
+  includedNamespaces: [drill]
+  snapshotVolumes: false
+  storageLocation: r2
+  ttl: 72h
+EOS
+kubectl --kubeconfig "${K}" -n velero get backups.velero.io drill-1 -o jsonpath='{.status.phase}{"\n"}'      # Completed
+kubectl --kubeconfig "${K}" delete namespace drill
+kubectl --kubeconfig "${K}" apply -f - <<'EOS'
+apiVersion: velero.io/v1
+kind: Restore
+metadata:
+  name: drill-1
+  namespace: velero
+spec:
+  backupName: drill-1
+  includedNamespaces: [drill]
+EOS
+kubectl --kubeconfig "${K}" -n velero get restores.velero.io drill-1 -o jsonpath='{.status.phase}{"\n"}'     # Completed
+kubectl --kubeconfig "${K}" -n drill get configmaps probe -o jsonpath='{.data.k}{"\n"}'                      # v
+```
+
+*Expected:* the location `Available`, the backup and the restore `Completed`, and `v` from the restored ConfigMap. With the Velero CLI the same is `velero backup create drill-1 --include-namespaces drill` and `velero restore create --from-backup drill-1` (the CLI is not pinned here). The location's prefix is the build id: after `make down` and `make up` the new cluster has a new location, and the old build's backups stay in the bucket under their own path (to restore from one, make a `BackupStorageLocation` with `accessMode: ReadOnly` and that prefix by hand). If the location is not `Available`: [Velero's location is not Available](troubleshooting.md#veleros-location-is-not-available).
+
 ## Check certificate expiry
 
 Read-only. The record is [06](../../records/06-certificates.md).

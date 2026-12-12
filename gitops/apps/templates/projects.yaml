@@ -1,6 +1,6 @@
 # The AppProjects, the boundary of what Argo CD may deploy (Argo CD docs, "Projects"). They are applied before the root
 # Application by `scripts/gitops.sh up` (helm template --show-only), then adopted by the root.
-# platform: this repository and the chart repositories (Argo CD, Longhorn, Prometheus, OpenTelemetry, Grafana community, cert-manager, Kyverno, CloudNativePG), into the namespaces listed here (later tasks append theirs).
+# platform: this repository and the chart repositories (Argo CD, Longhorn, Prometheus, OpenTelemetry, Grafana community, cert-manager, Kyverno, CloudNativePG, Velero), into the namespaces listed here (later tasks append theirs).
 # Cluster-scoped kinds are open ('*'): the add-ons install CRDs, ClusterRoles and webhooks, and a whitelist per kind
 # would only repeat what each chart renders.
 apiVersion: argoproj.io/v1alpha1
@@ -24,6 +24,7 @@ spec:
     - quay.io/jetstack/charts
     - https://kyverno.github.io/kyverno
     - https://cloudnative-pg.github.io/charts
+    - https://vmware-tanzu.github.io/helm-charts
   destinations:
     - server: https://kubernetes.default.svc
       namespace: argocd
@@ -43,6 +44,8 @@ spec:
       namespace: app
     - server: https://kubernetes.default.svc
       namespace: cnpg-system
+    - server: https://kubernetes.default.svc
+      namespace: velero
   clusterResourceWhitelist:
     - group: '*'
       kind: '*'

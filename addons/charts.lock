@@ -11,5 +11,6 @@ https://helm.cilium.io/ cilium 1.20.5 0c7592eb75179ecf46dd3ec22145916f0164c44012
 https://kyverno.github.io/kyverno kyverno 3.10.0 55961392dc0821eb367323f0e9585c061dd4407ef7ada921bd56ea1642c2a301
 https://open-telemetry.github.io/opentelemetry-helm-charts opentelemetry-collector 0.184.1 ab07cfea3204acffde02d235609b8f1f34442c3a6371e4b26ba388318565b6b0
 https://prometheus-community.github.io/helm-charts kube-prometheus-stack 94.3.0 c19e997da61d8fb408d46b576e3bab535f17ce04c04d9211a8188f068da02035
+https://vmware-tanzu.github.io/helm-charts velero 12.2.5 faf074aacc580ddffa63e85582cafd54b3dde018442af9623a710a3825f644b8
 oci://ghcr.io/lodestar-platform/fullstack_template/charts your-service-name 4.5.2 fa5794d76dc752e58800493402b79ba36e73360fd76cfea35d9eb85c96f38f18
 oci://quay.io/jetstack/charts cert-manager v1.21.3 9ec67938b2981d8b333af61b3fcf53e26b4f6f5deb7ccda3de4ea116bb373a17

@@ -76,14 +76,14 @@ ARGO_APP="${ROOT}/gitops/apps/templates/argocd.yaml"
 VALUES="${ROOT}/gitops/values/argocd.yaml"
 # Namespaces that `down` removes at the end; later add-ons append theirs. app goes before kyverno: its Pods are deleted while
 # Kyverno's webhook (which covers only Pod CREATE and UPDATE) is still there to answer.
-NAMESPACES=(argocd longhorn-system monitoring cert-manager gateway-system app cnpg-system kyverno)
+NAMESPACES=(argocd longhorn-system monitoring cert-manager gateway-system app cnpg-system velero kyverno)
 # The CRD groups `up` installs through the add-ons (Longhorn, kube-prometheus-stack, cert-manager): `down` removes them, last.
 # (The regexes match a group by its suffix, so cert-manager.io also covers acme.cert-manager.io.)
-CRD_GROUPS=(longhorn.io monitoring.coreos.com cert-manager.io acme.cert-manager.io kyverno.io policies.kyverno.io reports.kyverno.io wgpolicyk8s.io postgresql.cnpg.io barmancloud.cnpg.io)
-CRD_RE='\.(longhorn\.io|monitoring\.coreos\.com|cert-manager\.io|kyverno\.io|wgpolicyk8s\.io|postgresql\.cnpg\.io|barmancloud\.cnpg\.io)$'
+CRD_GROUPS=(longhorn.io monitoring.coreos.com cert-manager.io acme.cert-manager.io kyverno.io policies.kyverno.io reports.kyverno.io wgpolicyk8s.io postgresql.cnpg.io barmancloud.cnpg.io velero.io)
+CRD_RE='\.(longhorn\.io|monitoring\.coreos\.com|cert-manager\.io|kyverno\.io|wgpolicyk8s\.io|postgresql\.cnpg\.io|barmancloud\.cnpg\.io|velero\.io)$'
 # The final check also covers Argo CD's own CRDs: the render delete removes them, and it must have.
-CHECK_GROUPS=(longhorn.io monitoring.coreos.com cert-manager.io acme.cert-manager.io kyverno.io policies.kyverno.io reports.kyverno.io wgpolicyk8s.io postgresql.cnpg.io barmancloud.cnpg.io argoproj.io)
-CHECK_RE='\.(longhorn\.io|monitoring\.coreos\.com|cert-manager\.io|kyverno\.io|wgpolicyk8s\.io|postgresql\.cnpg\.io|barmancloud\.cnpg\.io|argoproj\.io)$'
+CHECK_GROUPS=(longhorn.io monitoring.coreos.com cert-manager.io acme.cert-manager.io kyverno.io policies.kyverno.io reports.kyverno.io wgpolicyk8s.io postgresql.cnpg.io barmancloud.cnpg.io velero.io argoproj.io)
+CHECK_RE='\.(longhorn\.io|monitoring\.coreos\.com|cert-manager\.io|kyverno\.io|wgpolicyk8s\.io|postgresql\.cnpg\.io|barmancloud\.cnpg\.io|velero\.io|argoproj\.io)$'
 # The names of the add-ons' admission webhook configurations: the final check fails on any that remains (a webhook left behind
 # without its Service refuses every later create of the resources it covers). Read from the live cluster (Task 2): cert-manager-webhook
 # (validating and mutating), longhorn-webhook-validator and longhorn-webhook-mutator; and Kyverno's seven validating and three mutating
@@ -245,24 +245,6 @@ EOS
 # dropped), never sourced, so nothing in it runs. The values stay in the associative array BK and in the environment of the one yq
 # command that needs each; they reach kubectl on stdin only, and what kubectl prints back is masked before it is shown.
 BACKUP_CRD=objectstores.barmancloud.cnpg.io
-declare -A BK=()
-backup_read() {
-  local line key val n=0 k
-  while IFS= read -r line || [[ -n "${line}" ]]; do
-    n=$((n + 1))
-    line="${line%$'\r'}"
-    [[ "${line}" =~ ^[[:space:]]*(#.*)?$ ]] && continue
-    [[ "${line}" =~ ^[[:space:]]*([A-Z0-9_]+)=(.*)$ ]] || die "${BACKUP_S3}, line ${n}, is neither a comment nor KEY=value (its content is not shown)"
-    key="${BASH_REMATCH[1]}"
-    val="${BASH_REMATCH[2]}"
-    [[ "${val}" =~ ^\"(.*)\"$ || "${val}" =~ ^\'(.*)\'$ ]] && val="${BASH_REMATCH[1]}"
-    BK["${key}"]="${val}"
-  done <"${BACKUP_S3}"
-  for k in S3_ENDPOINT S3_BUCKET S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY; do
-    [[ -n "${BK[${k}]:-}" ]] || die "${BACKUP_S3} has no value for ${k}"
-  done
-  [[ "${BK[S3_ENDPOINT]}" == https://* ]] || die "S3_ENDPOINT in ${BACKUP_S3} must start with https:// (the value is not shown)"
-}
 # apply_masked: apply_ssa with its output held back and every value of the file replaced by *** in it; shown on failure and under DRY_RUN.
 apply_masked() {
   local out rc=0 v
@@ -303,6 +285,40 @@ backup_objectstore_yaml() {
       {"name": "AWS_REQUEST_CHECKSUM_CALCULATION", "value": "when_required"},
       {"name": "AWS_RESPONSE_CHECKSUM_VALIDATION", "value": "when_required"}]'
 }
+# backup_velero: Velero's side of the same file (step 7): the Secret velero-r2-credentials (an AWS credentials file under the key cloud) and the
+# BackupStorageLocation r2 in namespace velero, at <bucket>/orrery/<build id>/velero. Not in git (the endpoint holds the account ID, the path the
+# build id). The Application velero brings the namespace and the CRD, so this waits for the CRD, as backup_objectstore does for its own.
+# checksumAlgorithm "": the AWS plugin (v1.14.5, object_store.go: validChecksumAlg accepts "") defaults to CRC32 and attaches it to every upload,
+# which R2 refuses; an empty value attaches none. Needs BK and BUILD_ID.
+VELERO_CRD=backupstoragelocations.velero.io
+velero_secret() {
+  S3_ACCESS_KEY_ID="${BK[S3_ACCESS_KEY_ID]}" S3_SECRET_ACCESS_KEY="${BK[S3_SECRET_ACCESS_KEY]}" yq -n '
+    .apiVersion = "v1" | .kind = "Secret" | .metadata.name = "velero-r2-credentials" | .metadata.namespace = "velero" | .type = "Opaque" |
+    .stringData.cloud = "[default]\naws_access_key_id=" + strenv(S3_ACCESS_KEY_ID) + "\naws_secret_access_key=" + strenv(S3_SECRET_ACCESS_KEY)'
+}
+velero_location_yaml() {
+  S3_ENDPOINT="${BK[S3_ENDPOINT]}" S3_BUCKET="${BK[S3_BUCKET]}" BUILD_ID="${BUILD_ID}" yq -n '
+    .apiVersion = "velero.io/v1" | .kind = "BackupStorageLocation" | .metadata.name = "r2" | .metadata.namespace = "velero" |
+    .spec.provider = "aws" | .spec.default = true | .spec.accessMode = "ReadWrite" |
+    .spec.objectStorage.bucket = strenv(S3_BUCKET) | .spec.objectStorage.prefix = "orrery/" + strenv(BUILD_ID) + "/velero" |
+    .spec.credential = {"name": "velero-r2-credentials", "key": "cloud"} |
+    .spec.config = {"region": "auto", "s3ForcePathStyle": "true", "s3Url": strenv(S3_ENDPOINT), "checksumAlgorithm": ""}'
+}
+backup_velero() {
+  if ! dry; then
+    local deadline=$((SECONDS + TIMEOUT))
+    until [[ -n "$(k get crd "${VELERO_CRD}" --ignore-not-found -o name)" ]]; do
+      [[ "${SECONDS}" -lt "${deadline}" ]] ||
+        die "the CRD ${VELERO_CRD} did not appear within ${TIMEOUT}s: the velero Application brings it (kubectl -n argocd get application velero); run up again once it is Synced to make the location"
+      sleep "${POLL}"
+    done
+    kc wait --for=condition=Established --timeout="${TIMEOUT}s" "crd/${VELERO_CRD}"
+  fi
+  step "making the Secret velero-r2-credentials and the BackupStorageLocation r2 in namespace velero from ${BACKUP_S3} (not printed)"
+  velero_secret | apply_masked
+  velero_location_yaml | apply_masked
+  ok "made the Secret velero-r2-credentials and the BackupStorageLocation r2 (<bucket>/orrery/${BUILD_ID}/velero) in namespace velero (not printed)"
+}
 backup_objectstore() {
   if [[ ! -e "${BACKUP_S3}" ]]; then
     info "⚠ ${BACKUP_S3} does not exist: no backup Secret and no ObjectStore are made, so WAL archiving will fail until the file exists and up has run again (docs/operations/build.md)"
@@ -328,6 +344,7 @@ backup_objectstore() {
   fi
   backup_objectstore_yaml | apply_masked
   ok "made the Secret app-db-backup-s3 and the ObjectStore app-db-r2 in namespace app (not printed)"
+  backup_velero
 }
 
 # Application names we expect: root and one per template.
