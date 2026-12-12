@@ -523,3 +523,9 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** PR #67: `tofu.sh` exports `TF_VAR_nodes_file` for the environment, for every root, and `tests/env.bats` checks it for both environments.
 - **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
 - **Lodestar:** **applied (PR #67).** A shared IaC root's per-environment inputs come from the one place that knows the environment (here `tofu.sh`). A root default may only name a file that every environment shares, and tests drive the root through that wrapper, not with variables the wrapper does not set.
+
+### The preflight asked room for servers that already existed
+- **Happened:** the first `machines-up` passed `scripts/preflight-ovh.sh`, and the three servers `orrery-ovh-cp1..3` (flavor b3-16) now exist. Then `make up` (machines-up, then cluster-up) stopped at that preflight with `free RAM (MB) is short: 44160, need 49152`. The capacity checks (free instances, cores, RAM) asked for room for every node of `nodes-ovh.json`, although those servers were already in the project's quota "in use". Every rerun of `make up` with the machines up failed, though the apply would have created nothing.
+- **Fix:** PR #68: the checks count only the nodes with no server of that name (`openstack server list --name '^orrery-ovh-'`); an unreadable list is a `✗`, and an `orrery-ovh-*` server outside the nodes file is a `⚠`.
+- **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
+- **Lodestar:** **applied (PR #68).** A preflight checks the change the apply will make (what is missing), not the whole desired state, so idempotent reruns pass.
