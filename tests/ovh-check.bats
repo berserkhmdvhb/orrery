@@ -138,12 +138,12 @@ EOS
   [ "${status}" -eq 0 ]
   grep -q -- "--os-region-name BHS5 server list" "${BATS_TEST_TMPDIR}/calls"
   grep -q -- "--os-region-name SBG5 server list" "${BATS_TEST_TMPDIR}/calls"
-  ! grep -q -- "--os-region-name DE1" "${BATS_TEST_TMPDIR}/calls"
+  run ! grep -q -- "--os-region-name DE1" "${BATS_TEST_TMPDIR}/calls"
 }
 
 @test "it only lists: no create, delete, set or show" {
   STUB_OS_SERVER="d1" run --separate-stderr "${SCRIPT}"
-  ! grep -E " (create|delete|set|unset|add|remove|show) " "${BATS_TEST_TMPDIR}/calls"
+  run ! grep -E " (create|delete|set|unset|add|remove|show) " "${BATS_TEST_TMPDIR}/calls"
   grep -q -- "network list .*--project" "${BATS_TEST_TMPDIR}/calls"
   grep -q -- "port list .*--project" "${BATS_TEST_TMPDIR}/calls"
 }

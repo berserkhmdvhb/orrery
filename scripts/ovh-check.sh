@@ -81,6 +81,7 @@ for r in "${regions[@]}"; do
   if [[ "${KEEP_IMAGE}" == 1 ]]; then img=no; else img=yes; fi
   check "${r}" images "${img}" lines image list --private
   # Ext-Net is not the project's: only what the project owns
+  # shellcheck disable=SC2154 # OS_PROJECT_ID comes from ovh_env_load
   check "${r}" networks no lines network list --project "${OS_PROJECT_ID}"
   check "${r}" ports no lines port list --project "${OS_PROJECT_ID}"
   check "${r}" "security groups" no sg security group list
