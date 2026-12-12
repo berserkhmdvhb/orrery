@@ -134,7 +134,7 @@ EOS
 }
 
 @test "ORRERY_OVH_CHECK_REGIONS overrides the list" {
-  ORRERY_OVH_CHECK_REGIONS="BHS5 SBG5" run --separate-stderr "${SCRIPT}"
+  ORRERY_OVH_CHECK_REGIONS="BHS5 SBG5" STUB_OS_CATALOG='[{"Type":"compute","Endpoints":[{"region":"BHS5"},{"region":"SBG5"}]}]' run --separate-stderr "${SCRIPT}"
   [ "${status}" -eq 0 ]
   grep -q -- "--os-region-name BHS5 server list" "${BATS_TEST_TMPDIR}/calls"
   grep -q -- "--os-region-name SBG5 server list" "${BATS_TEST_TMPDIR}/calls"
@@ -157,4 +157,55 @@ EOS
   for v in 11111111 22222222 33333333 44444444 55555555 203.0.113 orrery-secret-name "${PROJECT}" user-fixture s3cr3t; do
     [[ "${all}" != *"${v}"* ]] || { echo "leaked: ${v}"; false; }
   done
+}
+
+@test "GRA11 not in the catalog: a note and ✓, no list call there" {
+  STUB_OS_CATALOG='[{"Name":"nova","Type":"compute","Endpoints":[{"region":"DE1"}]}]' run --separate-stderr "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" == *"GRA11: not enabled in this project (no compute endpoint), nothing can exist there"* ]]
+  run ! grep -q -- "--os-region-name GRA11" "${BATS_TEST_TMPDIR}/calls"
+}
+
+@test "both regions in the catalog: both are checked" {
+  run --separate-stderr "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  grep -q -- "--os-region-name DE1 server list" "${BATS_TEST_TMPDIR}/calls"
+  grep -q -- "--os-region-name GRA11 server list" "${BATS_TEST_TMPDIR}/calls"
+}
+
+@test "the catalog's formatted-string Endpoints shape and region_id are read too" {
+  STUB_OS_CATALOG='[{"Type":"compute","Endpoints":"DE1\n  public: https://x.invalid\nGRA11\n  public: https://y.invalid\n"}]' run --separate-stderr "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  grep -q -- "--os-region-name GRA11 server list" "${BATS_TEST_TMPDIR}/calls"
+: > "${BATS_TEST_TMPDIR}/calls"
+  STUB_OS_CATALOG='[{"Type":"compute","Endpoints":[{"region_id":"DE1"}]}]' run --separate-stderr "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  run ! grep -q -- "--os-region-name GRA11" "${BATS_TEST_TMPDIR}/calls"
+}
+
+@test "a failing catalog call is a ✗ and lists nothing" {
+  STUB_OS_FAILCMD="catalog list" run --separate-stderr "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"✗"*"service catalog"* ]]
+  run ! grep -q "server list" "${BATS_TEST_TMPDIR}/calls"
+}
+
+@test "an unparsable catalog, or one with no compute endpoint, is a ✗" {
+  STUB_OS_CATALOG='not json' run --separate-stderr "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  STUB_OS_CATALOG='[{"Type":"image","Endpoints":[{"region":"DE1"}]}]' run --separate-stderr "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+}
+
+@test "OS_REGION_NAME missing from the catalog is a ✗" {
+  STUB_OS_CATALOG='[{"Type":"compute","Endpoints":[{"region":"GRA11"}]}]' run --separate-stderr "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"✗ DE1"*"no compute endpoint"* ]]
+}
+
+@test "subnets are listed, free, with --project" {
+  STUB_OS_SUBNET="s1" run --separate-stderr "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" == *"subnets in DE1: 1"* ]]
+  grep -q -- "subnet list .*--project" "${BATS_TEST_TMPDIR}/calls"
 }

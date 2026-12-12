@@ -19,10 +19,12 @@ Usage: ORRERY_ENV=ovh scripts/ovh-check.sh [--keep-image] [-q]      (make ovh-ch
        scripts/ovh-check.sh -h
 
 The project is used only by orrery, so it counts every resource the project owns, not only tagged or orrery- ones, in the
-credentials file's region and in GRA11 (each once). One line per region and type with its count, never an address, an ID, a name or
+credentials file's region and in GRA11 (each once), but only in regions with a compute endpoint in the project's service
+catalog (`openstack catalog list`): a candidate region the project has not enabled is a note, not a failure, since nothing can exist there.
+The credentials' own region missing from the catalog, or a catalog that cannot be read, is a ✗. One line per region and type with its count, never an address, an ID, a name or
 the project ID. Read-only `list` calls only.
   billable, exit 1 when any remains: servers, volumes, volume snapshots, floating IPs, load balancers, routers, private images
-  listed, free: networks and ports (of the project; Ext-Net is not), security groups other than `default`, server groups
+  listed, free: networks, subnets and ports (of the project; Ext-Net is not), security groups other than `default`, server groups
 A list call that fails is a ✗ naming the type and region (never a 0), so an outage cannot look empty.
 --keep-image allows the Talos image (from make ovh-image).
 
@@ -71,7 +73,26 @@ check() {
   fi
 }
 
+# the regions the project can use: those with a compute endpoint in its service catalog (either shape OSC prints for Endpoints:
+# a list of objects with region or region_id, or a formatted string with the region name at the start of a line)
+if cat_json=$(openstack catalog list -f json 2>/dev/null) &&
+  enabled=$(jq -r '.[] | select(.Type == "compute") | .Endpoints | if type == "array" then .[] | (.region // .region_id // empty) else (tostring | split("\n")[] | select(test("^[^\\s]")) | sub("\\s+$"; "")) end' <<<"${cat_json}" 2>/dev/null) &&
+  [[ -n "${enabled}" ]]; then
+  :
+else
+  fail "the service catalog could not be read or has no compute endpoint (openstack catalog list), so no region is known to be empty"
+  summary
+fi
+
 for r in "${regions[@]}"; do
+  if [[ ! $'\n'"${enabled}"$'\n' == *$'\n'"${r}"$'\n'* ]]; then
+    if [[ "${r}" == "${OS_REGION_NAME}" ]]; then
+      fail "${r}: the credentials' region has no compute endpoint in this project's catalog; the credentials point at a region the project cannot use"
+    else
+      pass "${r}: not enabled in this project (no compute endpoint), nothing can exist there"
+    fi
+    continue
+  fi
   check "${r}" servers yes lines server list
   check "${r}" volumes yes lines volume list
   check "${r}" "volume snapshots" yes lines volume snapshot list
@@ -84,6 +105,7 @@ for r in "${regions[@]}"; do
   # shellcheck disable=SC2154 # OS_PROJECT_ID comes from ovh_env_load
   check "${r}" networks no lines network list --project "${OS_PROJECT_ID}"
   check "${r}" ports no lines port list --project "${OS_PROJECT_ID}"
+  check "${r}" subnets no lines subnet list --project "${OS_PROJECT_ID}"
   check "${r}" "security groups" no sg security group list
   check "${r}" "server groups" no lines server group list
 done
