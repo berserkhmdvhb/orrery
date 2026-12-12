@@ -1914,6 +1914,20 @@ ORRERY_ENV=ovh scripts/tofu.sh ovh show -json | jq -r '[.values.root_module.reso
 
 **Fix.** This is fixed: the TEST-NET value goes through a temporary owner file (`ORRERY_OVH_ENV`) that both the plan and the apply read, and the listeners are read back before any port is judged. Update to the current `main`, and run the check again; your real addresses were restored.
 
+## OVH: cluster-up stops with "Backend configuration changed"
+
+**Symptom.** `ORRERY_ENV=ovh make cluster-up` (or `make up`) stops at once at `tofu apply (talos)` with `Error: Backend configuration changed`, and `✗ cluster.sh failed`. Nothing was applied.
+
+**Check.** Which data directories exist. The laptop's is `talos/.terraform/`; the ovh one has its own:
+
+```
+ls -d talos/.terraform ~/.local/state/orrery/ovh/tf-data/* 2>/dev/null
+```
+
+**Cause.** The `talos` root is shared by both environments, and one `.terraform/` holds one backend path: the laptop's `talos.tfstate`. Initializing the same directory for the ovh state path is a backend change, and OpenTofu stops rather than guess.
+
+**Fix.** This is fixed: under `ORRERY_ENV=ovh`, `scripts/tofu.sh` sets `TF_DATA_DIR=~/.local/state/orrery/ovh/tf-data/<root>`, so each environment keeps its own init. Run the command again. Never run `tofu init -reconfigure` or `-migrate-state` by hand in `talos/`. `-reconfigure` follows any path, including a wrong one, into an empty state, which for `talos` means new cluster secrets. `-migrate-state` would copy one environment's cluster state into the other's.
+
 ## OVH: make up stops at the preflight with 'free RAM is short' although the servers exist
 
 **Symptom.** `ORRERY_ENV=ovh make up` (machines-up, then cluster-up) stops at the preflight with `✗ free RAM (MB) is short: 44160, need 49152`, although the three servers `orrery-ovh-cp1..3` already exist. Instances and cores can be short the same way.

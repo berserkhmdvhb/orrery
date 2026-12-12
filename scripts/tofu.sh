@@ -82,6 +82,15 @@ export TF_VAR_env="${ORRERY_ENV}" TF_VAR_hosts_file # relative to the talos root
 [[ "${root}:${ORRERY_ENV}" != talos:ovh ]] || export TF_VAR_endpoints_file="${state_dir}/endpoints.json"
 mkdir -p "${state_dir}"
 chmod 700 "${state_dir}"
+# Each environment but the laptop keeps its own OpenTofu data directory, inside its state directory. The talos root is shared, and
+# one .terraform/ holds one backend path: initializing it for a second path stops with "Backend configuration changed". Never
+# -reconfigure instead: it would follow any wrong path into an empty state (for talos, new cluster secrets). The laptop keeps the
+# root's own .terraform/, unchanged.
+if [[ "${ORRERY_ENV:-laptop}" != laptop ]]; then
+  export TF_DATA_DIR="${state_dir}/tf-data/${root}"
+  mkdir -p "${TF_DATA_DIR}"
+  chmod 700 "${state_dir}/tf-data"
+fi
 
 tofu=$(command -v tofu)
 # The libvirt provider needs the socket; the openstack one does not.

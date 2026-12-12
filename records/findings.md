@@ -512,6 +512,12 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
 - **Lodestar:** **applied (PR #65).** When reachability changes (private nodes, a bastion, a load balancer), grep every client call site, not only the IaC. Route the endpoint choice through one helper per environment.
 
+### One OpenTofu data directory cannot serve two environments
+- **Happened:** the first `make cluster-up` on OVHcloud stopped at once with "Backend configuration changed". The `talos` root is shared by the laptop and ovh environments, its `.terraform/` held the laptop's backend path, and `tofu.sh` initialized it for the ovh state path. Nothing was applied.
+- **Fix:** PR #66: under `ORRERY_ENV=ovh`, `tofu.sh` sets `TF_DATA_DIR` to `~/.local/state/orrery/ovh/tf-data/<root>`; the laptop keeps the root's own `.terraform/`. `init -reconfigure` was rejected, because it would follow a wrong path into an empty state, and for `talos` that means new cluster secrets.
+- **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
+- **Lodestar:** **applied (PR #66).** An IaC root shared by several environments gets one data directory per environment (`TF_DATA_DIR`, or one workspace per environment). Never reconfigure the backend in place.
+
 ### The preflight asked room for servers that already existed
 - **Happened:** the first `machines-up` passed `scripts/preflight-ovh.sh`, and the three servers `orrery-ovh-cp1..3` (flavor b3-16) now exist. Then `make up` (machines-up, then cluster-up) stopped at that preflight with `free RAM (MB) is short: 44160, need 49152`. The capacity checks (free instances, cores, RAM) asked for room for every node of `nodes-ovh.json`, although those servers were already in the project's quota "in use". Every rerun of `make up` with the machines up failed, though the apply would have created nothing.
 - **Fix:** this PR: the checks count only the nodes with no server of that name (`openstack server list --name '^orrery-ovh-'`); an unreadable list is a `✗`, and an `orrery-ovh-*` server outside the nodes file is a `⚠`.
