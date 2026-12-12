@@ -25,7 +25,7 @@ Usage: scripts/drill.sh images
           Each ✓ line names the rule that decided it, matched to the stable part of Kyverno's message; ✗ names the case and gives the
           answer. A refusal by the other rule, or for another reason (Pod Security), is a ✗. Exit 1 on any ✗.
 
-Needs ~/.local/state/orrery/kubeconfig. DRY_RUN=1 prints the five commands (the ▶ lines) and sends none (the digests are placeholders).
+Needs ~/.local/state/orrery/kubeconfig. (ORRERY_ENV=ovh: ~/.local/state/orrery/ovh) DRY_RUN=1 prints the five commands (the ▶ lines) and sends none (the digests are placeholders).
 Examples:
   make admission-check
 EOS2
@@ -40,7 +40,7 @@ case "${1:-}" in
 esac
 need_cmd kubectl
 require_lab cluster
-KCFG="${HOME}/.local/state/orrery/kubeconfig"
+KCFG="$(orrery_state_dir)/kubeconfig"
 # Every tool this script starts uses the orrery cluster, whatever the caller's environment holds.
 export KUBECONFIG="${KCFG}"
 KC=(kubectl --kubeconfig "${KCFG}")

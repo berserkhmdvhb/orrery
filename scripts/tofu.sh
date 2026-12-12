@@ -27,7 +27,7 @@ Environment:
   ORRERY_PINS_DIR    the directory of the Talos and Kubernetes pins (make up UPGRADE_START=1); tofu gets it as TF_VAR_pins_dir
 Examples:
   scripts/tofu.sh machines plan
-  scripts/tofu.sh talos output -raw kubeconfig > ~/.local/state/orrery/kubeconfig
+  scripts/tofu.sh talos output -raw kubeconfig > ~/.local/state/orrery/kubeconfig   (ORRERY_ENV=ovh: ~/.local/state/orrery/ovh/kubeconfig)
 EOS
   help_common
 }
@@ -38,6 +38,11 @@ set -- "${ARGS[@]}"
 root=$1
 shift
 case ${root} in machines | talos | ovh) ;; *) die "root must be machines, talos or ovh, got: ${root}" ;; esac
+# A root belongs to one environment (the machines of the laptop would land in the ovh state directory): talos serves both.
+case "${root}:${ORRERY_ENV}" in machines:laptop | talos:* | ovh:ovh) ;; *) {
+  fail "root ${root} does not belong to ORRERY_ENV=${ORRERY_ENV} (machines: laptop, ovh: ovh, talos: either)"
+  summary
+} ;; esac
 [[ -d "${here}/../${root}" ]] || {
   fail "the root directory ${here}/../${root} does not exist"
   summary
@@ -54,7 +59,8 @@ export TF_VAR_state_passphrase
 [[ -z "${ORRERY_PINS_DIR:-}" ]] || export TF_VAR_pins_dir="${ORRERY_PINS_DIR}"
 
 state_dir=$(orrery_state_dir)
-export TF_VAR_env="${ORRERY_ENV}"
+TF_VAR_hosts_file="../$(orrery_hosts_file)"
+export TF_VAR_env="${ORRERY_ENV}" TF_VAR_hosts_file # relative to the talos root: the laptop value is the variable default
 mkdir -p "${state_dir}"
 chmod 700 "${state_dir}"
 

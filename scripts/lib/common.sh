@@ -8,11 +8,6 @@
 set -Eeuo pipefail
 
 ORRERY_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-# The nodes file: ORRERY_NODES (make up NODES=<file>) or nodes.json. NODES_VAR hands a given file to tofu as -var nodes_file=<abs path>.
-[[ -z "${ORRERY_NODES:-}" || "${ORRERY_NODES}" == /* ]] || ORRERY_NODES="${PWD}/${ORRERY_NODES}"
-export NODES_FILE="${ORRERY_NODES:-${ORRERY_ROOT}/nodes.json}"
-# shellcheck disable=SC2034 # an array cannot be exported; machines.sh and cluster.sh read it
-if [[ -n "${ORRERY_NODES:-}" ]]; then NODES_VAR=(-var "nodes_file=${ORRERY_NODES}"); else NODES_VAR=(); fi
 # The pinned tools of `make tools` come first, unless PATH already holds them (the Makefile prepends them; the tests put stubs before).
 case ":${PATH}:" in *":${ORRERY_ROOT}/.tools/bin:"*) ;; *) PATH="${ORRERY_ROOT}/.tools/bin:${PATH}" ;; esac
 _ME="${ORRERY_SCRIPT:-$(basename "${BASH_SOURCE[${#BASH_SOURCE[@]} - 1]}")}"
@@ -245,14 +240,19 @@ parse_args() {
 # --- environments: ORRERY_ENV is laptop (default) or ovh; the differences are named here, not branched on in the scripts -------
 ORRERY_ENV="${ORRERY_ENV:-laptop}"
 # orrery_state_dir: kubeconfig, talosconfig, tfstate and saved plans (laptop: unchanged). orrery_machines_root: the tofu root of the machines.
+# orrery_hosts_file (the address plan) and orrery_nodes_file (the nodes) are repo-relative paths.
 case "${ORRERY_ENV}" in
   laptop)
     orrery_state_dir() { printf '%s\n' "${HOME}/.local/state/orrery"; }
     orrery_machines_root() { printf 'machines\n'; }
+    orrery_hosts_file() { printf 'network/hosts.json\n'; }
+    orrery_nodes_file() { printf 'nodes.json\n'; }
     ;;
   ovh)
     orrery_state_dir() { printf '%s\n' "${HOME}/.local/state/orrery/ovh"; }
     orrery_machines_root() { printf 'ovh\n'; }
+    orrery_hosts_file() { printf 'network/hosts-ovh.json\n'; }
+    orrery_nodes_file() { printf 'nodes-ovh.json\n'; }
     ;;
   *)
     fail "ORRERY_ENV must be laptop or ovh, got: ${ORRERY_ENV}"
@@ -260,6 +260,14 @@ case "${ORRERY_ENV}" in
     exit 2
     ;;
 esac
+# The nodes file: ORRERY_NODES (make up NODES=<file>) or the environment's (nodes.json on the laptop). NODES_VAR hands a given file to tofu as -var nodes_file=<abs path>.
+[[ -z "${ORRERY_NODES:-}" || "${ORRERY_NODES}" == /* ]] || ORRERY_NODES="${PWD}/${ORRERY_NODES}"
+export NODES_FILE="${ORRERY_NODES:-${ORRERY_ROOT}/$(orrery_nodes_file)}"
+# shellcheck disable=SC2034 # an array cannot be exported; machines.sh and cluster.sh read it
+if [[ -n "${ORRERY_NODES:-}" ]]; then NODES_VAR=(-var "nodes_file=${ORRERY_NODES}"); else NODES_VAR=(); fi
+# HOSTS_FILE: the address plan of the environment (an absolute path).
+# shellcheck disable=SC2034 # read by the scripts that source this file
+HOSTS_FILE="${ORRERY_ROOT}/$(orrery_hosts_file)"
 
 # Run directly, this file is only a library.
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

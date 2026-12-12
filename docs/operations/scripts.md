@@ -54,7 +54,7 @@ ORRERY_ENV=ovh scripts/tofu.sh talos plan    # tofu state ~/.local/state/orrery/
 ORRERY_ENV=ovh scripts/cluster.sh up         # talosconfig and kubeconfig in ~/.local/state/orrery/ovh
 ```
 
-The other scripts (nodes, upgrade, etcd, gitops, ...) still read `~/.local/state/orrery`: they follow the environment in a later change.
+Every script takes its state directory from `orrery_state_dir`, so all of them (nodes, upgrade, etcd, gitops, ca, ...) follow `ORRERY_ENV`; the address plan and the nodes file come from `orrery_hosts_file` and `orrery_nodes_file` (`network/hosts.json` and `nodes.json`; with `ovh`, `network/hosts-ovh.json` and `nodes-ovh.json`, which come with the ovh root). `tofu.sh` refuses a root of the other environment (`machines` needs `laptop`, `ovh` needs `ovh`, `talos` takes both), before it calls tofu.
 
 | Exit | Meaning |
 |---|---|

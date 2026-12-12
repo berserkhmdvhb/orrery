@@ -34,7 +34,7 @@ kubernetes VERSION  talosctl upgrade-k8s --to VERSION --dry-run (the plan), then
                     Node reports VERSION.
 
 It asks you to type yes first (ORRERY_YES=1 answers). Every output line, stdout and stderr, starts with the UTC time (HH:MM:SSZ). DRY_RUN=1 prints the commands that change something (the ▶ lines), runs none and
-does not wait. Reads still run. It uses ~/.local/state/orrery/kubeconfig and talosconfig.
+does not wait. Reads still run. It uses ~/.local/state/orrery/kubeconfig (ORRERY_ENV=ovh: ~/.local/state/orrery/ovh) and talosconfig.
 
 Environment:
   ORRERY_YES=1           answer the confirmation
@@ -58,7 +58,7 @@ esac
 version="$2"
 require_lab cluster
 
-state_dir="${HOME}/.local/state/orrery"
+state_dir=$(orrery_state_dir)
 # kubectl plugins (kubectl-cnpg) shell out to a plain kubectl, which ignores --kubeconfig: no tool may fall back to the default cluster.
 export KUBECONFIG="${state_dir}/kubeconfig" TALOSCONFIG="${state_dir}/talosconfig"
 KC=(kubectl --kubeconfig "${state_dir}/kubeconfig")

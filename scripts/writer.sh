@@ -26,7 +26,7 @@ Usage: scripts/writer.sh run SECONDS [--avoid NODE]...
                then the result line: acknowledged, failed, and the longest run of failed seconds with its start. Exit 1 on any failed
                insert or short second. The Pod is deleted when the run ends, and on INT and TERM.
                The acknowledged numbers are saved, the run id on the first line, to
-               ~/.local/state/orrery/drills/writer-<run id>.acks (mode 600); its path is the last line.
+               ~/.local/state/orrery/drills/writer-<run (ORRERY_ENV=ovh: ~/.local/state/orrery/ovh) id>.acks (mode 600); its path is the last line.
                --avoid NODE (repeatable) keeps the Pod off that node (required nodeAffinity, hostname NotIn): the node a drill
                powers off must not hold the writer. The node it landed on is reported once it runs.
                If the log stream ends before the window does (an API outage), it is resumed with --since-time every 2 s, up to
@@ -34,7 +34,7 @@ Usage: scripts/writer.sh run SECONDS [--avoid NODE]...
   verify FILE  read the run id and the numbers from a .acks file, count how many are missing from the table writer_drill
                (a read-only query on the primary, through kubectl exec), and name the first 10. Exit 0 when none is missing, else 1.
 
-Needs ~/.local/state/orrery/kubeconfig. DRY_RUN=1 prints the commands that change something (the ▶ lines).
+Needs ~/.local/state/orrery/kubeconfig. (ORRERY_ENV=ovh: ~/.local/state/orrery/ovh) DRY_RUN=1 prints the commands that change something (the ▶ lines).
 Examples:
   make writer DURATION=300
   make writer DURATION=300 AVOID="node-a node-b"
@@ -63,7 +63,7 @@ case "${1:-}" in
 esac
 need_cmd kubectl
 require_lab cluster
-state_dir="${HOME}/.local/state/orrery"
+state_dir=$(orrery_state_dir)
 KCFG="${state_dir}/kubeconfig"
 # Every tool this script starts uses the orrery cluster, whatever the caller's environment holds.
 export KUBECONFIG="${KCFG}"

@@ -17,7 +17,7 @@ Usage: scripts/host.sh watch [--interval S] [--count N] [--out FILE]
            epoch, mem_total_kib, mem_available_kib, swap_total_kib, swap_free_kib, pswpin, pswpout (cumulative pages),
            mem_some_us, mem_full_us, cpu_some_us (cumulative stall, the total= of /proc/pressure), load1, tmp_used_kib,
            vm_rss_kib_sum, vms (name=kib,name=kib), shmem_kib (meminfo Shmem), tmp_fstype. A VM is a qemu process (comm qemu*) whose command line holds guest=orrery- (libvirt's -name).
-           Default file: ~/.local/state/orrery/host/watch-<YYYYmmdd-HHMMSS>.tsv (the path is printed first).
+           Default file: ~/.local/state/orrery/host/watch-<YYYYmmdd-HHMMSS>.tsv (ORRERY_ENV=ovh: ~/.local/state/orrery/ovh) (the path is printed first).
   report   duration, RAM, the lowest MemAvailable, the peak used, the VMs' peak resident memory, the host's own peak (used minus the
            VMs), the scratch reserve, swap in and out (totals, highest 60 s rate), the highest 10 s pressure, the budget line, and checks:
              no sustained swap-in      FAILS above 1 MiB/s averaged over any 60 s
@@ -82,7 +82,7 @@ cmd_watch() {
   done
   [[ "${interval}" =~ ^[0-9]+$ ]] || usage_error "--interval takes whole seconds, got: ${interval}"
   [[ "${count}" =~ ^[0-9]+$ ]] || usage_error "--count takes a number, got: ${count}"
-  [[ -n "${out}" ]] || out="${HOME}/.local/state/orrery/host/watch-$(date +%Y%m%d-%H%M%S).tsv"
+  [[ -n "${out}" ]] || out="$(orrery_state_dir)/host/watch-$(date +%Y%m%d-%H%M%S).tsv"
   mkdir -p "$(dirname "${out}")"
   printf '%s\n' "${HEADER}" >"${out}"
   banner "host watch" "every ${interval} s until SIGINT or SIGTERM$([[ "${count}" -eq 0 ]] || printf " or %s samples" "${count}")"

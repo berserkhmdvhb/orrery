@@ -49,7 +49,7 @@ restart  restart what holds the old Kubernetes CA in memory: every Pod in phase 
 regain   a new talosconfig from the bundle (talosctl gen config orrery https://<vip>:6443 --with-secrets), its endpoints and node set,
          checked with talosctl version, then installed with mode 600. Refuses when a talosconfig exists (move it away first). Asks to confirm.
 
-Needs ~/.local/state/orrery/talosconfig and kubeconfig (not regain). DRY_RUN=1 prints the commands that change something (the ▶ lines)
+Needs ~/.local/state/orrery/talosconfig (ORRERY_ENV=ovh: ~/.local/state/orrery/ovh) and kubeconfig (not regain). DRY_RUN=1 prints the commands that change something (the ▶ lines)
 and runs none; reads still run.
 
 Environment:
@@ -84,7 +84,7 @@ case "${sub}" in
 esac
 require_lab cluster
 
-state_dir="${HOME}/.local/state/orrery"
+state_dir=$(orrery_state_dir)
 conf_dir="${HOME}/.config/orrery"
 TCFG="${state_dir}/talosconfig"
 KCFG="${state_dir}/kubeconfig"
@@ -180,8 +180,8 @@ load_nodes() {
   ips=()
   local n ip
   for n in "${cps[@]}"; do
-    ip=$(yq -r '.[] | select(.name == "'"${n}"'") | .ip' "${ORRERY_ROOT}/network/hosts.json")
-    [[ -n "${ip}" ]] || decline "${n} is not in network/hosts.json"
+    ip=$(yq -r '.[] | select(.name == "'"${n}"'") | .ip' "${HOSTS_FILE}")
+    [[ -n "${ip}" ]] || decline "${n} is not in ${HOSTS_FILE}"
     ips+=("${ip}")
   done
   csv=$(
