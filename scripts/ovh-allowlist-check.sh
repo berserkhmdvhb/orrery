@@ -79,10 +79,10 @@ connect_port() {
 }
 
 # check_ports LABEL answer|silent: one ✓ or ✗ line per port; returns 1 when a port did not behave as expected or could not be tested.
-# PORT_ERRORS counts the ports that could not be tested (not an answer of OVHcloud's).
+# PORT_ERRORS counts the ports that could not be tested (not an answer of OVHcloud's); PORT_WRONG the ports that behaved otherwise.
 check_ports() {
   local label="$1" want="$2" p got bad=0
-  PORT_ERRORS=0
+  PORT_ERRORS=0 PORT_WRONG=0
   for p in "${ports[@]}"; do
     got=answer
     connect_port "${p}" || { [[ $? -eq 1 ]] && got=silent || got=error; }
@@ -94,6 +94,7 @@ check_ports() {
       pass "${label}: port ${p} $([[ "${want}" == answer ]] && echo answers || echo 'stays silent for 5 s')"
     else
       fail "${label}: port ${p} $([[ "${got}" == answer ]] && echo answered || echo 'stayed silent for 5 s')"
+      PORT_WRONG=$((PORT_WRONG + 1))
       bad=1
     fi
   done
@@ -161,7 +162,8 @@ step "phase 3: the listeners allow only 192.0.2.1/32; every port must stay silen
 restore_needed=1
 apply_listeners -var "${testnet}" || summary
 if ! check_ports "phase 3" silent; then
-  if [[ "${PORT_ERRORS}" == 0 ]]; then
+  # One port that answered is proof enough, even when others could not be tested.
+  if [[ "${PORT_WRONG}" -gt 0 ]]; then
     fail "OVHcloud does not enforce the load balancer's allow-list: do not create servers."
   else
     fail "phase 3 is not proven: some ports could not be tested from this computer (a fault of this computer's network, not OVHcloud's)"

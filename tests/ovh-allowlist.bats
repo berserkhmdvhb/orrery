@@ -137,6 +137,16 @@ line_of() { grep -nE "$1" "${BATS_TEST_TMPDIR}/calls" | tail -n 1 | cut -d: -f1 
   [ "$(calls | grep '/ovh plan ' | tail -n 1 | grep -c '192.0.2.1')" = 0 ]
 }
 
+@test "ovh-allowlist-check: under TEST-NET, one port that answers is 'does not enforce' even when others could not be tested" {
+  STUB_OPEN_PORT=50002 STUB_ERR_MSG="Network is unreachable" STUB_ERR_PHASE=testnet ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"phase 3: port 50002 answered"* ]]
+  [[ "${output}" == *"could not test port 50001 from this computer (unreachable)"* ]]
+  [[ "${output}" == *"OVHcloud does not enforce the load balancer's allow-list: do not create servers."* ]]
+  [[ "${output}" != *"phase 3 is not proven"* && "${output}" != *"198.51.100.9"* ]]
+  [ "$(calls | grep -c '/ovh apply ')" = 3 ]
+}
+
 @test "ovh-allowlist-check: any other connect failure is the reason other" {
   STUB_ERR_MSG="Name or service not known" ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
   [ "${status}" -eq 1 ]
