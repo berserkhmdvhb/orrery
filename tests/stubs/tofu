@@ -45,6 +45,7 @@ case " $* " in *" output -raw talosconfig "*) [ -z "${STUB_TALOSCONFIG_FILE:-}" 
 [ -z "${STUB_RECORD_ENV:-}" ] || [ -z "${TF_VAR_env:-}" ] || printf "env=%s\n" "$TF_VAR_env" >> "$BATS_TEST_TMPDIR/calls"
 [ -z "${STUB_RECORD_ENV:-}" ] || [ -z "${TF_VAR_hosts_file:-}" ] || printf "hosts_file=%s\n" "$TF_VAR_hosts_file" >> "$BATS_TEST_TMPDIR/calls"
 [ -z "${STUB_RECORD_ENV:-}" ] || [ -z "${TF_VAR_endpoints_file:-}" ] || printf "endpoints_file=%s\n" "$TF_VAR_endpoints_file" >> "$BATS_TEST_TMPDIR/calls"
+[ -z "${STUB_RECORD_ENV:-}" ] || [ -z "${TF_DATA_DIR:-}" ] || printf "tf_data_dir=%s\n" "$TF_DATA_DIR" >> "$BATS_TEST_TMPDIR/calls"
 # the ovh root's environment, recorded without the secrets (the region, the owner list, the image ID)
 [ -z "${TF_VAR_region:-}" ] || printf "region=%s owner_cidrs=%s image_id=%s\n" "$TF_VAR_region" "${TF_VAR_owner_cidrs:-}" "${TF_VAR_image_id:-}" >> "$BATS_TEST_TMPDIR/ovh-tfenv"
 case " $* " in *" output -json api_address "*) printf '%s\n' "${STUB_API_JSON:-\"\"}" ;; esac

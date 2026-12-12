@@ -82,6 +82,23 @@ state() { bash -c 'source "$1"; orrery_state_dir' _ "${COMMON}"; }
   grep -q '^hosts_file=../network/hosts-ovh.json$' "${BATS_TEST_TMPDIR}/calls"
 }
 
+@test "tofu.sh gives ovh its own OpenTofu data directory per root; the laptop keeps the root's .terraform" {
+  # talos is shared by both environments, and one .terraform/ holds one backend path: a second is "Backend configuration changed"
+  run "${TOFU}" talos plan
+  [ "${status}" -eq 0 ]
+  ! grep -q '^tf_data_dir=' "${BATS_TEST_TMPDIR}/calls"
+  : > "${BATS_TEST_TMPDIR}/calls"
+  ORRERY_ENV=laptop run "${TOFU}" machines plan
+  [ "${status}" -eq 0 ]
+  ! grep -q '^tf_data_dir=' "${BATS_TEST_TMPDIR}/calls"
+  : > "${BATS_TEST_TMPDIR}/calls"
+  ORRERY_ENV=ovh run "${TOFU}" talos plan
+  [ "${status}" -eq 0 ]
+  grep -qx "tf_data_dir=${HOME}/.local/state/orrery/ovh/tf-data/talos" "${BATS_TEST_TMPDIR}/calls"
+  [ -d "${HOME}/.local/state/orrery/ovh/tf-data/talos" ]
+  [ "$(stat -c %a "${HOME}/.local/state/orrery/ovh/tf-data")" = 700 ]
+}
+
 @test "the hosts file and the nodes file are named per environment" {
   run bash -c 'source "$1"; orrery_hosts_file; orrery_nodes_file; echo "${NODES_FILE#"${ORRERY_ROOT}"/}"' _ "${COMMON}"
   [ "${lines[0]}" = network/hosts.json ] && [ "${lines[1]}" = nodes.json ] && [ "${lines[2]}" = nodes.json ]
