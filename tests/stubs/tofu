@@ -8,3 +8,5 @@ printf "umask %s\n" "$(umask)" >> "$BATS_TEST_TMPDIR/calls"
 case " $* " in *" show -json "*) j=${STUB_PLAN_JSON:-}; [ -n "$j" ] || j='{"resource_changes":[]}'; printf '%s\n' "$j" ;; esac
 # STUB_TALOSCONFIG_FILE: `output -raw talosconfig` prints that file (a fixture made at test time)
 case " $* " in *" output -raw talosconfig "*) [ -z "${STUB_TALOSCONFIG_FILE:-}" ] || cat "$STUB_TALOSCONFIG_FILE" ;; esac
+[ -z "${STUB_RECORD_ENV:-}" ] || [ -z "${TF_VAR_env:-}" ] || printf "env=%s\n" "$TF_VAR_env" >> "$BATS_TEST_TMPDIR/calls"
+[ -z "${STUB_RECORD_ENV:-}" ] || [ -z "${TF_VAR_hosts_file:-}" ] || printf "hosts_file=%s\n" "$TF_VAR_hosts_file" >> "$BATS_TEST_TMPDIR/calls"

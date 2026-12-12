@@ -7,18 +7,21 @@ locals {
   installer_image    = "factory.talos.dev/installer/${local.schematic_id}:${local.talos_version}"
 
   # The nodes file lists the nodes that exist; their IPs come from the address plan (network/hosts.json), by name.
-  host_ip   = { for h in jsondecode(file("${path.module}/../network/hosts.json")) : h.name => h.ip }
+  host_ip   = { for h in jsondecode(file(var.hosts_file)) : h.name => h.ip }
   nodes     = { for k, n in jsondecode(file(var.nodes_file)) : k => merge(n, { ip = local.host_ip[k] }) }
   cp_names  = sort([for k, n in local.nodes : k if n.role == "controlplane"])
   bootstrap = local.nodes[local.cp_names[0]].ip
   cp_ips    = [for k in local.cp_names : local.nodes[k].ip]
   endpoint  = "https://${var.vip}:6443"
+  # The talosconfig endpoints: the control plane IPs, or the ones in endpoints_file (a JSON list) when it is set.
+  endpoints = var.endpoints_file != "" ? jsondecode(file(var.endpoints_file)) : local.cp_ips
 
   pod_cidr = trimspace(file("${path.module}/../pod-cidr"))
 
   common_patch = templatefile("${path.module}/patches/common.yaml", {
-    install_disk    = "/dev/vda"
+    install_disk    = var.install_disk
     installer_image = local.installer_image
+    data_disk_match = var.data_disk_match
   })
 
   # The Cilium render (Gateway API CRDs, then Cilium) goes in a v1.14 KubeInlineManifestConfig document.
@@ -100,7 +103,7 @@ resource "talos_machine_bootstrap" "this" {
 data "talos_client_configuration" "this" {
   cluster_name         = local.cluster_name
   client_configuration = talos_machine_secrets.this.client_configuration
-  endpoints            = local.cp_ips
+  endpoints            = local.endpoints
   nodes                = [local.bootstrap]
 }
 

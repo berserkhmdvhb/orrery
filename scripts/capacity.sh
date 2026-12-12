@@ -49,7 +49,7 @@ parse_args "$@"
 require_lab cluster
 need_cmd jq
 
-state_dir="${HOME}/.local/state/orrery"
+state_dir=$(orrery_state_dir)
 KC=(kubectl --kubeconfig "${state_dir}/kubeconfig")
 work="$(mktemp -d)"
 cleanup_add "${work}"

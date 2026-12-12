@@ -43,11 +43,11 @@ fixture() { printf 'fixture-pass\n' > "${HOME}/.config/orrery/state-passphrase";
   run ! grep -q 'tofu.*fixture-pass' "${BATS_TEST_TMPDIR}/calls"
 }
 
-@test "refuses a root other than machines or talos" {
+@test "refuses a root other than machines, talos or ovh" {
   fixture
   run "${TOFU}" ../etc plan
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"machines or talos"* ]]
+  [[ "${output}" == *"machines, talos or ovh"* ]]
   [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
 }
 
@@ -60,7 +60,7 @@ fixture() { printf 'fixture-pass\n' > "${HOME}/.config/orrery/state-passphrase";
 
 # A copy of the scripts in a scratch repo, with a PATH that has no tofu on it.
 scratch_repo() {
-  mkdir -p "${BATS_TEST_TMPDIR}/repo/scripts/lib" "${BATS_TEST_TMPDIR}/bin"
+  mkdir -p "${BATS_TEST_TMPDIR}/repo/scripts/lib" "${BATS_TEST_TMPDIR}/repo/machines" "${BATS_TEST_TMPDIR}/bin"
   cp "${BATS_TEST_DIRNAME}/../scripts/tofu.sh" "${BATS_TEST_TMPDIR}/repo/scripts/"
   cp "${BATS_TEST_DIRNAME}/../scripts/lib/common.sh" "${BATS_TEST_TMPDIR}/repo/scripts/lib/"
   for s in id sg; do cp "${BATS_TEST_DIRNAME}/stubs/${s}" "${BATS_TEST_TMPDIR}/bin/"; done

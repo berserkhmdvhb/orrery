@@ -13,7 +13,7 @@ nodes_table() { "${KC[@]}" get nodes -o jsonpath='{range .items[*]}{.metadata.na
 load_cluster() {
   table=$(nodes_table)
   cps=$("${KC[@]}" get nodes -l node-role.kubernetes.io/control-plane -o name | sed 's#^node/##')
-  order=$(yq -r '.[].name' "${ORRERY_ROOT}/network/hosts.json" | grep -Fx -f <(awk '{print $1}' <<<"${table}"))
+  order=$(yq -r '.[].name' "${HOSTS_FILE}" | grep -Fx -f <(awk '{print $1}' <<<"${table}"))
 }
 ip_of() { awk -v n="$1" '$1 == n {print $2}' <<<"${table}"; }
 # via NODE: a control plane other than NODE (NODE itself when it is the only one): the endpoint that stays up while NODE reboots.

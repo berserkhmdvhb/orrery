@@ -23,7 +23,7 @@ Usage: scripts/probe.sh run SECONDS
 Environment:
   PROBE_HOST    the host name (default app.orrery.test)
   PROBE_ADDR    the Gateway's address (default: spec.addresses[0].value of the Gateway in gitops/gateway/gateway.yaml)
-  PROBE_CACERT  the CA certificate (default ~/.local/state/orrery/orrery-ca.crt; make ca-cert writes it)
+  PROBE_CACERT  the CA certificate (default ~/.local/state/orrery/orrery-ca.crt (ORRERY_ENV=ovh: ~/.local/state/orrery/ovh); make ca-cert writes it)
 Examples:
   make probe DURATION=300
   scripts/probe.sh run 30
@@ -38,7 +38,7 @@ secs=$2
 need_cmd curl
 
 host="${PROBE_HOST:-app.orrery.test}"
-cacert="${PROBE_CACERT:-${HOME}/.local/state/orrery/orrery-ca.crt}"
+cacert="${PROBE_CACERT:-$(orrery_state_dir)/orrery-ca.crt}"
 [[ -f "${cacert}" ]] || die "${cacert} is missing: run make ca-cert"
 if [[ -z "${PROBE_ADDR:-}" ]]; then
   need_cmd yq

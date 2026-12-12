@@ -1,0 +1,107 @@
+# shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
+bats_require_minimum_version 1.5.0
+setup() {
+  ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
+  export PATH="${ROOT}/tests/stubs:${ROOT}/.tools/bin:${PATH}"
+  export HOME="${BATS_TEST_TMPDIR}/home"
+  mkdir -p "${HOME}/.config/orrery"
+  printf 'fixture-pass\n' > "${HOME}/.config/orrery/state-passphrase"
+  chmod 600 "${HOME}/.config/orrery/state-passphrase"
+  COMMON="${BATS_TEST_DIRNAME}/../scripts/lib/common.sh"
+  TOFU="${BATS_TEST_DIRNAME}/../scripts/tofu.sh"
+  : > "${BATS_TEST_TMPDIR}/calls"
+  unset ORRERY_ENV
+  export STUB_RECORD_ENV=1
+}
+
+state() { bash -c 'source "$1"; orrery_state_dir' _ "${COMMON}"; }
+
+@test "ORRERY_ENV unset gives today's state directory" {
+  run state
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "${HOME}/.local/state/orrery" ]
+}
+
+@test "ORRERY_ENV=laptop gives today's state directory" {
+  ORRERY_ENV=laptop run state
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "${HOME}/.local/state/orrery" ]
+}
+
+@test "ORRERY_ENV=ovh gives the ovh state directory" {
+  ORRERY_ENV=ovh run state
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "${HOME}/.local/state/orrery/ovh" ]
+}
+
+@test "any other ORRERY_ENV fails with a ✗ line" {
+  ORRERY_ENV=prod run state
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"✗"*"ORRERY_ENV"*prod* ]]
+}
+
+@test "tofu.sh keeps the laptop state path" {
+  ORRERY_ENV=laptop run "${TOFU}" machines plan
+  [ "${status}" -eq 0 ]
+  grep -q -- "path=${HOME}/.local/state/orrery/machines.tfstate" "${BATS_TEST_TMPDIR}/calls"
+}
+
+@test "tofu.sh accepts the root ovh under ORRERY_ENV=ovh: a missing directory is its own ✗ line, not the unknown-root message" {
+  ORRERY_ENV=ovh run "${TOFU}" ovh plan
+  [ "${status}" -ne 0 ]
+  [[ "${output}" != *"root must be"* ]]
+  [[ "${output}" == *"✗"*"/ovh"* ]]
+}
+
+@test "tofu.sh refuses the root machines under ORRERY_ENV=ovh, before any tofu call" {
+  ORRERY_ENV=ovh run "${TOFU}" machines apply
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"✗"*machines*ORRERY_ENV=ovh* ]]
+  [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
+}
+
+@test "tofu.sh refuses the root ovh under ORRERY_ENV=laptop, before any tofu call" {
+  run "${TOFU}" ovh apply
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"✗"*ovh*ORRERY_ENV=laptop* ]]
+  [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
+}
+
+@test "tofu.sh talos plan works under both environments, with the hosts file of each" {
+  run "${TOFU}" talos plan
+  [ "${status}" -eq 0 ]
+  grep -q "path=${HOME}/.local/state/orrery/talos.tfstate" "${BATS_TEST_TMPDIR}/calls"
+  grep -q '^env=laptop$' "${BATS_TEST_TMPDIR}/calls"
+  grep -q '^hosts_file=../network/hosts.json$' "${BATS_TEST_TMPDIR}/calls"
+  : > "${BATS_TEST_TMPDIR}/calls"
+  ORRERY_ENV=ovh run "${TOFU}" talos plan
+  [ "${status}" -eq 0 ]
+  grep -q "init -input=false -backend-config=path=${HOME}/.local/state/orrery/ovh/talos.tfstate" "${BATS_TEST_TMPDIR}/calls"
+  grep -q '^env=ovh$' "${BATS_TEST_TMPDIR}/calls"
+  grep -q '^hosts_file=../network/hosts-ovh.json$' "${BATS_TEST_TMPDIR}/calls"
+}
+
+@test "the hosts file and the nodes file are named per environment" {
+  run bash -c 'source "$1"; orrery_hosts_file; orrery_nodes_file; echo "${NODES_FILE#"${ORRERY_ROOT}"/}"' _ "${COMMON}"
+  [ "${lines[0]}" = network/hosts.json ] && [ "${lines[1]}" = nodes.json ] && [ "${lines[2]}" = nodes.json ]
+  ORRERY_ENV=ovh run bash -c 'source "$1"; orrery_hosts_file; orrery_nodes_file; echo "${NODES_FILE#"${ORRERY_ROOT}"/}"' _ "${COMMON}"
+  [ "${lines[0]}" = network/hosts-ovh.json ] && [ "${lines[1]}" = nodes-ovh.json ] && [ "${lines[2]}" = nodes-ovh.json ]
+  ORRERY_ENV=ovh ORRERY_NODES=/x/n.json run bash -c 'source "$1"; echo "${NODES_FILE}"' _ "${COMMON}"
+  [ "${output}" = /x/n.json ]
+}
+
+# The guard: only scripts/lib/common.sh names the state directory. It matches any line of a file under scripts/ (except common.sh)
+# that holds `.local/state/orrery`, is not a comment and is outside a `cat <<'EOS'`-style quoted heredoc (help text), and any
+# Makefile line that holds $(HOME)/, ${HOME}/, $$HOME/ or ~/ followed by .local/state/orrery outside a comment.
+@test "no script and no Makefile line names the state directory except lib/common.sh" {
+  cd "${BATS_TEST_DIRNAME}/.."
+  hits=$(find scripts -type f ! -path scripts/lib/common.sh -print0 | xargs -0 awk '
+    FNR == 1 { term = "" }
+    term != "" { if ($0 == term) term = ""; next }
+    /^[ \t]*#/ { next }
+    /\.local\/state\/orrery/ { print FILENAME ":" FNR ": " $0 }
+    match($0, /<<-?[ ]*.?[A-Z]+/) { t = substr($0, RSTART, RLENGTH); gsub(/[^A-Z]/, "", t); term = t }')
+  [ -z "${hits}" ] || { echo "${hits}"; false; }
+  mk=$(grep -nE '(\$\(HOME\)|\$\{HOME\}|\$\$HOME)/\.local/state/orrery' Makefile || true)
+  [ -z "${mk}" ] || { echo "${mk}"; false; }
+}

@@ -13,7 +13,7 @@ Usage: scripts/cluster.sh [-q] up | down
        scripts/cluster.sh -h
 
 Subcommands:
-  up     `tofu apply` of talos/ (tofu asks its own confirmation), then write ~/.local/state/orrery/talosconfig and kubeconfig
+  up     `tofu apply` of talos/ (tofu asks its own confirmation), then write talosconfig and kubeconfig to ~/.local/state/orrery (ORRERY_ENV=ovh: ~/.local/state/orrery/ovh)
          through a file, mode 600, never to the terminal; then wait until /readyz answers and every node of the nodes file is Ready; then compare each node's
          Talos version with the pin: an older node (one added after an upgrade) ends the run with ✗, naming it and the exact
          `make upgrade-talos VERSION=<pin>`
@@ -43,7 +43,7 @@ case "${sub}" in
 esac
 require_lab
 
-state_dir="${HOME}/.local/state/orrery"
+state_dir=$(orrery_state_dir)
 
 # wait_ready: the API answers /readyz and every node in nodes.json is registered and Ready, all within ORRERY_READY_TIMEOUT.
 # On a timeout: the node list and a short talosctl health summary, then die.
@@ -52,7 +52,7 @@ wait_ready() {
   local deadline=$((SECONDS + timeout))
   local kc=(kubectl --kubeconfig "${state_dir}/kubeconfig")
   want=$(python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))))' "${NODES_FILE}")
-  cp=$(python3 -I -c 'import json,sys; h = {x["name"]: x["ip"] for x in json.load(open(sys.argv[2]))}; print(next(h[k] for k, n in json.load(open(sys.argv[1])).items() if n["role"] == "controlplane"))' "${NODES_FILE}" "${here}/../network/hosts.json")
+  cp=$(python3 -I -c 'import json,sys; h = {x["name"]: x["ip"] for x in json.load(open(sys.argv[2]))}; print(next(h[k] for k, n in json.load(open(sys.argv[1])).items() if n["role"] == "controlplane"))' "${NODES_FILE}" "${HOSTS_FILE}")
   step "waiting for the API and ${want} Ready nodes (up to ${timeout}s)"
   not_ready() {
     err "$1"
@@ -79,7 +79,7 @@ wait_ready() {
 check_talos_versions() {
   local pin n ip tag cp bad=0
   pin=$(tr -d '[:space:]' <"${ORRERY_PINS_DIR:-${here}/../image}/talos-version")
-  cp=$(python3 -I -c 'import json,sys; h = {x["name"]: x["ip"] for x in json.load(open(sys.argv[2]))}; print(next(h[k] for k, n in json.load(open(sys.argv[1])).items() if n["role"] == "controlplane"))' "${NODES_FILE}" "${here}/../network/hosts.json")
+  cp=$(python3 -I -c 'import json,sys; h = {x["name"]: x["ip"] for x in json.load(open(sys.argv[2]))}; print(next(h[k] for k, n in json.load(open(sys.argv[1])).items() if n["role"] == "controlplane"))' "${NODES_FILE}" "${HOSTS_FILE}")
   while read -r n ip; do
     tag=$(talosctl --talosconfig "${state_dir}/talosconfig" --nodes "${ip}" --endpoints "${cp}" version 2>/dev/null | awk '/^Server:/ {s = 1} s && $1 == "Tag:" {print $2}') || tag=""
     if [[ -z "${tag}" ]]; then
@@ -89,7 +89,7 @@ check_talos_versions() {
       fail "${n} runs Talos ${tag}, older than the pin ${pin} (it was added after an upgrade and booted the old base image): make upgrade-talos VERSION=${pin}"
       bad=1
     fi
-  done < <(python3 -I -c 'import json,sys; h = {x["name"]: x["ip"] for x in json.load(open(sys.argv[2]))}; [print(k, h[k]) for k in json.load(open(sys.argv[1]))]' "${NODES_FILE}" "${here}/../network/hosts.json")
+  done < <(python3 -I -c 'import json,sys; h = {x["name"]: x["ip"] for x in json.load(open(sys.argv[2]))}; [print(k, h[k]) for k in json.load(open(sys.argv[1]))]' "${NODES_FILE}" "${HOSTS_FILE}")
   [[ "${bad}" -eq 0 ]] || summary
   ok "every node runs Talos ${pin}"
 }

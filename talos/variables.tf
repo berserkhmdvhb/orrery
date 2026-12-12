@@ -29,3 +29,36 @@ variable "pins_dir" {
   type    = string
   default = ""
 }
+
+# The environment (ORRERY_ENV, through scripts/tofu.sh as TF_VAR_env). Each one below differs by environment; the defaults are the laptop's.
+variable "env" {
+  type    = string
+  default = "laptop"
+  validation {
+    condition     = contains(["laptop", "ovh"], var.env)
+    error_message = "env must be laptop or ovh."
+  }
+}
+
+# The address plan: a JSON list of {name, ip}.
+variable "hosts_file" {
+  type    = string
+  default = "../network/hosts.json"
+}
+
+# A JSON list of talosconfig endpoints; empty means the control plane IPs of the hosts file.
+variable "endpoints_file" {
+  type    = string
+  default = ""
+}
+
+variable "install_disk" {
+  type    = string
+  default = "/dev/vda"
+}
+
+# The match expression of the UserVolumeConfig disk selector (Longhorn's disk). `!system_disk` keeps the install disk out of reach.
+variable "data_disk_match" {
+  type    = string
+  default = "disk.dev_path == \"/dev/vdb\" && !system_disk"
+}
