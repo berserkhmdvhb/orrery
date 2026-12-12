@@ -20,7 +20,8 @@ proves OVHcloud enforces that limit, with no server behind it. In order:
      floating IP, the listeners, pools and monitors; no server, port, volume or member). A plan that deletes anything is refused: with
      servers up, with_servers=false would remove them.
   2. from this computer, every listener port (6443, 80, 443, 50001, 50002, 50003) on the floating IP must answer: connect, or be
-     refused. Both mean the packet reached the load balancer. A port that stays silent for 5 s fails. A port this computer cannot test
+     refused. Both mean the packet reached the load balancer. A port that is silent or not testable is retried until
+     the ORRERY_ALLOWLIST_SETTLE deadline (a just-attached floating IP takes a few seconds to route); still silent then, it fails. A port this computer cannot test
      (no route, network unreachable) is a separate ✗ naming only a reason word; it never counts as an answer, and it never blames OVHcloud.
   3. it applies owner_cidrs = 192.0.2.1/32 (an address that is not yours) through the same listeners-only guard as `make ovh-firewall`.
      Every port must now stay silent for 5 s. A port that answers exits 1 with "OVHcloud does not enforce the load balancer's allow-list:
@@ -30,6 +31,8 @@ One ✓ or ✗ line per port and phase. The floating IP and your addresses are n
 is a placeholder.
 
 Environment:
+  ORRERY_ALLOWLIST_SETTLE   seconds phases 2 and 4 keep retrying a port that does not answer, one deadline per phase (default 120)
+  ORRERY_ALLOWLIST_PAUSE    seconds between two tries of a port (default 5)
   ORRERY_ENV                must be ovh
   ORRERY_YES=1              answer the confirmation
   ORRERY_PREFLIGHT          the preflight script (tests; default scripts/preflight-ovh.sh)
@@ -47,6 +50,10 @@ parse_args "$@"
   fail "ovh-allowlist-check needs ORRERY_ENV=ovh (it checks the OVHcloud load balancer, not the laptop)"
   summary
 }
+settle="${ORRERY_ALLOWLIST_SETTLE:-120}" pause="${ORRERY_ALLOWLIST_PAUSE:-5}"
+[[ "${settle}" =~ ^[0-9]+$ ]] || usage_error "ORRERY_ALLOWLIST_SETTLE must be a non-negative integer (seconds), got: ${settle}"
+[[ "${pause}" =~ ^[0-9]+$ ]] || usage_error "ORRERY_ALLOWLIST_PAUSE must be a non-negative integer (seconds), got: ${pause}"
+settle=$((10#${settle})) pause=$((10#${pause}))
 require_lab
 need_cmd jq
 
@@ -80,20 +87,40 @@ connect_port() {
 
 # check_ports LABEL answer|silent: one ✓ or ✗ line per port; returns 1 when a port did not behave as expected or could not be tested.
 # PORT_ERRORS counts the ports that could not be tested (not an answer of OVHcloud's); PORT_WRONG the ports that behaved otherwise.
+# A floating IP that was just attached is not routed for a few seconds: its first port can stay silent (or have no route) while the rest
+# already answer. So with `answer`, a port that did not answer is retried every ORRERY_ALLOWLIST_PAUSE s until one deadline shared by the
+# call (ORRERY_ALLOWLIST_SETTLE s after it starts); past it every port still gets one try. The last try decides the line.
+# `silent` is single-shot: phase 2 proved the address reachable, so an answer under TEST-NET is definitive.
 check_ports() {
-  local label="$1" want="$2" p got bad=0
+  local label="$1" want="$2" p got bad=0 tries start="${SECONDS}" deadline=$((SECONDS + settle))
   PORT_ERRORS=0 PORT_WRONG=0
   for p in "${ports[@]}"; do
-    got=answer
-    connect_port "${p}" || { [[ $? -eq 1 ]] && got=silent || got=error; }
+    tries=0
+    while :; do
+      tries=$((tries + 1))
+      got=answer
+      connect_port "${p}" || { [[ $? -eq 1 ]] && got=silent || got=error; }
+      [[ "${want}" == answer && "${got}" != answer && "${SECONDS}" -lt "${deadline}" ]] || break
+      sleep "${pause}"
+    done
     if [[ "${got}" == error ]]; then
       fail "${label}: could not test port ${p} from this computer (${CONNECT_REASON})"
       PORT_ERRORS=$((PORT_ERRORS + 1))
       bad=1
     elif [[ "${got}" == "${want}" ]]; then
-      pass "${label}: port ${p} $([[ "${want}" == answer ]] && echo answers || echo 'stays silent for 5 s')"
+      if [[ "${want}" == silent ]]; then
+        pass "${label}: port ${p} stays silent for 5 s"
+      elif [[ "${tries}" -gt 1 ]]; then
+        pass "${label}: port ${p} answers (after $((SECONDS - start)) s)"
+      else
+        pass "${label}: port ${p} answers"
+      fi
     else
-      fail "${label}: port ${p} $([[ "${got}" == answer ]] && echo answered || echo 'stayed silent for 5 s')"
+      if [[ "${want}" == answer ]]; then
+        fail "${label}: port ${p} stayed silent until the ${settle} s deadline (${tries} tries)"
+      else
+        fail "${label}: port ${p} answered"
+      fi
       PORT_WRONG=$((PORT_WRONG + 1))
       bad=1
     fi

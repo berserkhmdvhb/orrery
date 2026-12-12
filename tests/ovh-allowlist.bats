@@ -9,6 +9,8 @@ setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   export PATH="${BATS_TEST_DIRNAME}/stubs:${ROOT}/.tools/bin:${PATH}"
   unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES
+  # no waiting between tries, and no retry window unless a test sets one
+  export ORRERY_ALLOWLIST_PAUSE=0 ORRERY_ALLOWLIST_SETTLE=0
   export ORRERY_ENV=ovh
   export HOME="${BATS_TEST_TMPDIR}/home"
   mkdir -p "${HOME}/.config/orrery" "${HOME}/.local/state/orrery"
@@ -34,6 +36,13 @@ EOS
 echo "connect $2" >> "$BATS_TEST_TMPDIR/calls"
 # STUB_SILENT_PORT: this port never answers; STUB_OPEN_PORT: this port answers even under the TEST-NET list
 [ "$2" != "${STUB_SILENT_PORT:-}" ] || exit 124
+# STUB_SILENT_FIRST=PORT:N: that port is silent for its first N connects, then answers
+if [ "$2" = "${STUB_SILENT_FIRST%%:*}" ] && ! grep '/ovh plan ' "$BATS_TEST_TMPDIR/calls" | tail -n 1 | grep -q 192.0.2.1/32; then
+  echo x >> "$BATS_TEST_TMPDIR/silentfirst"
+  [ "$(wc -l < "$BATS_TEST_TMPDIR/silentfirst")" -gt "${STUB_SILENT_FIRST##*:}" ] || exit 124
+  echo "bash: /dev/tcp/$1/$2: Connection refused" >&2
+  exit 1
+fi
 [ "$2" != "${STUB_OPEN_PORT:-}" ] || { echo "bash: /dev/tcp/$1/$2: Connection refused" >&2; exit 1; }
 last=$(grep '/ovh plan ' "$BATS_TEST_TMPDIR/calls" | tail -n 1)
 # STUB_ERR_MSG: stderr text with exit 1 (as bash prints it, with the address); STUB_ERR_PHASE: testnet or plain (default: both)
@@ -99,6 +108,51 @@ line_of() { grep -nE "$1" "${BATS_TEST_TMPDIR}/calls" | tail -n 1 | cut -d: -f1 
   absent '192.0.2.1'
   [ "$(calls | grep -c '/ovh apply ')" = 1 ]
   [[ "${output}" == *"443"* ]]
+}
+
+@test "ovh-allowlist-check: a port silent for its first connects is retried in phase 2 until it answers" {
+  STUB_SILENT_FIRST=6443:2 ORRERY_ALLOWLIST_SETTLE=30 ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"port 6443 answers (after"* ]]
+}
+
+@test "ovh-allowlist-check: a port that never answers fails phase 2 at the deadline, and never starts phase 3" {
+  STUB_SILENT_PORT=443 ORRERY_ALLOWLIST_SETTLE=1 ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"port 443 stayed silent until the 1 s deadline"* ]]
+  absent '192.0.2.1'
+}
+
+@test "ovh-allowlist-check: phase 3 is single-shot: one connect per port, even with a long settle time" {
+  STUB_OPEN_PORT=50002 ORRERY_ALLOWLIST_SETTLE=30 ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"does not enforce"* ]]
+  # phase 2 and phase 3: one connect each
+  [ "$(calls | grep -c '^connect 50002$')" = 2 ]
+  [ "$(calls | grep -c '^connect ')" = 12 ]
+}
+
+@test "ovh-allowlist-check: a non-integer ORRERY_ALLOWLIST_SETTLE or PAUSE is a usage error, with no tofu call" {
+  ORRERY_ALLOWLIST_SETTLE=abc ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 2 ]
+  ORRERY_ALLOWLIST_PAUSE=-1 ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 2 ]
+  absent '/ovh '
+}
+
+@test "ovh-allowlist-check: after the deadline each remaining port still gets one try" {
+  cat > "${BATS_TEST_TMPDIR}/connect" <<'EOS'
+#!/bin/bash
+echo "connect $2" >> "$BATS_TEST_TMPDIR/calls"
+case "$2" in 6443|80) exit 124 ;; esac
+echo "bash: /dev/tcp/$1/$2: Connection refused" >&2
+exit 1
+EOS
+  ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"port 6443 stayed silent until the 0 s deadline (1 tries)"* ]]
+  [[ "${output}" == *"port 80 stayed silent until the 0 s deadline (1 tries)"* ]]
+  [ "$(calls | grep -c '^connect 443$')" = 1 ]
 }
 
 @test "ovh-allowlist-check: a failure in phase 3 (the TEST-NET apply) still restores the real addresses" {
