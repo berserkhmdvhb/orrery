@@ -210,7 +210,9 @@ ovh_fixture() { printf 'cilium:\n  b: 2\n' > "${ADDONS_ROOT}/addons/cilium/value
   run "${ROOT}/scripts/addons.sh" render-cilium
   [ "${status}" -eq 0 ]
   [ -s "${ADDONS_ROOT}/talos/manifests/cilium-ovh.yaml" ]
-  grep -q '^helm template cilium .* -f .*values-ovh.yaml --namespace kube-system' "${BATS_TEST_TMPDIR}/calls"
+  grep -qx '  b: 2' "${ADDONS_ROOT}/talos/manifests/cilium-ovh.yaml"
+  grep -qx '  a: 1' "${ADDONS_ROOT}/talos/manifests/cilium-ovh.yaml"
+  run ! grep -q 'b: 2' "${ADDONS_ROOT}/talos/manifests/cilium.yaml"
   [ "$(grep -c '^helm template cilium' "${BATS_TEST_TMPDIR}/calls")" -eq 2 ]
   head -n 1 "${ADDONS_ROOT}/talos/manifests/cilium-ovh.yaml" | grep -q 'values-ovh.yaml'
 }

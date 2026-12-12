@@ -16,7 +16,9 @@ apps() { helm template apps "${ROOT}/gitops/apps" --set repoURL=https://example.
 
 @test "the ovh Cilium render has no L2 announcements and a host-network Gateway; the laptop's keeps L2 and has none" {
   [ -s "${O}" ]
-  [ "$(cmv "${O}" enable-l2-announcements)" = false ]
+  # with L2 off the chart leaves the key (and the lease settings) out of the ConfigMap
+  [[ "$(cmv "${O}" enable-l2-announcements)" == null || "$(cmv "${O}" enable-l2-announcements)" == false ]]
+  [ "$(grep -c 'l2-announcements' "${O}")" -eq 0 ] || [ "$(cmv "${O}" enable-l2-announcements)" = false ]
   [ "$(cmv "${O}" gateway-api-hostnetwork-enabled)" = true ]
   [ "$(cmv "${L}" enable-l2-announcements)" = true ]
   [ "$(cmv "${L}" gateway-api-hostnetwork-enabled)" = false ]
@@ -33,14 +35,13 @@ apps() { helm template apps "${ROOT}/gitops/apps" --set repoURL=https://example.
   done
   [ "$(cmv "${O}" routing-mode)" = native ]
   [ "$(cmv "${O}" enable-wireguard)" = true ]
-  d="$(diff <(yq -N 'select(.kind == "ConfigMap" and .metadata.name == "cilium-config") | .data | to_entries | .[] | .key' "${L}" | sort) \
-    <(yq -N 'select(.kind == "ConfigMap" and .metadata.name == "cilium-config") | .data | to_entries | .[] | .key' "${O}" | sort) || true)"
-  [ -z "${d}" ]
+  d="$(diff <(yq -N 'select(.kind == "ConfigMap" and .metadata.name == "cilium-config") | .data | keys | .[]' "${L}" | sort) \
+    <(yq -N 'select(.kind == "ConfigMap" and .metadata.name == "cilium-config") | .data | keys | .[]' "${O}" | sort) | grep '^[<>]' | sort | tr '\n' ' ' || true)"
+  [ "${d}" = "< enable-l2-announcements < l2-announcements-lease-duration < l2-announcements-renew-deadline < l2-announcements-retry-period " ]
 }
 
 @test "talos/main.tf takes the ovh Cilium render on ovh and the laptop's otherwise" {
-  grep -q 'manifests/cilium-ovh.yaml' "${ROOT}/talos/main.tf"
-  grep -qE 'local\.ovh \? .*cilium-ovh\.yaml.* : .*manifests/cilium\.yaml' "${ROOT}/talos/main.tf"
+  grep -qF 'manifests/${local.ovh ? "cilium-ovh" : "cilium"}.yaml' "${ROOT}/talos/main.tf"
 }
 
 @test "the apps chart passes env on: default laptop, and every valueFiles list ends with values/<env>/<app>.yaml, ignoring a missing one" {
