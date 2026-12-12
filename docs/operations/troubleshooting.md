@@ -2002,3 +2002,21 @@ ORRERY_ENV=ovh make talos-secrets-check
 ```
 
 Only when both say `✓`, delete `~/.config/orrery/talos-secrets-laptop.yaml.age.keep`.
+
+## OVH: the nodes reboot about every 70 minutes; the API answers EOF
+
+**Symptoms.**
+- `kubectl` says `Unable to connect to the server: EOF` through the load balancer. The members of ports 6443, 80 and 443 and most Talos listeners are in `ERROR`.
+- The serial console (`openstack console log show <server>`) shows `error running phase 9 in boot sequence ... context deadline exceeded`, then `rebooting in 10 seconds`, again and again.
+- `talosctl --nodes <ip> --endpoints <node listener> services` shows `ext-qemu-guest-agent` as `Waiting` for `/dev/virtio-ports/org.qemu.guest_agent.0` to exist.
+
+**Cause.** The image schematic has the `siderolabs/qemu-guest-agent` extension, whose service waits for the virtio channel `org.qemu.guest_agent.0`. On OpenStack, Nova adds that channel only when the Glance image has the property `hw_qemu_guest_agent=yes`. OVHcloud's own images carry it; the image `scripts/ovh-image.sh` made before this fix did not. The last boot phase (start all services) never finishes, fails after about 70 minutes, and Talos reboots. Kubernetes can show Ready in between, so `make cluster-up` passed before `check_talos_services` existed.
+
+**Checks.**
+
+```
+openstack image show <image> -c properties        # hw_qemu_guest_agent='yes'?
+talosctl --nodes <ip> --endpoints <node listener> services | grep ext-qemu-guest-agent
+```
+
+**Fix.** Run `ORRERY_ENV=ovh make ovh-image` (it sets the property on the existing image and reads it back), then recreate the servers: `ORRERY_ENV=ovh make down`, then `ORRERY_ENV=ovh make up`. Nova copies image properties when it creates a server, so setting the property on the image does not change servers that exist.
