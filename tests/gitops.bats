@@ -896,7 +896,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "$(yq '.spec.syncPolicy.managedNamespaceMetadata.labels["pod-security.kubernetes.io/enforce"]' "${a}")" = restricted ]
   g="${ROOT}/gitops/apps/templates/gateway.yaml"
   [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${g}")" = 1 ]
-  [ "$(yq '.spec.source.path' "${g}")" = gitops/gateway ]
+  [ "$(yq '.spec.source.path' "${g}")" = 'gitops/gateway{{ if eq .Values.env "ovh" }}/ovh{{ end }}' ]
 }
 
 @test "cert-manager: CRDs from the chart, no startup check Job, one replica each, a ServiceMonitor, memory requests and limits and no CPU limit" {
