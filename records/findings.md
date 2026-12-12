@@ -502,6 +502,6 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 
 ### A transient DNS failure broke the allow-list restore
 - **Happened:** run 4 of `make ovh-allowlist-check` passed phases 1 to 3: phase 3 proved OVHcloud enforces `allowed_cidrs` (all six listeners read back as TEST-NET, and all six ports were silent). Phase 4's `restore` then failed: the apply of the real owner addresses failed on one of the six listeners with "OpenStack connection error, retries exhausted ... dial tcp: lookup load-balancer...", a transient DNS failure on this computer. The script printed "phase 4 is not proven: your real addresses could not be restored" and exited 1, then its EXIT trap ran `restore` again, which applied the remaining listener and succeeded. The restore is the step that reopens the owner's access, and one transient error failed a run whose state was in fact fine.
-- **Fix:** this PR: the restore retries (`ORRERY_ALLOWLIST_RESTORE_TRIES`, default 3, `ORRERY_ALLOWLIST_RESTORE_PAUSE`, default 15 s), each try with a fresh listeners-only plan.
+- **Fix:** PR #64: the restore retries (`ORRERY_ALLOWLIST_RESTORE_TRIES`, default 3, `ORRERY_ALLOWLIST_RESTORE_PAUSE`, default 15 s), each try with a fresh listeners-only plan.
 - **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
-- **Lodestar:** **applied (this PR).** The step that undoes a safety test (re-opening access) retries transient failures. The test step itself fails closed.
+- **Lodestar:** **applied (PR #64).** The step that undoes a safety test (re-opening access) retries transient failures. The test step itself fails closed.
