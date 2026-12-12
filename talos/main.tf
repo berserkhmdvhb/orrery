@@ -10,19 +10,42 @@ locals {
   host_ip   = { for h in jsondecode(file(var.hosts_file)) : h.name => h.ip }
   nodes     = { for k, n in jsondecode(file(var.nodes_file)) : k => merge(n, { ip = local.host_ip[k] }) }
   cp_names  = sort([for k, n in local.nodes : k if n.role == "controlplane"])
-  bootstrap = local.nodes[local.cp_names[0]].ip
+  bootstrap = local.apply_ip[local.cp_names[0]]
   cp_ips    = [for k in local.cp_names : local.nodes[k].ip]
-  endpoint  = "https://${var.vip}:6443"
-  # The talosconfig endpoints: the control plane IPs, or the ones in endpoints_file (a JSON list) when it is set.
-  endpoints = var.endpoints_file != "" ? jsondecode(file(var.endpoints_file)) : local.cp_ips
+  ovh       = var.env == "ovh"
+
+  # ovh: endpoints_file is machines.sh's endpoints.json, {"api_address": ..., "nodes": {name: {public_ip, private_mac}}}. The apply endpoints,
+  # the talosconfig endpoints and the bootstrap node are the public IPs (talosctl never uses the load balancer: it needs a healthy API server);
+  # the in-cluster addresses are the private ones (hosts file). Without the file (the env tests) the private IPs stand in.
+  ep        = local.ovh && var.endpoints_file != "" ? jsondecode(file(var.endpoints_file)) : null
+  api_addr  = local.ep != null ? local.ep.api_address : ""
+  public_ip = { for k, n in local.nodes : k => try(local.ep.nodes[k].public_ip, n.ip) }
+  node_mac  = { for k, n in local.nodes : k => try(local.ep.nodes[k].private_mac, "") }
+  # The laptop is reached at its VIP; ovh at the load balancer's floating IP (decision 4A).
+  endpoint = local.ovh ? "https://${local.api_addr}:6443" : "https://${var.vip}:6443"
+  # The talosconfig endpoints: the control plane IPs; ovh: their public IPs; or the ones in endpoints_file (a JSON list) on the laptop when it is set.
+  endpoints = local.ovh ? [for k in local.cp_names : local.public_ip[k]] : (var.endpoints_file != "" ? jsondecode(file(var.endpoints_file)) : local.cp_ips)
+  apply_ip  = local.ovh ? local.public_ip : { for k, n in local.nodes : k => n.ip }
+
+  # The disks. Defaults by environment: the laptop's virtio disks; ovh's boot disk is /dev/sda (confirmed by `talosctl get disks --insecure`
+  # on the live boot, override with install_disk if it differs) and its data disk is the one Cinder volume of data_disk_gib that is not the
+  # system disk (no volume IDs are written down).
+  install_disk    = coalesce(var.install_disk, local.ovh ? "/dev/sda" : "/dev/vda")
+  data_disk_match = coalesce(var.data_disk_match, local.ovh ? "disk.size == ${try(local.nodes[local.cp_names[0]].data_disk_gib, 0)}u * GiB && !system_disk" : "disk.dev_path == \"/dev/vdb\" && !system_disk")
 
   pod_cidr = trimspace(file("${path.module}/../pod-cidr"))
 
   common_patch = templatefile("${path.module}/patches/common.yaml", {
-    install_disk    = var.install_disk
+    install_disk    = local.install_disk
     installer_image = local.installer_image
-    data_disk_match = var.data_disk_match
+    data_disk_match = local.data_disk_match
   })
+
+  # The control plane patch. The laptop's VIP document (Layer2VIPConfig on ens3) is left out on ovh, where the load balancer is the API address.
+  controlplane_patch = templatefile("${path.module}/patches/controlplane.yaml", { pod_cidr = local.pod_cidr, vip = var.vip })
+  controlplane_docs  = local.ovh ? join("\n---\n", [for d in split("\n---\n", local.controlplane_patch) : d if !strcontains(d, "kind: Layer2VIPConfig")]) : local.controlplane_patch
+  ovh_cluster_patch  = file("${path.module}/patches/ovh/cluster.yaml")
+  ovh_cp_patch       = templatefile("${path.module}/patches/ovh/controlplane.yaml", { api_address = local.api_addr })
 
   # The Cilium render (Gateway API CRDs, then Cilium) goes in a v1.14 KubeInlineManifestConfig document.
   cilium_patch = yamlencode({
@@ -55,7 +78,8 @@ data "talos_machine_configuration" "controlplane" {
   talos_version      = local.talos_version
   kubernetes_version = local.kubernetes_version
   config_patches = concat(
-    [local.common_patch, templatefile("${path.module}/patches/controlplane.yaml", { pod_cidr = local.pod_cidr, vip = var.vip })],
+    [local.common_patch, local.controlplane_docs],
+    local.ovh ? [local.ovh_cluster_patch, local.ovh_cp_patch] : [],
     var.cilium_inline ? [local.cilium_patch] : [],
     [file("${path.module}/patches/logging.yaml"), file("${path.module}/patches/kubelet.yaml")],
   )
@@ -68,12 +92,12 @@ data "talos_machine_configuration" "worker" {
   machine_secrets    = talos_machine_secrets.this.machine_secrets
   talos_version      = local.talos_version
   kubernetes_version = local.kubernetes_version
-  config_patches = [
+  config_patches = concat([
     local.common_patch,
     file("${path.module}/patches/worker.yaml"),
     file("${path.module}/patches/logging.yaml"),
     file("${path.module}/patches/kubelet.yaml"),
-  ]
+  ], local.ovh ? [local.ovh_cluster_patch] : [])
 }
 
 # By-hand steps 4 and 5: the hostname patch, then talosctl apply-config --insecure on each node.
@@ -82,11 +106,13 @@ resource "talos_machine_configuration_apply" "node" {
 
   client_configuration        = talos_machine_secrets.this.client_configuration
   machine_configuration_input = each.value.role == "controlplane" ? data.talos_machine_configuration.controlplane.machine_configuration : data.talos_machine_configuration.worker.machine_configuration
-  node                        = each.value.ip
-  endpoint                    = each.value.ip
-  config_patches = [
-    "apiVersion: v1alpha1\nkind: HostnameConfig\nhostname: ${each.key}\nauto: off\n",
-  ]
+  node                        = local.apply_ip[each.key]
+  endpoint                    = local.apply_ip[each.key]
+  # ovh: the node's own network document (its private MAC) goes in with the hostname.
+  config_patches = concat(
+    ["apiVersion: v1alpha1\nkind: HostnameConfig\nhostname: ${each.key}\nauto: off\n"],
+    local.ovh ? [templatefile("${path.module}/patches/ovh/network.yaml", { private_mac = local.node_mac[each.key] })] : [],
+  )
 }
 
 # By-hand step 7: talosctl bootstrap, once, on the first control plane node.

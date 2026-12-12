@@ -76,6 +76,8 @@ export TF_VAR_state_passphrase
 state_dir=$(orrery_state_dir)
 TF_VAR_hosts_file="../$(orrery_hosts_file)"
 export TF_VAR_env="${ORRERY_ENV}" TF_VAR_hosts_file # relative to the talos root: the laptop value is the variable default
+# talos under ovh: the file machines.sh up wrote (the API address, the public IPs, the private MACs).
+[[ "${root}:${ORRERY_ENV}" != talos:ovh ]] || export TF_VAR_endpoints_file="${state_dir}/endpoints.json"
 mkdir -p "${state_dir}"
 chmod 700 "${state_dir}"
 
