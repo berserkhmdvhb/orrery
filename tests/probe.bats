@@ -155,3 +155,41 @@ EOS
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"Usage:"* ]]
 }
+
+# ORRERY_ENV=ovh: the Gateway is behind the load balancer; its address is api_address in the state dir's endpoints.json (203.0.113.x is documentation space).
+ovh_state() {
+  export ORRERY_ENV=ovh
+  mkdir -p "${HOME}/.local/state/orrery/ovh"
+  : > "${HOME}/.local/state/orrery/ovh/orrery-ca.crt"
+  printf '{"api_address": "203.0.113.9", "nodes": {"orrery-cp1": {"public_ip": "203.0.113.11", "private_mac": "fa:16:3e:00:00:01"}}}\n' > "${HOME}/.local/state/orrery/ovh/endpoints.json"
+}
+
+@test "ovh: the probe targets api_address from endpoints.json on 443 with the laptop's host name, and never prints the address" {
+  ovh_state
+  run "${ROOT}/scripts/probe.sh" run 1
+  [ "${status}" -eq 0 ]
+  c="${BATS_TEST_TMPDIR}/calls"
+  grep -qF -- "--resolve app.orrery.test:443:203.0.113.9" "${c}"
+  grep -qF -- "--cacert ${HOME}/.local/state/orrery/ovh/orrery-ca.crt" "${c}"
+  grep -qF -- "https://app.orrery.test/api/v1/health" "${c}"
+  [[ "${output}" != *203.0.113* ]]
+}
+
+@test "ovh: PROBE_ADDR still wins over the state dir" {
+  ovh_state
+  PROBE_ADDR=203.0.113.77 run "${ROOT}/scripts/probe.sh" run 1
+  [ "${status}" -eq 0 ]
+  grep -qF -- "--resolve app.orrery.test:443:203.0.113.77" "${BATS_TEST_TMPDIR}/calls"
+}
+
+@test "ovh: a missing endpoints.json or an empty api_address fails without printing an address" {
+  ovh_state
+  printf '{"api_address": "", "nodes": {}}\n' > "${HOME}/.local/state/orrery/ovh/endpoints.json"
+  run "${ROOT}/scripts/probe.sh" run 1
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *api_address* ]]
+  rm "${HOME}/.local/state/orrery/ovh/endpoints.json"
+  run "${ROOT}/scripts/probe.sh" run 1
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *endpoints.json* ]]
+}
