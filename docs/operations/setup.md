@@ -151,11 +151,11 @@ Only for `ORRERY_ENV=ovh`. It takes 20-30 minutes and creates nothing that costs
 1. **Account.** At ovhcloud.com (your country's site): **Log in**, **Create an account** with email, password, name, address and phone. Then turn on two-factor authentication (account menu, **Security**): this account can create paid resources.
 2. **Project.** **Public Cloud**, **Create a project**, name it `orrery`, accept the terms, add a payment method when asked. The project is used only by orrery: `make ovh-check` counts everything the project owns.
 3. **vRack.** New projects normally come with one. Check: project, **Network**, **Private Network**. If it asks for a vRack: **Bare Metal Cloud**, **Network**, **vRack**, **Order a vRack** (free), accept the terms, **Order my vRack**. Once active, open it (`pn-...`), **Attached services**, **Attach a service**, **Attach** on the `orrery` project's row, **Attach**.
-4. **Quota.** Check the project's quota for the region DE1 (Frankfurt). It needs at least 3 instances, 12 vCPUs and 48 GB of memory, 60 GB of volumes, 1 load balancer and 1 floating IP. If it is lower, request an increase there. The preflight checks instances, cores and RAM again before creating anything.
+4. **Quota.** Check the project's quota for the region UK1 (London). It needs at least 3 instances, 12 vCPUs and 48 GB of memory, 60 GB of volumes, 1 load balancer and 1 floating IP. If it is lower, request an increase there. (Why UK1: a new account's quota elsewhere, DE1 for example, is 6 vCPUs and 25 GB, and raising it needs at least EUR 100 of prepaid, non-refundable credit; UK1 allows 34 vCPUs and 92 GB from the start. Another region works the same way: the region in the RC file decides it.) The preflight checks instances, cores and RAM again before creating anything.
 5. **OpenStack user.** Project, **Project Management**, **Users**, **Create a user**, description `orrery`.
    - Roles: click **Show role matrix** first. Pick the operator roles that cover compute, network, network security, image and volume, plus whatever covers load balancers. Not Administrator.
    - The password appears only once: **Copy**, and keep it ready for the next step.
-   - On the user's row: **...**, **Download the OpenStack RC file**, region **DE1**, **Download** (for example `~/Downloads/openrc.sh`).
+   - On the user's row: **...**, **Download the OpenStack RC file**, region **UK1**, **Download** (for example `~/Downloads/openrc.sh`).
 6. **The credentials file `~/.config/orrery/ovh-openstack.env`.** This reads the RC file's values without running it, asks for the password without showing it, and writes mode 600. Change `f=` if the download has another name.
 
    ```
@@ -194,4 +194,4 @@ Only for `ORRERY_ENV=ovh`. It takes 20-30 minutes and creates nothing that costs
 
 Then run the preflight, which reads only (`ORRERY_ENV=ovh scripts/preflight-ovh.sh`): a `✓` per file and per check. A `✗` line is explained in [troubleshooting.md](troubleshooting.md#ovh-the-preflight-says-a-flavor-the-qos-policy-ext-net-or-the-quota-is-missing).
 
-Checklist: account with two-factor; project `orrery` with a payment method; vRack attached; DE1 quota enough or an increase requested; OpenStack user with operator roles; `ovh-openstack.env` (8 keys, mode 600) and the RC download deleted; `ovh.env` (`OWNER_CIDRS`, mode 600); the EUR 20 alert.
+Checklist: account with two-factor; project `orrery` with a payment method; vRack attached; UK1 quota enough; OpenStack user with operator roles; `ovh-openstack.env` (8 keys, mode 600) and the RC download deleted; `ovh.env` (`OWNER_CIDRS`, mode 600); the EUR 20 alert.
