@@ -58,7 +58,9 @@ wait_ready() {
     err "$1"
     "${kc[@]}" get nodes >&2 || true
     err "talosctl health, last lines:"
-    talosctl --talosconfig "${state_dir}/talosconfig" --nodes "${cp}" --endpoints "${cp}" health --wait-timeout 10s 2>&1 | tail -n 5 >&2 || true
+    local ep
+    ep=$(talos_endpoint "${cp}")
+    talosctl --talosconfig "${state_dir}/talosconfig" --nodes "${cp}" --endpoints "${ep}" health --wait-timeout 10s 2>&1 | tail -n 5 >&2 || true
     exit 1
   }
   until "${kc[@]}" get --raw /readyz >/dev/null 2>&1; do
@@ -77,11 +79,12 @@ wait_ready() {
 # added after an upgrade boots the old base image (machines/main.tf ignores changes to it), so an older one ends the run with the
 # command that brings it to the pin.
 check_talos_versions() {
-  local pin n ip tag cp bad=0
+  local pin n ip tag cp ep bad=0
   pin=$(tr -d '[:space:]' <"${ORRERY_PINS_DIR:-${here}/../image}/talos-version")
   cp=$(python3 -I -c 'import json,sys; h = {x["name"]: x["ip"] for x in json.load(open(sys.argv[2]))}; print(next(h[k] for k, n in json.load(open(sys.argv[1])).items() if n["role"] == "controlplane"))' "${NODES_FILE}" "${HOSTS_FILE}")
+  ep=$(talos_endpoint "${cp}")
   while read -r n ip; do
-    tag=$(talosctl --talosconfig "${state_dir}/talosconfig" --nodes "${ip}" --endpoints "${cp}" version 2>/dev/null | awk '/^Server:/ {s = 1} s && $1 == "Tag:" {print $2}') || tag=""
+    tag=$(talosctl --talosconfig "${state_dir}/talosconfig" --nodes "${ip}" --endpoints "${ep}" version 2>/dev/null | awk '/^Server:/ {s = 1} s && $1 == "Tag:" {print $2}') || tag=""
     if [[ -z "${tag}" ]]; then
       fail "${n}: its Talos version cannot be read (talosctl version)"
       bad=1

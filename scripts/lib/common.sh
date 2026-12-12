@@ -65,11 +65,24 @@ _end_group() {
 # Secrets never travel in argv (they go by stdin or the environment), so every command is safe to print.
 run() {
   local s
-  s="$(printf '%q ' "$@")"
+  s="$(_mask_api "$(printf '%q ' "$@")")"
   [[ "${QUIET}" == 1 ]] || printf '%s▶%s %s\n' "${C_DIM}" "${C_OFF}" "${s% }" >&2
   [[ "${DRY_RUN:-}" == 1 ]] || "$@"
 }
 dry() { [[ "${DRY_RUN:-}" == 1 ]]; }
+# _mask_api TEXT: TEXT with the load balancer's address shown as <api> (ORRERY_ENV=ovh, endpoints.json present); for printing only.
+_mask_api() {
+  local f api
+  f="$(orrery_state_dir)/endpoints.json"
+  if [[ "${ORRERY_ENV}" == ovh && -f "${f}" ]]; then
+    api=$(jq -r '.api_address // empty' "${f}" 2>/dev/null) || api=""
+    [[ -z "${api}" ]] || {
+      printf '%s' "${1//"${api}"/<api>}"
+      return 0
+    }
+  fi
+  printf '%s' "$1"
+}
 
 # Run CMD directly when the session is in the libvirt group, else through `sg libvirt -c`.
 with_libvirt_group() {
@@ -290,6 +303,26 @@ if [[ -n "${ORRERY_NODES:-}" ]]; then NODES_VAR=(-var "nodes_file=${ORRERY_NODES
 # HOSTS_FILE: the address plan of the environment (an absolute path).
 # shellcheck disable=SC2034 # read by the scripts that source this file
 HOSTS_FILE="${ORRERY_ROOT}/$(orrery_hosts_file)"
+
+# talos_endpoint IP: where talosctl connects for the node at IP: `ep=$(talos_endpoint "${ip}")`, then `--nodes "${ip}" --endpoints "${ep}"`.
+# Laptop: the IP. ovh: the nodes have no public address, so the load balancer's Talos listener of that node, <api_address>:<talos_port>
+# (endpoints.json, written by machines.sh). Assign it first (a die inside an argument's $(...) would not stop the command).
+# No message shows endpoints.json or the address.
+talos_endpoint() {
+  local ip="$1" f name port api
+  if [[ "${ORRERY_ENV}" != ovh ]]; then
+    printf '%s\n' "${ip}"
+    return 0
+  fi
+  f="$(orrery_state_dir)/endpoints.json"
+  [[ -f "${f}" ]] || die "${f} is missing: run ORRERY_ENV=ovh make machines-up first"
+  name=$(jq -r --arg ip "${ip}" '.[] | select(.ip == $ip) | .name' "${HOSTS_FILE}" | head -n 1)
+  [[ -n "${name}" ]] || die "${ip} is not a node of ${HOSTS_FILE}"
+  api=$(jq -r '.api_address // empty' "${f}")
+  port=$(jq -r --arg n "${name}" '.nodes[$n].talos_port // empty' "${f}")
+  [[ -n "${api}" && -n "${port}" ]] || die "${f} has no api_address or no talos_port for ${name}: run ORRERY_ENV=ovh make machines-up first"
+  printf '%s:%s\n' "${api}" "${port}"
+}
 
 # Run directly, this file is only a library.
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

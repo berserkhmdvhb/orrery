@@ -108,7 +108,11 @@ if [[ "${sub}" == reboot ]]; then
   precheck_cluster
   confirm "This reboots ${node}: it is drained (the database primary moves off it first), rebooted, and uncordoned when it is back."
   # shellcheck disable=SC2329 # called by name from roll_node
-  reboot_node() { run "${TC[@]}" --nodes "$1" --endpoints "$2" reboot --wait; }
+  reboot_node() {
+    local ep
+    ep=$(talos_endpoint "$2")
+    run "${TC[@]}" --nodes "$1" --endpoints "${ep}" reboot --wait
+  }
   roll_node "${node}" "reboot" "" true reboot_node
   summary "${node} is rebooted and back in the cluster"
   exit 0
@@ -128,12 +132,15 @@ grep -qx "${node}" <<<"${cps}" && is_cp=1
 # etcd: the members, read through a control plane other than NODE (NODE itself when it is the only one).
 via=$(grep -vx "${node}" <<<"${cps}" | head -n 1 || true)
 via_ip=$(ip_of "${via:-${node}}")
-members=$("${TC[@]}" --nodes "${via_ip}" --endpoints "${via_ip}" etcd members | grep -oE 'orrery-[A-Za-z0-9]+' | sort -u)
+via_ep=$(talos_endpoint "${via_ip}")
+members=$("${TC[@]}" --nodes "${via_ip}" --endpoints "${via_ep}" etcd members | grep -oE 'orrery-[A-Za-z0-9]+' | sort -u)
 others=$(grep -vx "${node}" <<<"${members}" || true)
 [[ "${is_cp}" -eq 0 || -n "${others}" ]] || decline "${node} is the last etcd member"
 for m in ${others}; do
   m_ip=$(ip_of "${m}")
-  if [[ -z "${m_ip}" ]] || ! "${TC[@]}" --nodes "${m_ip}" --endpoints "${m_ip}" etcd status >/dev/null 2>&1; then
+  m_ep=""
+  [[ -z "${m_ip}" ]] || m_ep=$(talos_endpoint "${m_ip}")
+  if [[ -z "${m_ip}" ]] || ! "${TC[@]}" --nodes "${m_ip}" --endpoints "${m_ep}" etcd status >/dev/null 2>&1; then
     decline "the etcd member ${m} is unhealthy"
   fi
 done
@@ -179,7 +186,8 @@ run "${KC[@]}" drain "${node}" --ignore-daemonsets --delete-emptydir-data --time
 if [[ "${is_cp}" -eq 1 ]]; then
   step "leave etcd"
   n_ip=$(ip_of "${node}")
-  run "${TC[@]}" --nodes "${n_ip}" --endpoints "${n_ip}" reset --graceful
+  n_ep=$(talos_endpoint "${n_ip}")
+  run "${TC[@]}" --nodes "${n_ip}" --endpoints "${n_ep}" reset --graceful
 fi
 
 step "delete the Node"

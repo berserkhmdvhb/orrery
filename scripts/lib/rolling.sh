@@ -21,13 +21,15 @@ via() { grep -vx "$1" <<<"${cps}" | head -n 1 || true; }
 
 # etcd_check: succeeds when every control plane is an etcd member that answers; else prints the first that is not and fails.
 etcd_check() {
-  local first members m ip
+  local first members m ip ep
   first=$(head -n 1 <<<"${cps}")
   ip=$(ip_of "${first}")
-  members=$("${TC[@]}" --nodes "${ip}" --endpoints "${ip}" etcd members | grep -oE 'orrery-[A-Za-z0-9]+' | sort -u)
+  ep=$(talos_endpoint "${ip}")
+  members=$("${TC[@]}" --nodes "${ip}" --endpoints "${ep}" etcd members | grep -oE 'orrery-[A-Za-z0-9]+' | sort -u)
   for m in ${cps}; do
     ip=$(ip_of "${m}")
-    if ! grep -qx "${m}" <<<"${members}" || ! "${TC[@]}" --nodes "${ip}" --endpoints "${ip}" etcd status >/dev/null 2>&1; then
+    ep=$(talos_endpoint "${ip}")
+    if ! grep -qx "${m}" <<<"${members}" || ! "${TC[@]}" --nodes "${ip}" --endpoints "${ep}" etcd status >/dev/null 2>&1; then
       printf '%s' "${m}"
       return 1
     fi

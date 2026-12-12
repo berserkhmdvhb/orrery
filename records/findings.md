@@ -505,3 +505,9 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** PR #64: the restore retries (`ORRERY_ALLOWLIST_RESTORE_TRIES`, default 3, `ORRERY_ALLOWLIST_RESTORE_PAUSE`, default 15 s), each try with a fresh listeners-only plan.
 - **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
 - **Lodestar:** **applied (PR #64).** The step that undoes a safety test (re-opening access) retries transient failures. The test step itself fails closed.
+
+### The scripts' talosctl calls assumed reachable node IPs
+- **Happened:** before the first `make up` on OVHcloud, a read of `cluster.sh` showed `--endpoints <private IP>` in `check_talos_versions`, and the same in `certs.sh`, `etcd.sh`, `upgrade.sh`, `nodes.sh` (and `lib/rolling.sh`). Decision 10 made those addresses unreachable from the owner's computer, and Task 4b changed only the Terraform/Talos side.
+- **Fix:** PR #65 (`talos_endpoint`).
+- **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
+- **Lodestar:** **applied (PR #65).** When reachability changes (private nodes, a bastion, a load balancer), grep every client call site, not only the IaC. Route the endpoint choice through one helper per environment.

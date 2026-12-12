@@ -115,7 +115,7 @@ decline() {
 # show CMD...: print "▶ CMD..." for a command whose redirection run cannot carry.
 show() {
   local s
-  s="$(printf '%q ' "$@")"
+  s="$(_mask_api "$(printf '%q ' "$@")")"
   [[ "${QUIET}" == 1 ]] || printf '%s▶%s %s\n' "${C_DIM}" "${C_OFF}" "${s% }" >&2
 }
 
@@ -191,9 +191,10 @@ load_nodes() {
 }
 # first_cp: the first control plane, in nodes.json order, that answers talosctl version with the talosconfig: FIRST_NAME, FIRST_IP.
 first_cp() {
-  local i
+  local i ep
   for i in "${!ips[@]}"; do
-    if "${TC[@]}" --nodes "${ips[i]}" --endpoints "${ips[i]}" version >/dev/null 2>&1; then
+    ep=$(talos_endpoint "${ips[i]}")
+    if "${TC[@]}" --nodes "${ips[i]}" --endpoints "${ep}" version >/dev/null 2>&1; then
       FIRST_NAME="${cps[i]}" FIRST_IP="${ips[i]}"
       ok "the talosconfig is accepted by ${FIRST_NAME}"
       return 0
@@ -243,8 +244,10 @@ do_bundle() {
   recipient=$(age-keygen -y "${KEY}")
   PLAIN=$(mktemp -d "${XDG_RUNTIME_DIR}/orrery-certs.XXXXXX")
   step "the machine config of ${FIRST_NAME}, then the secrets bundle from it"
-  show "${TC[@]}" --nodes "${FIRST_IP}" --endpoints "${FIRST_IP}" get machineconfig v1alpha1 -o yaml "|" yq -r .spec ">" "${PLAIN}/machine.yaml"
-  if ! dry; then (umask 077 && "${TC[@]}" --nodes "${FIRST_IP}" --endpoints "${FIRST_IP}" get machineconfig v1alpha1 -o yaml | yq -r '.spec' >"${PLAIN}/machine.yaml"); fi
+  local ep
+  ep=$(talos_endpoint "${FIRST_IP}")
+  show "${TC[@]}" --nodes "${FIRST_IP}" --endpoints "${ep}" get machineconfig v1alpha1 -o yaml "|" yq -r .spec ">" "${PLAIN}/machine.yaml"
+  if ! dry; then (umask 077 && "${TC[@]}" --nodes "${FIRST_IP}" --endpoints "${ep}" get machineconfig v1alpha1 -o yaml | yq -r '.spec' >"${PLAIN}/machine.yaml"); fi
   run talosctl gen secrets --from-controlplane-config "${PLAIN}/machine.yaml" -o "${PLAIN}/secrets.yaml"
   dry || check_bundle
   step "encrypt"
@@ -321,17 +324,18 @@ do_rotate() {
   [[ -f "${STATE_FILE}" ]] || decline "${STATE_FILE} is missing: there is no talos state to put the new secrets into; nothing was changed"
   load_nodes
   first_cp
-  local rotate_start rc=0
+  local rotate_start rc=0 ep
+  ep=$(talos_endpoint "${FIRST_IP}")
   RDIR=$(mktemp -d "${XDG_RUNTIME_DIR}/orrery-certs.XXXXXX")
   step "keep the old configs (the drill proves they are refused, then deletes them)"
   run cp -p -- "${TCFG}" "${TCFG}.pre-rotate"
   run cp -p -- "${KCFG}" "${KCFG}.pre-rotate"
   run chmod 600 "${TCFG}.pre-rotate" "${KCFG}.pre-rotate"
   step "rotate the Talos and Kubernetes CAs (rotate-ca prints CA keys: its output goes to a private file and is never shown)"
-  show "${TC[@]}" --nodes "${FIRST_IP}" --endpoints "${FIRST_IP}" rotate-ca --dry-run=false --talos=true --kubernetes=true \
+  show "${TC[@]}" --nodes "${FIRST_IP}" --endpoints "${ep}" rotate-ca --dry-run=false --talos=true --kubernetes=true \
     --with-docs=false --with-examples=false --control-plane-nodes "${csv}" --output "${state_dir}/talosconfig.new" ">" "${RDIR}/rotate-ca.out" "2>&1"
   if ! dry; then
-    (umask 077 && "${TC[@]}" --nodes "${FIRST_IP}" --endpoints "${FIRST_IP}" rotate-ca --dry-run=false --talos=true --kubernetes=true \
+    (umask 077 && "${TC[@]}" --nodes "${FIRST_IP}" --endpoints "${ep}" rotate-ca --dry-run=false --talos=true --kubernetes=true \
       --with-docs=false --with-examples=false --control-plane-nodes "${csv}" --output "${state_dir}/talosconfig.new" >"${RDIR}/rotate-ca.out" 2>&1) || rc=$?
   fi
   if [[ "${rc}" -ne 0 ]]; then
@@ -345,7 +349,7 @@ do_rotate() {
   run mv -- "${state_dir}/talosconfig.new" "${TCFG}"
   run chmod 600 "${TCFG}"
   step "fetch the kubeconfig again (the Kubernetes CA changed)"
-  (umask 077 && run "${TC[@]}" --nodes "${FIRST_IP}" --endpoints "${FIRST_IP}" kubeconfig --force --merge=false "${KCFG}")
+  (umask 077 && run "${TC[@]}" --nodes "${FIRST_IP}" --endpoints "${ep}" kubeconfig --force --merge=false "${KCFG}")
   run chmod 600 "${KCFG}"
   ok "the CAs are rotated; the new talosconfig and kubeconfig are in place"
   # The in-cluster clients first: Pods started before the rotation keep the old CA in memory. A later step that stops leaves a healed cluster.
@@ -532,9 +536,10 @@ do_regain() {
   run talosctl --talosconfig "${PLAIN}/talosconfig" config endpoint "${ips[@]}"
   run talosctl --talosconfig "${PLAIN}/talosconfig" config node "${ips[0]}"
   step "the new talosconfig must be accepted by a control plane before it is installed (a node may be down: they are tried in order)"
-  local i answered=""
+  local i ep answered=""
   for i in "${!ips[@]}"; do
-    if run talosctl --talosconfig "${PLAIN}/talosconfig" --nodes "${ips[i]}" --endpoints "${ips[i]}" version >/dev/null 2>&1; then
+    ep=$(talos_endpoint "${ips[i]}")
+    if run talosctl --talosconfig "${PLAIN}/talosconfig" --nodes "${ips[i]}" --endpoints "${ep}" version >/dev/null 2>&1; then
       answered="${cps[i]}"
       break
     fi
