@@ -80,7 +80,7 @@ apps() { helm template apps "${ROOT}/gitops/apps" --set repoURL=https://example.
   [ "${p}" = gitops/cilium-config/ovh ]
   [ -d "${ROOT}/${p}" ]
   [ -z "$(ls "${ROOT}/${p}"/*.y*ml 2>/dev/null)" ]
-  [ "$(ls "${ROOT}"/gitops/cilium-config/*.yaml | wc -l)" -eq 2 ]
+  [ "$(printf '%s\n' "${ROOT}"/gitops/cilium-config/*.yaml | wc -l)" -eq 2 ]
 }
 
 @test "ovh has no CiliumL2AnnouncementPolicy and no CiliumLoadBalancerIPPool in any directory an ovh Application reads" {

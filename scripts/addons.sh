@@ -242,6 +242,7 @@ render_to() {
   if [[ "${env}" == ovh ]]; then
     # Merged into the wrapper's own values.yaml, not given as -f: helm keeps the chart's null defaults (debug.verbose, ...) as empty strings
     # when a values file is passed, and the render would differ from the laptop's in more than the overlay.
+    # shellcheck disable=SC2016
     yq eval-all '. as $i ireduce ({}; . * $i)' "${ROOT}/addons/cilium/values.yaml" "${ROOT}/addons/cilium/values-ovh.yaml" >"${w}/values.yaml"
     note=", addons/cilium/values-ovh.yaml over values.yaml"
   fi

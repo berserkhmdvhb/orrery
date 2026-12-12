@@ -235,10 +235,10 @@ ovh_checks() {
   local bad=() k
   [[ -z "$(ls gitops/cilium-config/ovh/*.y*ml gitops/cilium-config/ovh/*.json 2>/dev/null)" ]] || bad+=("gitops/cilium-config/ovh holds a manifest")
   for k in CiliumL2AnnouncementPolicy CiliumLoadBalancerIPPool; do
-    [[ -z "$(yq "select(.kind == \"${k}\") | .kind" "$@" 2>/dev/null | grep -v '^---$')" ]] || bad+=("a ${k} is in the ovh render")
+    if yq "select(.kind == \"${k}\") | .kind" "$@" 2>/dev/null | grep -v '^---$' | grep -q .; then bad+=("a ${k} is in the ovh render"); fi
   done
   [[ "$(yq 'select(.kind == "Gateway") | .metadata.name' "$@" 2>/dev/null | grep -vc '^---$')" -ge 1 ]] || bad+=("the ovh render has no Gateway")
-  [[ -z "$(yq 'select(.kind == "Gateway") | .spec.addresses | select(. != null) | .[0].value' "$@" 2>/dev/null | grep -v '^---$')" ]] || bad+=("the ovh Gateway has a static address")
+  if yq 'select(.kind == "Gateway") | .spec.addresses | select(. != null) | .[0].value' "$@" 2>/dev/null | grep -v '^---$' | grep -q .; then bad+=("the ovh Gateway has a static address"); fi
   cm() { yq -N 'select(.kind == "ConfigMap" and .metadata.name == "cilium-config") | .data["'"$1"'"]' talos/manifests/cilium-ovh.yaml; }
   [[ "$(cm enable-l2-announcements)" != true ]] || bad+=("talos/manifests/cilium-ovh.yaml enables L2 announcements")
   [[ "$(cm gateway-api-hostnetwork-enabled)" == true ]] || bad+=("talos/manifests/cilium-ovh.yaml does not run the Gateway on the host network")
