@@ -426,6 +426,20 @@ bootstrap_coredns() {
   ok "bootstrapped CoreDNS: ${ready} ready kube-dns endpoint(s); Argo CD adopts the objects through the coredns Application"
 }
 
+# export_ca: the lab CA certificate to the state dir, by scripts/ca.sh export (the same code as make ca-cert), once the issuer exists: a rebuild
+# makes a new CA, so the file from the last build would fail every client. Under DRY_RUN it only says so.
+export_ca() {
+  k get clusterissuer orrery-ca >/dev/null 2>&1 || {
+    info "no ClusterIssuer orrery-ca yet: the CA file is not refreshed (make ca-cert, once the gateway Application is Healthy)"
+    return 0
+  }
+  if dry; then
+    info "DRY_RUN: would write the lab CA certificate (scripts/ca.sh export)"
+    return 0
+  fi
+  ORRERY_ENV="${ORRERY_ENV}" ORRERY_KUBECONFIG="${KUBECONFIG_FILE}" "${here}/ca.sh" export || warn "the CA file was not refreshed: run make ca-cert"
+}
+
 cmd_up() {
   banner "gitops up" "Argo CD, then the root Application (revision ${REVISION})"
   check_key
@@ -469,6 +483,7 @@ cmd_up() {
     bad="$(not_ready)"
     [[ -n "${bad}" ]] || {
       ok "every Application is Synced and Healthy"
+      export_ca
       summary "Argo CD is up and every Application is Synced and Healthy"
       return 0
     }

@@ -11,6 +11,7 @@ etcd-offsite.sh: take a fresh etcd snapshot, encrypted with age, and keep it off
 script: it declines to run in CI).
 
 Usage: scripts/etcd-offsite.sh [-q]
+       scripts/etcd-offsite.sh [-q] fetch [NAME] [--build ID] [--to DIR] [--keep]
        scripts/etcd-offsite.sh -h
 
 In this order:
@@ -23,6 +24,15 @@ In this order:
 It prints object names and sizes only; the bucket is shown as <bucket>. The client is s5cmd (make tools); the credentials and the endpoint reach it
 through its environment (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, S3_ENDPOINT_URL), and its commands, with the bucket in them, on stdin: never
 in argv. The file backup-s3.env is read as KEY=value lines, never sourced, and must have mode 600. DRY_RUN=1 takes no snapshot and calls no client.
+
+fetch [NAME] [--build ID] [--to DIR] [--keep]  (make etcd-offsite-fetch NAME= BUILD= DIR= ARGS=--keep)
+  Downloads the newest copy under s3://<bucket>/orrery/<build id>/etcd/, or the named one (NAME: <UTC yyyymmddThhmmssZ>.db.age), into DIR
+  (default: a new mktemp -d directory; it must be outside ~/.local/state/orrery and is made with mode 700). The build id is read from the
+  running cluster, or given with --build ID (8 hex characters) when the cluster the copy came from is gone: then no cluster is needed.
+  It refuses a download without the age header, decrypts it with ~/.config/orrery/backup-age.key to DIR/<NAME without .age> (mode 600), and
+  prints `etcdutl snapshot status -w table` of it (hash, revision, total keys, size) and nothing else of the content. Then it deletes the
+  plaintext and the download; --keep keeps both and warns: the plaintext is every Secret of the cluster. No copy, or a failed download: ✗.
+
 Restoring from an off-site copy: docs/operations/operate.md, "Restore etcd from an off-site copy".
 
 Environment:
@@ -34,16 +44,46 @@ EOS
 }
 parse_args "$@"
 set -- "${ARGS[@]}"
-[[ $# -eq 0 ]] || usage_error "etcd-offsite takes no argument"
+mode=upload
+if [[ "${1:-}" == fetch ]]; then
+  mode=fetch
+  shift
+  want='' build='' to='' keep=0
+  while [[ $# -gt 0 ]]; do
+    case $1 in
+      --build)
+        [[ "${2:-}" =~ ^[0-9a-f]{8}$ ]] || usage_error "--build needs a build id: 8 hex characters"
+        build=$2
+        shift
+        ;;
+      --to)
+        [[ -n "${2:-}" ]] || usage_error "--to needs a directory"
+        to=$2
+        shift
+        ;;
+      --keep) keep=1 ;;
+      -*) usage_error "unknown option: $1" ;;
+      *)
+        [[ -z "${want}" && "$1" =~ ^[0-9]{8}T[0-9]{6}Z\.db\.age$ ]] || usage_error "NAME must be one <UTC time>.db.age, such as 20261211T101500Z.db.age"
+        want=$1
+        ;;
+    esac
+    shift
+  done
+else
+  [[ $# -eq 0 ]] || usage_error "etcd-offsite takes no argument (or the subcommand fetch)"
+fi
 require_lab cluster
 
 KEEP=7
 BACKUP_S3="${ORRERY_BACKUP_S3_FILE:-${HOME}/.config/orrery/backup-s3.env}"
 state_dir=$(orrery_state_dir)
 KC=(kubectl --kubeconfig "${state_dir}/kubeconfig")
-need_cmd s5cmd kubectl
+need_cmd s5cmd
+[[ "${mode}" == fetch && -n "${build}" ]] || need_cmd kubectl
+[[ "${mode}" == upload ]] || need_cmd age etcdutl
 
-banner "etcd off-site" "snapshot, encrypt, upload, keep ${KEEP}"
+banner "etcd off-site" "$([[ "${mode}" == fetch ]] && echo "fetch and check a copy" || echo "snapshot, encrypt, upload, keep ${KEEP}")"
 need_file "${BACKUP_S3}" 600 "the R2 credentials: make backup-keygen and docs/operations/build.md"
 backup_read
 
@@ -69,6 +109,77 @@ s3() {
   fi
   printf '%s\n' "${out}"
 }
+
+if [[ "${mode}" == fetch ]]; then
+  AGE_KEY="${HOME}/.config/orrery/backup-age.key"
+  need_file "${AGE_KEY}" "" "make backup-keygen, or your copy from the password manager"
+  if dry; then
+    step "list etcd/ under the build's prefix, download the newest (or ${want:-the named}) copy, refuse a file without the age header, decrypt, print etcdutl snapshot status"
+    summary "dry run: nothing downloaded, no client called"
+    exit 0
+  fi
+  if [[ -z "${build}" ]]; then
+    build="$(k_uid=$("${KC[@]}" get namespace kube-system -o jsonpath='{.metadata.uid}') && printf '%s' "${k_uid:0:8}")" ||
+      die "could not read the kube-system namespace UID, the source of the build id (the cluster is gone? use --build ID)"
+    [[ -n "${build}" ]] || die "the kube-system namespace UID is empty: use --build ID"
+  fi
+  prefix="s3://${BK[S3_BUCKET]}/orrery/${build}/etcd/"
+  step "list <bucket>/orrery/${build}/etcd/"
+  listing="$(s3 "ls ${prefix}*")" || die "the listing failed (the error above is masked)"
+  mapfile -t names < <(awk '{n = $NF; sub(/^.*\//, "", n); if (n ~ /^[0-9]{8}T[0-9]{6}Z\.db\.age$/) print n}' <<<"${listing}" | sort)
+  [[ "${#names[@]}" -gt 0 ]] || die "no copy under <bucket>/orrery/${build}/etcd/ (a rebuilt cluster has a new build id: --build ID)"
+  if [[ -n "${want}" ]]; then
+    printf '%s\n' "${names[@]}" | grep -qx "${want}" || die "${want} is not under <bucket>/orrery/${build}/etcd/ (newest: ${names[-1]})"
+    name=${want}
+  else
+    name=${names[-1]}
+  fi
+  made=0
+  if [[ -z "${to}" ]]; then
+    to="$(mktemp -d)"
+    made=1
+  else
+    [[ "${to}" != *[[:space:]\"\'\\]* ]] || die "--to must not hold spaces or quotes"
+    real="$(realpath -m "${to}")"
+    sreal="$(realpath -m "${state_dir%/ovh}")"
+    [[ "${real}/" != "${sreal}/"* ]] || die "--to must be outside the state directory ${sreal}"
+    if [[ -d "${real}" ]]; then
+      [[ -z "$(ls -A "${real}")" ]] || die "${real} is not empty"
+    fi
+    mkdir -p "${real}"
+    to=${real}
+  fi
+  chmod 700 "${to}"
+  enc="${to}/${name}"
+  plain="${to}/${name%.age}"
+  [[ "${keep}" == 1 ]] || cleanup_add "${enc}" "${plain}"
+  step "download ${name} to ${to}"
+  s3 "cp ${prefix}${name} ${to}/" >/dev/null || die "the download failed (the error above is masked)"
+  [[ -f "${enc}" ]] || die "the download left no file"
+  [[ "$(head -c 21 "${enc}" | tr -d '\0')" == "age-encryption.org/v1" ]] || die "${name} does not start with the age header (age-encryption.org/v1): refusing to decrypt it"
+  step "decrypt"
+  (umask 077 && age -d -i "${AGE_KEY}" -o "${plain}" "${enc}") || {
+    rm -f "${plain}"
+    die "age could not decrypt ${name} (is ~/.config/orrery/backup-age.key the key it was made with?)"
+  }
+  chmod 600 "${plain}"
+  step "etcdutl snapshot status"
+  etcdutl snapshot status "${plain}" -w table || {
+    rm -f "${plain}"
+    die "etcdutl could not read the decrypted snapshot"
+  }
+  if [[ "${keep}" == 1 ]]; then
+    warn "kept ${plain} (and ${enc}): the plaintext is etcd, every Secret of the cluster; delete it when done"
+    printf '%s\n' "${plain}"
+    summary "fetched ${name}; kept in ${to}"
+  else
+    rm -f "${plain}" "${enc}"
+    ok "removed the decrypted file and the download"
+    [[ "${made}" == 0 ]] || rmdir "${to}" 2>/dev/null || true
+    summary "fetched ${name}: ${build}'s copy is readable (nothing kept)"
+  fi
+  exit 0
+fi
 
 if dry; then
   step "snapshot (scripts/etcd.sh snapshot), refuse a file without the age header, upload etcd/<UTC time>.db.age, keep the newest ${KEEP}"
@@ -107,5 +218,5 @@ if [[ "${#copies[@]}" -gt "${KEEP}" ]]; then
   done
   s3 "${cmds}" >/dev/null || die "deleting the oldest copies failed (the error above is masked)"
 fi
-for c in "${copies[@]: -KEEP}"; do ok "kept ${c%% *} (${c##* } bytes)"; done
+for c in "${copies[@]:$((${#copies[@]} > KEEP ? ${#copies[@]} - KEEP : 0))}"; do ok "kept ${c%% *} (${c##* } bytes)"; done
 summary "etcd snapshot ${name} is off site (the newest ${KEEP} kept)"

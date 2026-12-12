@@ -193,3 +193,16 @@ ovh_state() {
   [ "${status}" -eq 1 ]
   [[ "${output}" == *endpoints.json* ]]
 }
+
+@test "curl exit 60 ends with one hint to run make ca-cert, not one per request" {
+  STUB_RCS="60 60 60 60 60 60 60 60 60 60" run "${ROOT}/scripts/probe.sh" run 2
+  [ "${status}" -eq 1 ]
+  [ "$(grep -c 'run make ca-cert' <<< "${output}")" -eq 1 ]
+  [[ "${output}" == *"the CA file does not match the cluster's CA (curl 60): run make ca-cert"* ]]
+}
+
+@test "no hint without a curl 60" {
+  STUB_RCS="7 28 0 0 0" run "${ROOT}/scripts/probe.sh" run 1
+  [ "${status}" -eq 1 ]
+  [[ "${output}" != *"make ca-cert"* ]]
+}

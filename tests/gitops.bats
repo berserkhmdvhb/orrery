@@ -14,6 +14,8 @@ setup() {
   mkdir -p "${GITOPS_ROOT}/addons"
   SUM="$(printf '%s' chart-bytes | sha256sum | cut -d' ' -f1)"
   for v in 10.20.2 9.9.9; do echo "https://argoproj.github.io/argo-helm argo-cd ${v} ${SUM}"; done > "${GITOPS_ROOT}/addons/charts.lock"
+  export HOME="${BATS_TEST_TMPDIR}/home" # up writes the CA file under it: never the owner's
+  mkdir -p "${HOME}"
   export ORRERY_KUBECONFIG="${BATS_TEST_TMPDIR}/kubeconfig"
   : > "${ORRERY_KUBECONFIG}"
   export ORRERY_DEPLOY_KEY="${BATS_TEST_TMPDIR}/keys/argocd-deploy-key"
@@ -337,6 +339,29 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   run "${GITOPS}" up
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"(up to 1200s)"* ]]
+}
+
+@test "up ends by exporting the lab CA through scripts/ca.sh, once the issuer exists" {
+  run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  [ "$(head -n 1 "${HOME}/.local/state/orrery/orrery-ca.crt")" = "-----BEGIN CERTIFICATE-----" ]
+  [ "$(calls | grep -n 'get secret orrery-ca' | head -n 1 | cut -d: -f1)" -gt "$(calls | grep -n 'get applications' | tail -n 1 | cut -d: -f1)" ]
+}
+
+@test "up with ORRERY_ENV=ovh writes the CA to the ovh state path; with no issuer, nothing is written; under DRY_RUN nothing is exported" {
+  ORRERY_ENV=ovh run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  [ -f "${HOME}/.local/state/orrery/ovh/orrery-ca.crt" ]
+  [ ! -e "${HOME}/.local/state/orrery/orrery-ca.crt" ]
+  rm -rf "${HOME}/.local"
+  STUB_NO_ISSUER=1 run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  [ ! -e "${HOME}/.local/state/orrery/orrery-ca.crt" ]
+  : > "${BATS_TEST_TMPDIR}/calls"
+  DRY_RUN=1 run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  [ ! -e "${HOME}/.local/state/orrery/orrery-ca.crt" ]
+  [ -z "$(calls | grep 'get secret orrery-ca' || true)" ]
 }
 
 @test "down asks first: with no terminal and no ORRERY_YES it refuses and runs nothing" {

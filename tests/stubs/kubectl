@@ -46,6 +46,9 @@ case "$*" in
   *"get secret app-db-credentials app-secrets"*)
     # STUB_APP_SECRETS: the names (newline separated) that already exist; empty: neither does.
     [ -z "${STUB_APP_SECRETS:-}" ] || printf '%s\n' "${STUB_APP_SECRETS}" ;;
+  *"get clusterissuer orrery-ca"*)
+    # The lab CA issuer, which gitops.sh up looks for before it exports the CA. STUB_NO_ISSUER: it does not exist.
+    [ -z "${STUB_NO_ISSUER:-}" ] || { echo 'Error from server (NotFound): clusterissuers "orrery-ca" not found' >&2; exit 1; } ;;
   *"get secret orrery-ca"*)
     # The lab CA Secret: -o jsonpath={.data.ca\.crt} (or tls.crt) answers base64, as the API does. STUB_CA_EMPTY: ca.crt is empty.
     # STUB_CA_WITH_KEY: the data also holds a private key block. STUB_CA_MISSING: no such Secret.

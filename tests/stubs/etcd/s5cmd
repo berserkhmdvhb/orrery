@@ -16,7 +16,12 @@ d="${STUB_S3_DIR:-$BATS_TEST_TMPDIR/s3}"
 key() { local u="${1#s3://}"; echo "${u#*/}"; }
 while read -r cmd a b; do
   case "${cmd}" in
-    cp) mkdir -p "${d}/$(dirname "$(key "${b}")")"; cp "${a}" "${d}/$(key "${b}")"; echo "cp ${a} ${b}" ;;
+    cp)
+      if [[ "${a}" == s3://* ]]; then
+        # a download: cp URL DIR/ (STUB_S3_GET_FAILS=1: the object is gone)
+        [ -z "${STUB_S3_GET_FAILS:-}" ] || { echo "ERROR \"cp ${a}\": NoSuchKey at ${S3_ENDPOINT_URL}" >&2; exit 1; }
+        cp "${d}/$(key "${a}")" "${b}" && echo "cp ${a} ${b}"
+      else mkdir -p "${d}/$(dirname "$(key "${b}")")"; cp "${a}" "${d}/$(key "${b}")"; echo "cp ${a} ${b}"; fi ;;
     ls)
       p="$(key "${a%\*}")"
       for f in "${d}/${p}"*; do
