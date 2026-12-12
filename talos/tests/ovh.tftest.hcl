@@ -39,16 +39,31 @@ run "ovh_has_no_interface_names_and_no_vip" {
   }
 }
 
-run "ovh_network_per_node_by_mac_with_a_higher_private_metric" {
+run "ovh_network_per_node_by_mac_one_private_link_default_metric" {
   command = plan
 
   assert {
     condition = alltrue([for k, n in talos_machine_configuration_apply.node :
       strcontains(join("\n", n.config_patches), "mac(link.permanent_addr) == \"fa:16:3e:00:00:0${substr(k, -1, 1)}\"") &&
-      strcontains(join("\n", n.config_patches), "kind: DHCPv4Config\nname: private\nrouteMetric: 4096") &&
+      strcontains(join("\n", n.config_patches), "kind: DHCPv4Config\nname: private\n") &&
       strcontains(join("\n", n.config_patches), "hostname: ${k}")
     ])
-    error_message = "each node's network document selects its own private MAC, and the private DHCP routes get metric 4096"
+    error_message = "each node's network document selects its own private MAC and runs DHCPv4 on the private link"
+  }
+  assert {
+    condition = alltrue([for k, n in talos_machine_configuration_apply.node :
+      !strcontains(replace(join("\n", n.config_patches), "/(?m)#.*$/", ""), "public") && !strcontains(replace(join("\n", n.config_patches), "/(?m)#.*$/", ""), "routeMetric") && !strcontains(join("\n", n.config_patches), "4096")
+    ])
+    error_message = "no public link and no 4096 metric: the private DHCP route is at the default metric"
+  }
+}
+
+run "ovh_talos_api_certificate_carries_the_api_address" {
+  command = plan
+
+  assert {
+    condition     = strcontains(join("\n", data.talos_machine_configuration.controlplane.config_patches), "certSANs:\n    - 203.0.113.9\n")
+    error_message = "machine.certSANs must hold the API address, the name talosctl uses through the listeners"
   }
 }
 
@@ -94,16 +109,20 @@ run "ovh_install_disk_can_be_overridden" {
   }
 }
 
-run "ovh_apply_talosconfig_and_bootstrap_use_public_ips" {
+run "ovh_apply_talosconfig_and_bootstrap_use_the_listeners" {
   command = plan
 
   assert {
-    condition     = alltrue([for k, n in talos_machine_configuration_apply.node : n.node == "198.51.100.1${substr(k, -1, 1)}" && n.endpoint == n.node])
-    error_message = "apply goes to the public IPs"
+    condition     = alltrue([for k, n in talos_machine_configuration_apply.node : n.node == "10.232.0.1${substr(k, -1, 1)}" && n.endpoint == "203.0.113.9:5000${substr(k, -1, 1)}"])
+    error_message = "apply goes to <api_address>:5000N, for the node's private IP"
   }
   assert {
-    condition     = talos_machine_bootstrap.this.node == "198.51.100.11" && jsonencode(data.talos_client_configuration.this.endpoints) == jsonencode(["198.51.100.11", "198.51.100.12", "198.51.100.13"])
-    error_message = "bootstrap and the talosconfig endpoints are the public IPs"
+    condition     = talos_machine_bootstrap.this.node == "10.232.0.11" && talos_machine_bootstrap.this.endpoint == "203.0.113.9:50001"
+    error_message = "bootstrap goes to <api_address>:50001, for the first node's private IP"
+  }
+  assert {
+    condition     = jsonencode(data.talos_client_configuration.this.endpoints) == jsonencode(["203.0.113.9:50001", "203.0.113.9:50002", "203.0.113.9:50003"]) && jsonencode(data.talos_client_configuration.this.nodes) == jsonencode(["10.232.0.11"])
+    error_message = "the talosconfig lists the three listeners as endpoints and the first node's private IP as its node"
   }
 }
 
@@ -125,7 +144,7 @@ run "ovh_non_sensitive_outputs_carry_no_address" {
   command = plan
 
   assert {
-    condition     = !anytrue([for v in [output.installer_image, output.vip] : anytrue([for s in ["203.0.113.9", "198.51.100.1", "fa:16:3e"] : strcontains(v, s)])])
+    condition     = !anytrue([for v in [output.installer_image, output.vip] : anytrue([for s in ["203.0.113.9", "fa:16:3e"] : strcontains(v, s)])])
     error_message = "a non-sensitive output holds the API address, a public IP or a MAC"
   }
   assert {

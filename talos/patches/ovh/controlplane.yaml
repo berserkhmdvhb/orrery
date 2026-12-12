@@ -5,7 +5,12 @@ kind: KubeAPIServerConfig
 certExtraSANs:
   - ${api_address}
 ---
-# etcd has no v1.14 document, so its advertised subnet stays in cluster.etcd (control planes only: a worker config refuses it).
+# The Talos API's certificate carries it too: talosctl reaches every node as <api_address>:<port> through the load balancer, and checks the name.
+# Talos v1.14 has no document for this, so it stays in machine.certSANs (accepted by `talosctl validate --mode cloud`, proven on a local VM).
+# etcd has no v1.14 document either, so its advertised subnet stays in cluster.etcd (control planes only: a worker config refuses it).
+machine:
+  certSANs:
+    - ${api_address}
 cluster:
   etcd:
     advertisedSubnets:

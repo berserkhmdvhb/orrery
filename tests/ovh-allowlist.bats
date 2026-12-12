@@ -1,0 +1,213 @@
+# shellcheck shell=bats disable=SC2154,SC2016,SC2030,SC2031 # BATS_* are bats's; single quotes hold script text
+bats_require_minimum_version 1.5.0
+
+# scripts/ovh-allowlist-check.sh with tofu and the connect step stubbed. The stub connect answers (refused, exit 1) unless the last
+# `tofu ovh plan` carried the TEST-NET owner list, when it sits silent (exit 124, as `timeout` does). The floating IP is 198.51.100.9
+# here; it must never appear in the output.
+
+setup() {
+  ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
+  export PATH="${BATS_TEST_DIRNAME}/stubs:${ROOT}/.tools/bin:${PATH}"
+  unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES
+  export ORRERY_ENV=ovh
+  export HOME="${BATS_TEST_TMPDIR}/home"
+  mkdir -p "${HOME}/.config/orrery" "${HOME}/.local/state/orrery"
+  printf 'fixture-pass\n' > "${HOME}/.config/orrery/state-passphrase"
+  chmod 600 "${HOME}/.config/orrery/state-passphrase"
+  export ORRERY_OVH_OPENSTACK_ENV="${BATS_TEST_TMPDIR}/ovh-openstack.env" ORRERY_OVH_ENV="${BATS_TEST_TMPDIR}/ovh.env"
+  cat > "${ORRERY_OVH_OPENSTACK_ENV}" <<'EOS'
+OS_AUTH_URL=https://auth.example.invalid/v3
+OS_IDENTITY_API_VERSION=3
+OS_USER_DOMAIN_NAME=Default
+OS_PROJECT_DOMAIN_NAME=Default
+OS_PROJECT_ID=abc123
+OS_USERNAME=user-1
+OS_PASSWORD=s3cr3t-pw-VALUE
+OS_REGION_NAME=GRA11
+EOS
+  printf 'OWNER_CIDRS=192.0.2.7/32,198.51.100.0/24\n' > "${ORRERY_OVH_ENV}"
+  chmod 600 "${ORRERY_OVH_OPENSTACK_ENV}" "${ORRERY_OVH_ENV}"
+  printf '#!/bin/bash\necho preflight >> "$BATS_TEST_TMPDIR/calls"\n' > "${BATS_TEST_TMPDIR}/preflight"
+  # the connect stub: argv is HOST PORT; it records the port only
+  cat > "${BATS_TEST_TMPDIR}/connect" <<'EOS'
+#!/bin/bash
+echo "connect $2" >> "$BATS_TEST_TMPDIR/calls"
+# STUB_SILENT_PORT: this port never answers; STUB_OPEN_PORT: this port answers even under the TEST-NET list
+[ "$2" != "${STUB_SILENT_PORT:-}" ] || exit 124
+[ "$2" != "${STUB_OPEN_PORT:-}" ] || { echo "bash: /dev/tcp/$1/$2: Connection refused" >&2; exit 1; }
+last=$(grep '/ovh plan ' "$BATS_TEST_TMPDIR/calls" | tail -n 1)
+# STUB_ERR_MSG: stderr text with exit 1 (as bash prints it, with the address); STUB_ERR_PHASE: testnet or plain (default: both)
+if [ -n "${STUB_ERR_MSG:-}" ]; then
+  case "$last" in *192.0.2.1/32*) ph=testnet ;; *) ph=plain ;; esac
+  if [ -z "${STUB_ERR_PHASE:-}" ] || [ "$STUB_ERR_PHASE" = "$ph" ]; then
+    echo "bash: connect: $STUB_ERR_MSG: /dev/tcp/$1/$2" >&2
+    echo "bash: /dev/tcp/$1/$2: $STUB_ERR_MSG" >&2
+    exit 1
+  fi
+fi
+case "$last" in *192.0.2.1/32*) exit 124 ;; esac
+echo "bash: /dev/tcp/$1/$2: Connection refused" >&2
+exit "${STUB_ANSWER_CODE:-1}"
+EOS
+  chmod +x "${BATS_TEST_TMPDIR}/preflight" "${BATS_TEST_TMPDIR}/connect"
+  export ORRERY_PREFLIGHT="${BATS_TEST_TMPDIR}/preflight" ORRERY_ALLOWLIST_CONNECT="${BATS_TEST_TMPDIR}/connect"
+  export STUB_API_JSON='"198.51.100.9"'
+  export STUB_PLAN_JSON='{"resource_changes":[{"address":"openstack_lb_listener_v2.api[\"80\"]","type":"openstack_lb_listener_v2","change":{"actions":["update"]}}]}'
+  : > "${BATS_TEST_TMPDIR}/calls"
+}
+
+calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
+absent() { if grep -qE "$1" "${BATS_TEST_TMPDIR}/calls"; then echo "unexpected call: $1"; return 1; fi; }
+# line_of PATTERN: the line number of the last call matching it (0 when none)
+line_of() { grep -nE "$1" "${BATS_TEST_TMPDIR}/calls" | tail -n 1 | cut -d: -f1 || true; }
+
+@test "ovh-allowlist-check: ports answer, time out under TEST-NET, answer again: passes, and restores the real addresses" {
+  ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 0 ]
+  # 6 ports in each of 3 phases
+  [ "$(calls | grep -c '^connect ')" = 18 ]
+  for p in 6443 80 443 50001 50002 50003; do [ "$(calls | grep -c "^connect ${p}\$")" = 3 ]; done
+  [ "$(grep -c '✓' <<<"${output}")" -ge 18 ]
+  # the preflight first, then every plan is listeners-only apart from the first one, all with with_servers=false
+  [ "$(line_of '^preflight')" -lt "$(line_of '/ovh plan ')" ]
+  [ "$(calls | grep -c '/ovh plan ')" = 3 ]
+  [ "$(calls | grep '/ovh plan ' | grep -c 'with_servers=false')" = 3 ]
+  [ "$(calls | grep -c '/ovh plan .*192.0.2.1/32')" = 1 ]
+  [ "$(calls | grep -c '/ovh apply ')" = 3 ]
+  # the last plan is the one that restores the real list: it has no TEST-NET variable
+  [ "$(line_of '/ovh plan ')" -gt "$(line_of '/ovh plan .*192.0.2.1/32')" ]
+  [ "$(calls | grep '/ovh plan ' | tail -n 1 | grep -c '192.0.2.1')" = 0 ]
+  grep -q 'image_id=unchanged-placeholder$' "${BATS_TEST_TMPDIR}/ovh-tfenv"
+  absent 'image'
+  [[ "${output}" != *"198.51.100.9"* && "${output}" != *"192.0.2.7"* && "${output}" != *"s3cr3t"* ]]
+}
+
+@test "ovh-allowlist-check: a port that answers under 192.0.2.1/32 exits 1 with the message, after restoring the real addresses" {
+  STUB_OPEN_PORT=50002 ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"OVHcloud does not enforce the load balancer's allow-list: do not create servers."* ]]
+  # the restore ran: a plan and an apply after the TEST-NET apply, with the real list
+  [ "$(calls | grep -c '/ovh apply ')" = 3 ]
+  [ "$(line_of '/ovh plan ')" -gt "$(line_of '/ovh plan .*192.0.2.1/32')" ]
+  [ "$(line_of '/ovh apply ')" -gt "$(line_of '/ovh plan .*192.0.2.1/32')" ]
+  [[ "${output}" != *"198.51.100.9"* && "${output}" != *"192.0.2.7"* ]]
+}
+
+@test "ovh-allowlist-check: a port silent before the TEST-NET step fails, and never starts phase 3" {
+  STUB_SILENT_PORT=443 ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 1 ]
+  absent '192.0.2.1'
+  [ "$(calls | grep -c '/ovh apply ')" = 1 ]
+  [[ "${output}" == *"443"* ]]
+}
+
+@test "ovh-allowlist-check: a failure in phase 3 (the TEST-NET apply) still restores the real addresses" {
+  STUB_FAIL_ARGS='plan .*192.0.2.1/32' ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -ne 0 ]
+  [ "$(line_of '/ovh plan ')" -gt "$(line_of '/ovh plan .*192.0.2.1/32')" ]
+  [ "$(calls | grep '/ovh plan ' | tail -n 1 | grep -c '192.0.2.1')" = 0 ]
+  [ "$(calls | grep -c '/ovh apply ')" = 2 ]
+}
+
+@test "ovh-allowlist-check: Connection refused on stderr is answered, and no line shows the address" {
+  STUB_ERR_MSG="Connection refused" ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  # refused under the real list; under TEST-NET the stub is refused too, so phase 3 fails as "does not enforce"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"does not enforce"* && "${output}" != *"198.51.100.9"* ]]
+  STUB_ERR_MSG="Connection refused" STUB_ERR_PHASE=plain ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"198.51.100.9"* ]]
+}
+
+@test "ovh-allowlist-check: no route in phase 2 is a reason-only fail, and phase 3 never starts" {
+  STUB_ERR_MSG="No route to host" ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"could not test port 6443 from this computer (no-route)"* ]]
+  [[ "${output}" != *"198.51.100.9"* ]]
+  absent '192.0.2.1'
+  [ "$(calls | grep -c '/ovh apply ')" = 1 ]
+}
+
+@test "ovh-allowlist-check: unreachable in phase 3 is a reason-only fail, not 'does not enforce', and the real addresses are restored" {
+  STUB_ERR_MSG="Network is unreachable" STUB_ERR_PHASE=testnet ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"could not test port 50001 from this computer (unreachable)"* ]]
+  [[ "${output}" != *"does not enforce"* && "${output}" != *"198.51.100.9"* ]]
+  [ "$(calls | grep -c '/ovh apply ')" = 3 ]
+  [ "$(calls | grep '/ovh plan ' | tail -n 1 | grep -c '192.0.2.1')" = 0 ]
+}
+
+@test "ovh-allowlist-check: under TEST-NET, one port that answers is 'does not enforce' even when others could not be tested" {
+  STUB_OPEN_PORT=50002 STUB_ERR_MSG="Network is unreachable" STUB_ERR_PHASE=testnet ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"phase 3: port 50002 answered"* ]]
+  [[ "${output}" == *"could not test port 50001 from this computer (unreachable)"* ]]
+  [[ "${output}" == *"OVHcloud does not enforce the load balancer's allow-list: do not create servers."* ]]
+  [[ "${output}" != *"phase 3 is not proven"* && "${output}" != *"198.51.100.9"* ]]
+  [ "$(calls | grep -c '/ovh apply ')" = 3 ]
+}
+
+@test "ovh-allowlist-check: any other connect failure is the reason other" {
+  STUB_ERR_MSG="Name or service not known" ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"(other)"* && "${output}" != *"198.51.100.9"* ]]
+}
+
+@test "ovh-allowlist-check: a port that stays silent after the restore fails" {
+  # silent under the real list too, but only from the third phase: the stub answers the first six connects, then goes silent
+  cat > "${BATS_TEST_TMPDIR}/connect" <<'EOS'
+#!/bin/bash
+echo "connect $2" >> "$BATS_TEST_TMPDIR/calls"
+n=$(grep -c '^connect ' "$BATS_TEST_TMPDIR/calls")
+[ "$n" -le 12 ] && [ "$n" -gt 6 ] && exit 124
+[ "$n" -gt 12 ] && [ "$2" = 6443 ] && exit 124
+echo "bash: /dev/tcp/$1/$2: Connection refused" >&2
+exit 1
+EOS
+  ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"6443"* ]]
+  [[ "${output}" != *"198.51.100.9"* ]]
+}
+
+@test "ovh-allowlist-check: a refused connection and a connected one both count as answered" {
+  STUB_ANSWER_CODE=0 ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 0 ]
+  STUB_ANSWER_CODE=7 ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 0 ]
+}
+
+@test "ovh-allowlist-check: phase 1 refuses a plan that deletes anything (with_servers=false would remove the servers)" {
+  STUB_PLAN_JSON='{"resource_changes":[{"address":"openstack_compute_instance_v2.node[\"orrery-ovh-cp1\"]","type":"openstack_compute_instance_v2","change":{"actions":["delete"]}}]}' ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *'openstack_compute_instance_v2.node["orrery-ovh-cp1"]'* ]]
+  absent ' apply'
+  absent '^connect '
+}
+
+@test "ovh-allowlist-check: no connection and no change without a confirmation" {
+  run "${ROOT}/scripts/ovh-allowlist-check.sh" < /dev/null
+  [ "${status}" -ne 0 ]
+  absent ' apply'
+  absent '^connect '
+}
+
+@test "ovh-allowlist-check: only under ORRERY_ENV=ovh, and not in CI" {
+  ORRERY_ENV=laptop run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -ne 0 ]
+  CI=true run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 2 ]
+  [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
+}
+
+@test "ovh-allowlist-check: the default connect is a 5 s timeout around /dev/tcp, and 124 alone means silent" {
+  grep -q "timeout 5 bash -c 'exec 3<>/dev/tcp/" "${ROOT}/scripts/ovh-allowlist-check.sh"
+  grep -q 'ORRERY_ALLOWLIST_CONNECT' "${ROOT}/scripts/ovh-allowlist-check.sh"
+  grep -q '124' "${ROOT}/scripts/ovh-allowlist-check.sh"
+}
+
+@test "ovh-allowlist-check -h prints the usage" {
+  run "${ROOT}/scripts/ovh-allowlist-check.sh" -h
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"Usage"* && "${output}" == *"ORRERY_ALLOWLIST_CONNECT"* ]]
+}

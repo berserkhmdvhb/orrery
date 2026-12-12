@@ -1,7 +1,6 @@
 # One node's network on OVHcloud (rendered per node: private_mac is that node's private port, from endpoints.json). No interface names and no
-# Layer2VIPConfig (the API address is the load balancer's floating IP). The image boots with two NICs: the private one on orrery-net and
-# the public one on Ext-Net; both get their address by DHCP. The private link is picked by its MAC, the public one is the other physical Ethernet link (link.type 1 is ARPHRD_ETHER; link.kind is empty for hardware).
-# Both offer a default route; the private routes get the higher metric (4096, the default is 1024), so egress leaves by the node's own public port.
+# Layer2VIPConfig (the API address is the load balancer's floating IP). The node has one NIC, on orrery-net, picked by its MAC; it gets its
+# address, its default route (the router orrery-gw) and its DNS by DHCP. There is no public link.
 apiVersion: v1alpha1
 kind: LinkAliasConfig
 name: private
@@ -9,16 +8,5 @@ selector:
   match: mac(link.permanent_addr) == "${private_mac}"
 ---
 apiVersion: v1alpha1
-kind: LinkAliasConfig
-name: public
-selector:
-  match: link.type == 1 && link.kind == "" && mac(link.permanent_addr) != "${private_mac}"
----
-apiVersion: v1alpha1
 kind: DHCPv4Config
 name: private
-routeMetric: 4096
----
-apiVersion: v1alpha1
-kind: DHCPv4Config
-name: public

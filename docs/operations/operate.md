@@ -1351,7 +1351,7 @@ rm -f "${XDG_RUNTIME_DIR}/orrery-survivor.kubeconfig"
 
 ## OVHcloud: your address changed
 
-The security group rules and the load balancer listeners hold only the addresses in `OWNER_CIDRS` (`~/.config/orrery/ovh.env`). When your provider gives you a new address, you are locked out until they are updated:
+The load balancer listeners hold the only copy of the addresses in `OWNER_CIDRS` (`~/.config/orrery/ovh.env`). When your provider gives you a new address, you are locked out until they are updated:
 
 ```
 ip=$(curl -4 -s https://ifconfig.me); print -r -- "${ip}"
@@ -1359,7 +1359,7 @@ ip=$(curl -4 -s https://ifconfig.me); print -r -- "${ip}"
 ORRERY_ENV=ovh make ovh-firewall
 ```
 
-`ovh-firewall` plans, prints the changed rules and listeners (addresses of resources, never your IP), refuses any other change, asks you to type `yes` and applies exactly that plan. *Expected:* `no changes` when the file already matches the rules. It does not touch the image or the servers.
+`ovh-firewall` plans, prints the changed listeners (addresses of resources, never your IP), refuses any other change (a security group rule change is refused too: the nodes have no public rules), asks you to type `yes` and applies exactly that plan. *Expected:* `no changes` when the file already matches the listeners. It does not touch the image or the servers. If you built with `OVH_SECURITY_GROUP=off`, pass the same value: `OVH_SECURITY_GROUP=off ORRERY_ENV=ovh make ovh-firewall`.
 
 ## OVHcloud: reading the cost
 

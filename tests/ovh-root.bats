@@ -36,7 +36,7 @@ EOS
 calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 # absent PATTERN: no recorded call matches (a bare ! does not fail a bats test)
 absent() { if grep -qE "$1" "${BATS_TEST_TMPDIR}/calls"; then echo "unexpected call: $1"; return 1; fi; }
-nodes_json() { printf '{"orrery-ovh-cp1":{"private_ip":"10.232.0.11","public_ip":"203.0.113.11","private_mac":"fa:16:3e:00:00:01","data_volume_id":"v1"},"orrery-ovh-cp2":{"private_ip":"10.232.0.12","public_ip":"203.0.113.12","private_mac":"fa:16:3e:00:00:02","data_volume_id":"v2"}}'; }
+nodes_json() { printf '{"orrery-ovh-cp1":{"private_ip":"10.232.0.11","talos_port":50001,"private_mac":"fa:16:3e:00:00:01","data_volume_id":"v1"},"orrery-ovh-cp2":{"private_ip":"10.232.0.12","talos_port":50002,"private_mac":"fa:16:3e:00:00:02","data_volume_id":"v2"}}'; }
 
 # --- tofu.sh with the ovh root ---------------------------------------------------------------------------------------
 
@@ -47,6 +47,39 @@ nodes_json() { printf '{"orrery-ovh-cp1":{"private_ip":"10.232.0.11","public_ip"
   grep -q '^region=GRA11 owner_cidrs=\["192.0.2.7/32","198.51.100.0/24"\] image_id=$' "${BATS_TEST_TMPDIR}/ovh-tfenv"
   absent '^sg '
   [[ "${output}" != *"192.0.2.7"* && "${output}" != *"s3cr3t"* ]]
+}
+
+@test "tofu.sh ovh: OVH_SECURITY_GROUP on (the default) and off become TF_VAR_private_security_group true and false" {
+  run "${ROOT}/scripts/tofu.sh" ovh plan
+  [ "${status}" -eq 0 ]
+  grep -qx 'private_security_group=true' "${BATS_TEST_TMPDIR}/ovh-tfenv"
+  : > "${BATS_TEST_TMPDIR}/ovh-tfenv"
+  OVH_SECURITY_GROUP=off run "${ROOT}/scripts/tofu.sh" ovh plan
+  [ "${status}" -eq 0 ]
+  grep -qx 'private_security_group=false' "${BATS_TEST_TMPDIR}/ovh-tfenv"
+  : > "${BATS_TEST_TMPDIR}/ovh-tfenv"
+  OVH_SECURITY_GROUP=on run "${ROOT}/scripts/tofu.sh" ovh plan
+  grep -qx 'private_security_group=true' "${BATS_TEST_TMPDIR}/ovh-tfenv"
+}
+
+@test "tofu.sh ovh: any other OVH_SECURITY_GROUP value exits 2 with a usage message, before tofu runs" {
+  for v in yes true 1 ON Off ""; do
+    OVH_SECURITY_GROUP="${v}" run "${ROOT}/scripts/tofu.sh" ovh plan
+    [ "${status}" -eq 2 ] || { echo "value '${v}' gave ${status}"; false; }
+    [[ "${output}" == *"OVH_SECURITY_GROUP"* && "${output}" == *"on or off"* && "${output}" == *"Usage"* ]]
+  done
+  [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
+}
+
+@test "tofu.sh: the laptop roots never see the security group switch" {
+  ORRERY_ENV=laptop OVH_SECURITY_GROUP=off run "${ROOT}/scripts/tofu.sh" machines plan
+  [ "${status}" -eq 0 ]
+  ORRERY_ENV=laptop OVH_SECURITY_GROUP=nonsense run "${ROOT}/scripts/tofu.sh" machines plan
+  [ "${status}" -eq 0 ]
+  [ ! -e "${BATS_TEST_TMPDIR}/ovh-tfenv" ]
+  OVH_SECURITY_GROUP=off STUB_RECORD_ENV=1 run "${ROOT}/scripts/tofu.sh" talos plan
+  [ "${status}" -eq 0 ]
+  absent 'private_security_group'
 }
 
 @test "tofu.sh ovh: a missing or malformed owner file or credentials file stops before tofu, without a value" {
@@ -99,8 +132,8 @@ nodes_json() { printf '{"orrery-ovh-cp1":{"private_ip":"10.232.0.11","public_ip"
   grep -q 'image_id=11111111-2222-3333-4444-555555555555$' "${BATS_TEST_TMPDIR}/ovh-tfenv"
   f="${HOME}/.local/state/orrery/ovh/endpoints.json"
   [ "$(stat -c %a "${f}")" = 600 ]
-  [ "$(jq -c . "${f}")" = '{"api_address":"198.51.100.9","nodes":{"orrery-ovh-cp1":{"public_ip":"203.0.113.11","private_mac":"fa:16:3e:00:00:01"},"orrery-ovh-cp2":{"public_ip":"203.0.113.12","private_mac":"fa:16:3e:00:00:02"}}}' ]
-  [[ "${output}" != *"203.0.113"* && "${output}" != *"198.51.100"* && "${output}" != *"fa:16:3e"* && "${output}" != *"192.0.2.7"* ]]
+  [ "$(jq -c . "${f}")" = '{"api_address":"198.51.100.9","nodes":{"orrery-ovh-cp1":{"talos_port":50001,"private_mac":"fa:16:3e:00:00:01"},"orrery-ovh-cp2":{"talos_port":50002,"private_mac":"fa:16:3e:00:00:02"}}}' ]
+  [[ "${output}" != *"10.232.0.1"* && "${output}" != *"198.51.100"* && "${output}" != *"fa:16:3e"* && "${output}" != *"192.0.2.7"* ]]
 }
 
 @test "machines.sh up ovh refuses under CI but needs no libvirt socket" {
@@ -149,7 +182,7 @@ nodes_json() { printf '{"orrery-ovh-cp1":{"private_ip":"10.232.0.11","public_ip"
 @test "preflight-ovh: everything present and the quota free passes, with read-only calls only" {
   run "${ROOT}/scripts/preflight-ovh.sh"
   [ "${status}" -eq 0 ]
-  [ -z "$(calls | grep '^openstack' | grep -Ev '^openstack (flavor show|loadbalancer flavor show|network qos policy show|network show|limits show) ' || true)" ]
+  [ -z "$(calls | grep '^openstack' | grep -Ev '^openstack (flavor show|loadbalancer flavor show|network qos policy show|network show|limits show|quota show|loadbalancer quota show) ' || true)" ]
   calls | grep -q '^openstack flavor show b3-16 '
   calls | grep -q '^openstack loadbalancer flavor show small '
   calls | grep -q '^openstack network qos policy show small_router '
@@ -199,6 +232,81 @@ nodes_json() { printf '{"orrery-ovh-cp1":{"private_ip":"10.232.0.11","public_ip"
   [ "${status}" -eq 0 ]
 }
 
+@test "preflight-ovh: the security group quota has room (1 group, 4 rules), shown" {
+  run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -eq 0 ]
+  calls | grep -q '^openstack quota show --network --usage -f json'
+  [[ "${output}" == *"security groups"* && "${output}" == *"security group rules"* ]]
+}
+
+@test "preflight-ovh: a security group quota with no room is a failure naming OVH_SECURITY_GROUP=off and the quota request" {
+  # the live answer of the project: limits 0 with 1 group and 20 rules in use
+  export STUB_OS_NETQUOTA='[{"Resource":"security_group_rules","Limit":0,"In Use":20,"Reserved":0},{"Resource":"security_groups","Limit":0,"In Use":1,"Reserved":0}]'
+  run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"OVH_SECURITY_GROUP=off"* && "${output}" == *"quota request"* ]]
+}
+
+@test "preflight-ovh: one group too few, or three rules too few, is not room; -1 is unlimited" {
+  export STUB_OS_NETQUOTA='[{"Resource":"security_group_rules","Limit":100,"In Use":20,"Reserved":0},{"Resource":"security_groups","Limit":1,"In Use":1,"Reserved":0}]'
+  run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -ne 0 ]
+  export STUB_OS_NETQUOTA='[{"Resource":"security_group_rules","Limit":23,"In Use":20,"Reserved":0},{"Resource":"security_groups","Limit":10,"In Use":1,"Reserved":0}]'
+  run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -ne 0 ]
+  export STUB_OS_NETQUOTA='[{"Resource":"security_group_rules","Limit":24,"In Use":20,"Reserved":0},{"Resource":"security_groups","Limit":2,"In Use":1,"Reserved":0}]'
+  run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -eq 0 ]
+  export STUB_OS_NETQUOTA='[{"Resource":"security_group_rules","Limit":-1,"In Use":20,"Reserved":0},{"Resource":"security_groups","Limit":-1,"In Use":1,"Reserved":0}]'
+  run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -eq 0 ]
+}
+
+@test "preflight-ovh: OVH_SECURITY_GROUP=off skips the quota with a warning that the project's default group is used" {
+  export STUB_OS_NETQUOTA='[{"Resource":"security_group_rules","Limit":0,"In Use":20,"Reserved":0},{"Resource":"security_groups","Limit":0,"In Use":1,"Reserved":0}]'
+  OVH_SECURITY_GROUP=off run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"⚠"* && "${output}" == *"default group"* ]]
+  absent '^openstack quota show'
+}
+
+@test "preflight-ovh: a bad OVH_SECURITY_GROUP value exits 2 before any openstack call" {
+  OVH_SECURITY_GROUP=maybe run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"on or off"* ]]
+  [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
+}
+
+@test "preflight-ovh: the Octavia quota is read for the project (never printed) and enough passes" {
+  run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -eq 0 ]
+  calls | grep -q '^openstack loadbalancer quota show abc123 -f json'
+  [[ "${output}" == *"listeners"* && "${output}" == *"members"* && "${output}" != *"abc123"* ]]
+}
+
+@test "preflight-ovh: too few Octavia listeners, pools, health monitors or members fail, each named; -1 is unlimited" {
+  export STUB_OS_LBQUOTA='{"listener":5,"pool":5,"member":11,"healthmonitor":5}'
+  run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"listeners"* && "${output}" == *"pools"* && "${output}" == *"health monitors"* && "${output}" == *"members"* && "${output}" == *"short"* ]]
+  export STUB_OS_LBQUOTA='{"listeners":6,"pools":6,"members":12,"health_monitors":6}'
+  run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -eq 0 ]
+  export STUB_OS_LBQUOTA='{"listener":-1,"pool":-1,"member":-1,"healthmonitor":-1}'
+  run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -eq 0 ]
+}
+
+@test "preflight-ovh: an unreadable Octavia quota (a command error, or a missing key) is a warning, not a failure" {
+  STUB_OS_FAILCMD="loadbalancer quota show" run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"⚠"* && "${output}" == *"Octavia"* ]]
+  export STUB_OS_LBQUOTA='{"listeners":50,"pools":50,"members":250}'
+  run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"⚠"* && "${output}" == *"health monitors"* ]]
+}
+
 @test "preflight-ovh: a missing or malformed credentials file fails before any openstack call" {
   chmod 644 "${ORRERY_OVH_OPENSTACK_ENV}"
   run "${ROOT}/scripts/preflight-ovh.sh"
@@ -238,12 +346,12 @@ plan_of() { local IFS=,; printf '{"resource_changes":[%s]}' "$*"; }
   grep -q 'image_id=unchanged-placeholder$' "${BATS_TEST_TMPDIR}/ovh-tfenv"
 }
 
-@test "ovh-firewall: rule and listener changes apply exactly the saved plan" {
+@test "ovh-firewall: listener changes apply exactly the saved plan" {
   export STUB_PLAN_JSON
-  STUB_PLAN_JSON=$(plan_of "$(rc 'openstack_networking_secgroup_rule_v2.public["0-k8s"]' openstack_networking_secgroup_rule_v2 create)" "$(rc 'openstack_lb_listener_v2.api["6443"]' openstack_lb_listener_v2 update)" "$(rc 'openstack_compute_instance_v2.node["a"]' openstack_compute_instance_v2 no-op)")
+  STUB_PLAN_JSON=$(plan_of "$(rc 'openstack_lb_listener_v2.api["80"]' openstack_lb_listener_v2 update)" "$(rc 'openstack_lb_listener_v2.api["6443"]' openstack_lb_listener_v2 update)" "$(rc 'openstack_compute_instance_v2.node["a"]' openstack_compute_instance_v2 no-op)")
   ORRERY_YES=1 run "${ROOT}/scripts/ovh-firewall.sh"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *'openstack_networking_secgroup_rule_v2.public["0-k8s"]'* ]]
+  [[ "${output}" == *'openstack_lb_listener_v2.api["80"]'* ]]
   calls | grep -q 'ovh plan -input=false -out=\(.*\)/plan'
   plan=$(calls | grep -o 'ovh plan -input=false -out=[^ ]*' | head -1 | sed 's/.*-out=//')
   calls | grep -q "ovh apply ${plan}\$"
@@ -251,9 +359,18 @@ plan_of() { local IFS=,; printf '{"resource_changes":[%s]}' "$*"; }
   grep -q 'region=GRA11 owner_cidrs=' "${BATS_TEST_TMPDIR}/ovh-tfenv"
 }
 
+@test "ovh-firewall: a security group rule change is refused now (the nodes have no public rules)" {
+  export STUB_PLAN_JSON
+  STUB_PLAN_JSON=$(plan_of "$(rc 'openstack_lb_listener_v2.api["80"]' openstack_lb_listener_v2 update)" "$(rc 'openstack_networking_secgroup_rule_v2.private["x"]' openstack_networking_secgroup_rule_v2 update)")
+  ORRERY_YES=1 run "${ROOT}/scripts/ovh-firewall.sh"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *'openstack_networking_secgroup_rule_v2.private["x"]'* ]]
+  absent ' apply'
+}
+
 @test "ovh-firewall: any other resource type in the plan is refused, naming the address and the action only" {
   export STUB_PLAN_JSON
-  STUB_PLAN_JSON=$(plan_of "$(rc 'openstack_networking_secgroup_rule_v2.public["0-k8s"]' openstack_networking_secgroup_rule_v2 create)" "$(rc 'openstack_compute_instance_v2.node["orrery-ovh-cp1"]' openstack_compute_instance_v2 delete)")
+  STUB_PLAN_JSON=$(plan_of "$(rc 'openstack_lb_listener_v2.api["80"]' openstack_lb_listener_v2 update)" "$(rc 'openstack_compute_instance_v2.node["orrery-ovh-cp1"]' openstack_compute_instance_v2 delete)")
   ORRERY_YES=1 run "${ROOT}/scripts/ovh-firewall.sh"
   [ "${status}" -ne 0 ]
   [[ "${output}" == *'openstack_compute_instance_v2.node["orrery-ovh-cp1"]'* && "${output}" == *delete* ]]
@@ -296,11 +413,11 @@ plan_of() { local IFS=,; printf '{"resource_changes":[%s]}' "$*"; }
   [ "${status}" -eq 1 ]
 }
 
-@test "the ovh root has no world address and owner_cidrs reaches only the public rules and the listeners" {
+@test "the ovh root has no world address and owner_cidrs reaches only the listeners" {
   run grep -rnE '0\.0\.0\.0/0|::/0' "${ROOT}/ovh/main.tf" "${ROOT}/ovh/outputs.tf"
   [ "${status}" -eq 1 ]
-  users=$(awk '/^resource / { r = $2 " " $3 } /owner_cidrs|public_rules/ && r != "" { print r }' "${ROOT}/ovh/main.tf" | sort -u | tr -d '"' | paste -sd,)
-  [ "${users}" = "openstack_lb_listener_v2 api,openstack_networking_secgroup_rule_v2 public" ]
+  users=$(awk '/^resource / { r = $2 " " $3 } /owner_cidrs/ && r != "" { print r }' "${ROOT}/ovh/main.tf" | sort -u | tr -d '"' | paste -sd,)
+  [ "${users}" = "openstack_lb_listener_v2 api" ]
 }
 
 @test "the ovh lock file is committed with the same platforms as machines/" {
@@ -312,6 +429,14 @@ plan_of() { local IFS=,; printf '{"resource_changes":[%s]}' "$*"; }
 @test "main.tf: the floating IP waits for the router interface, servers ignore image changes, ports follow the hosts, volumes are classic" {
   awk '/^resource "openstack_networking_floatingip_v2"/,/^}/' "${ROOT}/ovh/main.tf" | grep -q 'depends_on = \[openstack_networking_router_interface_v2.nodes\]'
   awk '/^resource "openstack_compute_instance_v2"/,/^}/' "${ROOT}/ovh/main.tf" | grep -q 'ignore_changes = \[image_id\]'
-  [ "$(awk '/^resource "openstack_networking_port_v2"/,/^}/' "${ROOT}/ovh/main.tf" | grep -c 'for_each *= local.raw_nodes')" = 2 ]
+  [ "$(awk '/^resource "openstack_networking_port_v2"/,/^}/' "${ROOT}/ovh/main.tf" | grep -c 'for_each *= local.servers')" = 1 ]
   awk '/^resource "openstack_blockstorage_volume_v3"/,/^}/' "${ROOT}/ovh/main.tf" | grep -q 'volume_type *= "classic"'
+}
+
+@test "main.tf: no Ext-Net port, no orrery-public group, one network block per server, DNS from OVHcloud's resolver" {
+  [ "$(grep -c 'resource "openstack_networking_port_v2"' "${ROOT}/ovh/main.tf")" = 1 ]
+  run grep -Eq 'orrery-public|-public"|public_ip|secgroup_v2" "public"' "${ROOT}/ovh/main.tf" "${ROOT}/ovh/outputs.tf"
+  [ "${status}" -eq 1 ]
+  [ "$(awk '/^resource "openstack_compute_instance_v2"/,/^}/' "${ROOT}/ovh/main.tf" | grep -c '^  network {')" = 1 ]
+  grep -q 'dns_nameservers *= \["213.186.33.99"\]' "${ROOT}/ovh/main.tf"
 }

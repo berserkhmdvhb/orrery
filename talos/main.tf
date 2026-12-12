@@ -10,22 +10,23 @@ locals {
   host_ip   = { for h in jsondecode(file(var.hosts_file)) : h.name => h.ip }
   nodes     = { for k, n in jsondecode(file(var.nodes_file)) : k => merge(n, { ip = local.host_ip[k] }) }
   cp_names  = sort([for k, n in local.nodes : k if n.role == "controlplane"])
-  bootstrap = local.apply_ip[local.cp_names[0]]
+  bootstrap = local.nodes[local.cp_names[0]].ip
   cp_ips    = [for k in local.cp_names : local.nodes[k].ip]
   ovh       = var.env == "ovh"
 
-  # ovh: endpoints_file is machines.sh's endpoints.json, {"api_address": ..., "nodes": {name: {public_ip, private_mac}}}. The apply endpoints,
-  # the talosconfig endpoints and the bootstrap node are the public IPs (talosctl never uses the load balancer: it needs a healthy API server);
-  # the in-cluster addresses are the private ones (hosts file). Without the file (the env tests) the private IPs stand in.
-  ep        = local.ovh && var.endpoints_file != "" ? jsondecode(file(var.endpoints_file)) : null
-  api_addr  = local.ep != null ? local.ep.api_address : ""
-  public_ip = { for k, n in local.nodes : k => try(local.ep.nodes[k].public_ip, n.ip) }
-  node_mac  = { for k, n in local.nodes : k => try(local.ep.nodes[k].private_mac, "") }
+  # ovh: endpoints_file is machines.sh's endpoints.json, {"api_address": ..., "nodes": {name: {talos_port, private_mac}}}. The nodes have no public
+  # address: talosctl reaches each node's Talos API through the load balancer, at <api_address>:<talos_port> (the per-node listeners 50001..3,
+  # allow-listed to the owner), and names the node by its private IP. Without the file (the env tests) the private IPs stand in.
+  ep       = local.ovh && var.endpoints_file != "" ? jsondecode(file(var.endpoints_file)) : null
+  api_addr = local.ep != null ? local.ep.api_address : ""
+  node_ep  = { for k, n in local.nodes : k => local.ep != null ? "${local.api_addr}:${local.ep.nodes[k].talos_port}" : n.ip }
+  node_mac = { for k, n in local.nodes : k => try(local.ep.nodes[k].private_mac, "") }
   # The laptop is reached at its VIP; ovh at the load balancer's floating IP (decision 4A).
   endpoint = local.ovh ? "https://${local.api_addr}:6443" : "https://${var.vip}:6443"
-  # The talosconfig endpoints: the control plane IPs; ovh: their public IPs; or the ones in endpoints_file (a JSON list) on the laptop when it is set.
-  endpoints = local.ovh ? [for k in local.cp_names : local.public_ip[k]] : (var.endpoints_file != "" ? jsondecode(file(var.endpoints_file)) : local.cp_ips)
-  apply_ip  = local.ovh ? local.public_ip : { for k, n in local.nodes : k => n.ip }
+  # The talosconfig endpoints: the control plane IPs; ovh: their listeners; or the ones in endpoints_file (a JSON list) on the laptop when it is set.
+  endpoints = local.ovh ? [for k in local.cp_names : local.node_ep[k]] : (var.endpoints_file != "" ? jsondecode(file(var.endpoints_file)) : local.cp_ips)
+  # Where talosctl connects for a node: its own IP on the laptop, its listener on ovh.
+  connect_ep = { for k, n in local.nodes : k => local.ovh ? local.node_ep[k] : n.ip }
 
   # The disks. Defaults by environment: the laptop's virtio disks; ovh's boot disk is /dev/sda (confirmed by `talosctl get disks --insecure`
   # on the live boot, override with install_disk if it differs) and its data disk is the one Cinder volume of data_disk_gib that is not the
@@ -106,8 +107,8 @@ resource "talos_machine_configuration_apply" "node" {
 
   client_configuration        = talos_machine_secrets.this.client_configuration
   machine_configuration_input = each.value.role == "controlplane" ? data.talos_machine_configuration.controlplane.machine_configuration : data.talos_machine_configuration.worker.machine_configuration
-  node                        = local.apply_ip[each.key]
-  endpoint                    = local.apply_ip[each.key]
+  node                        = each.value.ip
+  endpoint                    = local.connect_ep[each.key]
   # ovh: the node's own network document (its private MAC) goes in with the hostname.
   config_patches = concat(
     ["apiVersion: v1alpha1\nkind: HostnameConfig\nhostname: ${each.key}\nauto: off\n"],
@@ -121,7 +122,7 @@ resource "talos_machine_bootstrap" "this" {
 
   client_configuration = talos_machine_secrets.this.client_configuration
   node                 = local.bootstrap
-  endpoint             = local.bootstrap
+  endpoint             = local.connect_ep[local.cp_names[0]]
 }
 
 # By-hand step 6: the talosconfig. The endpoints are the control plane IPs, never the VIP: the VIP needs etcd and the API server
@@ -148,5 +149,5 @@ resource "talos_cluster_kubeconfig" "this" {
 
   client_configuration = talos_machine_secrets.this.client_configuration
   node                 = local.bootstrap
-  endpoint             = local.bootstrap
+  endpoint             = local.connect_ep[local.cp_names[0]]
 }

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Stub openstack: `flavor|qos policy|network show` fail for the names in STUB_OS_MISSING, `limits show` prints STUB_OS_LIMITS; records argv and which OS_* variables are set (never the password); `image list` prints STUB_OS_LIST;
+# Stub openstack: `flavor|qos policy|network show` fail for the names in STUB_OS_MISSING, `limits show` prints STUB_OS_LIMITS, `quota show --network` STUB_OS_NETQUOTA, `loadbalancer quota show` STUB_OS_LBQUOTA; records argv and which OS_* variables are set (never the password); `image list` prints STUB_OS_LIST;
 # the check's `<type> list` calls print STUB_OS_<TYPE> (SERVER, VOLUME, SNAPSHOT, FIP, LB, ROUTER, PORT, SUBNET, NETWORK, SECGROUP, SERVERGROUP), or STUB_OS_<TYPE>_<REGION> for the OS_REGION_NAME of the call (a `region=<OS_REGION_NAME> <args>` line per call goes to region-calls; --os-region-name for another region fails like the real client); STUB_OS_FAILCMD ("volume list") fails that call;
 # STUB_OS_CATALOG is the `catalog list` JSON (default: compute in DE1 and GRA11); `image create` records the --file path and a copy of the file, and prints STUB_OS_ID.
 printf 'openstack %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
@@ -40,6 +40,16 @@ case " $* " in
       case " $* " in *" $m "*) echo "openstack: not found" >&2; exit 1 ;; esac
     done
     echo found
+    ;;
+  *" quota show --network "*)
+    # the network quota with usage: STUB_OS_NETQUOTA (default: room for 1 group and 4 rules)
+    d='[{"Resource":"networks","Limit":100,"In Use":1,"Reserved":0},{"Resource":"security_group_rules","Limit":100,"In Use":20,"Reserved":0},{"Resource":"security_groups","Limit":10,"In Use":1,"Reserved":0}]'
+    printf '%s' "${STUB_OS_NETQUOTA:-$d}"
+    ;;
+  *" loadbalancer quota show "*)
+    # the Octavia quota of the project: STUB_OS_LBQUOTA (default: plenty)
+    d='{"project_id":"abc123","listeners":50,"pools":50,"members":250,"health_monitors":50,"load_balancers":10}'
+    printf '%s' "${STUB_OS_LBQUOTA:-$d}"
     ;;
   *" limits show "*)
     d='[{"Name":"max_total_instances","Value":8},{"Name":"total_instances_used","Value":0},{"Name":"max_total_cores","Value":34},{"Name":"total_cores_used","Value":0},{"Name":"max_total_ram_size","Value":92160},{"Name":"total_ram_used","Value":0},{"Name":"instances","Value":0},{"Name":"total_cores","Value":0},{"Name":"total_ram","Value":0},{"Name":"floating_ips","Value":0},{"Name":"max_server_groups","Value":10},{"Name":"server_groups_used","Value":0},{"Name":"max_server_group_members","Value":10}]'
