@@ -246,3 +246,53 @@ ADD='{"resource_changes":[{"address":"libvirt_domain.node[\"orrery-cp2\"]","type
   [ "${status}" -eq 2 ]
   [[ "$(calls)" != *"machines apply"* ]]
 }
+
+# check_talos_services: after the versions, every Talos service of every node runs and is healthy or has no health check.
+@test "cluster.sh up: every Talos service runs on every node: one check mark" {
+  run "${ROOT}/scripts/cluster.sh" up
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓ every Talos service runs on 3 nodes"* ]]
+  [ "$(calls | grep -c 'talosctl .* get services -o json')" -eq 3 ]
+  calls | grep -q 'talosctl .*--nodes 10.231.0.12 --endpoints 10.231.0.11 get services -o json'
+}
+
+@test "cluster.sh up: a service that does not run past ORRERY_SERVICES_TIMEOUT ends the run with the node, the service and the hint" {
+  ORRERY_SERVICES_TIMEOUT=1 ORRERY_SERVICES_POLL=0 STUB_SVC_BAD="10.231.0.12=ext-qemu-guest-agent=down" run "${ROOT}/scripts/cluster.sh" up
+  echo "${output}"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"✗ orrery-cp2: ext-qemu-guest-agent"*"not running"* ]]
+  [[ "${output}" == *"talosctl --nodes 10.231.0.12 -e 10.231.0.11 services"* ]]
+  [[ "${output}" != *"orrery-cp1: "* ]]
+  [[ "${output}" != *"every Talos service runs"* ]]
+  [[ "${output}" != *"the cluster is up"* ]]
+}
+
+@test "cluster.sh up: a service that becomes running on the second poll passes" {
+  ORRERY_SERVICES_TIMEOUT=30 ORRERY_SERVICES_POLL=0 STUB_SVC_BAD_POLLS=1 STUB_SVC_BAD="10.231.0.12=ext-qemu-guest-agent=down" run "${ROOT}/scripts/cluster.sh" up
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓ every Talos service runs on 3 nodes"* ]]
+  [ "$(cat "${BATS_TEST_TMPDIR}/svc-polls-10.231.0.12")" -eq 2 ]
+}
+
+@test "cluster.sh up: a running service that stays unhealthy fails too" {
+  ORRERY_SERVICES_TIMEOUT=1 ORRERY_SERVICES_POLL=0 STUB_SVC_BAD="10.231.0.13=apid=unhealthy" run "${ROOT}/scripts/cluster.sh" up
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"✗ orrery-cp3: apid"*"unhealthy"* ]]
+}
+
+@test "cluster.sh up: services that cannot be read fail the check" {
+  ORRERY_SERVICES_TIMEOUT=1 ORRERY_SERVICES_POLL=0 STUB_SVC_FAILS=1 run "${ROOT}/scripts/cluster.sh" up
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"✗ orrery-cp1"*"services cannot be read"* ]]
+}
+
+@test "cluster.sh up on ovh: the services hint carries the endpoint, with the API address masked" {
+  state="${HOME}/.local/state/orrery/ovh"
+  mkdir -p "${state}"
+  printf '{"api_address": "203.0.113.9", "nodes": {"orrery-ovh-cp1": {"talos_port": 50001, "private_mac": "fa:16:3e:00:00:01"}, "orrery-ovh-cp2": {"talos_port": 50002, "private_mac": "fa:16:3e:00:00:02"}, "orrery-ovh-cp3": {"talos_port": 50003, "private_mac": "fa:16:3e:00:00:03"}}}\n' > "${state}/endpoints.json"
+  ORRERY_ENV=ovh ORRERY_SERVICES_TIMEOUT=1 ORRERY_SERVICES_POLL=0 STUB_SVC_BAD="$(jq -r '.[1].ip' "${ROOT}/network/hosts-ovh.json")=ext-qemu-guest-agent=down" run "${ROOT}/scripts/cluster.sh" up
+  echo "${output}"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"✗"*"-e <api>:50001 services"* ]]
+  [[ "${output}" != *"203.0.113.9"* ]]
+}

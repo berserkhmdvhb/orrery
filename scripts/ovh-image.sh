@@ -16,7 +16,8 @@ Usage: scripts/ovh-image.sh
 
 stdout: the image name and ID, on one line (name, a space, ID). Progress goes to stderr. The image is named
 orrery-talos-<version>-<first 12 of the schematic ID> and carries the properties orrery=lab, talos=<version> and
-schematic=<first 12>. An active private image with those three properties is reused: then nothing is downloaded or uploaded.
+schematic=<first 12>, plus hw_qemu_guest_agent=yes (read back after every run: ✗ and exit 1 unless it is yes;
+an existing image without it gets it set). An active private image with those three properties is reused: then nothing is downloaded or uploaded.
 The download is checked against image/openstack.sha256 (written on the first run, as image.sh does); a mismatch is refused.
 The decompressed raw disk (about 4 GiB) is deleted after the upload. Nothing here prints a credential.
 
@@ -31,7 +32,7 @@ EOS
   help_common
 }
 parse_args "$@"
-need_cmd curl sha256sum xz openstack
+need_cmd curl sha256sum xz openstack jq
 
 dir=${ORRERY_IMAGE_DIR:-${ORRERY_ROOT}/image}
 cache=${ORRERY_CACHE_DIR:-${XDG_CACHE_HOME:-${HOME}/.cache}/orrery}
@@ -47,11 +48,36 @@ id=$(tr -d '[:space:]' <"${dir}/schematic.id")
 short=${id:0:12}
 name="orrery-talos-${version}-${short}"
 props=(--property orrery=lab --property "talos=${version}" --property "schematic=${short}")
+# The schematic has the qemu-guest-agent extension, which waits for /dev/virtio-ports/org.qemu.guest_agent.0. Nova adds that channel only
+# when the Glance image has hw_qemu_guest_agent=yes; without it the boot sequence times out after about 70 minutes and Talos reboots.
+agent=hw_qemu_guest_agent=yes
+# agent_prop ID: the image's hw_qemu_guest_agent, read back; "" when absent or unparseable. properties is an object (new clients) or one
+# string like "a='b', hw_qemu_guest_agent='yes'" (old ones): only the exact key=value counts, so nothing unclear reads as yes.
+agent_prop() {
+  openstack image show "$1" -f json -c properties 2>/dev/null | jq -r '
+    .properties as $p
+    | if ($p | type) == "object" then ($p.hw_qemu_guest_agent // "" | tostring)
+      elif ($p | type) == "string" then (if ($p | test("(^|[, ])hw_qemu_guest_agent=\u0027?yes\u0027?(,|$)")) then "yes" else "" end)
+      else "" end' 2>/dev/null || true
+}
+# agent_ready ID: the post-check: the property read back (the result, not the command's exit code).
+agent_ready() {
+  [[ "$(agent_prop "$1")" == yes ]] || {
+    fail "image $1: hw_qemu_guest_agent is not 'yes': the nodes would not get the guest-agent channel"
+    exit 1
+  }
+  ok "image $1 has ${agent}"
+}
 
 step "looking for ${name}"
 found=$(openstack image list --private --status active "${props[@]}" -f value -c ID | head -n 1)
 if [[ -n "${found}" ]]; then
   info "reusing ${name}"
+  if [[ "$(agent_prop "${found}")" != yes ]]; then
+    info "setting ${agent} on ${found} (Nova adds the guest-agent channel only for it)"
+    openstack image set --property "${agent}" "${found}"
+  fi
+  agent_ready "${found}"
   printf '%s %s\n' "${name}" "${found}"
   summary "image ready: ${name}"
   exit 0
@@ -91,7 +117,8 @@ step "decompressing to ${raw}"
 xz -dc "${xz_file}" >"${raw}.part"
 mv "${raw}.part" "${raw}"
 step "uploading ${name}"
-new=$(openstack image create --private --disk-format raw --container-format bare --file "${raw}" "${props[@]}" -f value -c id "${name}")
+new=$(openstack image create --private --disk-format raw --container-format bare --file "${raw}" "${props[@]}" --property "${agent}" -f value -c id "${name}")
 rm -f "${raw}"
+agent_ready "${new}"
 printf '%s %s\n' "${name}" "${new}"
 summary "image uploaded: ${name}"

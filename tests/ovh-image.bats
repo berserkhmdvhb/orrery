@@ -132,3 +132,66 @@ EOS
   run "${SCRIPT}" -h
   [ "${status}" -eq 0 ]
 }
+
+@test "create: the image gets hw_qemu_guest_agent=yes, and the read-back prints a check mark" {
+  run --separate-stderr "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  grep -q -- "image create .*--property hw_qemu_guest_agent=yes" "${BATS_TEST_TMPDIR}/calls"
+  grep -q -- "image show 11111111-2222-3333-4444-555555555555 -f json -c properties" "${BATS_TEST_TMPDIR}/calls"
+  [[ "${stderr}" == *"✓"*"hw_qemu_guest_agent=yes"* ]]
+  [ "$(grep -c "image set" "${BATS_TEST_TMPDIR}/calls")" = 0 ]
+}
+
+@test "reuse of an image without hw_qemu_guest_agent sets it, says so, and reads it back" {
+  STUB_OS_LIST="99999999-aaaa-bbbb-cccc-dddddddddddd" run --separate-stderr "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "${NAME} 99999999-aaaa-bbbb-cccc-dddddddddddd" ]
+  grep -q -- "image set --property hw_qemu_guest_agent=yes 99999999-aaaa-bbbb-cccc-dddddddddddd" "${BATS_TEST_TMPDIR}/calls"
+  [[ "${stderr}" == *"setting hw_qemu_guest_agent=yes"* ]]
+  [[ "${stderr}" == *"✓"* ]]
+  [ ! -s "${BATS_TEST_TMPDIR}/downloads" ]
+}
+
+@test "reuse of an image that has hw_qemu_guest_agent=yes makes no image set call" {
+  STUB_OS_AGENT=yes STUB_OS_LIST="99999999-aaaa-bbbb-cccc-dddddddddddd" run --separate-stderr "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [ "$(grep -c "image set" "${BATS_TEST_TMPDIR}/calls")" = 0 ]
+  [[ "${stderr}" == *"✓"* ]]
+}
+
+@test "a read-back that is not yes is a failure, after a reuse and after a create" {
+  STUB_OS_SET_NOSTICK=1 STUB_OS_LIST="99999999-aaaa-bbbb-cccc-dddddddddddd" run --separate-stderr "${SCRIPT}"
+  [ "${status}" -ne 0 ]
+  [[ "${stderr}" == *"✗"*"hw_qemu_guest_agent"* ]]
+  STUB_OS_SET_NOSTICK=1 run --separate-stderr "${SCRIPT}"
+  [ "${status}" -ne 0 ]
+  [[ "${stderr}" == *"✗"*"hw_qemu_guest_agent"* ]]
+}
+
+@test "properties as one string (an old client): yes is read, so no set call; no is not" {
+  STUB_OS_PROPS_FORM=string STUB_OS_AGENT=yes STUB_OS_LIST="99999999-aaaa-bbbb-cccc-dddddddddddd" run --separate-stderr "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [ "$(grep -c "image set" "${BATS_TEST_TMPDIR}/calls")" = 0 ]
+  STUB_OS_PROPS_FORM=string STUB_OS_AGENT=no STUB_OS_SET_NOSTICK=1 STUB_OS_LIST="99999999-aaaa-bbbb-cccc-dddddddddddd" run --separate-stderr "${SCRIPT}"
+  [ "${status}" -ne 0 ]
+  [[ "${stderr}" == *"✗"* ]]
+}
+
+@test "a missing property, and output that is not JSON, read as not yes: a set, then a failure when it does not stick" {
+  for form in none junk; do
+    STUB_OS_PROPS_FORM=${form} STUB_OS_SET_NOSTICK=1 STUB_OS_LIST="99999999-aaaa-bbbb-cccc-dddddddddddd" run --separate-stderr "${SCRIPT}"
+    [ "${status}" -ne 0 ]
+    [[ "${stderr}" == *"✗ image"* ]]
+    [[ "${stderr}" != *"✓"* ]]
+    [ -z "${output}" ]
+  done
+  grep -q "image set --property hw_qemu_guest_agent=yes" "${BATS_TEST_TMPDIR}/calls"
+}
+
+# the guard: an image with the qemu-guest-agent extension needs the property on OVHcloud (Nova adds the channel only then) and the channel on libvirt
+@test "static guard: the guest-agent extension, the OVH image property and the libvirt channel go together" {
+  if grep -q 'siderolabs/qemu-guest-agent' "${ROOT}/image/schematic.yaml"; then
+    grep -q 'hw_qemu_guest_agent=yes' "${ROOT}/scripts/ovh-image.sh"
+    grep -q 'org.qemu.guest_agent.0' "${ROOT}/machines/main.tf"
+  fi
+}

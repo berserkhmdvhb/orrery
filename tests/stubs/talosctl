@@ -1,6 +1,8 @@
 #!/bin/bash
 # talosctl stub: records argv; `health` prints a few lines, and fails when STUB_HEALTH_FAILS is set. `version` shows the Server tag: the pin
 # (image/talos-version), or STUB_TALOS_AT="<ip>=<tag> ..." for single nodes (STUB_TALOS_UNREADABLE=1: no Server section).
+# `get services -o json` prints the ServiceStatus resources of the node (--nodes): apid, etcd and ext-qemu-guest-agent, all running;
+# STUB_SVC_BAD="<ip>=<service>=down|unhealthy ..." makes that service not running / unhealthy, for its first STUB_SVC_BAD_POLLS polls of that node (default: always). STUB_SVC_FAILS=1: the call fails.
 printf 'talosctl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
 args=("$@")
 arg() { local i; for i in "${!args[@]}"; do [ "${args[$i]}" != "$1" ] || { echo "${args[$((i + 1))]}"; return; }; done; }
@@ -10,6 +12,21 @@ case "$*" in
     at=$(for kv in ${STUB_TALOS_AT:-}; do [ "${kv%%=*}" != "$ip" ] || echo "${kv##*=}"; done)
     printf 'Client:\n\tTag:         v1.14.7\n'
     [ -n "${STUB_TALOS_UNREADABLE:-}" ] || printf 'Server:\n\tNODE:        %s\n\tTag:         %s\n' "$ip" "${at:-$(tr -d '[:space:]' < "$(dirname "$0")/../../image/talos-version")}" ;;
+  *" get services"*)
+    ip=$(arg --nodes)
+    [ -z "${STUB_SVC_FAILS:-}" ] || { echo "error: connection refused" >&2; exit 1; }
+    n=$(($(cat "$BATS_TEST_TMPDIR/svc-polls-$ip" 2>/dev/null || echo 0) + 1))
+    echo "$n" > "$BATS_TEST_TMPDIR/svc-polls-$ip"
+    for s in apid etcd ext-qemu-guest-agent; do
+      run=true health=true unk=false
+      [ "$s" != etcd ] || { health=false unk=true; }
+      for kv in ${STUB_SVC_BAD:-}; do
+        IFS== read -r kip ksvc kmode <<< "$kv"
+        [ "$kip" = "$ip" ] && [ "$ksvc" = "$s" ] && { [ -z "${STUB_SVC_BAD_POLLS:-}" ] || [ "$n" -le "$STUB_SVC_BAD_POLLS" ]; } || continue
+        if [ "$kmode" = down ]; then run=false health=false; else health=false unk=false; fi
+      done
+      printf '{\n  "node": "%s",\n  "metadata": {"namespace": "runtime", "type": "Services.v1alpha1.talos.dev", "id": "%s"},\n  "spec": {"running": %s, "healthy": %s, "unknown": %s}\n}\n' "$ip" "$s" "$run" "$health" "$unk"
+    done ;;
   *" health "*)
     echo "discovered nodes: [\"10.231.0.11\"]"
     echo "waiting for etcd to be healthy: ..."

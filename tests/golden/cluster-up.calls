@@ -20,10 +20,13 @@ kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig get --raw /readyz
 kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig get nodes -o name
 kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig wait --for=condition=Ready node --all --timeout=<N>s
 talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 version
-talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.12 --endpoints 10.231.0.11 version
-talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.13 --endpoints 10.231.0.11 version
-talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 version
 age-keygen -y <TMP>/home/.config/orrery/backup-age.key
 talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 get machineconfig v1alpha1 -o yaml
 talosctl gen secrets --from-controlplane-config <TMP>/run/orrery-certs.X/machine.yaml -o <TMP>/run/orrery-certs.X/secrets.yaml
 age -r age1stubrecipient -o <TMP>/home/.config/orrery/.talos-secrets.X <TMP>/run/orrery-certs.X/secrets.yaml
+talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 version
+talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.12 --endpoints 10.231.0.11 version
+talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.13 --endpoints 10.231.0.11 version
+talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 get services -o json
+talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.12 --endpoints 10.231.0.11 get services -o json
+talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.13 --endpoints 10.231.0.11 get services -o json
