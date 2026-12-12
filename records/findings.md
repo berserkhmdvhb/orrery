@@ -454,9 +454,9 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 
 ### OVHcloud refuses a gateway router with an explicit QoS policy
 - **Happened:** the first live apply of the allow-list check failed with a 403 PolicyNotAuthorized on the router create. The same create without the policy works, and OVHcloud gives the gateway `small_router` by itself.
-- **Fix:** this PR: the router sets no policy, and a `check` block reads back that it is `small_router`.
+- **Fix:** PR #60: the router sets no policy, and a `check` block reads back that it is `small_router`.
 - **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
-- **Lodestar:** **applied (this PR).** Use the provider's documented default and verify the outcome with a check, rather than forcing a value that its policy may refuse. Read the provider's public issue tracker when an API refuses something its guide describes.
+- **Lodestar:** **applied (PR #60).** Use the provider's documented default and verify the outcome with a check, rather than forcing a value that its policy may refuse. Read the provider's public issue tracker when an API refuses something its guide describes.
 
 ### libvirt's AppArmor refused a volume-type disk's base image
 - **Happened:** the local transport proof's VM, with `<disk type='volume'>`, failed to start: "Could not open '<base image>': Permission denied". `type='file'` with an explicit `backingStore` (as `machines/` writes it) started.
@@ -478,27 +478,27 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 
 ### A just-attached floating IP is not routed for a few seconds
 - **Happened:** `make ovh-allowlist-check` phase 1 attached a new floating IP to the load balancer, and phase 2 started at once. Port 6443, tested first, stayed silent for 5 s, so the check printed "phase 2: port 6443 stayed silent for 5 s"; the other five ports, tested right after, all answered. A minute later, three rounds of connects to all six ports connected in about 100 ms each.
-- **Fix:** this PR: the answer phases retry a port that does not answer until one shared deadline (`ORRERY_ALLOWLIST_SETTLE`, default 120 s), and the silent phase stays single-shot.
+- **Fix:** PR #61: the answer phases retry a port that does not answer until one shared deadline (`ORRERY_ALLOWLIST_SETTLE`, default 120 s), and the silent phase stays single-shot.
 - **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
-- **Lodestar:** **applied (this PR).** A reachability check that follows a network change waits to a deadline before judging, and a negative check runs only after a positive one proved the path.
+- **Lodestar:** **applied (PR #61).** A reachability check that follows a network change waits to a deadline before judging, and a negative check runs only after a positive one proved the path.
 
 ### A saved plan's apply refuses an input that differs from the plan's
 - **Happened:** the third live run of the allow-list check planned phase 3 with `-var owner_cidrs=["192.0.2.1/32"]`, but `scripts/tofu.sh` always exports `TF_VAR_owner_cidrs` from the owner file. The apply of the saved plan failed with "Mismatch between input and plan variable value" (OpenTofu 1.13).
-- **Fix:** this PR: the TEST-NET value is written to a temporary owner file that both the plan and the apply read.
+- **Fix:** PR #62: the TEST-NET value is written to a temporary owner file that both the plan and the apply read.
 - **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
-- **Lodestar:** **applied (this PR).** Pass a changed variable through the same channel for plan and apply.
+- **Lodestar:** **applied (PR #62).** Pass a changed variable through the same channel for plan and apply.
 
 ### A failed step was judged as a verdict
 - **Happened:** the check's phase 3 apply failed, yet the script went on (`|| summary` exits only when a failure was counted) and tested ports whose allow-list had never changed. It printed a false "OVHcloud does not enforce the load balancer's allow-list".
-- **Fix:** this PR: a failed apply counts a failure ("phase 3 is not proven"), and the listeners are read back from the state before any port is judged.
+- **Fix:** PR #62: a failed apply counts a failure ("phase 3 is not proven"), and the listeners are read back from the state before any port is judged.
 - **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
-- **Lodestar:** **applied (this PR).** A negative test reads back that its precondition took effect before it judges, and a failed step never falls through to a verdict.
+- **Lodestar:** **applied (PR #62).** A negative test reads back that its precondition took effect before it judges, and a failed step never falls through to a verdict.
 
 ### The OVHcloud boot disk is /dev/vda, not the planned /dev/sda
 - **Happened:** the plan assumed `/dev/sda` and set it as the ovh default, with a note to confirm it on the first boot. After `machines-up`, the read-only `talosctl get disks --insecure` through each node's Talos listener showed `/dev/vda` (100 GiB, the system disk) and `/dev/vdb` (exactly 20 GiB, the Cinder volume) on all three nodes. With `/dev/sda`, the install disk selector would have matched no disk.
-- **Fix:** PR (this one): the install disk is `/dev/vda` for both environments. The data disk selector (`disk.size == 20u * GiB && !system_disk`) matched exactly one disk per node and stays as it is.
+- **Fix:** PR #63: the install disk is `/dev/vda` for both environments. The data disk selector (`disk.size == 20u * GiB && !system_disk`) matched exactly one disk per node and stays as it is.
 - **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
-- **Lodestar:** **applied (this PR).** Read the platform's device names from a live node before a config depends on them, and select data disks by size or another stable property, not by a volume ID: virtio shortens a volume's serial to 20 characters.
+- **Lodestar:** **applied (PR #63).** Read the platform's device names from a live node before a config depends on them, and select data disks by size or another stable property, not by a volume ID: virtio shortens a volume's serial to 20 characters.
 
 ### A transient DNS failure broke the allow-list restore
 - **Happened:** run 4 of `make ovh-allowlist-check` passed phases 1 to 3: phase 3 proved OVHcloud enforces `allowed_cidrs` (all six listeners read back as TEST-NET, and all six ports were silent). Phase 4's `restore` then failed: the apply of the real owner addresses failed on one of the six listeners with "OpenStack connection error, retries exhausted ... dial tcp: lookup load-balancer...", a transient DNS failure on this computer. The script printed "phase 4 is not proven: your real addresses could not be restored" and exited 1, then its EXIT trap ran `restore` again, which applied the remaining listener and succeeded. The restore is the step that reopens the owner's access, and one transient error failed a run whose state was in fact fine.
