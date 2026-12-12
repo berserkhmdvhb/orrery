@@ -86,11 +86,11 @@ state() { bash -c 'source "$1"; orrery_state_dir' _ "${COMMON}"; }
   # talos is shared by both environments, and one .terraform/ holds one backend path: a second is "Backend configuration changed"
   run "${TOFU}" talos plan
   [ "${status}" -eq 0 ]
-  ! grep -q '^tf_data_dir=' "${BATS_TEST_TMPDIR}/calls"
+  run ! grep -q '^tf_data_dir=' "${BATS_TEST_TMPDIR}/calls"
   : > "${BATS_TEST_TMPDIR}/calls"
   ORRERY_ENV=laptop run "${TOFU}" machines plan
   [ "${status}" -eq 0 ]
-  ! grep -q '^tf_data_dir=' "${BATS_TEST_TMPDIR}/calls"
+  run ! grep -q '^tf_data_dir=' "${BATS_TEST_TMPDIR}/calls"
   : > "${BATS_TEST_TMPDIR}/calls"
   ORRERY_ENV=ovh run "${TOFU}" talos plan
   [ "${status}" -eq 0 ]
