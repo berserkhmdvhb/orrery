@@ -223,9 +223,9 @@ The location's `PHASE` is `Available` when Velero could write and read a test ob
 Before reading logs, know what exists. `ORRERY_ENV=ovh make ovh-check` counts it per region and type, read-only, without printing an address, ID or name ([teardown.md](teardown.md#ovhcloud-teardown-and-the-empty-check)). For evidence on one resource, list by type with the pinned CLI (the credentials file loaded as in [teardown.md](teardown.md#a-teardown-that-failed-half-way)); every call here only reads:
 
 ```
-openstack --os-region-name DE1 server list -c Name -c Status -f value
-openstack --os-region-name DE1 loadbalancer list -c name -c provisioning_status -c operating_status -f value
-openstack --os-region-name DE1 limits show --absolute
+openstack --os-region-name UK1 server list -c Name -c Status -f value
+openstack --os-region-name UK1 loadbalancer list -c name -c provisioning_status -c operating_status -f value
+openstack --os-region-name UK1 limits show --absolute
 ```
 
 *Expected:* three servers `ACTIVE`, one load balancer `ACTIVE` and `ONLINE`. The Talos side is the same as on the laptop: `talosctl --talosconfig ~/.local/state/orrery/ovh/talosconfig ...` and `kubectl --kubeconfig ~/.local/state/orrery/ovh/kubeconfig ...`. The machines' public addresses are in `~/.local/state/orrery/ovh/endpoints.json` (mode 600; never paste it).

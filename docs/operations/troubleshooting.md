@@ -1752,14 +1752,14 @@ done
 **Check.** The same read-only calls, by hand (credentials loaded as in [teardown.md](teardown.md#a-teardown-that-failed-half-way)):
 
 ```
-openstack --os-region-name DE1 flavor list -c Name -f value | grep -E 'b3-16'
-openstack --os-region-name DE1 loadbalancer flavor list
-openstack --os-region-name DE1 network qos policy list -c Name -f value
-openstack --os-region-name DE1 network list --external -c Name -f value
-openstack --os-region-name DE1 limits show --absolute
+openstack --os-region-name UK1 flavor list -c Name -f value | grep -E 'b3-16'
+openstack --os-region-name UK1 loadbalancer flavor list
+openstack --os-region-name UK1 network qos policy list -c Name -f value
+openstack --os-region-name UK1 network list --external -c Name -f value
+openstack --os-region-name UK1 limits show --absolute
 ```
 
-**Cause.** A name the region does not offer (the region in `OS_REGION_NAME` is not DE1, or the catalogue changed), a role of the OpenStack user that cannot see load balancers or QoS policies, or a quota lower than 3 instances, 12 cores and 48 GB of RAM.
+**Cause.** A name the region does not offer (the region in `OS_REGION_NAME` is not UK1, or the catalogue changed), a role of the OpenStack user that cannot see load balancers or QoS policies, or a quota lower than 3 instances, 12 cores and 48 GB of RAM.
 
 **Fix.** Another region: change `OS_REGION_NAME` in the credentials file, or choose the flavor, which is a change of the `ovh/` root's variables and a new decision. A role: add the missing operator role to the user in the control panel. Quota: request an increase in the project's quota page, or free a resource (`make ovh-check` shows what the project holds). Run the preflight again: `ORRERY_ENV=ovh scripts/preflight-ovh.sh`.
 
