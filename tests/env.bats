@@ -46,11 +46,12 @@ state() { bash -c 'source "$1"; orrery_state_dir' _ "${COMMON}"; }
   grep -q -- "path=${HOME}/.local/state/orrery/machines.tfstate" "${BATS_TEST_TMPDIR}/calls"
 }
 
-@test "tofu.sh accepts the root ovh under ORRERY_ENV=ovh: a missing directory is its own ✗ line, not the unknown-root message" {
+@test "tofu.sh accepts the root ovh under ORRERY_ENV=ovh: with no credentials file it stops before any tofu call" {
   ORRERY_ENV=ovh run "${TOFU}" ovh plan
   [ "${status}" -ne 0 ]
   [[ "${output}" != *"root must be"* ]]
-  [[ "${output}" == *"✗"*"/ovh"* ]]
+  [[ "${output}" == *"ovh-openstack.env"* ]]
+  [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
 }
 
 @test "tofu.sh refuses the root machines under ORRERY_ENV=ovh, before any tofu call" {

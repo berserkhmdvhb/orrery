@@ -120,12 +120,13 @@ _stamp_lines() {
   while IFS= read -r l || [[ -n "${l}" ]]; do TZ=UTC printf '%(%H:%M:%SZ)T %s\n' -1 "${l}"; done
 }
 # require_lab [cluster]: a lab script needs the VMs, so it refuses in CI and when libvirt is not there. `cluster` skips the libvirt
-# check (gitops talks to the cluster, not to libvirt). ORRERY_VIRSH set means a test double: nothing to look for.
+# check (gitops talks to the cluster, not to libvirt). ORRERY_VIRSH set means a test double: nothing to look for. ORRERY_ENV=ovh has no
+# libvirt either: it still refuses in CI.
 require_lab() {
   if [[ (-n "${CI:-}" && "${CI}" != false) || "${GITHUB_ACTIONS:-}" == true ]]; then
     die "${_ME} is a lab script (it needs the VMs); it refuses to run in CI (CI is set)" 2
   fi
-  [[ "${1:-}" == cluster || -n "${ORRERY_VIRSH:-}" || -S /var/run/libvirt/libvirt-sock || -S /var/run/libvirt/virtqemud-sock ]] ||
+  [[ "${1:-}" == cluster || "${ORRERY_ENV}" == ovh || -n "${ORRERY_VIRSH:-}" || -S /var/run/libvirt/libvirt-sock || -S /var/run/libvirt/virtqemud-sock ]] ||
     die "${_ME} is a lab script: qemu:///system is not reachable (is libvirt installed and running?)" 2
 }
 

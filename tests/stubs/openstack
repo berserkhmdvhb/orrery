@@ -1,10 +1,21 @@
 #!/bin/bash
-# Stub openstack: records argv and which OS_* variables are set (never the password); `image list` prints STUB_OS_LIST;
+# Stub openstack: `flavor|qos policy|network show` fail for the names in STUB_OS_MISSING, `limits show` prints STUB_OS_LIMITS; records argv and which OS_* variables are set (never the password); `image list` prints STUB_OS_LIST;
 # `image create` records the --file path and a copy of the file, and prints STUB_OS_ID.
 printf 'openstack %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
 printf 'OS_USERNAME=%s OS_REGION_NAME=%s password_set=%s\n' "${OS_USERNAME:-}" "${OS_REGION_NAME:-}" "${OS_PASSWORD:+yes}" >> "$BATS_TEST_TMPDIR/os-env"
 [ -z "${STUB_OS_FAIL:-}" ] || { echo "openstack: failed" >&2; exit 1; }
 case " $* " in
+  *" flavor show "* | *" qos policy show "* | *" network show "*)
+    # STUB_OS_MISSING: names (space separated) the cloud does not have
+    for m in ${STUB_OS_MISSING:-}; do
+      case " $* " in *" $m "*) echo "openstack: not found" >&2; exit 1 ;; esac
+    done
+    echo found
+    ;;
+  *" limits show "*)
+    d='[{"Name":"maxTotalInstances","Value":10},{"Name":"totalInstancesUsed","Value":0},{"Name":"maxTotalCores","Value":40},{"Name":"totalCoresUsed","Value":0},{"Name":"maxTotalRAMSize","Value":128000},{"Name":"totalRAMUsed","Value":0}]'
+    printf '%s' "${STUB_OS_LIMITS:-$d}"
+    ;;
   *" image list "*) printf '%s' "${STUB_OS_LIST:-}" ;;
   *" image create "*)
     f=""

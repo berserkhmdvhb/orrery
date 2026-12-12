@@ -1,0 +1,271 @@
+# shellcheck shell=bats disable=SC2154,SC2016,SC2030,SC2031,SC2089,SC2090 # BATS_* are bats's; single quotes hold script text
+bats_require_minimum_version 1.5.0
+
+# The ovh root's scripts (tofu.sh, machines.sh, preflight-ovh.sh, ovh-firewall.sh) with tofu and openstack stubbed, and the
+# files of the ovh root. The real openstack CLI never answers: the stubs come first and .tools/bin is by absolute path.
+
+setup() {
+  ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
+  export PATH="${BATS_TEST_DIRNAME}/stubs:${ROOT}/.tools/bin:${PATH}"
+  unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES
+  export ORRERY_ENV=ovh
+  export HOME="${BATS_TEST_TMPDIR}/home"
+  mkdir -p "${HOME}/.config/orrery" "${HOME}/.local/state/orrery"
+  printf 'fixture-pass\n' > "${HOME}/.config/orrery/state-passphrase"
+  chmod 600 "${HOME}/.config/orrery/state-passphrase"
+  export ORRERY_OVH_OPENSTACK_ENV="${BATS_TEST_TMPDIR}/ovh-openstack.env" ORRERY_OVH_ENV="${BATS_TEST_TMPDIR}/ovh.env"
+  cat > "${ORRERY_OVH_OPENSTACK_ENV}" <<'EOS'
+OS_AUTH_URL=https://auth.example.invalid/v3
+OS_IDENTITY_API_VERSION=3
+OS_USER_DOMAIN_NAME=Default
+OS_PROJECT_DOMAIN_NAME=Default
+OS_PROJECT_ID=abc123
+OS_USERNAME=user-1
+OS_PASSWORD=s3cr3t-pw-VALUE
+OS_REGION_NAME=GRA11
+EOS
+  printf 'OWNER_CIDRS=192.0.2.7/32,198.51.100.0/24\n' > "${ORRERY_OVH_ENV}"
+  chmod 600 "${ORRERY_OVH_OPENSTACK_ENV}" "${ORRERY_OVH_ENV}"
+  printf '#!/bin/bash\necho preflight "$*" >> "$BATS_TEST_TMPDIR/calls"\n' > "${BATS_TEST_TMPDIR}/preflight"
+  printf '#!/bin/bash\necho image >> "$BATS_TEST_TMPDIR/calls"\necho "orrery-talos-v1-abc 11111111-2222-3333-4444-555555555555"\n' > "${BATS_TEST_TMPDIR}/image"
+  chmod +x "${BATS_TEST_TMPDIR}/preflight" "${BATS_TEST_TMPDIR}/image"
+  export ORRERY_PREFLIGHT="${BATS_TEST_TMPDIR}/preflight" ORRERY_IMAGE="${BATS_TEST_TMPDIR}/image"
+  : > "${BATS_TEST_TMPDIR}/calls"
+}
+
+calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
+# absent PATTERN: no recorded call matches (a bare ! does not fail a bats test)
+absent() { if grep -qE "$1" "${BATS_TEST_TMPDIR}/calls"; then echo "unexpected call: $1"; return 1; fi; }
+nodes_json() { printf '{"orrery-ovh-cp1":{"private_ip":"10.232.0.11","public_ip":"203.0.113.11","data_volume_id":"v1"},"orrery-ovh-cp2":{"private_ip":"10.232.0.12","public_ip":"203.0.113.12","data_volume_id":"v2"}}'; }
+
+# --- tofu.sh with the ovh root ---------------------------------------------------------------------------------------
+
+@test "tofu.sh ovh: the region and the owner list come from the files, the state is the ovh one, libvirt is not used" {
+  run "${ROOT}/scripts/tofu.sh" ovh plan
+  [ "${status}" -eq 0 ]
+  grep -q "init -input=false -backend-config=path=${HOME}/.local/state/orrery/ovh/ovh.tfstate" "${BATS_TEST_TMPDIR}/calls"
+  grep -q '^region=GRA11 owner_cidrs=\["192.0.2.7/32","198.51.100.0/24"\] image_id=$' "${BATS_TEST_TMPDIR}/ovh-tfenv"
+  absent '^sg '
+  [[ "${output}" != *"192.0.2.7"* && "${output}" != *"s3cr3t"* ]]
+}
+
+@test "tofu.sh ovh: a missing or malformed owner file or credentials file stops before tofu, without a value" {
+  rm "${ORRERY_OVH_ENV}"
+  run "${ROOT}/scripts/tofu.sh" ovh plan
+  [ "${status}" -ne 0 ]
+  printf 'OWNER_CIDRS=0.0.0.0/0\n' > "${ORRERY_OVH_ENV}"
+  chmod 600 "${ORRERY_OVH_ENV}"
+  run "${ROOT}/scripts/tofu.sh" ovh plan
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"OWNER_CIDRS"* ]]
+  printf 'OWNER_CIDRS=192.0.2.7/32\n' > "${ORRERY_OVH_ENV}"
+  chmod 600 "${ORRERY_OVH_ENV}"
+  chmod 644 "${ORRERY_OVH_OPENSTACK_ENV}"
+  run "${ROOT}/scripts/tofu.sh" ovh plan
+  [ "${status}" -ne 0 ]
+  [[ "${output}" != *"s3cr3t"* && "${output}" != *"192.0.2.7"* ]]
+  [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
+}
+
+@test "tofu.sh talos under ovh does not need the ovh files" {
+  rm "${ORRERY_OVH_ENV}" "${ORRERY_OVH_OPENSTACK_ENV}"
+  run "${ROOT}/scripts/tofu.sh" talos plan
+  [ "${status}" -eq 0 ]
+  [ ! -e "${BATS_TEST_TMPDIR}/ovh-tfenv" ]
+}
+
+# --- machines.sh with ovh --------------------------------------------------------------------------------------------
+
+@test "machines.sh up ovh: preflight, the image, the plan, the apply of that plan, then endpoints.json (mode 600), printing no address" {
+  STUB_NODES_JSON="$(nodes_json)"
+  export STUB_NODES_JSON
+  ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" up
+  [ "${status}" -eq 0 ]
+  [ "$(calls | grep -n '^preflight' | cut -d: -f1)" -lt "$(calls | grep -n '^image$' | cut -d: -f1)" ]
+  calls | grep -q 'ovh plan -input=false -out='
+  calls | grep -Eq 'ovh apply .*/plan$'
+  absent 'machines'
+  grep -q 'image_id=11111111-2222-3333-4444-555555555555$' "${BATS_TEST_TMPDIR}/ovh-tfenv"
+  f="${HOME}/.local/state/orrery/ovh/endpoints.json"
+  [ "$(stat -c %a "${f}")" = 600 ]
+  [ "$(jq -c . "${f}")" = '{"orrery-ovh-cp1":"203.0.113.11","orrery-ovh-cp2":"203.0.113.12"}' ]
+  [[ "${output}" != *"203.0.113"* && "${output}" != *"192.0.2.7"* ]]
+}
+
+@test "machines.sh up ovh refuses under CI but needs no libvirt socket" {
+  CI=true run "${ROOT}/scripts/machines.sh" up
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"CI"* ]]
+  [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
+}
+
+@test "machines.sh up ovh: a failing preflight stops before the image and tofu" {
+  printf '#!/bin/bash\nexit 1\n' > "${BATS_TEST_TMPDIR}/preflight"
+  run "${ROOT}/scripts/machines.sh" up
+  [ "${status}" -ne 0 ]
+  absent '^image$'
+  absent '^tofu'
+}
+
+@test "machines.sh up ovh runs scripts/preflight-ovh.sh by default" {
+  unset ORRERY_PREFLIGHT
+  STUB_OS_MISSING="b3-16" run "${ROOT}/scripts/machines.sh" up
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"b3-16"* ]]
+  absent '^image$'
+}
+
+@test "machines.sh down ovh destroys the ovh root with a placeholder image and removes endpoints.json" {
+  printf '{}' > "${HOME}/.local/state/orrery/ovh/endpoints.json" 2>/dev/null || { mkdir -p "${HOME}/.local/state/orrery/ovh"; printf '{}' > "${HOME}/.local/state/orrery/ovh/endpoints.json"; }
+  ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" down
+  [ "${status}" -eq 0 ]
+  calls | grep -q 'ovh destroy'
+  grep -q 'image_id=destroy-placeholder' "${BATS_TEST_TMPDIR}/ovh-tfenv"
+  [ ! -e "${HOME}/.local/state/orrery/ovh/endpoints.json" ]
+}
+
+@test "require_lab with ORRERY_ENV=ovh refuses in CI and skips the libvirt socket check" {
+  run bash -c 'source "$1"; require_lab' _ "${ROOT}/scripts/lib/common.sh"
+  [ "${status}" -eq 0 ]
+  CI=true run bash -c 'source "$1"; require_lab' _ "${ROOT}/scripts/lib/common.sh"
+  [ "${status}" -eq 2 ]
+  GITHUB_ACTIONS=true run bash -c 'source "$1"; require_lab' _ "${ROOT}/scripts/lib/common.sh"
+  [ "${status}" -eq 2 ]
+}
+
+# --- preflight-ovh.sh ------------------------------------------------------------------------------------------------
+
+@test "preflight-ovh: everything present and the quota free passes, with read-only calls only" {
+  run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -eq 0 ]
+  [ -z "$(calls | grep '^openstack' | grep -Ev '^openstack (flavor show|loadbalancer flavor show|network qos policy show|network show|limits show) ' || true)" ]
+  calls | grep -q '^openstack flavor show b3-16 '
+  calls | grep -q '^openstack loadbalancer flavor show small '
+  calls | grep -q '^openstack network qos policy show small_router '
+  calls | grep -q '^openstack network show Ext-Net '
+  calls | grep -q '^openstack limits show --absolute -f json'
+  [[ "${output}" != *"s3cr3t"* && "${output}" != *"192.0.2.7"* ]]
+}
+
+@test "preflight-ovh: each missing thing is named and fails" {
+  for m in b3-16 small small_router Ext-Net; do
+    STUB_OS_MISSING="${m}" run "${ROOT}/scripts/preflight-ovh.sh"
+    [ "${status}" -ne 0 ] || { echo "passed without ${m}"; false; }
+    [[ "${output}" == *"${m}"* ]]
+  done
+}
+
+@test "preflight-ovh: a short quota names what is short" {
+  export STUB_OS_LIMITS='[{"Name":"maxTotalInstances","Value":10},{"Name":"totalInstancesUsed","Value":8},{"Name":"maxTotalCores","Value":40},{"Name":"totalCoresUsed","Value":30},{"Name":"maxTotalRAMSize","Value":128000},{"Name":"totalRAMUsed","Value":100000}]'
+  run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"instances"* && "${output}" == *"cores"* && "${output}" == *"RAM"* ]]
+}
+
+@test "preflight-ovh: exactly the needed quota passes" {
+  export STUB_OS_LIMITS='[{"Name":"maxTotalInstances","Value":3},{"Name":"totalInstancesUsed","Value":0},{"Name":"maxTotalCores","Value":12},{"Name":"totalCoresUsed","Value":0},{"Name":"maxTotalRAMSize","Value":49152},{"Name":"totalRAMUsed","Value":0}]'
+  run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -eq 0 ]
+}
+
+@test "preflight-ovh: a missing or malformed credentials file fails before any openstack call" {
+  chmod 644 "${ORRERY_OVH_OPENSTACK_ENV}"
+  run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -ne 0 ]
+  rm "${ORRERY_OVH_OPENSTACK_ENV}"
+  run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -ne 0 ]
+  [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
+}
+
+@test "preflight-ovh: a missing OWNER_CIDRS fails before any openstack call" {
+  printf '# nothing\n' > "${ORRERY_OVH_ENV}"
+  run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"OWNER_CIDRS"* ]]
+  [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
+}
+
+# --- ovh-firewall.sh -------------------------------------------------------------------------------------------------
+
+rc() { jq -cn --arg a "$1" --arg t "$2" --arg c "$3" '{address: $a, type: $t, change: {actions: [$c]}}'; }
+plan_of() { local IFS=,; printf '{"resource_changes":[%s]}' "$*"; }
+
+@test "ovh-firewall: no changes says so, exits 0 and applies nothing" {
+  export STUB_PLAN_JSON='{"resource_changes":[{"address":"openstack_lb_member_v2.api[\"80-orrery-ovh-cp1\"]","type":"openstack_lb_member_v2","change":{"actions":["no-op"]}}]}'
+  ORRERY_YES=1 run "${ROOT}/scripts/ovh-firewall.sh"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"no changes"* ]]
+  absent ' apply'
+}
+
+@test "ovh-firewall: rule and listener changes apply exactly the saved plan" {
+  export STUB_PLAN_JSON
+  STUB_PLAN_JSON=$(plan_of "$(rc 'openstack_networking_secgroup_rule_v2.public["0-k8s"]' openstack_networking_secgroup_rule_v2 create)" "$(rc 'openstack_lb_listener_v2.api["6443"]' openstack_lb_listener_v2 update)" "$(rc 'openstack_compute_instance_v2.node["a"]' openstack_compute_instance_v2 no-op)")
+  ORRERY_YES=1 run "${ROOT}/scripts/ovh-firewall.sh"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *'openstack_networking_secgroup_rule_v2.public["0-k8s"]'* ]]
+  calls | grep -q 'ovh plan -input=false -out=\(.*\)/plan'
+  plan=$(calls | grep -o 'ovh plan -input=false -out=[^ ]*' | head -1 | sed 's/.*-out=//')
+  calls | grep -q "ovh apply ${plan}\$"
+  [ "$(calls | grep -c 'ovh apply')" = 1 ]
+  grep -q 'region=GRA11 owner_cidrs=' "${BATS_TEST_TMPDIR}/ovh-tfenv"
+}
+
+@test "ovh-firewall: any other resource type in the plan is refused, naming the address and the action only" {
+  export STUB_PLAN_JSON
+  STUB_PLAN_JSON=$(plan_of "$(rc 'openstack_networking_secgroup_rule_v2.public["0-k8s"]' openstack_networking_secgroup_rule_v2 create)" "$(rc 'openstack_compute_instance_v2.node["orrery-ovh-cp1"]' openstack_compute_instance_v2 delete)")
+  ORRERY_YES=1 run "${ROOT}/scripts/ovh-firewall.sh"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *'openstack_compute_instance_v2.node["orrery-ovh-cp1"]'* && "${output}" == *delete* ]]
+  [[ "${output}" != *"192.0.2.7"* ]]
+  absent ' apply'
+}
+
+@test "ovh-firewall: an unreadable plan is refused" {
+  export STUB_PLAN_JSON='not json'
+  ORRERY_YES=1 run "${ROOT}/scripts/ovh-firewall.sh"
+  [ "${status}" -ne 0 ]
+  absent ' apply'
+}
+
+@test "ovh-firewall: without ORRERY_YES and without a terminal it applies nothing" {
+  export STUB_PLAN_JSON
+  STUB_PLAN_JSON=$(plan_of "$(rc 'openstack_lb_listener_v2.api["80"]' openstack_lb_listener_v2 update)")
+  run "${ROOT}/scripts/ovh-firewall.sh" < /dev/null
+  [ "${status}" -ne 0 ]
+  absent ' apply'
+}
+
+@test "ovh-firewall: only under ORRERY_ENV=ovh" {
+  ORRERY_ENV=laptop run "${ROOT}/scripts/ovh-firewall.sh"
+  [ "${status}" -ne 0 ]
+  [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
+}
+
+# --- the files of the ovh root ---------------------------------------------------------------------------------------
+
+@test "hosts-ovh.json: three names, fixed IPs in 10.232.0.0/24, no mac; nodes-ovh.json has the same names" {
+  [ "$(jq -c '[.[] | [.name, .ip]]' "${ROOT}/network/hosts-ovh.json")" = '[["orrery-ovh-cp1","10.232.0.11"],["orrery-ovh-cp2","10.232.0.12"],["orrery-ovh-cp3","10.232.0.13"]]' ]
+  [ "$(jq '[.[] | has("mac")] | any' "${ROOT}/network/hosts-ovh.json")" = false ]
+  [ "$(jq -c 'keys' "${ROOT}/nodes-ovh.json")" = '["orrery-ovh-cp1","orrery-ovh-cp2","orrery-ovh-cp3"]' ]
+  [ "$(jq '[.[] | .role] | unique' -c "${ROOT}/nodes-ovh.json")" = '["controlplane"]' ]
+}
+
+@test "every reader of the hosts file uses only name and ip, so the missing mac is harmless" {
+  run grep -rnE '\.mac\b|"mac"|\[\.\]\.mac|h\.mac' "${ROOT}/scripts" "${ROOT}/talos" "${ROOT}/ovh/main.tf" "${ROOT}/ovh/outputs.tf"
+  [ "${status}" -eq 1 ]
+}
+
+@test "the ovh root has no world address and owner_cidrs reaches only the public rules and the listeners" {
+  run grep -rnE '0\.0\.0\.0/0|::/0' "${ROOT}/ovh/main.tf" "${ROOT}/ovh/outputs.tf"
+  [ "${status}" -eq 1 ]
+  users=$(awk '/^resource / { r = $2 " " $3 } /owner_cidrs|public_rules/ && r != "" { print r }' "${ROOT}/ovh/main.tf" | sort -u | tr -d '"' | paste -sd,)
+  [ "${users}" = "openstack_lb_listener_v2 api,openstack_networking_secgroup_rule_v2 public" ]
+}
+
+@test "the ovh lock file is committed with the same platforms as machines/" {
+  [ -f "${ROOT}/ovh/.terraform.lock.hcl" ]
+  grep -q 'provider "registry.opentofu.org/terraform-provider-openstack/openstack"' "${ROOT}/ovh/.terraform.lock.hcl"
+  [ "$(grep -c '"h1:' "${ROOT}/ovh/.terraform.lock.hcl")" -eq "$(grep -c '"h1:' "${ROOT}/machines/.terraform.lock.hcl")" ]
+}

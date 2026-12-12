@@ -9,8 +9,8 @@ runbooks then show only what is specific to a step.
 |---|---|---|
 | `scripts/lib/` | `common.sh`, the library. Source it; run directly it only says so. | n/a |
 | `scripts/check/` | The check scripts: `tools`, `versions`, `rules`, `render`, `actions`, `scripts`, `tofu`, `gitops-lint`. CI calls them only through the same `make` targets you run locally, so the two cannot drift. They never call `require_lab`. | yes |
-| `scripts/` (lab) | `machines`, `cluster`, `down`, `stop`, `start`, `status`, `gitops`, `nodes`, `upgrade`, `capacity`, `etcd`, `certs`, `writer`. They need libvirt and the VMs (gitops and writer: the cluster). They call `require_lab`, which exits 2 under `CI` or `GITHUB_ACTIONS=true`, and when `qemu:///system` is not reachable. | never |
-| `scripts/` (helpers) | `host` (read-only: reads /proc), `addons` (verify and render-check run in CI), `image`, `ovh-image`, `preflight`, `tofu`, `virt`. Called by the others. | partly |
+| `scripts/` (lab) | `machines`, `cluster`, `down`, `stop`, `start`, `status`, `gitops`, `nodes`, `upgrade`, `capacity`, `etcd`, `certs`, `writer`. They need libvirt and the VMs (gitops and writer: the cluster). They call `require_lab`, which exits 2 under `CI` or `GITHUB_ACTIONS=true`, and when `qemu:///system` is not reachable (not with `ORRERY_ENV=ovh`: there is no libvirt, so only the CI refusal stays). | never |
+| `scripts/` (helpers) | `host` (read-only: reads /proc), `addons` (verify and render-check run in CI), `image`, `ovh-image`, `ovh-firewall`, `preflight`, `preflight-ovh`, `tofu`, `virt`. Called by the others. | partly |
 
 `make` targets are one line each: `make help` lists them.
 
@@ -40,7 +40,7 @@ runbooks then show only what is specific to a step.
 
 ### Environments
 
-`orrery_state_dir` and `orrery_machines_root` (in `scripts/lib/common.sh`) hold what differs. Kubeconfig, talosconfig, the tofu state and saved plans live in the state directory. `scripts/tofu.sh` takes the roots `machines`, `talos` and `ovh` (the `ovh/` root is not there yet: it fails with a `✗` line naming the missing directory); `tofu.sh` also gives the talos root `TF_VAR_env`.
+`orrery_state_dir` and `orrery_machines_root` (in `scripts/lib/common.sh`) hold what differs. Kubeconfig, talosconfig, the tofu state and saved plans live in the state directory. `scripts/tofu.sh` takes the roots `machines`, `talos` and `ovh`; `tofu.sh` also gives the talos root `TF_VAR_env`. For the `ovh` root it also reads, as data and at script level, the credentials file (`ORRERY_OVH_OPENSTACK_ENV`) and the owner file (`ORRERY_OVH_ENV`, see below), exports `TF_VAR_region` (from `OS_REGION_NAME`) and `TF_VAR_owner_cidrs` (a JSON list), and runs tofu without the libvirt group; nothing prints these values.
 
 | `ORRERY_ENV` | State directory | Machines root |
 |---|---|---|
@@ -54,7 +54,7 @@ ORRERY_ENV=ovh scripts/tofu.sh talos plan    # tofu state ~/.local/state/orrery/
 ORRERY_ENV=ovh scripts/cluster.sh up         # talosconfig and kubeconfig in ~/.local/state/orrery/ovh
 ```
 
-Every script takes its state directory from `orrery_state_dir`, so all of them (nodes, upgrade, etcd, gitops, ca, ...) follow `ORRERY_ENV`; the address plan and the nodes file come from `orrery_hosts_file` and `orrery_nodes_file` (`network/hosts.json` and `nodes.json`; with `ovh`, `network/hosts-ovh.json` and `nodes-ovh.json`, which come with the ovh root). `tofu.sh` refuses a root of the other environment (`machines` needs `laptop`, `ovh` needs `ovh`, `talos` takes both), before it calls tofu.
+Every script takes its state directory from `orrery_state_dir`, so all of them (nodes, upgrade, etcd, gitops, ca, ...) follow `ORRERY_ENV`; the address plan and the nodes file come from `orrery_hosts_file` and `orrery_nodes_file` (`network/hosts.json` and `nodes.json`; with `ovh`, `network/hosts-ovh.json` and `nodes-ovh.json`; the ovh address plan has no `mac`, OpenStack assigns it, and every reader uses only `name` and `ip`). `tofu.sh` refuses a root of the other environment (`machines` needs `laptop`, `ovh` needs `ovh`, `talos` takes both), before it calls tofu.
 
 | Exit | Meaning |
 |---|---|
@@ -172,3 +172,15 @@ Destroy complete! Resources: 13 destroyed.
 `scripts/ovh-image.sh` (`ORRERY_ENV=ovh make ovh-image`) makes the Talos image for OVHcloud. It downloads the Image Factory's `openstack-amd64.raw.xz` for `image/schematic.id` and `image/talos-version` (about 226 MiB; 4.1 GiB decompressed), checks it against `image/openstack.sha256` (written on the first run, a mismatch refused), decompresses it into the image cache and uploads it with `openstack image create --private --disk-format raw --container-format bare`. The image is named `orrery-talos-<version>-<first 12 of the schematic ID>` and has the properties `orrery=lab`, `talos=<version>` and `schematic=<first 12>`. An active private image with those three properties is reused, with no download and no upload. The decompressed raw is deleted after the upload. stdout is the image name and ID on one line; the rest goes to stderr.
 
 `scripts/lib/ovh-env.sh` holds `ovh_env_load FILE`, which reads the credentials file, `${ORRERY_OVH_OPENSTACK_ENV:-~/.config/orrery/ovh-openstack.env}` (mode 600). It is read as data, never sourced: exactly the keys `OS_AUTH_URL`, `OS_IDENTITY_API_VERSION`, `OS_USER_DOMAIN_NAME`, `OS_PROJECT_DOMAIN_NAME`, `OS_PROJECT_ID`, `OS_USERNAME`, `OS_PASSWORD` and `OS_REGION_NAME`, each once and non-empty; blank lines and `#` lines are allowed; a value is literal (no quotes stripped, nothing expanded). A failure names the key or the line number, never a value.
+
+## The `ovh/` root and its scripts (OVHcloud, step 7, being built)
+
+`ovh/` is the OpenTofu root of the OVHcloud machines (provider `openstack` 3.5.1, the same state encryption as `machines/`, lock file committed). It makes the network `orrery-net` (subnet `10.232.0.0/24`, DHCP pool `.100-.200`), the router `orrery-gw` (external gateway `Ext-Net`, QoS policy `small_router`, looked up by name), the security groups `orrery-public` (TCP 50000, TCP 6443 and ICMP, from `OWNER_CIDRS` only) and `orrery-private` (everything from the subnet and the Pod CIDR, `pod-cidr`), the anti-affinity group `orrery-cp`, three servers `orrery-ovh-cp1..3` (flavor `b3-16`, fixed private IPs `10.232.0.11-13`, a public port on `Ext-Net`, a 20 GB data volume each), and the load balancer `orrery-api` (flavor `small`, a floating IP, TCP listeners 6443, 80 and 443 with `allowed_cidrs` = `OWNER_CIDRS`, a pool of the three nodes and a TCP health monitor each). Neutron's default egress rules stay. Outputs `nodes` (private IP, public IP, `data_volume_id`) and `api_address` are sensitive.
+
+`ovh_owner_cidrs_load FILE` (in `scripts/lib/ovh-env.sh`) reads the owner file, `${ORRERY_OVH_ENV:-~/.config/orrery/ovh.env}` (mode 600): one key, `OWNER_CIDRS=<cidr>,<cidr>,...`, set once. Each entry is an IPv4 CIDR from /24 to /32 or an IPv6 CIDR from /56 to /128; `0.0.0.0/0`, `::/0` and anything broader is refused. A failure names the key, the line or the entry's position, never the value (it is your home address). `var.owner_cidrs` has no default and checks the same rule.
+
+`scripts/preflight-ovh.sh` (run by `machines.sh up` with `ORRERY_ENV=ovh`, instead of the libvirt preflight) reads only: the credentials file and the owner file are valid; flavor `b3-16`, load balancer flavor `small`, QoS policy `small_router` and network `Ext-Net` exist; the free quota (`openstack limits show --absolute`, max minus used) holds 3 instances, 12 cores and 49152 MB of RAM. A `✗` line names what is missing or short.
+
+`machines.sh up` (ovh): preflight, then `ovh-image.sh` (an existing image is reused; its ID is `TF_VAR_image_id`), a plan with no libvirt guard, the plan's summary line, the confirmation, the apply of exactly that plan, then `endpoints.json` (node name to public IP, mode 600, in the state directory; not printed). `machines.sh down` destroys the ovh root and removes `endpoints.json`.
+
+`scripts/ovh-firewall.sh` (`ORRERY_ENV=ovh make ovh-firewall`) is for a changed address: edit `OWNER_CIDRS` in `ovh.env`, then run it. It plans, lists the changed resource addresses and actions (never a value; rules are keyed by position), refuses unless every change is an `openstack_networking_secgroup_rule_v2` or an `openstack_lb_listener_v2`, asks to confirm and applies exactly that saved plan. With no change it says so and exits 0.

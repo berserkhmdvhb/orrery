@@ -15,7 +15,7 @@ ifdef UPGRADE_START
 export ORRERY_PINS_DIR := $(CURDIR)/image/upgrade-start
 endif
 
-.PHONY: help tools secrets actions scripts rules tofu check addons-verify addons-lock render-cilium render-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status backup-keygen etcd-snapshot etcd-recover certs talos-bundle talos-secrets-import certs-rotate certs-restart talosconfig-regain ca-cert probe writer writer-verify admission-check upgrade-talos upgrade-k8s reboot capacity host-watch host-report image ovh-image machines-up machines-down cluster-up cluster-down up down stop start status
+.PHONY: help tools secrets actions scripts rules tofu check addons-verify addons-lock render-cilium render-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status backup-keygen etcd-snapshot etcd-recover certs talos-bundle talos-secrets-import certs-rotate certs-restart talosconfig-regain ca-cert probe writer writer-verify admission-check upgrade-talos upgrade-k8s reboot capacity host-watch host-report image ovh-image ovh-firewall machines-up machines-down cluster-up cluster-down up down stop start status
 
 help:
 	@printf 'Available Makefile commands:\n'
@@ -59,8 +59,9 @@ help:
 	  upgrade-k8s "Upgrade Kubernetes with talosctl upgrade-k8s, after a dry run (make upgrade-k8s VERSION=v1.36.7)" \
 	  image "Fetch the Talos image into the cache, pinned by sha256" \
 	  ovh-image "Upload the Talos image for OVHcloud once (ORRERY_ENV=ovh make ovh-image): the factory's openstack-amd64.raw.xz, pinned by sha256; prints the image name and ID" \
-	  machines-up "Preflight, then tofu apply the libvirt machines (asks to confirm)" \
-	  machines-down "Ask to confirm, then tofu destroy the libvirt machines" \
+	  ovh-firewall "ORRERY_ENV=ovh: re-read ovh.env, plan, refuse unless only security group rules and listeners change, then apply that plan (asks to confirm)" \
+	  machines-up "Preflight, then tofu apply the libvirt machines, or the OVHcloud ones with ORRERY_ENV=ovh (asks to confirm)" \
+	  machines-down "Ask to confirm, then tofu destroy the libvirt machines (ORRERY_ENV=ovh: the OVHcloud ones)" \
 	  cluster-up "tofu apply the Talos cluster, then write talosconfig and kubeconfig (asks to confirm)" \
 	  cluster-down "Ask to confirm, then tofu destroy the Talos cluster state and remove those two files" \
 	  up "machines-up, then cluster-up (make up UPGRADE_START=1 builds from the older pins of image/upgrade-start)" \
@@ -191,6 +192,10 @@ image:
 # Needs ~/.config/orrery/ovh-openstack.env (mode 600) and the openstack CLI of make tools; uploads once, reuses after.
 ovh-image:
 	@scripts/ovh-image.sh
+
+# Your address changed: ORRERY_ENV=ovh make ovh-firewall applies the new OWNER_CIDRS of ovh.env to the rules and listeners, and refuses any other change.
+ovh-firewall:
+	@scripts/ovh-firewall.sh
 
 # machines-down, cluster-down and down ask you to type yes (ORRERY_YES=1 answers); tofu asks its own confirmation: no -auto-approve.
 machines-up:
