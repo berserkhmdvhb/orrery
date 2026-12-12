@@ -44,3 +44,6 @@ kyverno	v1.20.0	linux-amd64	https://github.com/kyverno/kyverno/releases/download
 kubectl-cnpg	1.30.2	linux-amd64	https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v1.30.2/kubectl-cnpg_1.30.2_linux_x86_64.tar.gz	a926584a2506f2beff624af03d22eb742d6227e259e364e603ea2f88a791a507
 hubble	v1.20.4	linux-amd64	https://github.com/cilium/hubble/releases/download/v1.20.4/hubble-linux-amd64.tar.gz	78ed68bd56d244bf2691ae4ba186d78e87e6814df58573d6de6089d0e5d7ddd8
 age	v1.4.0	linux-amd64	https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz	63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd
+# Step 7 pin (python-octaviaclient 3.15.0 of 2026-08-27 is the newest release at least 7 days old on 2026-12-12; python-openstackclient 10.7.0 as the plan says): the
+# openstack CLI, from tools/requirements/openstack.txt, compiled with --exclude-newer 2026-12-05 over both packages, hashes for the whole dependency set.
+openstack	10.7.0	any	uv:python-openstackclient	-
