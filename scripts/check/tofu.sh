@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tofu fmt, then validate and test in every OpenTofu root (every directory with *.tf under machines/ and talos/).
+# tofu fmt, then validate and test in every OpenTofu root (every directory with *.tf under machines/, ovh/ and talos/).
 # Nothing here touches libvirt or real state: init is always -backend=false and the tests use mocks.
 set -Eeuo pipefail
 # shellcheck source=../lib/common.sh
@@ -12,7 +12,7 @@ tofu.sh (check): tofu fmt, validate and test per OpenTofu root. A check script (
 Usage: scripts/check/tofu.sh [-q]
        scripts/check/tofu.sh -h
 
-The roots are every directory holding *.tf under machines/ and talos/. `tofu fmt -check -recursive` runs once; then per root
+The roots are every directory holding *.tf under machines/, ovh/ and talos/. `tofu fmt -check -recursive` runs once; then per root
 `init -backend=false`, `validate`, and `test` when the root has a tests/ directory. One ✓ or ✗ line per step, then the result
 line. It never touches libvirt or real state (init is -backend=false; the tests use mocks); to run tofu on the real state
 use scripts/tofu.sh.
@@ -44,7 +44,7 @@ step_check() {
   fi
 }
 
-mapfile -t roots < <(find machines talos -name '*.tf' -not -path '*/.terraform/*' -exec dirname {} + 2>/dev/null | sort -u)
+mapfile -t roots < <(find machines ovh talos -name '*.tf' -not -path '*/.terraform/*' -exec dirname {} + 2>/dev/null | sort -u)
 if [[ ${#roots[@]} -eq 0 ]]; then
   info "no OpenTofu roots yet: nothing to check"
   summary "no OpenTofu roots yet: nothing to check"
