@@ -117,11 +117,7 @@ decline() {
   summary
 }
 # show CMD...: print "▶ CMD..." for a command whose redirection run cannot carry.
-show() {
-  local s
-  s="$(_mask_api "$(printf '%q ' "$@")")"
-  [[ "${QUIET}" == 1 ]] || printf '%s▶%s %s\n' "${C_DIM}" "${C_OFF}" "${s% }" >&2
-}
+show() { _print_cmd "$@"; }
 
 # --- check ------------------------------------------------------------------------------------------------------------------
 # report NAME: a certificate (PEM) on stdin: one ✓ or ✗ line with its subject, issue date, expiry date and days left. Nothing else of it is printed.

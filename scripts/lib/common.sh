@@ -63,10 +63,14 @@ _end_group() {
 # --- running commands -----------------------------------------------------------------------------------------------------
 # run CMD...: print "▶ CMD..." (quoted so it can be pasted), then run it; DRY_RUN=1 prints without running.
 # Secrets never travel in argv (they go by stdin or the environment), so every command is safe to print.
-run() {
+# _print_cmd CMD...: print "▶ CMD..." (quoted so it can be pasted, the load balancer address masked) unless QUIET; run and certs.sh's show print through it.
+_print_cmd() {
   local s
   s="$(_mask_api "$(printf '%q ' "$@")")"
   [[ "${QUIET}" == 1 ]] || printf '%s▶%s %s\n' "${C_DIM}" "${C_OFF}" "${s% }" >&2
+}
+run() {
+  _print_cmd "$@"
   [[ "${DRY_RUN:-}" == 1 ]] || "$@"
 }
 dry() { [[ "${DRY_RUN:-}" == 1 ]]; }

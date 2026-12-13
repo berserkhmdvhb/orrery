@@ -390,6 +390,12 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** "failed to get domain" (undefined domain) is still off, so `make stop` after a partial teardown works; any other error is `✗ <node>: virsh domstate failed` with exit 1. PR #72.
 - **Lodestar:** applies as a review rule for every repo: an error from a state probe is not an answer. No code change.
 
+### Three small bugs: a node name in a yq expression, two copies of the command printer, and no authentication check
+- **Happened:** `etcd.sh` built a yq expression by pasting the node name into it, so a name with a quote broke the expression. `run` (common.sh) and `show` (certs.sh) each carried their own copy of the masked `▶` printer. `preflight-ovh.sh` with bad credentials printed one `✗` per check, each with a different symptom.
+- **Cause:** string interpolation into a query language; a copied block instead of a shared function; no cheap probe of the credentials before the checks that depend on them.
+- **Fix:** `etcd.sh` hands the name to yq through `strenv`. `_print_cmd` in `scripts/lib/common.sh` is the one printer; `run` and `show` both call it (`show` still runs its own command, because it carries a redirection; its output is unchanged). `preflight-ovh.sh` runs `openstack token issue -f value -c id` first: a failure is one `✗ OpenStack authentication failed (check the credentials file)` with exit 1, no openstack stderr and no further checks; the token is never printed. PR #74.
+- **Lodestar:** applies as review rules for every repo: pass values to a query through the tool's own variable mechanism, not by string; one function for one output format; probe authentication once before the checks that need it. No code change.
+
 ### A failed `tofu output` left an empty client file
 - **Happened:** `cluster.sh up` and `machines.sh up` (ovh) wrote `talosconfig`, `kubeconfig` and `endpoints.json` straight to their final paths; a failing `tofu output` (or `jq`) truncated the file to an empty mode-600 file, and the old one was gone.
 - **Cause:** the shell redirection opens (and empties) the target before the command runs, and a pipeline's status was the last command's.
