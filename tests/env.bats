@@ -48,6 +48,17 @@ state() { bash -c 'source "$1"; orrery_state_dir' _ "${COMMON}"; }
   [[ "${output}" == *"ORRERY_ENV must be local or ovh, got: prod"* ]]
 }
 
+@test "ORRERY_ENV=laptop still works as local, with the ⚠ once, also across a child script" {
+  printf '#!/bin/bash\nsource "%s"\necho "child ${ORRERY_ENV}"\n' "${COMMON}" >"${BATS_TEST_TMPDIR}/child.sh"
+  chmod +x "${BATS_TEST_TMPDIR}/child.sh"
+  printf '#!/bin/bash\nsource "%s"\necho "parent ${ORRERY_ENV}"; "$1"\n' "${COMMON}" >"${BATS_TEST_TMPDIR}/parent.sh"
+  chmod +x "${BATS_TEST_TMPDIR}/parent.sh"
+  ORRERY_ENV=laptop run --separate-stderr "${BATS_TEST_TMPDIR}/parent.sh" "${BATS_TEST_TMPDIR}/child.sh"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"parent local"*"child local"* ]]
+  [ "$(grep -cF '⚠ ORRERY_ENV=laptop is now ORRERY_ENV=local; ORRERY_ENV=laptop stops working on 2027-01-15' <<<"${stderr}")" -eq 1 ]
+}
+
 @test "tofu.sh keeps the local state path" {
   ORRERY_ENV=local run "${TOFU}" machines plan
   [ "${status}" -eq 0 ]

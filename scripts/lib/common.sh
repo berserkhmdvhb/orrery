@@ -635,6 +635,11 @@ env_rename() {
 
 # --- environments: ORRERY_ENV is local (default) or ovh; the differences are named here, not branched on in the scripts -------
 ORRERY_ENV="${ORRERY_ENV:-local}"
+# laptop was the name of local until 2027-01-15: accepted, with the warning, and passed on as local.
+if [[ "${ORRERY_ENV}" == laptop ]]; then
+  renamed_warn ORRERY_ENV=laptop ORRERY_ENV=local
+  export ORRERY_ENV=local
+fi
 # orrery_state_dir: kubeconfig, talosconfig, tfstate and saved plans (local: unchanged). orrery_machines_root: the tofu root of the machines.
 # orrery_hosts_file (the address plan) and orrery_nodes_file (the nodes) are repo-relative paths.
 # orrery_endpoints_file: the API address, Talos ports and private MACs machines.sh writes (ovh; read by talos_endpoint, probe.sh, tofu.sh).
