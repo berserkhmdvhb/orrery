@@ -253,6 +253,7 @@ trap 'pod_delete; exit 130' INT
 trap 'pod_delete; exit 143' TERM
 
 cluster_conf
+run_banner "writer"
 banner "writer" "run ${run_id}, ${secs} s"
 started=1
 run "${KC[@]}" apply -f - <<<"$(manifest)"

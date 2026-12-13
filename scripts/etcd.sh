@@ -86,6 +86,7 @@ trap 'scrub; _on_exit' EXIT
 trap 'scrub; exit 130' INT
 trap 'scrub; exit 143' TERM
 
+run_banner "etcd ${sub}"
 banner "etcd ${sub}" "${file}"
 [[ -f "${KEY}" ]] || decline "${KEY} is missing: run make backup-keygen"
 [[ "$(stat -c %a "${KEY}")" == 600 ]] || decline "${KEY} must have mode 600 (run: chmod 600 ${KEY})"

@@ -28,6 +28,7 @@ parse_args "$@"
 [[ ${#ARGS[@]} -eq 0 ]] || usage_error "no arguments expected, got: ${ARGS[*]}"
 require_lab
 
+run_banner "down"
 banner "down" "the Talos cluster state, then the machines"
 confirm "This destroys the Talos cluster state and $(orrery_machines_desc)."
 export ORRERY_YES=1 # asked once, here

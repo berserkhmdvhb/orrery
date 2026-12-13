@@ -47,6 +47,7 @@ parse_args "$@"
 require_lab
 need_cmd openstack jq
 
+run_banner "ovh-check"
 banner "ovh-check" "what the OVHcloud project still holds"
 ovh_env_load "$(orrery_ovh_openstack_env_file)"
 # shellcheck disable=SC2154 # OS_REGION_NAME comes from ovh_env_load

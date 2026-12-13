@@ -39,6 +39,7 @@ cache=${ORRERY_CACHE_DIR:-${XDG_CACHE_HOME:-${HOME}/.cache}/orrery}
 base=https://factory.talos.dev
 curl_flags=(--fail --silent --show-error --proto '=https' --proto-redir '=https')
 
+run_banner "ovh-image"
 banner "ovh-image" "Talos image for OVHcloud"
 ovh_env_load "$(orrery_ovh_openstack_env_file)"
 

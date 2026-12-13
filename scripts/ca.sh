@@ -39,6 +39,7 @@ secret_key() {
   kubectl --kubeconfig "${KUBECONFIG_FILE}" -n cert-manager get secret orrery-ca -o "jsonpath={.data.$1}" | base64 -d
 }
 
+run_banner "ca export"
 banner "ca export" "the lab CA certificate"
 mkdir -p "$(dirname "${OUT}")"
 tmp="$(mktemp "${OUT}.XXXXXX")"

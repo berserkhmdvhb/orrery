@@ -31,6 +31,7 @@ case "${1:-}" in
   *) usage_error "unknown subcommand: $1" ;;
 esac
 
+run_banner "backup keygen"
 banner "backup keygen" "the age key for etcd snapshots"
 [[ ! -e "${KEY}" ]] || die "${KEY} already exists; not overwriting it"
 need_cmd age-keygen

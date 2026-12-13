@@ -83,6 +83,7 @@ step_check() {
   fi
 }
 
+run_banner "gitops-lint"
 banner "gitops-lint" "kubeconform and the render checks"
 # The renders go through files with a .yaml suffix, not stdin. Measured on the same render of the 258 resources: kubeconform read
 # from stdin reported Errors: 1 (a CRD "did not find expected key") on most runs; read from a file path it reported Errors: 0.

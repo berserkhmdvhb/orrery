@@ -36,6 +36,7 @@ cache=${ORRERY_CACHE_DIR:-${XDG_CACHE_HOME:-${HOME}/.cache}/orrery}
 base=https://factory.talos.dev
 curl_flags=(--fail --silent --show-error --proto '=https' --proto-redir '=https')
 
+run_banner "image"
 banner "image" "Talos disk image"
 version=$(tr -d '[:space:]' <"${pins}/talos-version")
 

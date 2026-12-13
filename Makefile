@@ -5,6 +5,12 @@ SHELL := /bin/bash
 
 export PATH := $(CURDIR)/.tools/bin:$(PATH)
 export TF_PLUGIN_CACHE_DIR := $(CURDIR)/.tools/tf-plugin-cache
+# One run id per make invocation (a sub-make inherits it) and the goals as typed, for the scripts' banner (scripts/lib/common.sh, run_banner).
+ifeq ($(origin ORRERY_RUN_ID),undefined)
+ORRERY_RUN_ID := $(shell od -An -N3 -tx1 /dev/urandom | tr -d ' \n')
+endif
+ORRERY_MAKE_TARGET ?= $(MAKECMDGOALS)
+export ORRERY_RUN_ID ORRERY_MAKE_TARGET
 # make up NODES=<file> (and machines-up, cluster-up, down and their parts) builds from another nodes file; unset, nodes.json.
 ifdef NODES
 export ORRERY_NODES := $(abspath $(NODES))

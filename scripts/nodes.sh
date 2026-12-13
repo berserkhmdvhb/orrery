@@ -97,6 +97,7 @@ wait_for() {
   ok "${what}"
 }
 
+run_banner "nodes ${sub}"
 banner "nodes ${sub}" "${node}"
 [[ "${node}" == orrery-* ]] || decline "${node} is not an orrery- node"
 

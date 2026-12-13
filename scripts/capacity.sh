@@ -54,6 +54,7 @@ KC=(kubectl --kubeconfig "${state_dir}/kubeconfig")
 work="$(mktemp -d)"
 cleanup_add "${work}"
 
+run_banner "capacity"
 banner "capacity" "allocatable, requests and use per node, and the room with one node down"
 
 # Kubernetes quantities in MiB (memory) and millicores (CPU).

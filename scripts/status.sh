@@ -38,6 +38,7 @@ parse_args "$@"
 require_laptop "on ovh, use make ovh-check"
 require_lab
 
+run_banner "status"
 banner "status" "orrery- domains and leftovers in libvirt"
 broken=0 dom='' net='' pool='' vol=''
 # find_orrery VAR VIRSH-ARGS...: VAR gets the orrery- lines; a virsh error is a ✗ (once), never a clean answer.

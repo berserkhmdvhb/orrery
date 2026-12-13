@@ -42,6 +42,7 @@ timeout=${ORRERY_STOP_TIMEOUT:-120}
 poll=${ORRERY_STOP_POLL:-2}
 case ${timeout} in '' | *[!0-9]* | 0) die "ORRERY_STOP_TIMEOUT must be a positive integer, got $(printf '%q' "${timeout}")" ;; esac
 
+run_banner "stop"
 banner "stop" "node VMs, workers first"
 # 0 when the node is running. An undefined domain ("failed to get domain") is off; any other domstate error stops the script.
 errf=$(mktemp)

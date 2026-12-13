@@ -30,6 +30,7 @@ need_cmd tofu
 cd "${ORRERY_ROOT}"
 export TF_PLUGIN_CACHE_DIR="${TF_PLUGIN_CACHE_DIR:-${ORRERY_ROOT}/.tools/tf-plugin-cache}"
 mkdir -p "${TF_PLUGIN_CACHE_DIR}"
+run_banner "tofu"
 banner "tofu" "fmt, validate and test per root"
 
 # step_check LABEL CMD...: run quietly; the output shows only when the step fails.
