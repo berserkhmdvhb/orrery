@@ -523,7 +523,7 @@ plan_of() { local IFS=,; printf '{"resource_changes":[%s]}' "$*"; }
   run grep -rnE '0\.0\.0\.0/0|::/0' "${ROOT}/ovh/main.tf" "${ROOT}/ovh/outputs.tf"
   [ "${status}" -eq 1 ]
   users=$(awk '/^resource / { r = $2 " " $3 } /owner_cidrs/ && r != "" { print r }' "${ROOT}/ovh/main.tf" | sort -u | tr -d '"' | paste -sd,)
-  [ "${users}" = "openstack_lb_listener_v2 api" ]
+  [ "${users}" = "openstack_lb_listener_v2 this" ]
 }
 
 @test "the ovh lock file is committed with the same platforms as machines/" {

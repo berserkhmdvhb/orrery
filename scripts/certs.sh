@@ -354,7 +354,7 @@ def changed: (.change.before // {}) as $b | (.change.after // {}) as $a | (.chan
   | (if $a == ["no-op"] or ($r.mode == "data" and $a == ["read"]) then true
      elif $r.address == "talos_machine_secrets.this" then false
      elif $r.address == "talos_machine_bootstrap.this" then ($a == ["update"] and ($r | changed) == ["client_configuration"])
-     elif ($r.address | test("^talos_machine_configuration_apply\\.node(\\[.*\\])?$")) then $a == ["update"]
+     elif ($r.address | test("^talos_machine_configuration_apply\\.this(\\[.*\\])?$")) then $a == ["update"]
      elif $r.address == "talos_cluster_kubeconfig.this" then ($a == ["update"] or $a == ["delete", "create"] or $a == ["create", "delete"])
      else false end) as $ok
   | "\(if $ok then "OK" else "BAD" end)\t\($r.address)\t\($a | join(","))",
