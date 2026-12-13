@@ -1,0 +1,125 @@
+#!/usr/bin/env bats
+# shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
+
+bats_require_minimum_version 1.5.0
+
+# scripts/check/actions.sh and scripts/check/scripts.sh (characterisation tests, rule C01: they pin today's verdict lines and exit codes
+# before the hardening changes anything). Each test copies scripts/ into its own directory, so ORRERY_ROOT is the copy, and puts stubs for
+# the five tools (shellcheck, shfmt, bats, actionlint, zizmor) first on PATH: the real tools and the real suite never run. A stub prints one line on
+# stderr, exits with $STUB_RC_<NAME> (0 when unset) and appends its argv to $STUB_CALLS.
+
+setup() {
+  ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
+  T="${BATS_TEST_TMPDIR}/repo"
+  mkdir -p "${T}/.github/workflows" "${T}/tests" "${BATS_TEST_TMPDIR}/bin"
+  cp -r "${ROOT}/scripts" "${T}/scripts"
+  : > "${T}/.github/workflows/ci.yml"
+  : > "${T}/tests/x.bats"
+  # versions.sh reads the real repo's files; the copy's is a stand-in with a settable result
+  printf '#!/usr/bin/env bash\nexit "${STUB_RC_VERSIONS:-0}"\n' > "${T}/scripts/check/versions.sh"
+  for t in shellcheck shfmt bats actionlint zizmor; do
+    printf '#!/usr/bin/env bash\nprintf "%%s %%s\\n" "%s" "$*" >> "${STUB_CALLS}"\nrc=STUB_RC_%s\necho "stub %s output" >&2\nexit "${!rc:-0}"\n' \
+      "${t}" "${t^^}" "${t}" > "${BATS_TEST_TMPDIR}/bin/${t}"
+    chmod +x "${BATS_TEST_TMPDIR}/bin/${t}"
+  done
+  export PATH="${BATS_TEST_TMPDIR}/bin:${PATH}"
+  export STUB_CALLS="${BATS_TEST_TMPDIR}/calls"
+  : > "${STUB_CALLS}"
+  unset CI GITHUB_ACTIONS DRY_RUN STUB_RC_SHELLCHECK STUB_RC_SHFMT STUB_RC_BATS STUB_RC_ACTIONLINT STUB_RC_ZIZMOR STUB_RC_VERSIONS
+  export NO_COLOR=1
+}
+
+nscripts() { find "${T}/scripts" -name '*.sh' | wc -l; }
+
+# --- check/actions.sh --------------------------------------------------------------------------------------------------------------
+@test "actions.sh: both tools clean: two ✓ lines, the result line, exit 0" {
+  run --separate-stderr "${T}/scripts/check/actions.sh"
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ]
+  grep -qx '✓ actionlint: .github/workflows is clean' <<<"${stderr}"
+  grep -qx '✓ zizmor: .github has no findings' <<<"${stderr}"
+  [[ "${stderr}" == *"✓ 2 checks passed ("* ]]
+  [ "$(cat "${STUB_CALLS}")" = $'actionlint \nzizmor --offline --no-progress .github' ]
+}
+
+@test "actions.sh: actionlint fails: its output, the ✗ line, zizmor still runs, 1 of 2 failed, exit 1" {
+  STUB_RC_ACTIONLINT=1 run --separate-stderr "${T}/scripts/check/actions.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"stub actionlint output"* ]]
+  grep -qx '✗ actionlint found problems' <<<"${stderr}"
+  grep -qx '✓ zizmor: .github has no findings' <<<"${stderr}"
+  [[ "${stderr}" == *"✗ 1 of 2 checks failed ("* ]]
+}
+
+@test "actions.sh: zizmor fails: its output, the ✗ line, 1 of 2 failed, exit 1" {
+  STUB_RC_ZIZMOR=14 run --separate-stderr "${T}/scripts/check/actions.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"stub zizmor output"* ]]
+  grep -qx '✓ actionlint: .github/workflows is clean' <<<"${stderr}"
+  grep -qx '✗ zizmor found problems' <<<"${stderr}"
+  [[ "${stderr}" == *"✗ 1 of 2 checks failed ("* ]]
+}
+
+@test "actions.sh: both fail: 2 of 2 failed, exit 1" {
+  STUB_RC_ACTIONLINT=1 STUB_RC_ZIZMOR=1 run --separate-stderr "${T}/scripts/check/actions.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"✗ 2 of 2 checks failed ("* ]]
+}
+
+@test "actions.sh: a missing tool is exit 127 with the make tools hint" {
+  rm "${BATS_TEST_TMPDIR}/bin/zizmor"
+  # the pinned tools of the copy are absent; keep real tools out of the way with a PATH of the stubs and the system directories
+  PATH="${BATS_TEST_TMPDIR}/bin:/usr/bin:/bin" run -127 --separate-stderr "${T}/scripts/check/actions.sh"
+  [ "${status}" -eq 127 ]
+  [[ "${stderr}" == *"zizmor not found; run make tools"* ]]
+}
+
+# --- check/scripts.sh --------------------------------------------------------------------------------------------------------------
+@test "scripts.sh: every step passes: four ✓ lines in order, the result line, exit 0" {
+  run --separate-stderr "${T}/scripts/check/scripts.sh"
+  [ "${status}" -eq 0 ]
+  n="$(nscripts)"
+  [[ "${stderr}" == *"✓ shellcheck: ${n} scripts and the bats files are clean"*"✓ shfmt -d -i 2 -ci: ${n} scripts are formatted"*"✓ bats tests/"*"✓ versions.sh"*"✓ 4 checks passed ("* ]]
+  # the stub bats got the copy's tests/, never the real suite
+  grep -qx 'bats tests/' "${STUB_CALLS}"
+  grep -q '^shellcheck .*scripts/check/scripts.sh .*tests/x.bats$' "${STUB_CALLS}"
+  grep -q '^shfmt -d -i 2 -ci .*scripts/check/scripts.sh' "${STUB_CALLS}"
+}
+
+@test "scripts.sh: shellcheck fails: its output, the ✗ line, the other steps still run, 1 of 4 failed, exit 1" {
+  STUB_RC_SHELLCHECK=1 run --separate-stderr "${T}/scripts/check/scripts.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"stub shellcheck output"* ]]
+  grep -qx '✗ shellcheck found problems' <<<"${stderr}"
+  grep -q '✓ shfmt' <<<"${stderr}"
+  [[ "${stderr}" == *"✗ 1 of 4 checks failed ("* ]]
+}
+
+@test "scripts.sh: shfmt fails: its output, the ✗ line with the fix hint, 1 of 4 failed, exit 1" {
+  STUB_RC_SHFMT=1 run --separate-stderr "${T}/scripts/check/scripts.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"stub shfmt output"* ]]
+  grep -qx '✗ shfmt: the scripts are not formatted (run: shfmt -w -i 2 -ci scripts)' <<<"${stderr}"
+  [[ "${stderr}" == *"✗ 1 of 4 checks failed ("* ]]
+}
+
+@test "scripts.sh: bats fails: the ✗ line, 1 of 4 failed, exit 1" {
+  STUB_RC_BATS=1 run --separate-stderr "${T}/scripts/check/scripts.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"stub bats output"* ]]
+  grep -qx '✗ bats tests/ (see above)' <<<"${stderr}"
+  [[ "${stderr}" == *"✗ 1 of 4 checks failed ("* ]]
+}
+
+@test "scripts.sh: versions.sh fails: the ✗ line, 1 of 4 failed, exit 1" {
+  STUB_RC_VERSIONS=1 run --separate-stderr "${T}/scripts/check/scripts.sh"
+  [ "${status}" -eq 1 ]
+  grep -qx '✗ versions.sh (see above)' <<<"${stderr}"
+  [[ "${stderr}" == *"✗ 1 of 4 checks failed ("* ]]
+}
+
+@test "scripts.sh: every step fails: 4 of 4 failed, exit 1" {
+  STUB_RC_SHELLCHECK=1 STUB_RC_SHFMT=1 STUB_RC_BATS=1 STUB_RC_VERSIONS=1 run --separate-stderr "${T}/scripts/check/scripts.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"✗ 4 of 4 checks failed ("* ]]
+}

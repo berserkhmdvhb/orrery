@@ -1,0 +1,88 @@
+#!/usr/bin/env bats
+# shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
+
+bats_require_minimum_version 1.5.0
+
+# What etcd.sh snapshot, certs.sh check, nodes.sh remove, upgrade.sh talos and writer.sh verify print and exit with when talosctl or kubectl
+# exits 7 (characterisation tests, rule C01: they pin today's behaviour before T4 changes it). The stubs live in this test's own bin
+# directory, first on PATH, with the repo's pinned tools after it (common.sh would otherwise put them first). Nothing talks to a cluster.
+# The line a script closes with after an errexit death is `✗ NAME failed (exit N, Ns)` (common.sh _on_exit). Where a test says "T4 changes
+# this", T4 rewrites the assertion (C03); nothing here is skipped (C05).
+
+setup() {
+  ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
+  BIN="${BATS_TEST_TMPDIR}/bin"
+  mkdir -p "${BIN}"
+  export PATH="${BIN}:${BATS_TEST_DIRNAME}/stubs/etcd:${ROOT}/.tools/bin:${PATH}"
+  unset CI GITHUB_ACTIONS DRY_RUN
+  export NO_COLOR=1 ORRERY_YES=1 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
+  export HOME="${BATS_TEST_TMPDIR}/home"
+  export XDG_RUNTIME_DIR="${BATS_TEST_TMPDIR}/run"
+  STATE="${HOME}/.local/state/orrery"
+  mkdir -p "${STATE}" "${HOME}/.config/orrery" "${XDG_RUNTIME_DIR}"
+  chmod 700 "${XDG_RUNTIME_DIR}"
+  : > "${BATS_TEST_TMPDIR}/calls"
+}
+
+# stub NAME BODY: an executable NAME in this test's bin directory.
+stub() { printf '#!/bin/bash\n%s\n' "$2" > "${BIN}/$1"; chmod +x "${BIN}/$1"; }
+
+# closing: the stderr line the script closes with after an errexit death; empty when there is none.
+closing() { grep -E '^(.*Z )?✗ .* failed \(exit [0-9]+' <<<"${stderr}" || true; }
+
+# T4 changes this assertion to the closing line (C03). Today the EXIT trap `scrub; _on_exit` runs _on_exit with scrub's status (0), so the
+# script keeps its exit status 7 but prints no closing line.
+@test "etcd.sh snapshot, talosctl etcd snapshot exits 7: exit 7, the command-failed line, and NO closing line" {
+  printf '# c\nAGE-SECRET-KEY-STUBSECRET\n' > "${HOME}/.config/orrery/backup-age.key"
+  chmod 600 "${HOME}/.config/orrery/backup-age.key"
+  : > "${STATE}/talosconfig"
+  # etcd status answers (the node is chosen), the snapshot itself fails
+  stub talosctl 'case "$*" in *"etcd snapshot"*) exit 7 ;; esac; exec "'"${ROOT}"'/tests/stubs/etcd/talosctl" "$@"'
+  ORRERY_NODES="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json" run --separate-stderr "${ROOT}/scripts/etcd.sh" snapshot
+  [ "${status}" -eq 7 ]
+  [[ "${stderr}" == *"command failed (exit 7): "* ]]
+  [ -z "$(closing)" ]
+  [ -z "$(ls -A "${XDG_RUNTIME_DIR}")" ]
+}
+
+# check reads only the config files and openssl: it never calls talosctl, so an exit-7 talosctl changes nothing, and `check` has no
+# errexit death to pin (its `certs.sh` EXIT trap has the same `scrub_all; _on_exit` shape as etcd.sh's). Revisit in T4 (C03).
+@test "certs.sh check, talosctl exits 7: talosctl is never called; verdict lines and exit 1 as without it, no closing line" {
+  stub talosctl 'echo called >> "'"${BATS_TEST_TMPDIR}"'/talosctl-calls"; exit 7'
+  : > "${STATE}/talosconfig"
+  : > "${STATE}/kubeconfig"
+  run --separate-stderr "${ROOT}/scripts/certs.sh" check
+  [ "${status}" -eq 1 ]
+  [ ! -e "${BATS_TEST_TMPDIR}/talosctl-calls" ]
+  [[ "${stderr}" == *"✗ 5 of 5 checks failed ("* ]]
+  [ -z "$(closing)" ]
+}
+
+# Unlike etcd.sh, nodes.sh, upgrade.sh and writer.sh print the closing line today (their EXIT traps hand _on_exit the failing status), so
+# T4's assertion for them stays the same (C03).
+@test "nodes.sh remove, kubectl exits 7: exit 7, closing line '✗ nodes.sh failed (exit 7, Ns)' already present today" {
+  stub kubectl 'exit 7'
+  run --separate-stderr "${ROOT}/scripts/nodes.sh" remove orrery-w1
+  [ "${status}" -eq 7 ]
+  [[ "${stderr}" == *"command failed (exit 7): "*"get nodes"* ]]
+  [[ "$(closing)" =~ ^✗\ nodes\.sh\ failed\ \(exit\ 7,\ [0-9]+s\)$ ]]
+}
+
+@test "upgrade.sh talos, kubectl exits 7: exit 7, closing line '✗ upgrade.sh failed (exit 7, Ns)' already present today" {
+  printf 'aaaa\n' > "${BATS_TEST_TMPDIR}/schematic.id"
+  stub kubectl 'exit 7'
+  ORRERY_IMAGE_DIR="${BATS_TEST_TMPDIR}" run --separate-stderr "${ROOT}/scripts/upgrade.sh" talos v1.9.0
+  [ "${status}" -eq 7 ]
+  [[ "${stderr}" == *"command failed (exit 7): "*"get nodes"* ]]
+  [[ "$(closing)" =~ ^[0-9:]+Z\ ✗\ upgrade\.sh\ failed\ \(exit\ 7,\ [0-9]+s\)$ ]]
+}
+
+@test "writer.sh verify, kubectl exits 7 on the primary read: exit 7, closing line '✗ writer.sh failed (exit 7, Ns)'" {
+  : > "${STATE}/kubeconfig"
+  printf '20261210t101500z-ab12\n1\n2\n' > "${BATS_TEST_TMPDIR}/acks"
+  stub kubectl 'case "$*" in *currentPrimary*) exit 7 ;; esac; echo "app-db-credentials|app|ghcr.io/x/postgresql:16"'
+  run --separate-stderr "${ROOT}/scripts/writer.sh" verify "${BATS_TEST_TMPDIR}/acks"
+  [ "${status}" -eq 7 ]
+  [[ "${stderr}" == *"command failed (exit 7): "* ]]
+  [[ "$(closing)" =~ ^✗\ writer\.sh\ failed\ \(exit\ 7,\ [0-9]+s\)$ ]]
+}
