@@ -15,7 +15,6 @@ Area words: actions, addons, backup, ca, capacity, certs, cilium, cluster, drill
 - **System label values:** `part-of=orrery`, and the label prefix `lodestar-platform.github.io/`.
 - **Exceptions:** `tools/naming-exceptions.txt` (the three kinds of N17).
 - **Old names still to move.** Do not copy these:
-  - `GITOPS_TIMEOUT`;
   - bare area targets (`make scripts`, `make tofu`, ...);
   - `gateway-system`, `orrery.io/`, `orrery=lab`.
 
