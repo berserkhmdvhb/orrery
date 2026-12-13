@@ -23,9 +23,11 @@ BATS_TEST_TIMEOUT=60 cap .tools/bin/bats tests/<file>.bats   # one file, as it i
 5. **Secrets are never printed and never travel in argv.** Values go by stdin or the environment; a loader registers each secret with `redact_add` (`scripts/lib/redaction.sh`); printing goes through the masked `▶` printer (`_print_cmd`) and `run_redacted`. For a command you run by hand: `… 2>&1 | scripts/redact.sh`.
 6. **A behaviour change carries its docs in the same PR:** `docs/operations/` (the runbook and a `troubleshooting.md` entry for any new message) and a `records/findings.md` entry naming the PR.
 7. **Existing tests change only with a reason in the PR body** (standard C01). `tests/golden/*.calls` change only in a commit of their own.
+8. **Names follow `NAMING.md`** (the Lodestar naming convention). New names follow it now; the existing names it lists move in hardening Task 10. The 2026-12-13 inventory found one concept under two or three names (`mask`, `redact` and `scrub`; `-ovh` suffixes and `ovh/` folders), and an agent copies whatever pattern it sees first.
 
 ## Where depth lives
 
+- `NAMING.md`: how every kind of name is written, and the names still to move.
 - `docs/operations/scripts.md`: script conventions, environments, the library table.
 - `docs/operations/troubleshooting.md`: every message and what to do.
 - `records/findings.md`: what went wrong, why, and the fix.
