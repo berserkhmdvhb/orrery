@@ -642,6 +642,7 @@ case "${sub}" in
   keygen) cmd_keygen ;;
   up | down | status)
     require_lab cluster
+    [[ "${sub}" == status ]] || run_log_start "gitops-${sub}"
     "cmd_${sub}"
     ;;
   '') usage_error "a subcommand is required" ;;

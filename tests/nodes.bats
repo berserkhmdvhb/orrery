@@ -149,3 +149,16 @@ writes() { calls | grep -E ' (cordon|drain|patch|delete|promote|destroy|reset|la
   [ "${status}" -eq 0 ]
   [ "$(sort -u "${BATS_TEST_TMPDIR}/cnpg-env")" = "KUBECONFIG=${HOME}/.local/state/orrery/kubeconfig TALOSCONFIG=${HOME}/.local/state/orrery/talosconfig" ]
 }
+
+@test "a failing run prints the ✗ failed line with its exit status and exits with it; a passing run prints no ✗" {
+  run "${NODES}" remove orrery-cp1
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓"* && "${output}" != *"✗"* ]]
+  mkdir -p "${BATS_TEST_TMPDIR}/failstub"
+  printf '#!/bin/bash\ncase " $* " in *" drain "*) echo "error: drain failed" >&2; exit 7 ;; esac\nexec "%s/stubs/nodes/kubectl" "$@"\n' "${BATS_TEST_DIRNAME}" >"${BATS_TEST_TMPDIR}/failstub/kubectl"
+  chmod +x "${BATS_TEST_TMPDIR}/failstub/kubectl"
+  stub_path "${BATS_TEST_TMPDIR}/failstub" "${BATS_TEST_DIRNAME}/stubs/nodes"
+  run "${NODES}" remove orrery-cp1
+  [ "${status}" -eq 7 ]
+  [[ "${output}" == *"✗ nodes.sh failed (exit 7, "* ]]
+}

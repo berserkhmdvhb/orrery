@@ -318,3 +318,12 @@ writes() { calls | grep -E ' (drain|uncordon|upgrade|upgrade-k8s|promote|label) 
   [ "${status}" -eq 0 ]
   [ "$(sort -u "${BATS_TEST_TMPDIR}/cnpg-env")" = "KUBECONFIG=${HOME}/.local/state/orrery/kubeconfig TALOSCONFIG=${HOME}/.local/state/orrery/talosconfig" ]
 }
+
+@test "a failing run prints the ✗ failed line with its exit status and exits with it; a passing run prints ✓" {
+  STUB_UPGRADE_FAILS=1 run "${UPGRADE}" talos v1.14.7
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ upgrade.sh failed (exit 1, "* ]]
+  run "${UPGRADE}" talos v1.14.7
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓"* && "${output}" != *"✗"* ]]
+}

@@ -138,8 +138,8 @@ nodes_json() { printf '{"orrery-ovh-cp1":{"private_ip":"10.232.0.11","talos_port
   [[ "${output}" != *"10.232.0.1"* && "${output}" != *"198.51.100"* && "${output}" != *"fa:16:3e"* && "${output}" != *"192.0.2.7"* ]]
 }
 
-# state_files DIR: the files in DIR except tofu.sh's tf-data directory
-state_files() { find "$1" -mindepth 1 -maxdepth 1 ! -name tf-data -printf '%f\n'; }
+# state_files DIR: the files in DIR except tofu.sh's tf-data directory and the run logs (logs/)
+state_files() { find "$1" -mindepth 1 -maxdepth 1 ! -name tf-data ! -name logs -printf '%f\n'; }
 
 @test "machines.sh up ovh: a failing tofu output keeps the previous endpoints.json byte for byte (mode 600)" {
   STUB_NODES_JSON="$(nodes_json)"

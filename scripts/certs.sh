@@ -87,6 +87,7 @@ case "${sub}" in
   *) usage_error "unknown subcommand: $1" ;;
 esac
 require_lab cluster
+[[ "${sub}" != rotate ]] || run_log_start certs-rotate
 
 state_dir=$(orrery_state_dir)
 conf_dir="${HOME}/.config/orrery"
