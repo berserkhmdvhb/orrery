@@ -9,7 +9,7 @@ runbooks then show only what is specific to a step.
 |---|---|---|
 | `scripts/lib/` | `common.sh`, the library (it sources `redaction.sh`, the redaction library). Source it; run directly it only says so. | n/a |
 | `scripts/check/` | The check scripts: `tools`, `versions`, `rules`, `render`, `actions`, `scripts`, `names`, `tofu`, `gitops-lint`. CI calls them only through the same `make` targets you run locally, so the two cannot drift. They never call `need_lab`. | yes |
-| `scripts/` (lab) | `machines`, `cluster`, `down`, `stop`, `start`, `status`, `gitops`, `nodes`, `upgrade`, `capacity`, `etcd`, `etcd-offsite` (also `fetch`: `make etcd-offsite-fetch NAME= BUILD= DIR= ARGS=`), `certs`, `writer`, `state` (`move`: the one-off move to the per-environment layout). They need libvirt and the VMs (gitops and writer: the cluster). They call `need_lab`, which exits 2 under `CI` or `GITHUB_ACTIONS=true`, and when `qemu:///system` is not reachable (not with `ORRERY_ENV=ovh`: there is no libvirt, so only the CI refusal stays). | never |
+| `scripts/` (lab) | `machines`, `cluster`, `down`, `stop`, `start`, `status`, `gitops`, `nodes`, `upgrade`, `capacity`, `etcd`, `etcd-offsite` (`backup`, the default, and `fetch`: `make etcd-offsite-fetch SNAPSHOT_NAME= BUILD_ID= OUTPUT_DIR= KEEP=1`), `certs`, `writer`, `state` (`move`: the one-off move to the per-environment layout). They need libvirt and the VMs (gitops and writer: the cluster). They call `need_lab`, which exits 2 under `CI` or `GITHUB_ACTIONS=true`, and when `qemu:///system` is not reachable (not with `ORRERY_ENV=ovh`: there is no libvirt, so only the CI refusal stays). | never |
 | `scripts/` (helpers) | `host` (read-only: reads /proc), `addons` (verify and render-check run in CI), `image`, `ovh-image`, `ovh-firewall`, `ovh-allowlist-check`, `ovh-check`, `preflight`, `ovh-preflight`, `tofu`, `virt`, `redact` (a filter for people: see Redaction). Called by the others. | partly |
 
 `make` targets are one line each: `make help` lists them.
@@ -140,10 +140,10 @@ One mutating run per environment. `env_lock TARGET` (`common.sh`) takes a non-bl
 | `make machines-down`, `make cluster-down` | each on its own |
 | `make gitops-down` | deleting every Application and the Longhorn volumes; it then removes every CRD of the add-ons and checks that none of their groups or `argoproj.io` is left, and that no add-on webhook configuration remains |
 | `scripts/nodes.sh remove NODE` | taking the node out of the cluster (cordon, database, Longhorn, drain, etcd, delete); `ORRERY_YES=1` answers |
-| `scripts/nodes.sh reboot NODE` (`make reboot NODE=`) | the planned reboot: drain, primary off the node, reboot, wait, uncordon; `ORRERY_YES=1` answers |
-| `scripts/upgrade.sh talos VERSION`, `kubernetes VERSION` | upgrading every node (Talos, one at a time, drained) or the cluster's Kubernetes; `ORRERY_YES=1` answers |
-| `scripts/etcd.sh recover FILE` (`make etcd-recover FILE=`) | wiping etcd on every control plane and restoring it from an encrypted snapshot; `ORRERY_YES=1` answers |
-| `scripts/certs.sh import`, `rotate`, `restart`, `regain` (`make talos-secrets-import`, `certs-rotate`, `certs-restart SINCE=`, `talosconfig-regain`) | replacing the talos root's machine secrets in its state with the bundle; rotating the Talos and Kubernetes CAs (every older talosconfig and kubeconfig stops working), restarting the Pods that hold the old CA, and applying the talos root's plan when it passes the gate (rotate-ca's output holds CA keys and is never shown); restarting those Pods alone; installing a talosconfig made from the bundle. `check` (`make certs`) and `check-bundle` (`make talos-secrets-check`) only read and `bundle` (`make talos-bundle`, also run by `cluster-up`) only writes the encrypted bundle: neither asks. `ORRERY_YES=1` answers. |
+| `scripts/nodes.sh reboot --node NODE` (`make nodes-reboot NODE=`) | the planned reboot: drain, primary off the node, reboot, wait, uncordon; `ORRERY_YES=1` answers |
+| `scripts/upgrade.sh talos --to-version VERSION`, `kubernetes --to-version VERSION` | upgrading every node (Talos, one at a time, drained) or the cluster's Kubernetes; `ORRERY_YES=1` answers |
+| `scripts/etcd.sh recover --snapshot-file FILE` (`make etcd-recover SNAPSHOT_FILE=`) | wiping etcd on every control plane and restoring it from an encrypted snapshot; `ORRERY_YES=1` answers |
+| `scripts/certs.sh import`, `rotate`, `restart`, `regain` (`make talos-secrets-import`, `certs-rotate`, `certs-restart SINCE=`, `talosconfig-regain`) | replacing the talos root's machine secrets in its state with the bundle; rotating the Talos and Kubernetes CAs (every older talosconfig and kubeconfig stops working), restarting the Pods that hold the old CA, and applying the talos root's plan when it passes the gate (rotate-ca's output holds CA keys and is never shown); restarting those Pods alone; installing a talosconfig made from the bundle. `check` (`make certs-check`) and `check-bundle` (`make talos-secrets-check`) only read and `bundle` (`make talos-secrets-export`, also run by `cluster-up`) only writes the encrypted bundle: neither asks. `ORRERY_YES=1` answers. |
 | `make stop` | only when a graceful shutdown timed out: it names the machines still running and says a forced power-off loses what the guests have not synced (etcd and Longhorn writes). Once per group (workers, then the control plane). A graceful stop never asks. |
 
 With no terminal and no `ORRERY_YES=1` it refuses with exit 2 and changes nothing. Unattended: `ORRERY_YES=1 make gitops-down`.
@@ -224,6 +224,48 @@ Task 10c renames the names a person types. Every old name keeps working until **
 | `ORRERY_OVH_ENV` | `ORRERY_OVH_ENV_FILE` | 2027-01-15 |
 | `ORRERY_LOG` | `ORRERY_LOG_ENABLED` | 2027-01-15 |
 | `OVH_SECURITY_GROUP=on` or `off` | `ORRERY_OVH_SECURITY_GROUP_ENABLED=1` or `0` | 2027-01-15 |
+| `scripts` (target) | `scripts-check` | 2027-01-15 |
+| `tofu` (target) | `tofu-check` | 2027-01-15 |
+| `actions` (target) | `actions-check` | 2027-01-15 |
+| `secrets` (target) | `secrets-check` | 2027-01-15 |
+| `rules` (target) | `rules-check` | 2027-01-15 |
+| `certs` (target) | `certs-check` | 2027-01-15 |
+| `capacity` (target) | `capacity-check` | 2027-01-15 |
+| `image` (target) | `image-fetch` | 2027-01-15 |
+| `probe` (target) | `probe-run` | 2027-01-15 |
+| `writer` (target) | `writer-run` | 2027-01-15 |
+| `writer-verify` (target) | `writer-check` | 2027-01-15 |
+| `reboot` (target) | `nodes-reboot` | 2027-01-15 |
+| `upgrade-talos` (target) | `talos-upgrade` | 2027-01-15 |
+| `upgrade-k8s` (target) | `k8s-upgrade` | 2027-01-15 |
+| `ca-cert` (target) | `ca-export` | 2027-01-15 |
+| `render-cilium` (target) | `cilium-render` | 2027-01-15 |
+| `render-check` (target) | `cilium-check` | 2027-01-15 |
+| `admission-check` (target) | `drill-check-images` | 2027-01-15 |
+| `etcd-offsite` (target) | `etcd-offsite-backup` | 2027-01-15 |
+| `talos-bundle` (target) | `talos-secrets-export` | 2027-01-15 |
+| `DURATION=` | `DURATION_SECONDS=` (`--duration-seconds`; probe-run, writer-run) | 2027-01-15 |
+| `AVOID="a b"` | `AVOID_NODES=a,b` (`--avoid-nodes`; comma separated) | 2027-01-15 |
+| `FILE=` of etcd-recover | `SNAPSHOT_FILE=` (`--snapshot-file`) | 2027-01-15 |
+| `FILE=` of writer-check (was writer-verify) | `ACKS_FILE=` (`--acks-file`) | 2027-01-15 |
+| `FILE=` of host-report | `WATCH_FILE=` (`--watch-file`) | 2027-01-15 |
+| `BUILD=`, `DIR=`, `NAME=` of etcd-offsite-fetch | `BUILD_ID=`, `OUTPUT_DIR=`, `SNAPSHOT_NAME=` (`--build-id`, `--output-dir`, `--snapshot-name`) | 2027-01-15 |
+| `ARGS=--keep` of etcd-offsite-fetch | `KEEP=1` (`--keep`) | 2027-01-15 |
+| `ARGS=--keep-image` of ovh-check | `KEEP_IMAGE=1` (`--keep-image`) | 2027-01-15 |
+| `INTERVAL=`, `OUT=` of host-watch | `INTERVAL_SECONDS=`, `OUTPUT_FILE=` (`--interval-seconds`, `--output-file`) | 2027-01-15 |
+| `MARGIN=`, `SCRATCH=` of host-report | `MARGIN_GIB=`, `SCRATCH_GIB=` | 2027-01-15 |
+| `VERSION=` of talos-upgrade and k8s-upgrade | `TO_VERSION=` (`--to-version`) | 2027-01-15 |
+| `CERT_MIN_DAYS` (environment) | `MIN_DAYS=` (`certs.sh check --min-days`) | 2027-01-15 |
+| `PROBE_HOST`, `PROBE_CACERT`, `PROBE_ADDR` (environment) | `HOST=`, `CA_CERT_FILE=`, `ADDRESS=` (`probe.sh run --host`, `--ca-cert-file`, `--address`) | 2027-01-15 |
+| `GITOPS_REVISION` (environment) | `REVISION=` (`gitops.sh up --revision`) | 2027-01-15 |
+| `scripts/writer.sh verify FILE` | `scripts/writer.sh check --acks-file FILE` | 2027-01-15 |
+| `scripts/writer.sh run SECONDS --avoid NODE` | `scripts/writer.sh run --duration-seconds N --avoid-nodes A,B` | 2027-01-15 |
+| `scripts/probe.sh run SECONDS` | `scripts/probe.sh run --duration-seconds N` | 2027-01-15 |
+| `scripts/upgrade.sh talos VERSION`, `kubernetes VERSION` | `scripts/upgrade.sh talos --to-version VERSION`, `kubernetes --to-version VERSION` | 2027-01-15 |
+| `scripts/nodes.sh reboot NODE` | `scripts/nodes.sh reboot --node NODE` | 2027-01-15 |
+| `scripts/etcd.sh recover FILE` | `scripts/etcd.sh recover --snapshot-file FILE` | 2027-01-15 |
+| `scripts/etcd-offsite.sh fetch NAME --build ID --to DIR` | `scripts/etcd-offsite.sh fetch --snapshot-name NAME --build-id ID --output-dir DIR` | 2027-01-15 |
+| `scripts/host.sh watch --interval S --out FILE`, `report FILE` | `scripts/host.sh watch --interval-seconds S --output-file FILE`, `report --watch-file FILE` | 2027-01-15 |
 
 ## Redaction
 
@@ -233,20 +275,20 @@ What a person reads (a terminal, a pasted log) must not hold the owner's address
 - **What is masked.** Every registered value becomes `***`, longest first, by literal match (no regular expressions). A value that starts or ends with a digit is not matched inside a longer number: `10.0.0.1` leaves `10.0.0.11` and `110.0.0.1` alone. Under `ORRERY_ENV=ovh` a UUID becomes `<id>`. Versions (`v1.36.7`), ports and durations pass.
 - **Where it runs.** `tofu.sh` under ovh: `init`, `validate`, `plan`, `apply` and `destroy` run through `redaction::run`, stdout and stderr; with `-json` anywhere, and for `output`, `show` and every other subcommand, only stderr is masked, because stdout is data (`output -raw kubeconfig` must stay byte for byte). `_on_err` masks the failing command's text. `ovh-preflight.sh`, `ovh-check.sh` and `ovh-image.sh` print only counts, names and data and do not change. The laptop roots are not masked.
 - **The data-channel rule.** Never put a stdout that another command or a file reads through a masking filter. Use `redaction::run --stderr-only`.
-- **By hand.** `scripts/redact.sh` reads stdin and writes it masked, loading what the current environment's scripts register (the R2 file; under ovh also the credentials file, the owner file and the API address): `kubectl ... 2>&1 | scripts/redact.sh`. A file it cannot find is named on stderr (`not loaded`); its values are then not masked.
+- **By hand.** `scripts/redact.sh` reads stdin and writes it masked, loading what the current environment's scripts register (the R2 file; under ovh also the credentials file, the owner file and the API address): `kubectl ... 2>&1 | scripts/redact.sh`. A file it cannot find is named on stderr (`not loaded`); its values are then not masked. The filter prints no `⚠` of its own (a renamed-name warning the piped script printed shows once, not twice); its errors still print.
 - **A limit.** Output with no newline (tofu's `Enter a value:` prompt) appears only when the line ends, because the filter works by lines.
 - **Tests.** `tests/redact.bats` registers `SENTINEL-...` values from fixtures under the test's own `HOME` and fails when one reaches stdout or stderr of `tofu.sh ovh plan|apply`, `_on_err` or `scripts/redact.sh`; it also checks that a child of `redaction::run` cannot see the list and that no script redefines a library function.
 
 ## Tests
 
-`make scripts` runs shellcheck (`.shellcheckrc`: `external-sources`, `require-variable-braces`, `check-unassigned-uppercase`) over `scripts/**/*.sh`
+`make scripts-check` runs shellcheck (`.shellcheckrc`: `external-sources`, `require-variable-braces`, `check-unassigned-uppercase`) over `scripts/**/*.sh`
 and `tests/*.bats`, `shfmt -d -i 2 -ci` over the scripts, `bats tests/` and `scripts/check/versions.sh`. `tests/characterization.bats`
 compares the stub call log of `gitops up/down`, `stop`, `start` and `down` with `tests/golden/`: a refactor may change how a script talks to you,
 not which commands it runs. Change a golden file only in a commit of its own, with the reason in the message.
 
 ### The names gate
 
-`scripts/check/names.sh` reports the names that break `NAMING.md`, reading the tracked files (`git ls-files`). `make scripts` runs it after the other checks, as `names.sh --report`: it lists the violations and exits 0. Without `--report` it exits 1 on any violation (the last PR of the naming task makes that the default).
+`scripts/check/names.sh` reports the names that break `NAMING.md`, reading the tracked files (`git ls-files`). `make scripts-check` runs it after the other checks, as `names.sh --report`: it lists the violations and exits 0. Without `--report` it exits 1 on any violation (the last PR of the naming task makes that the default).
 
 One line per violation on stdout, `names: <RULE> <subject>: <why>`, then `names: N violations, M excepted (mode)`. The subject is a path, `path:name` or `Makefile:target`, never a line number. The rule ids are those of `NAMING.md` (convention 2.0.1). The area words come from its `Area words:` line (a missing line exits 2). The rules:
 
@@ -366,7 +408,7 @@ Two switches. `var.private_security_group` (default `true`) is set by `ORRERY_OV
 
 ### The add-ons and the app on ovh (OVHcloud, step 7, being built)
 
-- **Cilium.** Talos installs it from a pinned render, so the ovh differences are an overlay, not an Argo CD value file: `addons/cilium/values.ovh.yaml` is merged over `values.yaml` and rendered to `talos/manifests/cilium.ovh.yaml` (`make render-cilium` writes both renders, `make render-check` fails when either is stale; the chart lock is shared). The overlay turns L2 announcements off (there is no L2 network), puts the Gateway's Envoy on the host network (`gatewayAPI.hostNetwork.enabled`) and lets it bind 80 and 443 (`envoy.securityContext.capabilities.keepCapNetBindService` and `NET_BIND_SERVICE`). Native routing and WireGuard are local's. `talos/main.tf` takes `cilium.ovh.yaml` when `ORRERY_ENV=ovh`; the laptop's render and Talos configs do not change. The load balancer forwards TCP 80 and 443 to the nodes' ports 80 and 443.
+- **Cilium.** Talos installs it from a pinned render, so the ovh differences are an overlay, not an Argo CD value file: `addons/cilium/values.ovh.yaml` is merged over `values.yaml` and rendered to `talos/manifests/cilium.ovh.yaml` (`make cilium-render` writes both renders, `make cilium-check` fails when either is stale; the chart lock is shared). The overlay turns L2 announcements off (there is no L2 network), puts the Gateway's Envoy on the host network (`gatewayAPI.hostNetwork.enabled`) and lets it bind 80 and 443 (`envoy.securityContext.capabilities.keepCapNetBindService` and `NET_BIND_SERVICE`). Native routing and WireGuard are local's. `talos/main.tf` takes `cilium.ovh.yaml` when `ORRERY_ENV=ovh`; the laptop's render and Talos configs do not change. The load balancer forwards TCP 80 and 443 to the nodes' ports 80 and 443.
 - **The environment in gitops.** `scripts/gitops.sh up` writes `ORRERY_ENV` into the root Application as the helm parameter `env` (default `local`); the apps chart passes it on. Each chart-backed Application reads `gitops/values/<app>.yaml`, then `gitops/values/<env>/<app>.yaml` (`ignoreMissingValueFiles: true`). `gitops/values/ovh/` holds no value file today (its README says why).
 - **Local-only manifests.** On ovh the `cilium-config` Application reads `gitops/cilium-config/ovh` (no manifest: no LB-IPAM pool, no L2 policy) and the `gateway` Application reads `gitops/gateway/ovh/gateway.yaml` (local's `gateway.yaml` minus `spec.addresses`; `tests/ovh-gitops.bats` fails when the two differ in anything else).
 - **`probe.sh`.** With `ORRERY_ENV=ovh` the address is `api_address` of `~/.local/state/orrery/ovh/endpoints.json` (the load balancer's floating IP), port 443, host `app.orrery.test` through `curl --resolve`; the address is never printed. `PROBE_ADDR` still overrides it.
@@ -374,4 +416,4 @@ Two switches. `var.private_security_group` (default `true`) is set by `ORRERY_OV
 
 ### `ovh-check.sh` (OVHcloud, step 7)
 
-`scripts/ovh-check.sh` (`ORRERY_ENV=ovh make ovh-check [ARGS=--keep-image]`) is the empty check after a teardown. It refuses unless `ORRERY_ENV=ovh` and in CI. It loads the credentials file and runs read-only `openstack --os-region-name R <type> list` calls in the file's region and GRA11, only those with a compute endpoint in `openstack catalog list -f json` (either shape of Endpoints; a candidate not in the catalog is a note, the file's own region missing or an unreadable catalog is a `✗`) (override: `ORRERY_OVH_CHECK_REGIONS`, space separated): `server`, `volume`, `volume snapshot`, `floating ip`, `loadbalancer`, `router`, `image --private` (all billable), `network` and `port` (with `--project` of the project: Ext-Net is not the project's), `subnet` (free, with `--project`), `security group` (without `default`) and `server group` (free). One line per region and type with its count, never an address, ID, name or project ID; exit 1 when a billable type has a resource (images are allowed with `--keep-image`) or when a list call fails (a `✗` naming the type and region, never a 0). See [teardown.md](teardown.md#ovhcloud-teardown-and-the-empty-check).
+`scripts/ovh-check.sh` (`ORRERY_ENV=ovh make ovh-check [KEEP_IMAGE=1]`) is the empty check after a teardown. It refuses unless `ORRERY_ENV=ovh` and in CI. It loads the credentials file and runs read-only `openstack --os-region-name R <type> list` calls in the file's region and GRA11, only those with a compute endpoint in `openstack catalog list -f json` (either shape of Endpoints; a candidate not in the catalog is a note, the file's own region missing or an unreadable catalog is a `✗`) (override: `ORRERY_OVH_CHECK_REGIONS`, space separated): `server`, `volume`, `volume snapshot`, `floating ip`, `loadbalancer`, `router`, `image --private` (all billable), `network` and `port` (with `--project` of the project: Ext-Net is not the project's), `subnet` (free, with `--project`), `security group` (without `default`) and `server group` (free). One line per region and type with its count, never an address, ID, name or project ID; exit 1 when a billable type has a resource (images are allowed with `--keep-image`) or when a list call fails (a `✗` naming the type and region, never a 0). See [teardown.md](teardown.md#ovhcloud-teardown-and-the-empty-check).
