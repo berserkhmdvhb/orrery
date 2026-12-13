@@ -165,7 +165,7 @@ if [[ "${sub}" == up ]]; then
     if dry; then
       run "${here}/tofu.sh" talos output -raw "${f}"
     else
-      (umask 077 && run "${here}/tofu.sh" talos output -raw "${f}" >"${state_dir}/${f}")
+      write_private "${state_dir}/${f}" run "${here}/tofu.sh" talos output -raw "${f}" || die "tofu output ${f} failed; ${state_dir}/${f} is unchanged"
     fi
   done
   run chmod 600 "${state_dir}/talosconfig" "${state_dir}/kubeconfig"

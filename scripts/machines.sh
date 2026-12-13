@@ -102,8 +102,11 @@ print("Plan: %d to add, %d to change, %d to destroy." % (n["create"], n["update"
     if [[ "${ORRERY_ENV}" == ovh ]]; then
       step "endpoints.json: the API address, the Talos listener ports and the private MACs, for the next step (mode 600, not printed)"
       need_cmd jq
-      (umask 077 && { "${here}/tofu.sh" "${root}" output -json api_address && "${here}/tofu.sh" "${root}" output -json nodes; } |
-        jq -c -s '{api_address: .[0], nodes: (.[1] | map_values({talos_port, private_mac}))}' >"$(orrery_state_dir)/endpoints.json")
+      _endpoints() {
+        { "${here}/tofu.sh" "${root}" output -json api_address && "${here}/tofu.sh" "${root}" output -json nodes; } |
+          jq -c -s '{api_address: .[0], nodes: (.[1] | map_values({talos_port, private_mac}))}'
+      }
+      write_private "$(orrery_state_dir)/endpoints.json" _endpoints || die "tofu output failed; endpoints.json is unchanged"
     fi
   else
     step "tofu apply (machines)"

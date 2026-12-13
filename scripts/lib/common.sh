@@ -167,6 +167,21 @@ require_lab() {
 # --- cleanup and result ---------------------------------------------------------------------------------------------------
 # cleanup_add PATH...: an EXIT trap removes each one, whatever the exit.
 cleanup_add() { _CLEAN+=("$@"); }
+# write_private FILE CMD...: CMD's stdout becomes FILE (mode 600), atomically: it goes to a temp file in FILE's directory and is renamed over
+# FILE only when CMD succeeded (a pipeline counts as failed when any stage failed). On failure the temp file is removed, FILE stays as it was
+# (or absent) and the return status is 1. CMD may be a function.
+write_private() {
+  local f="$1" t
+  shift
+  t=$(umask 077 && mktemp "${f}.XXXXXX") || return 1
+  cleanup_add "${t}"
+  if "$@" >"${t}"; then
+    mv -f -- "${t}" "${f}"
+  else
+    rm -f -- "${t}"
+    return 1
+  fi
+}
 
 # pass TEXT / fail TEXT: one ✓ or ✗ line per thing compared; summary counts them.
 pass() {

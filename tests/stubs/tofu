@@ -42,6 +42,8 @@ case "$*" in *"show -json")
 *) case " $* " in *" show -json "*) j=${STUB_PLAN_JSON:-}; [ -n "$j" ] || j='{"resource_changes":[]}'; printf '%s\n' "$j" ;; esac ;; esac
 # STUB_TALOSCONFIG_FILE: `output -raw talosconfig` prints that file (a fixture made at test time)
 case " $* " in *" output -raw talosconfig "*) [ -z "${STUB_TALOSCONFIG_FILE:-}" ] || cat "$STUB_TALOSCONFIG_FILE" ;; esac
+# STUB_KUBECONFIG_FILE: likewise for `output -raw kubeconfig`
+case " $* " in *" output -raw kubeconfig "*) [ -z "${STUB_KUBECONFIG_FILE:-}" ] || cat "$STUB_KUBECONFIG_FILE" ;; esac
 [ -z "${STUB_RECORD_ENV:-}" ] || [ -z "${TF_VAR_env:-}" ] || printf "env=%s\n" "$TF_VAR_env" >> "$BATS_TEST_TMPDIR/calls"
 [ -z "${STUB_RECORD_ENV:-}" ] || [ -z "${TF_VAR_hosts_file:-}" ] || printf "hosts_file=%s\n" "$TF_VAR_hosts_file" >> "$BATS_TEST_TMPDIR/calls"
 [ -z "${STUB_RECORD_ENV:-}" ] || [ -z "${TF_VAR_nodes_file:-}" ] || printf "nodes_file=%s\n" "$TF_VAR_nodes_file" >> "$BATS_TEST_TMPDIR/calls"

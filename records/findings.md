@@ -390,6 +390,12 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** "failed to get domain" (undefined domain) is still off, so `make stop` after a partial teardown works; any other error is `✗ <node>: virsh domstate failed` with exit 1. PR #72.
 - **Lodestar:** applies as a review rule for every repo: an error from a state probe is not an answer. No code change.
 
+### A failed `tofu output` left an empty client file
+- **Happened:** `cluster.sh up` and `machines.sh up` (ovh) wrote `talosconfig`, `kubeconfig` and `endpoints.json` straight to their final paths; a failing `tofu output` (or `jq`) truncated the file to an empty mode-600 file, and the old one was gone.
+- **Cause:** the shell redirection opens (and empties) the target before the command runs, and a pipeline's status was the last command's.
+- **Fix:** `write_private FILE CMD...` in `scripts/lib/common.sh` writes a mode-600 temp file in the same directory and renames it only when every stage succeeded; on failure the temp file is removed, the old file stays (or none), and the script dies naming the file. PR #73.
+- **Lodestar:** applies as a rule for every script: write generated files to a temp file in the same directory and rename on success. No code change.
+
 ### Evidence that cannot fail proves nothing
 - **Happened:**
   - A test file "survived" a restart because the Pod rewrote it at every start.
