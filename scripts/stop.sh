@@ -43,12 +43,14 @@ case ${timeout} in '' | *[!0-9]* | 0) die "ORRERY_STOP_TIMEOUT must be a positiv
 
 banner "stop" "node VMs, workers first"
 # 0 when the node is running. An undefined domain ("failed to get domain") is off; any other domstate error stops the script.
+errf=$(mktemp)
+cleanup_add "${errf}"
 is_running() {
   local out
-  out=$("${here}/virt.sh" domstate "$1" 2>&1) || case ${out} in
+  out=$("${here}/virt.sh" domstate "$1" 2>"${errf}") || case $(<"${errf}") in
     *"failed to get domain"*) return 1 ;;
     *)
-      fail "${1}: virsh domstate failed: ${out}"
+      fail "${1}: virsh domstate failed: $(<"${errf}")"
       exit 1
       ;;
   esac

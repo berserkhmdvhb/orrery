@@ -150,3 +150,18 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [[ "${output}" != *"is off"* ]]
   [[ "$(calls)" != *" start "* ]]
 }
+
+@test "stop: a successful domstate that warns on stderr still reads as running" {
+  nodes_are running
+  STUB_DOMSTATE_WARN=1 STUB_SHUTDOWN_WORKS=1 run "${STOP}"
+  [ "${status}" -eq 0 ]
+  [[ "$(calls)" == *"shutdown orrery-w1"* ]]
+  [[ "${output}" != *"already off"* ]]
+}
+
+@test "start: a successful domstate that warns on stderr still reads as running" {
+  nodes_are running
+  STUB_DOMSTATE_WARN=1 run "${START}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"orrery-w1 is already running"* ]]
+}

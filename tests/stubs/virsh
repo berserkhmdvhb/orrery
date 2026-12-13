@@ -20,6 +20,7 @@ case " $* " in
       notfound) echo "error: failed to get domain '$last'" >&2; exit 1 ;;
       conn) echo "error: failed to connect to the hypervisor" >&2; exit 1 ;;
     esac
+    [ -z "${STUB_DOMSTATE_WARN:-}" ] || echo "warning: something harmless" >&2
     cat "$st/$last" 2>/dev/null || echo "shut off" ;;
   *" shutdown "*) [ -z "${STUB_SHUTDOWN_SLEEP:-}" ] || sleep "$STUB_SHUTDOWN_SLEEP"; [ -z "${STUB_SHUTDOWN_WORKS:-}" ] || echo "shut off" > "$st/$last" ;;
   *" destroy "*) echo "shut off" > "$st/$last" ;;
