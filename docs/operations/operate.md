@@ -706,6 +706,18 @@ rm ~/.local/state/orrery/talosconfig.moved
 
 *Expected:* about a second, a mode 600 talosconfig, `version` for the node and three etcd members, none a learner. The kubeconfig comes back with `talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.11 -e 10.231.0.11 kubeconfig --force --merge=false ~/.local/state/orrery/kubeconfig`. If the bundle is stale (a rotation ran without refreshing it), the new talosconfig is refused: the script says so and installs nothing.
 
+## Where to look after a failed run
+
+Every mutating run (`make up`, `down`, `gitops-up`, `certs-rotate`, `etcd-recover`, an upgrade, a node change) keeps a private, masked, timestamped copy of its output. The last line of the run names it: `log: ~/.local/state/orrery/logs/<UTC time>-<run id>-<target>.log` (on ovh `~/.local/state/orrery/ovh/logs/`). The newest 30 are kept.
+
+```bash
+ls -t ~/.local/state/orrery/logs | head -3
+less ~/.local/state/orrery/logs/<name>.log          # every line starts with its UTC time
+grep -n '✗\|error' ~/.local/state/orrery/logs/<name>.log
+```
+
+*Expected:* the failing command and its message, with every secret shown as `***`, the load balancer as `<api>`. `make up` writes two logs with the same run id (machines, cluster); the run id is in the banner. `ORRERY_LOG=0 make ...` writes none. Then look at the message in `troubleshooting.md`.
+
 ## Where state lives
 
 `~/.local/state/orrery`, directory mode 700, files mode 600. It holds `machines.tfstate` (encrypted), the encrypted etcd snapshots in `etcd/`,

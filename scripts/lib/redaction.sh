@@ -7,7 +7,8 @@
 #                         under ORRERY_ENV=ovh a UUID becomes <id>
 #   run_redacted CMD...   CMD with stderr (and stdout, unless REDACT_STDOUT=0) through redact_stream; CMD's exit status
 # The registered values live in an unexported array. They reach awk only as an assignment prefixed to the awk command alone,
-# so no child process inherits them and no command line shows them.
+# so no child process inherits them and no command line shows them. The run log's logger gets them from a mode-600 registrations file instead
+# (_redact_log_reg), because it must see values registered after it started.
 # Sourced twice in one process (a script and a library both source common.sh), the second time changes nothing: it must not empty the list.
 [[ -z "${_REDACTION_LOADED:-}" ]] || return 0
 _REDACTION_LOADED=1
@@ -18,14 +19,29 @@ redact_add() {
   local v l
   for v in "$@"; do
     while IFS= read -r l || [[ -n "${l}" ]]; do
-      [[ "${#l}" -ge 4 ]] && _REDACT+=("${l}")
+      if [[ "${#l}" -ge 4 ]]; then
+        _REDACT+=("${l}")
+        _redact_log_reg V "${l}"
+      fi
     done <<<"${v}"
   done
   return 0
 }
 
 # _redact_api_set ADDRESS: the load balancer's address, shown as <api> (ORRERY_ENV=ovh).
-_redact_api_set() { [[ "${#1}" -lt 4 ]] || _REDACT_API="$1"; }
+_redact_api_set() {
+  [[ "${#1}" -lt 4 ]] || {
+    _REDACT_API="$1"
+    _redact_log_reg A "$1"
+  }
+}
+# _redact_log_reg KIND VALUE: while a run log is active (run_log_start), the logger masks what is registered at any point of the run, also by a
+# child script: it re-reads this file, which lives in the run's private mode-700 directory and is removed on exit (docs/operations/scripts.md, Run log).
+# V = a value, A = the API address. A builtin printf: the value is on no command line.
+_redact_log_reg() {
+  [[ -z "${ORRERY_LOG_REGS:-}" || ! -f "${ORRERY_LOG_REGS}" ]] || printf '%s%s\n' "$1" "$2" >>"${ORRERY_LOG_REGS}"
+  return 0
+}
 # _redact_api_load: read it from endpoints.json when the environment has one (a missing file or address is not an error).
 _redact_api_load() {
   local f api
@@ -37,7 +53,7 @@ _redact_api_load() {
 }
 
 # shellcheck disable=SC2016 # awk program
-_REDACT_AWK='
+_REDACT_AWK_FUNCS='
 function mask(s, v, r,   out, p, c, lead, trail) {
   lead = (v ~ /^[0-9]/); trail = (v ~ /[0-9]$/); out = ""
   while ((p = index(s, v)) > 0) {
@@ -47,7 +63,9 @@ function mask(s, v, r,   out, p, c, lead, trail) {
   }
   return out s
 }
-function rep(x, n,   o) { while (n-- > 0) o = o x; return o }
+function rep(x, n,   o) { while (n-- > 0) o = o x; return o }'
+# shellcheck disable=SC2016 # awk program
+_REDACT_AWK="${_REDACT_AWK_FUNCS}"'
 BEGIN {
   n = split(ENVIRON["REDACT_LIST"], raw, "\n")
   for (i = 1; i <= n; i++) if (raw[i] != "") v[++m] = raw[i]
@@ -57,6 +75,31 @@ BEGIN {
 }
 {
   line = $0
+  if (api != "") line = mask(line, api, "<api>")
+  for (i = 1; i <= m; i++) line = mask(line, v[i], "***")
+  if (ovh) gsub(uu, "<id>", line)
+  print line; fflush()
+}'
+
+# The run log's logger (run_log_start): the same masking, but the values come from the registrations file, re-read for every line, so a
+# value registered after the log started (or by a child script) is masked from its next line on. Escape sequences (colour) are dropped.
+# shellcheck disable=SC2016 # awk program
+_REDACT_LOG_AWK="${_REDACT_AWK_FUNCS}"'
+function refresh(   r, k, c, x, j) {
+  c = 0
+  while ((getline r < regs) > 0) {
+    if (++c <= done) continue
+    k = substr(r, 1, 1); x = substr(r, 2)
+    if (x == "") continue
+    if (k == "A") api = x
+    else if (k == "V") { for (j = m; j >= 1 && length(v[j]) < length(x); j--) v[j + 1] = v[j]; v[j + 1] = x; m++ }
+  }
+  close(regs); done = c
+}
+BEGIN { h = "[0-9a-fA-F]"; uu = rep(h, 8) "-" rep(h, 4) "-" rep(h, 4) "-" rep(h, 4) "-" rep(h, 12) }
+{
+  refresh(); line = $0
+  gsub(/\033\[[0-9;]*[A-Za-z]/, "", line)
   if (api != "") line = mask(line, api, "<api>")
   for (i = 1; i <= m; i++) line = mask(line, v[i], "***")
   if (ovh) gsub(uu, "<id>", line)

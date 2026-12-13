@@ -7,6 +7,23 @@ Each entry: Symptom, Check, Cause, Fix. Gather evidence first with [debug.md](de
 cd ~/Documents/projects/k8s/repo/orrery
 ```
 
+## `warning: no run log: cannot write <dir>/logs`
+
+**Symptom.** A mutating run (`make up`, `certs-rotate`, ...) prints the warning at its start and no `log:` line at its end. The run itself goes on.
+
+**Check.**
+
+```
+ls -ld ~/.local/state/orrery ~/.local/state/orrery/logs
+df -h ~/.local/state/orrery "${TMPDIR:-/tmp}"
+```
+
+*Expected:* both directories are yours, mode 700, with free space; `/tmp` is writable.
+
+**Cause.** The state directory or `logs/` is not writable (a file in the way, wrong owner, a full disk), or `mktemp -d` cannot make the run's private directory under `${TMPDIR:-/tmp}`.
+
+**Fix.** Make the directory writable (`chmod 700`), free the space, then rerun. The output of the run that warned is only on the terminal.
+
 ## The domain fails to start: "Could not open '<base volume>': Permission denied"
 
 **Symptom.** `tofu apply` creates the volumes, then every domain fails with `Failed to Start Domain` and QEMU

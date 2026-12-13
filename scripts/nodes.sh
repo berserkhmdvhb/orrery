@@ -67,6 +67,7 @@ case "${sub}" in
 esac
 node="$2"
 require_lab
+run_log_start "nodes-${sub}"
 
 state_dir=$(orrery_state_dir)
 # kubectl plugins (kubectl-cnpg) shell out to a plain kubectl, which ignores --kubeconfig: no tool may fall back to the default cluster.
@@ -105,7 +106,7 @@ if [[ "${sub}" == reboot ]]; then
   load_cluster
   [[ -n "$(ip_of "${node}")" ]] || decline "${node} is not a node of this cluster"
   rerun_hint="scripts/nodes.sh reboot ${node}"
-  trap 'left_cordoned; _on_exit' EXIT
+  trap 'left_cordoned && _on_exit || _on_exit' EXIT
   precheck_cluster
   confirm "This reboots ${node}: it is drained (the database primary moves off it first), rebooted, and uncordoned when it is back."
   # shellcheck disable=SC2329 # called by name from roll_node

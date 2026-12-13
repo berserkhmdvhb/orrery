@@ -48,6 +48,7 @@ case "${sub}" in
   *) usage_error "unknown subcommand: ${sub}" ;;
 esac
 require_lab
+run_log_start "machines-${sub}"
 need_cmd python3
 
 if [[ "${sub}" == up ]]; then

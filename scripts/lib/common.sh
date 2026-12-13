@@ -23,7 +23,9 @@ _CLEAN=()
 # shellcheck source=redaction.sh
 source "$(dirname "${BASH_SOURCE[0]}")/redaction.sh"
 
-if [[ -t 2 && -z "${NO_COLOR:-}" && "${TERM:-dumb}" != dumb ]]; then
+# _tty2: stderr is a terminal, or was one before run_log_start put the log's tee in front of it (a child script inherits ORRERY_TTY2).
+_tty2() { [[ -t 2 || "${ORRERY_TTY2:-}" == 1 ]]; }
+if _tty2 && [[ -z "${NO_COLOR:-}" && "${TERM:-dumb}" != dumb ]]; then
   C_RED=$'\033[31m' C_GRN=$'\033[32m' C_YEL=$'\033[33m' C_DIM=$'\033[2m' C_BOLD=$'\033[1m' C_OFF=$'\033[0m'
 else
   C_RED='' C_GRN='' C_YEL='' C_DIM='' C_BOLD='' C_OFF=''
@@ -68,7 +70,7 @@ run_banner() {
   if [[ -z "${form}" ]]; then
     if _gha; then
       form=group
-    elif [[ -t 2 && -z "${NO_COLOR:-}" && "${TERM:-dumb}" != dumb ]]; then
+    elif _tty2 && [[ -z "${NO_COLOR:-}" && "${TERM:-dumb}" != dumb ]]; then
       form=box
     else
       form=plain
@@ -212,7 +214,7 @@ confirm() {
     info "ORRERY_YES=1: confirmed: $1"
     return 0
   fi
-  [[ -t 0 && -t 2 ]] || die "$1 Refusing without a terminal: set ORRERY_YES=1 to confirm unattended." 2
+  if ! [[ -t 0 ]] || ! _tty2; then die "$1 Refusing without a terminal: set ORRERY_YES=1 to confirm unattended." 2; fi
   printf '%s%s%s Type yes to continue: ' "${C_BOLD}" "$1" "${C_OFF}" >&2
   IFS= read -r ans || ans=''
   [[ "${ans}" == yes ]] || die "not confirmed (you typed '${ans}', not yes); nothing was changed"
@@ -228,6 +230,16 @@ stamp_output() {
 _stamp_lines() {
   local l
   while IFS= read -r l || [[ -n "${l}" ]]; do TZ=UTC printf '%(%H:%M:%SZ)T %s\n' -1 "${l}"; done
+}
+# display_path PATH: a path as a person reads it: repo-relative under the repository, ~/... under $HOME, otherwise unchanged.
+display_path() {
+  if [[ "$1" == "${ORRERY_ROOT}"/* ]]; then
+    printf '%s\n' "${1#"${ORRERY_ROOT}"/}"
+  elif [[ -n "${HOME:-}" && "$1" == "${HOME}"/* ]]; then
+    printf '%s/%s\n' '~' "${1#"${HOME}"/}"
+  else
+    printf '%s\n' "$1"
+  fi
 }
 # require_lab [cluster]: a lab script needs the VMs, so it refuses in CI and when libvirt is not there. `cluster` skips the libvirt
 # check (gitops talks to the cluster, not to libvirt). ORRERY_VIRSH set means a test double: nothing to look for. ORRERY_ENV=ovh has no
@@ -292,6 +304,85 @@ data_script() {
   _SUMMARIZED=1
 }
 
+# --- the run log ------------------------------------------------------------------------------------------------------------
+# run_log_start TARGET: from here on stdout and stderr also go to a private log, $(orrery_state_dir)/logs/<UTC time>-<run id>-TARGET.log
+# (mode 600, directory 700, the newest 30 kept), each line with a UTC time and masked like redact_stream. Call it right after parse_args
+# in a mutating target, never in a data_script. ORRERY_LOG=0 turns it off; a child script of a logging run writes into the same log.
+# Plumbing, in the run's private directory (mktemp -d, mode 700, removed on exit): each stream goes through tee to a FIFO, a timestamp filter
+# merges them line by line into a third FIFO and the logger (awk) masks and appends. The logger reads the values to mask from the
+# registrations file of that directory (redact_add and _redact_api_set append to it while ORRERY_LOG_REGS is set), so a value
+# registered after this call, or by a child, is masked too. The EXIT trap closes the streams, waits for the logger and removes the directory.
+_LOG_DIR='' _LOG_FILE='' _LOG_OUT='' _LOG_ERR='' _LOG_LW='' _LOG_TO='' _LOG_TE='' _LOG_FO='' _LOG_FE='' _LOG_LG=''
+run_log_start() {
+  [[ "${ORRERY_LOG:-1}" != 0 && -z "${ORRERY_LOG_ACTIVE:-}" ]] || return 0
+  local d ldir f v fs n ovh=0
+  ldir="$(orrery_state_dir)/logs"
+  f="${ldir}/$(TZ=UTC printf '%(%Y%m%dT%H%M%SZ)T' -1)-${ORRERY_RUN_ID}-$1.log"
+  if ! d=$(umask 077 && mkdir -p "${ldir}" && chmod 700 "${ldir}" && : >>"${f}" && mktemp -d "${TMPDIR:-/tmp}/orrery-run.XXXXXX" 2>/dev/null); then
+    warn "no run log: cannot write ${ldir}"
+    return 0
+  fi
+  chmod 600 "${f}"
+  fs=("${ldir}"/*.log)
+  n=${#fs[@]}
+  [[ "${n}" -le 30 ]] || rm -f -- "${fs[@]:0:n-30}"
+  mkfifo "${d}/log" "${d}/out" "${d}/err"
+  (umask 077 && : >"${d}/regs")
+  {
+    for v in ${_REDACT[@]+"${_REDACT[@]}"}; do printf 'V%s\n' "${v}"; done
+    [[ -z "${_REDACT_API}" ]] || printf 'A%s\n' "${_REDACT_API}"
+  } >>"${d}/regs"
+  _LOG_DIR="${d}" _LOG_FILE="${f}"
+  export ORRERY_LOG_ACTIVE=1 ORRERY_LOG_REGS="${d}/regs"
+  ! _tty2 || export ORRERY_TTY2=1
+  [[ "${ORRERY_ENV}" != ovh ]] || ovh=1
+  awk -v regs="${d}/regs" -v ovh="${ovh}" "${_REDACT_LOG_AWK}" <"${d}/log" >>"${f}" &
+  _LOG_LG=$!
+  exec {_LOG_LW}>"${d}/log" # the shell's own writer keeps the logger open until the closing line is written
+  _stamp_lines <"${d}/out" >"${d}/log" {_LOG_LW}>&- &
+  _LOG_FO=$!
+  _stamp_lines <"${d}/err" >"${d}/log" {_LOG_LW}>&- &
+  _LOG_FE=$!
+  exec {_LOG_OUT}>&1 {_LOG_ERR}>&2
+  exec 2> >(tee "${d}/err" >&2 {_LOG_LW}>&-)
+  _LOG_TE=$!
+  exec > >(tee "${d}/out" {_LOG_LW}>&-)
+  _LOG_TO=$!
+}
+# _log_wait PID: wait for a log process to end, at most 5 s (a background process of the run can still hold a stream open); then stop it.
+_log_wait() {
+  local i
+  [[ -n "$1" ]] || return 0
+  for ((i = 0; i < 50; i++)); do
+    kill -0 "$1" 2>/dev/null || break
+    sleep 0.1
+  done
+  kill "$1" 2>/dev/null || true
+  wait "$1" 2>/dev/null || true
+}
+# _log_finish: give the terminal back, let every filter drain, then the closing line (naming the log) goes to the terminal and, last, into the log.
+_log_finish() {
+  [[ -n "${_LOG_DIR}" ]] || return 0
+  local d="${_LOG_DIR}" line
+  _LOG_DIR=''
+  exec 1>&"${_LOG_OUT}" 2>&"${_LOG_ERR}" {_LOG_OUT}>&- {_LOG_ERR}>&-
+  _log_wait "${_LOG_TO}"
+  _log_wait "${_LOG_TE}"
+  _log_wait "${_LOG_FO}"
+  _log_wait "${_LOG_FE}"
+  line="log: $(display_path "${_LOG_FILE}")"
+  if [[ "${_STAMPED}" == 1 ]]; then # the terminal's lines are stamped (stamp_output): so is this one
+    TZ=UTC printf '%(%H:%M:%SZ)T %s%s%s\n' -1 "${C_DIM}" "${line}" "${C_OFF}" >&2
+  else
+    printf '%s%s%s\n' "${C_DIM}" "${line}" "${C_OFF}" >&2
+  fi
+  TZ=UTC printf '%(%H:%M:%SZ)T %s\n' -1 "${line}" >&"${_LOG_LW}"
+  exec {_LOG_LW}>&-
+  _log_wait "${_LOG_LG}"
+  rm -rf -- "${d}"
+  unset ORRERY_LOG_ACTIVE ORRERY_LOG_REGS
+}
+
 _on_err() {                     # EXIT-CODE LINE COMMAND FILE
   [[ "$1" != 141 ]] || return 0 # SIGPIPE: the reader (head) went away; not a failure to report
   local cmd
@@ -308,6 +399,7 @@ _on_exit() {
     printf '%s✗ %s failed (exit %s, %ss)%s\n' "${C_RED}" "${_ME}" "${rc}" "$((SECONDS - _T0))" "${C_OFF}" >&2
   fi
   _end_group
+  _log_finish || true
   return "${rc}"
 }
 trap '_on_err "$?" "$LINENO" "$BASH_COMMAND" "${BASH_SOURCE[0]}"' ERR

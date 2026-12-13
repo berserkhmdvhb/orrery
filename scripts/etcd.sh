@@ -52,6 +52,7 @@ case "${sub}" in
 esac
 file="${2:-}"
 if [[ "${sub}" == snapshot ]]; then require_lab cluster; else require_lab; fi
+[[ "${sub}" != recover ]] || run_log_start etcd-recover
 
 state_dir=$(orrery_state_dir)
 KEY="${HOME}/.config/orrery/backup-age.key"

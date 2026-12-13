@@ -29,6 +29,18 @@ runbooks then show only what is specific to a step.
   `ORRERY_BANNER=box|plain|group` forces a form; `ORRERY_BANNER=off` prints none and is for the tests only. The run id
   (`ORRERY_RUN_ID`, six hex characters) is made once per `make` invocation (and by a script run outside make) and inherited by every
   child script; the `Makefile` also exports `ORRERY_MAKE_TARGET` (the goals as typed). `-q` prints no banner.
+- **A run log** (`run_log_start TARGET`) is written by every mutating target and nothing else: `machines.sh up|down`, `cluster.sh up|down`,
+  `down.sh`, `gitops.sh up|down`, `certs.sh rotate`, `etcd.sh recover`, `upgrade.sh` and `nodes.sh` (so `make up` writes two logs, machines and
+  cluster, with one run id). It starts right after the arguments are checked and never in a `data_script`. Stdout and stderr both still reach the
+  terminal as before; a copy goes to `<state dir>/logs/<yyyymmddThhmmssZ>-<run id>-<target>.log` (`~/.local/state/orrery/logs/`, or `.../ovh/logs/`),
+  directory mode 700, file mode 600, every line with a UTC time (`HH:MM:SSZ`) and masked like `redact_stream`, colour codes dropped. The two streams
+  can interleave at line granularity. The last line, on the terminal and in the file, is `log: ~/.local/state/orrery/logs/<name>` (`display_path`
+  writes `~/...`, never the expanded home). The newest 30 logs are kept. `ORRERY_LOG=0` writes none. A child script of a logging run writes into the
+  same log (`ORRERY_LOG_ACTIVE`) and opens no second one; a state directory that cannot be written is a warning, not a failure.
+  Secrets: a value registered with `redact_add` (or the API address) at any point of the run, also by a child script, is masked from its next line on.
+  The logger reads them from a registrations file in the run's private directory (`mktemp -d` under `${TMPDIR:-/tmp}`, mode 700; the file mode 600). It holds
+  the values in plain text for the life of the run, on `/tmp` (tmpfs on most systems), and the exit path removes it, also after exit 1 and on SIGINT (exit 130).
+  Only a SIGKILL leaves it behind. No value is on a command line or in an environment.
 - **`-q`** keeps only the failures and the result line.
 - **Commands that change something are printed first**, with `▶`, quoted so you can paste them:
   `▶ kubectl --kubeconfig /home/you/.local/state/orrery/kubeconfig delete namespace monitoring --ignore-not-found --timeout=600s`.
@@ -128,6 +140,7 @@ With no terminal and no `ORRERY_YES=1` it refuses with exit 2 and changes nothin
 | `parse_args "$@"` | The leading `-h` and `-q`; other leading options go to the script's `script_opt`; the rest is in `ARGS`. |
 | `talos_endpoint IP` | Where talosctl connects for the node at IP; assign it first: `ep=$(talos_endpoint "${ip}")`, then `--nodes "${ip}" --endpoints "${ep}"`. Laptop: the IP. `ovh`: `<api_address>:<talos_port>` from `endpoints.json` (see below). |
 | `with_libvirt_group CMD...` | Run directly in the libvirt group, else through `sg libvirt -c`. |
+| `run_log_start TARGET` | The run log of a mutating target (see "A run log"). `display_path PATH` shows `~/...` or a repo-relative path. |
 | `data_script` | For scripts whose stdout is data or that run in loops (`virt.sh`): no banner, no result line. |
 
 `talos_endpoint` exists because the OVHcloud nodes have only a private address (decision 10): from your computer the only way to a node is the load balancer, one Talos listener port per node (`50001` for the first, and so on). On `ovh` it finds the node by its private IP in `network/hosts-ovh.json` and reads `api_address` and that node's `talos_port` from `endpoints.json` in the state directory, so every `talosctl` call is `-e <api_address>:<port> -n <private IP>` (the form proved in Task 4b; `-n` may name another node, as apid proxies). A missing `endpoints.json` stops with "run ORRERY_ENV=ovh make machines-up first"; no message shows its content. `run` (and `show` in `certs.sh`) print the address as `<api>` on `ovh`, while the command runs with the real value. `tests/talos-endpoint.bats` fails any `--endpoints` that does not come from `talos_endpoint`.
