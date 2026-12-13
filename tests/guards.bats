@@ -16,7 +16,7 @@ setup() {
   export HOME="${BATS_TEST_TMPDIR}/home"
   mkdir -p "${HOME}/.local/state/orrery"
   T="${BATS_TEST_TMPDIR}/t.sh"
-  F="${BATS_TEST_TMPDIR}/secret"
+  F="${HOME}/secret"
 }
 
 # mk BODY: a scratch script that sources the library, then runs BODY.
@@ -76,20 +76,11 @@ echo ran'
   [ "${status}" -eq 1 ]
 }
 
-@test "need_env names each missing or empty variable, and passes when all are set" {
-  mk 'need_env A B C D'
-  A=1 C='' run --separate-stderr "${T}"
-  [ "${status}" -eq 2 ]
-  [[ "${stderr}" == *"✗ missing or empty variable(s): B C D"* ]]
-  A=1 B=2 C=3 D=4 run "${T}"
-  [ "${status}" -eq 0 ]
-}
-
 @test "need_secret_file: a missing file is refused, with its hint" {
   mk 'need_secret_file "$1" "make something"'
   run --separate-stderr "${T}" "${F}"
   [ "${status}" -eq 2 ]
-  [[ "${stderr}" == *"✗ ${F} is missing (make something)"* ]]
+  [[ "${stderr}" == *"✗ ~/secret is missing (make something)"* ]]
 }
 
 @test "need_secret_file: a symlink is refused, even to a good file" {
@@ -99,7 +90,7 @@ echo ran'
   mk 'need_secret_file "$1"'
   run --separate-stderr "${T}" "${F}"
   [ "${status}" -eq 2 ]
-  [[ "${stderr}" == *"✗ ${F} is a symlink"* ]]
+  [[ "${stderr}" == *"✗ ~/secret is a symlink"* ]]
 }
 
 @test "need_secret_file: a directory is refused" {
@@ -107,7 +98,7 @@ echo ran'
   mk 'need_secret_file "$1"'
   run --separate-stderr "${T}" "${F}"
   [ "${status}" -eq 2 ]
-  [[ "${stderr}" == *"✗ ${F} is not a regular file"* ]]
+  [[ "${stderr}" == *"✗ ~/secret is not a regular file"* ]]
 }
 
 @test "need_secret_file: mode 644 is refused; 600 and 400 pass" {
@@ -116,7 +107,7 @@ echo ran'
   chmod 644 "${F}"
   run --separate-stderr "${T}" "${F}"
   [ "${status}" -eq 2 ]
-  [[ "${stderr}" == *"✗ ${F} must have mode 600 (run: chmod 600 ${F})"* ]]
+  [[ "${stderr}" == *"✗ ~/secret must have mode 600 (run: chmod 600 ~/secret)"* ]]
   chmod 600 "${F}"
   run "${T}" "${F}"
   [ "${status}" -eq 0 ]
@@ -132,7 +123,7 @@ echo ran'
   mk 'need_secret_file "$1"'
   run --separate-stderr "${T}" "${F}"
   [ "${status}" -eq 2 ]
-  [[ "${stderr}" == *"✗ ${F} is owned by another user"* ]]
+  [[ "${stderr}" == *"✗ ~/secret is owned by another user"* ]]
 }
 
 @test "need_cluster: a kubectl that fails gives one ✗ naming the kubeconfig and make status, exit 2" {
@@ -153,4 +144,27 @@ echo ran'
   [ "${status}" -eq 0 ]
   [[ "$(sed -n 1p "${BATS_TEST_TMPDIR}/kcalls")" == "--kubeconfig ${HOME}/.local/state/orrery/ovh/kubeconfig "* ]]
   [[ "$(sed -n 2p "${BATS_TEST_TMPDIR}/kcalls")" == "--kubeconfig /given/kubeconfig "* ]]
+}
+
+@test "need_secret_file: every message shows the path as ~/..., never the expanded home directory" {
+  mk 'need_secret_file "$1"'
+  run --separate-stderr "${T}" "${F}"
+  [[ "${stderr}" == *"✗ ~/secret is missing"* && "${stderr}" != *"${HOME}"* ]]
+  printf x > "${F}.real"
+  ln -s "${F}.real" "${F}"
+  run --separate-stderr "${T}" "${F}"
+  [[ "${stderr}" == *"✗ ~/secret is a symlink"* && "${stderr}" != *"${HOME}"* ]]
+  rm "${F}"
+  mkdir "${F}"
+  run --separate-stderr "${T}" "${F}"
+  [[ "${stderr}" == *"✗ ~/secret is not a regular file"* && "${stderr}" != *"${HOME}"* ]]
+  rmdir "${F}"
+  printf x > "${F}"
+  chmod 644 "${F}"
+  run --separate-stderr "${T}" "${F}"
+  [[ "${stderr}" == *"✗ ~/secret must have mode 600 (run: chmod 600 ~/secret)"* && "${stderr}" != *"${HOME}"* ]]
+  chmod 600 "${F}"
+  stub_dir stat 'echo "$((UID + 1)) 600"'
+  run --separate-stderr "${T}" "${F}"
+  [[ "${stderr}" == *"✗ ~/secret is owned by another user"* && "${stderr}" != *"${HOME}"* ]]
 }

@@ -2119,14 +2119,6 @@ talosctl --nodes <ip> --endpoints <node listener> services | grep ext-qemu-guest
 
 **Fix.** Run it as your own user. If some root-owned file is already in `~/.local/state/orrery` or `~/.config/orrery`, fix it once with `sudo chown -R "$USER" <path>`.
 
-## A script says a variable is missing or empty
-
-**Symptom.** `✗ missing or empty variable(s): NAME ...`, exit 2, naming each variable.
-
-**Cause.** The script needs the variable and it is unset or empty in the environment.
-
-**Fix.** Set each named variable (`NAME=value make <target>`) and run again.
-
 ## A script refuses a secret file: missing, symlink, other owner or loose mode
 
 **Symptom.** `✗ <file> is missing (<hint>)`, `is a symlink; point it at the real file`, `is not a regular file`, `is owned by another user (uid N); it must be yours`, or `must have mode 600 (run: chmod 600 <file>)`, exit 2. It covers the OVHcloud credentials and owner files, `backup-s3.env`, the age key, the Talos bundle, the Argo CD deploy key, the Grafana password and the state passphrase.

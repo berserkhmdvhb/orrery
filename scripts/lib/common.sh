@@ -3,7 +3,7 @@
 # The one library every orrery script sources (docs/operations/scripts.md). Source it first, then define usage() and call parse_args:
 #   source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"      (scripts/check/ uses ../lib/common.sh)
 # It sets strict mode and an ERR trap, and gives every script the same logging, banner, command printing (run, DRY_RUN),
-# checks (need_cmd, need_file, the guards (refuse_root, need_env, need_secret_file, need_cluster), confirm, require_lab), cleanup and result line (pass, fail, summary).
+# checks (need_cmd, need_file, the guards (refuse_root, need_secret_file, need_cluster), confirm, require_lab), cleanup and result line (pass, fail, summary).
 # Presentation goes to stderr, so a script's stdout stays data. Colour only on a terminal, never with NO_COLOR or TERM=dumb.
 # Sourced twice (a library sourcing the library) is a no-op; not exported, so a child script still loads its own copy.
 [[ -z "${_ORRERY_COMMON_SOURCED:-}" ]] || return 0
@@ -193,21 +193,16 @@ _refuse() { die "✗ $1" 2; }
 _uid() { id -u; }
 # refuse_root: orrery never needs root (a root run would also leave root-owned state); require_lab calls it, scripts/check/* never does.
 refuse_root() { [[ "$(_uid)" != 0 ]] || _refuse "orrery never needs root; run it as your user"; }
-# need_env VAR...: every variable is set and not empty; one ✗ names each one that is not.
-need_env() {
-  local v miss=()
-  for v in "$@"; do [[ -n "${!v:-}" ]] || miss+=("${v}"); done
-  [[ ${#miss[@]} -eq 0 ]] || _refuse "missing or empty variable(s): ${miss[*]}"
-}
 # need_secret_file PATH [HINT]: a secret file is a regular file (not a symlink), owned by you, with mode 600 or stricter. Never reads it.
 need_secret_file() {
-  local f="$1" owner mode
-  [[ -e "${f}" || -L "${f}" ]] || _refuse "${f} is missing${2:+ ($2)}"
-  [[ ! -L "${f}" ]] || _refuse "${f} is a symlink; point it at the real file"
-  [[ -f "${f}" ]] || _refuse "${f} is not a regular file"
+  local f="$1" p owner mode
+  p="$(display_path "${f}")"
+  [[ -e "${f}" || -L "${f}" ]] || _refuse "${p} is missing${2:+ ($2)}"
+  [[ ! -L "${f}" ]] || _refuse "${p} is a symlink; point it at the real file"
+  [[ -f "${f}" ]] || _refuse "${p} is not a regular file"
   read -r owner mode < <(stat -c '%u %a' -- "${f}")
-  [[ "${owner}" == "${EUID}" ]] || _refuse "${f} is owned by another user (uid ${owner}); it must be yours"
-  (((8#${mode} & 8#077) == 0)) || _refuse "${f} must have mode 600 (run: chmod 600 ${f})"
+  [[ "${owner}" == "${EUID}" ]] || _refuse "${p} is owned by another user (uid ${owner}); it must be yours"
+  (((8#${mode} & 8#077) == 0)) || _refuse "${p} must have mode 600 (run: chmod 600 ${p})"
 }
 # need_cluster [KUBECONFIG]: the API answers /readyz (a read, 10 s at most), with the environment's kubeconfig unless one is given.
 need_cluster() {
@@ -473,7 +468,7 @@ Common environment:
 Exit codes:
   0    success
   1    the operation or a check failed (or you did not confirm)
-  2    misuse (unknown option or subcommand), or a guard or lab script refused to run (CI, root, no libvirt, a missing variable, an unsafe secret file, an API that does not answer, no terminal to confirm on)
+  2    misuse (unknown option or subcommand), or a guard or lab script refused to run (CI, root, no libvirt, an unsafe secret file, an API that does not answer, no terminal to confirm on)
   127  a required tool is missing (make tools)
 EOS
 }

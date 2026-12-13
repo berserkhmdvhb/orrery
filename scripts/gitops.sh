@@ -501,8 +501,8 @@ cmd_down() {
   need_kubeconfig
   run_banner "gitops down"
   banner "gitops down" "Argo CD, the add-ons and the Longhorn volumes"
-  confirm "This deletes every Application, the Longhorn volumes (their data) and the namespaces ${NAMESPACES[*]}."
   need_cluster "${KUBECONFIG_FILE}"
+  confirm "This deletes every Application, the Longhorn volumes (their data) and the namespaces ${NAMESPACES[*]}."
   fetch_chart
   # Every read and check comes first; nothing is changed until all of them pass.
   # Empty output means Longhorn was never installed. A failed read (API or network) stops here.
