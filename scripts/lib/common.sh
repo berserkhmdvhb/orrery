@@ -143,7 +143,9 @@ _print_cmd() {
   s="$(_mask_api "$(printf '%q ' "$@")")"
   [[ "${QUIET}" == 1 ]] || printf '%s▶%s %s\n' "${C_DIM}" "${C_OFF}" "${s% }" >&2
 }
+_RUN_ARGV=() # the argv of the run in progress: _on_err prints it (the trap sees only the wrapper's "$@")
 run() {
+  _RUN_ARGV=("$@")
   _print_cmd "$@"
   [[ "${DRY_RUN:-}" == 1 ]] || "$@"
 }
@@ -282,8 +284,15 @@ require_lab() {
 }
 
 # --- cleanup and result ---------------------------------------------------------------------------------------------------
-# cleanup_add PATH...: an EXIT trap removes each one, whatever the exit.
+# cleanup_add PATH...: the EXIT trap removes each one, whatever the exit (after the exit hooks and the run log's closing).
 cleanup_add() { _CLEAN+=("$@"); }
+# cleanup_keep PATH...: exempt a path from the cleanup (a registered directory that holds it stays too): the state and the saved plan of an apply.
+_KEEP=()
+cleanup_keep() { _KEEP+=("$@"); }
+# exit_hook_add CMD: run CMD (a function name or a command line) at every exit and on INT, TERM and HUP, in the order added, before the run log's
+# closing line and the cleanup. It sees $? as the run's own status; its own status is dropped. Scripts use it instead of an EXIT trap (one library trap).
+_EXIT_HOOKS=()
+exit_hook_add() { _EXIT_HOOKS+=("$*"); }
 # write_private FILE CMD...: CMD's stdout becomes FILE (mode 600), atomically: it goes to a temp file in FILE's directory and is renamed over
 # FILE only when CMD succeeded (a pipeline counts as failed when any stage failed). On failure the temp file is removed, FILE stays as it was
 # (or absent) and the return status is 1. CMD may be a function.
@@ -432,27 +441,67 @@ _log_finish() {
   unset ORRERY_LOG_ACTIVE ORRERY_LOG_REGS
 }
 
-_on_err() {                     # EXIT-CODE LINE COMMAND FILE
+# _on_err EXIT-CODE COMMAND: the ERR line names the first frame outside scripts/lib/ (file:line) and the failing command's text; a command run
+# through `run` shows the wrapper's expanded argv (%q-quoted, masked like the ▶ line), never its source text "$@".
+_on_err() {
   [[ "$1" != 141 ]] || return 0 # SIGPIPE: the reader (head) went away; not a failure to report
-  local cmd
-  cmd=$(printf '%s' "$3" | redact_stream) || cmd='(not shown)'
-  printf '%s: %s%s:%s: command failed (exit %s): %s%s\n' "${_ME}" "${C_RED}" "$4" "$2" "$1" "${cmd}" "${C_OFF}" >&2
+  local cmd i lib n="${#BASH_SOURCE[@]}" src
+  lib="${ORRERY_ROOT}/scripts/lib"
+  for ((i = 1; i < n; i++)); do
+    src="${BASH_SOURCE[i]}"
+    [[ "$(cd "$(dirname "${src}")" 2>/dev/null && pwd)" == "${lib}" ]] || break
+  done
+  [[ "${i}" -lt "${n}" ]] || i=1
+  if [[ "${FUNCNAME[1]:-}" == run && "$2" == '"$@"' ]]; then
+    cmd=$(_mask_api "$(printf '%q ' "${_RUN_ARGV[@]}")")
+    cmd="${cmd% }"
+  else
+    cmd="$2"
+  fi
+  cmd=$(printf '%s' "${cmd}" | redact_stream) || cmd='(not shown)'
+  printf '%s: %s%s:%s: command failed (exit %s): %s%s\n' "${_ME}" "${C_RED}" "$(display_path "${BASH_SOURCE[i]}")" "${BASH_LINENO[i - 1]}" "$1" "${cmd}" "${C_OFF}" >&2
 }
+# _on_exit: the one EXIT trap. In this order: the exit hooks (each sees the run's status in $?), the closing line and the run log's flush, the
+# cleanup registry. The status is the run's own, saved on entry; nothing here changes it. Signals are ignored meanwhile: it must finish.
 _on_exit() {
-  local rc=$? p
+  local rc=$? p k h keep
+  local -a hooks
   trap - ERR
-  for p in ${_CLEAN[@]+"${_CLEAN[@]}"}; do
-    [[ -z "${p}" || "${p}" == / ]] || rm -rf -- "${p}"
+  trap '' INT TERM HUP
+  set +e
+  hooks=(${_EXIT_HOOKS[@]+"${_EXIT_HOOKS[@]}"})
+  _EXIT_HOOKS=()
+  for h in ${hooks[@]+"${hooks[@]}"}; do
+    (exit "${rc}")
+    eval "${h}" || true
   done
   if [[ "${rc}" -ne 0 && "${rc}" -ne 141 && "${_SUMMARIZED}" != 1 ]]; then
     printf '%s✗ %s failed (exit %s, %ss)%s\n' "${C_RED}" "${_ME}" "${rc}" "$((SECONDS - _T0))" "${C_OFF}" >&2
   fi
   _end_group
   _log_finish || true
+  for p in ${_CLEAN[@]+"${_CLEAN[@]}"}; do
+    [[ -n "${p}" && "${p}" != / ]] || continue
+    keep=0
+    for k in ${_KEEP[@]+"${_KEEP[@]}"}; do
+      [[ "${k}" == "${p}" || "${k}" == "${p}"/* || "${p}" == "${k}"/* ]] && keep=1
+    done
+    [[ "${keep}" == 1 ]] || rm -rf -- "${p}"
+  done
   return "${rc}"
 }
-trap '_on_err "$?" "$LINENO" "$BASH_COMMAND" "${BASH_SOURCE[0]}"' ERR
+# _on_signal NAME CODE: INT, TERM and HUP end the run with one line naming the signal and the shell convention's exit code (130, 143, 129);
+# the EXIT trap (_on_exit) then runs the hooks, the run log's closing and the cleanup. A foreground child finishes first (bash defers the trap).
+_on_signal() {
+  _SUMMARIZED=1
+  printf '%s✗ %s stopped by SIG%s (exit %s, %ss)%s\n' "${C_RED}" "${_ME}" "$1" "$2" "$((SECONDS - _T0))" "${C_OFF}" >&2
+  exit "$2"
+}
+trap '_on_err "$?" "$BASH_COMMAND"' ERR
 trap _on_exit EXIT
+trap '_on_signal INT 130' INT
+trap '_on_signal TERM 143' TERM
+trap '_on_signal HUP 129' HUP
 
 # --- help and arguments ---------------------------------------------------------------------------------------------------
 # help_common: the options, environment and exit codes every script shares; each usage() ends with it.

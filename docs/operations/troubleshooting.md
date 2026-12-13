@@ -1958,7 +1958,7 @@ Run the loop three times. For the other failure, check that your address is the 
 
 **Fix.** Phase 3: do not run `make machines-up`. The servers would have no other protection. Keep the project without servers, tell OVHcloud support, and run `ORRERY_ENV=ovh make machines-down` to remove the load balancer. Phase 2: run `ORRERY_ENV=ovh make ovh-firewall` after you fix `ovh.env`, wait until the load balancer is `ONLINE`, then run the check again.
 
-**Transient case.** A restore apply can fail on a passing network or DNS error (`OpenStack connection error, retries exhausted ... lookup ...`). The script retries the restore up to `ORRERY_ALLOWLIST_RESTORE_TRIES` times (default 3, `ORRERY_ALLOWLIST_RESTORE_PAUSE` s apart, default 15), printing `restore try N of 3 failed`, and the EXIT trap restores again on the way out. If it still prints `phase 4 is not proven: your real addresses could not be restored`, run `ORRERY_ENV=ovh make ovh-firewall`, then read the listeners back (it never prints an address; every line must say `testnet=false`):
+**Transient case.** A restore apply can fail on a passing network or DNS error (`OpenStack connection error, retries exhausted ... lookup ...`). The script retries the restore up to `ORRERY_ALLOWLIST_RESTORE_TRIES` times (default 3, `ORRERY_ALLOWLIST_RESTORE_PAUSE` s apart, default 15), printing `restore try N of 3 failed`, and the exit hook restores again on the way out. If it still prints `phase 4 is not proven: your real addresses could not be restored`, run `ORRERY_ENV=ovh make ovh-firewall`, then read the listeners back (it never prints an address; every line must say `testnet=false`):
 
 ```
 ORRERY_ENV=ovh scripts/tofu.sh ovh show -json | jq -r '[.values.root_module.resources[] | select(.type=="openstack_lb_listener_v2" and .name=="api")] | .[] | "\(.index) testnet=\(.values.allowed_cidrs == ["192.0.2.1/32"])"'
@@ -2134,3 +2134,19 @@ talosctl --nodes <ip> --endpoints <node listener> services | grep ext-qemu-guest
 **Cause.** `kubectl get --raw /readyz` failed or took over 10 s: the cluster is down or still booting, the kubeconfig is stale (after a rebuild or a CA rotation), or on ovh the load balancer address changed.
 
 **Fix.** `make status` (laptop) or `ORRERY_ENV=ovh make ovh-check` shows what is up. Start the cluster (`make start`), or fetch a fresh kubeconfig (`make cluster-up`), then run the command again.
+
+## A script says `stopped by SIGINT`, `SIGTERM` or `SIGHUP`
+
+**Symptom.** `✗ <script> stopped by SIGINT (exit 130, Ns)` (Ctrl-C), `SIGTERM (exit 143, Ns)` or `SIGHUP (exit 129, Ns)` (the terminal closed), then the lines of what the exit path did (a node left cordoned, the restored addresses, `log: ...`).
+
+**Cause.** The run received that signal. It is not a failure of the script: it stopped where you stopped it, after running its exit hooks (scrub of plaintext, `left_cordoned`, the restore of the allow-list) and removing its temporary files. A child that was running (tofu, talosctl) finished or died first; the script reacts when it is gone.
+
+**Fix.** Read the lines after it. A node left cordoned: run what it prints (re-run the command, or uncordon). A `could not restore your addresses` line: run `make ovh-firewall` now. Otherwise run the command again. Exit 143 or 129 after `kill` or a closed terminal is the same path as 130.
+
+## The error line names a file and line, then `command failed`
+
+**Symptom.** `<script>: <file>:<line>: command failed (exit N): <command>` (for example `scripts/etcd.sh:119: command failed (exit 1): age-keygen -y "${KEY}"`).
+
+**Cause.** A command failed under `set -e`. The file and line are the first frame outside `scripts/lib/`: your script's own call, not the library's inside it. For a command run through `run`, the command is the expanded argv, quoted so it can be pasted and masked like the `▶` line before it; it is never the text `"$@"`. A later `✗ <script> failed (exit N, Ns)` line closes the run (after a scrub or a `left_cordoned` hook; it is there on every errexit death).
+
+**Fix.** Run the printed command by hand (`... 2>&1 | scripts/redact.sh` when it may print secrets), or read the run log named on the last line.

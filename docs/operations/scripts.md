@@ -51,7 +51,7 @@ runbooks then show only what is specific to a step.
 - **Commands that change something are printed first**, with `▶`, quoted so you can paste them:
   `▶ kubectl --kubeconfig /home/you/.local/state/orrery/kubeconfig delete namespace monitoring --ignore-not-found --timeout=600s`.
   Secrets never travel in argv (they go by stdin or the environment), so every printed line is safe to share.
-- **Strict mode** (`set -Eeuo pipefail`) and an ERR trap that prints the file, the line and the failed command.
+- **Strict mode** (`set -Eeuo pipefail`) and an ERR trap that prints `file:line: command failed (exit N): <command>`. The file and line are those of the first frame outside `scripts/lib/`; a command that failed inside `run` shows the expanded argv (quoted and masked like its `▶` line), never the source text `"$@"`.
 - **Colour** only on a terminal, never with `NO_COLOR` or `TERM=dumb`. Under `GITHUB_ACTIONS=true` a banner opens a `::group::`,
   the summary closes it, and errors are `::error::` lines.
 
@@ -94,6 +94,17 @@ Every script takes its state directory from `orrery_state_dir`, so all of them (
 | 1 | the operation or a check failed; also, you typed something other than `yes` at a confirmation |
 | 2 | misuse (unknown option or subcommand); a lab script refused (CI, no libvirt); a guard stopped it (root, an unsafe secret file, an API that does not answer); `confirm` with no terminal and no `ORRERY_YES` |
 | 127 | a required tool is missing (`make tools`) |
+| 129, 130, 143 | stopped by HUP, INT (Ctrl-C) or TERM: one `✗ <script> stopped by SIG<NAME> (exit N, Ns)` line, then the exit path |
+
+## Signals and the exit path
+
+The library installs the only EXIT, INT, TERM and HUP traps (`common.sh`). A script never sets its own: it calls `exit_hook_add` (a static test in `tests/signals.bats` fails on any other `trap` in `scripts/`, except `host.sh watch`, whose loop-local INT and TERM trap puts the library's back, and the one line inside the writer's in-Pod script). On a signal, and on every exit, in this order:
+
+1. the exit hooks, in the order added, each seeing the run's status in `$?` (`left_cordoned` names a node left cordoned; scrub removes plaintext; the allow-list check restores your real addresses);
+2. the closing line (`✗ <script> failed (exit N, Ns)` on a failure that is not a signal), then the run log's closing line and flush, and the log's private directory is removed;
+3. the cleanup registry (`cleanup_add`), except `cleanup_keep` paths.
+
+The exit status is always the run's own, saved on entry; no hook changes it. INT, TERM and HUP are ignored while this runs, so a second Ctrl-C cannot cut a restore short. Bash runs a trap only when the foreground command ends: a signal sent to the script alone (not the whole process group) takes effect after the current child exits. SIGKILL skips all of it.
 
 ## Guards
 
@@ -105,7 +116,7 @@ A guard stops a script early with one `✗` line and exit 2, before it does anyt
 | `need_secret_file` | missing, a symlink, not a regular file, owned by another user, or looser than mode 600 | `<file> is missing (<hint>)`, `is a symlink`, `is not a regular file`, `is owned by another user`, `must have mode 600 (run: chmod 600 <file>)` |
 | `need_cluster` | `/readyz` does not answer within 10 s | `the Kubernetes API does not answer (kubeconfig <path>); run make status` |
 
-`tests/guards.bats` holds the tests; each message has a [troubleshooting](troubleshooting.md) entry.
+`tests/guards.bats` holds the tests (the signals in `tests/signals.bats`); each message has a [troubleshooting](troubleshooting.md) entry.
 
 ## Confirmations
 
@@ -155,7 +166,9 @@ With no terminal and no `ORRERY_YES=1` it refuses with exit 2 and changes nothin
 | `redact_add VALUE...` | Register literal values to hide (`lib/redaction.sh`). Empty values and values shorter than 4 characters are ignored; a value with newlines is registered line by line. |
 | `redact_stream` | stdin to stdout with every registered value replaced by `***`, longest first (see Redaction). |
 | `run_redacted CMD...` | Run CMD with stderr, and stdout too unless `REDACT_STDOUT=0`, through `redact_stream`. Returns CMD's exit status, and only after both filters have flushed. |
-| `cleanup_add PATH...` | An EXIT trap removes each path, whatever the exit. |
+| `cleanup_add PATH...` | The exit path removes each path, whatever the exit, last of all (after the exit hooks and the run log's closing). |
+| `cleanup_keep PATH...` | Exempts a path from the cleanup; a registered directory that holds it stays too. For a script that must leave a path for you to inspect. |
+| `exit_hook_add CMD` | Runs CMD (a function name or a command line) at every exit and on INT, TERM and HUP, in the order added, before the run log's closing line and the cleanup. It sees `$?` as the run's own status; its own status is dropped. The scripts' scrub, `left_cordoned`, the writer's Pod delete and the allow-list restore are exit hooks. |
 | `write_private FILE CMD...` | CMD's stdout becomes FILE (mode 600), atomically: a temp file in the same directory, renamed only when CMD (every stage of a pipeline) succeeded; on failure the old FILE stays, or none. Returns 1 on failure. |
 | `pass TEXT`, `fail TEXT`, `summary [TEXT]` | The `✓`/`✗` lines, and the result line with the time taken (exit 1 if any `fail`). |
 | `parse_args "$@"` | The leading `-h` and `-q`; other leading options go to the script's `script_opt`; the rest is in `ARGS`. |
@@ -269,7 +282,7 @@ Two switches. `var.private_security_group` (default `true`) is set by `OVH_SECUR
 
 ### `ovh-allowlist-check.sh` (OVHcloud, step 7)
 
-`scripts/ovh-allowlist-check.sh` (`ORRERY_ENV=ovh make ovh-allowlist-check`) proves that the load balancer's allow-list works before any server exists. It refuses unless `ORRERY_ENV=ovh` and in CI. In order: the preflight; one confirmation (`ORRERY_YES=1` answers); `tofu apply` with `with_servers=false` (a plan that deletes anything is refused); a connect to every listener port (6443, 80, 443, 50001, 50002, 50003) on the floating IP, which must answer (connected, or refused); the apply of `owner_cidrs = ["192.0.2.1/32"]` through the same listeners-only guard as `ovh-firewall` (the value goes through a temporary owner file, mode 600, that both the plan and the apply read through `ORRERY_OVH_ENV`; a saved plan's apply refuses another input), then reads every listener's `allowed_cidrs` back from the state (a failed apply or a listener not holding `192.0.2.1/32` is `phase 3 is not proven`, never a verdict), after which every port must stay silent for 5 s; then your real `OWNER_CIDRS` again, read back (no listener may still hold only `192.0.2.1/32`), after which every port must answer. The restore runs on every way out once phase 3 began (an EXIT trap). A port that answers under `192.0.2.1/32` exits 1 with `OVHcloud does not enforce the load balancer's allow-list: do not create servers.` The connect is `timeout 5 bash -c 'exec 3<>/dev/tcp/<host>/<port>'`; exit 124 is silent and any other result is answered. `ORRERY_ALLOWLIST_CONNECT` replaces it in tests. A just-attached floating IP takes a few seconds to route, so in the two answer phases a port that does not answer is retried until one deadline per phase: `ORRERY_ALLOWLIST_SETTLE` seconds (default 120), with `ORRERY_ALLOWLIST_PAUSE` seconds between tries (default 5); both are non-negative integers (else exit 2). The silent phase stays single-shot. The restore (phase 4 and the EXIT trap) is retried too, because one transient network or DNS error must not fail a run whose state is fine: `ORRERY_ALLOWLIST_RESTORE_TRIES` tries (a positive integer, default 3) with `ORRERY_ALLOWLIST_RESTORE_PAUSE` seconds between them (non-negative, default 15); the phase 3 apply is never retried. It prints one `✓` or `✗` per port and phase, never the floating IP or your addresses, and never runs the image script (the image ID is a placeholder). See [build.md](build.md#8b-ovhcloud-the-machines-and-the-cluster-step-7) and [troubleshooting.md](troubleshooting.md#ovh-allow-list-check-a-port-answered-under-19202132).
+`scripts/ovh-allowlist-check.sh` (`ORRERY_ENV=ovh make ovh-allowlist-check`) proves that the load balancer's allow-list works before any server exists. It refuses unless `ORRERY_ENV=ovh` and in CI. In order: the preflight; one confirmation (`ORRERY_YES=1` answers); `tofu apply` with `with_servers=false` (a plan that deletes anything is refused); a connect to every listener port (6443, 80, 443, 50001, 50002, 50003) on the floating IP, which must answer (connected, or refused); the apply of `owner_cidrs = ["192.0.2.1/32"]` through the same listeners-only guard as `ovh-firewall` (the value goes through a temporary owner file, mode 600, that both the plan and the apply read through `ORRERY_OVH_ENV`; a saved plan's apply refuses another input), then reads every listener's `allowed_cidrs` back from the state (a failed apply or a listener not holding `192.0.2.1/32` is `phase 3 is not proven`, never a verdict), after which every port must stay silent for 5 s; then your real `OWNER_CIDRS` again, read back (no listener may still hold only `192.0.2.1/32`), after which every port must answer. The restore runs on every way out once phase 3 began (an exit hook). A port that answers under `192.0.2.1/32` exits 1 with `OVHcloud does not enforce the load balancer's allow-list: do not create servers.` The connect is `timeout 5 bash -c 'exec 3<>/dev/tcp/<host>/<port>'`; exit 124 is silent and any other result is answered. `ORRERY_ALLOWLIST_CONNECT` replaces it in tests. A just-attached floating IP takes a few seconds to route, so in the two answer phases a port that does not answer is retried until one deadline per phase: `ORRERY_ALLOWLIST_SETTLE` seconds (default 120), with `ORRERY_ALLOWLIST_PAUSE` seconds between tries (default 5); both are non-negative integers (else exit 2). The silent phase stays single-shot. The restore (phase 4 and the exit hook) is retried too, because one transient network or DNS error must not fail a run whose state is fine: `ORRERY_ALLOWLIST_RESTORE_TRIES` tries (a positive integer, default 3) with `ORRERY_ALLOWLIST_RESTORE_PAUSE` seconds between them (non-negative, default 15); the phase 3 apply is never retried. It prints one `✓` or `✗` per port and phase, never the floating IP or your addresses, and never runs the image script (the image ID is a placeholder). See [build.md](build.md#8b-ovhcloud-the-machines-and-the-cluster-step-7) and [troubleshooting.md](troubleshooting.md#ovh-allow-list-check-a-port-answered-under-19202132).
 
 ### The add-ons and the app on ovh (OVHcloud, step 7, being built)
 

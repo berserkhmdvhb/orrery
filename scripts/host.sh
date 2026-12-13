@@ -88,6 +88,8 @@ cmd_watch() {
   printf '%s\n' "${HEADER}" >"${out}"
   banner "host watch" "every ${interval} s until SIGINT or SIGTERM$([[ "${count}" -eq 0 ]] || printf " or %s samples" "${count}")"
   printf '%s\n' "${out}"
+  local saved_traps
+  saved_traps=$(trap -p INT TERM) # the library's: put back below
   trap 'stop=1' INT TERM
   while :; do
     sample >>"${out}"
@@ -100,7 +102,7 @@ cmd_watch() {
     kill "${spid}" 2>/dev/null || true
     [[ "${stop}" -eq 0 ]] || break
   done
-  trap - INT TERM
+  eval "${saved_traps}"
   summary "${n} samples in ${out}"
 }
 

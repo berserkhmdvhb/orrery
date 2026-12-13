@@ -118,8 +118,7 @@ step_ok() {
     decline "$1 runs $2$3: ${version} $([[ -n "$2" ]] && echo 'skips a minor' || echo 'is more than one minor ahead')"
 }
 rerun_hint="scripts/upgrade.sh ${sub} ${version}"
-# left_cordoned returns the status it was called with, so _on_exit sees the run's status on either branch; a plain `left_cordoned; _on_exit` ends under errexit before _on_exit.
-trap 'left_cordoned && _on_exit || _on_exit' EXIT
+exit_hook_add left_cordoned # sees the run's status in $?; a signal runs it too
 
 precheck_cluster
 

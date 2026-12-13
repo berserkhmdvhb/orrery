@@ -108,9 +108,7 @@ scrub_all() {
   scrub
   rm -rf -- "${RDIR:-}"
 }
-trap 'scrub_all; _on_exit' EXIT
-trap 'scrub_all; exit 130' INT
-trap 'scrub_all; exit 143' TERM
+exit_hook_add scrub_all
 
 # decline TEXT: one ✗ line, the result line, exit 1: nothing has changed yet.
 decline() {
