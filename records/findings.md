@@ -591,4 +591,4 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Cause:** `common.sh` prepends `${ORRERY_ROOT}/.tools/bin` to `PATH` unless that exact string is already there. `make scripts` exports the absolute form; the tests spelled the directory differently (`${BATS_TEST_DIRNAME}/../.tools/bin`) or not at all, so alone `common.sh` put the real tools ahead of `tests/stubs`.
 - **Fix:** this PR: `tests/lib/stub-path.bash` (`stub_path DIR...`) puts the stubs first and the tools dir in `common.sh`'s own spelling; every bats file uses it and `tests/stub-path.bats` forbids a hand-written stubs `PATH`; the 1200 s default test also asserts the stub kubectl answered; `BATS_TEST_TIMEOUT=60` caps every test.
 - **Record:** scripts hardening, task 0f.
-- **Lodestar:** **open: check in their plans.** lodestar-infra and the template run bats too; their test setups need the same check (a file run alone must reach only stubs).
+- **Lodestar:** applied — the shell standard adds S94 (tests reach only stubs however they are run; a per-test timeout), and the lodestar-infra and template plans apply it in their gap analysis.
