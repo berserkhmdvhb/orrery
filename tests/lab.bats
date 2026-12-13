@@ -232,7 +232,7 @@ no_temp() { if compgen -G "${HOME}/.local/state/orrery/*.??????" >/dev/null; the
 }
 
 # The guard of machines-up: a plan that replaces or destroys the libvirt network while an orrery- VM runs cuts every VM off (the
-# first grow attempt: records/02-three-control-planes.md), so it refuses before apply.
+# first grow attempt: records/0002-three-control-planes.md), so it refuses before apply.
 RUNNING=$' Id   Name         State\n------------------------------\n 7    orrery-cp1   running\n'
 REPLACE='{"resource_changes":[{"address":"libvirt_network.net","type":"libvirt_network","change":{"actions":["delete","create"]}}]}'
 ADD='{"resource_changes":[{"address":"libvirt_domain.node[\"orrery-cp2\"]","type":"libvirt_domain","change":{"actions":["create"]}},{"address":"libvirt_network.net","type":"libvirt_network","change":{"actions":["no-op"]}}]}'

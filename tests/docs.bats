@@ -2,7 +2,7 @@
 # shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
 
 # The runbooks cannot drift: every link and anchor resolves, every `make` target and `scripts/` path they name exists, every
-# script they name answers -h, and every record has the sections of records/TEMPLATE.md. tests/docs_check.py does the reading;
+# script they name answers -h, and every record has the sections of records/template.md. tests/docs_check.py does the reading;
 # the negative tests run it on a copy of the docs with one fault added.
 
 setup() {
@@ -41,7 +41,7 @@ copy() {
   done < <("${CHECK[@]}" "${ROOT}" scripts-named)
 }
 
-@test "every record has the sections of records/TEMPLATE.md" {
+@test "every record has the sections of records/template.md" {
   run "${CHECK[@]}" "${ROOT}" records
   [ "${status}" -eq 0 ] || { echo "${output}"; false; }
 }
@@ -94,7 +94,7 @@ copy() {
   [[ "${output}" == *"data-disk.md: missing section What to remember"* ]]
 }
 
-# `kubectl get backup` is Longhorn's backups.longhorn.io on this cluster, not CloudNativePG's (records/10-point-in-time-restore.md).
+# `kubectl get backup` is Longhorn's backups.longhorn.io on this cluster, not CloudNativePG's (records/0010-point-in-time-restore.md).
 @test "no runbook, record or restore template line runs kubectl with a bare backup or backups resource" {
   run "${CHECK[@]}" "${ROOT}" kubectl-names
   [ "${status}" -eq 0 ] || { echo "${output}"; false; }
@@ -103,7 +103,7 @@ copy() {
 @test "a bare backup resource word fails, in every form: after the verb and flags, in a comma list, as backup/NAME, in the restore template; the full names pass" {
   copy
   # the real files are fixed in the tree; keep only the fixtures in the copy
-  rm -f "${C}/records/10-point-in-time-restore.md"
+  rm -f "${C}/records/0010-point-in-time-restore.md"
   mkdir -p "${C}/gitops/app-db/restore"
   {
     echo '```'

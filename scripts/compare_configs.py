@@ -1,6 +1,6 @@
 """Redacting diff of two clusters' Talos machine configs.
 
-Usage: python3 -I scripts/compare-configs.py DIR_A DIR_B [--with-timestamps]
+Usage: python3 -I scripts/compare_configs.py DIR_A DIR_B [--with-timestamps]
 Each directory holds one file per node, <node>.yaml or <node>.json, from
 `talosctl get machineconfig -o yaml` (the `spec` string is expanded into its documents).
 Output: one line per difference, "<node> <path> <kind>", then a summary line.

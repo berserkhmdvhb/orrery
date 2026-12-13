@@ -17,7 +17,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
   - The scheduler packed the node, and its kernel spent about 2 of 4 cores reclaiming page cache.
   - containerd and the kubelet starved, and the node stalled for about 3 minutes.
 - **Lesson:** every long-running container gets memory and CPU requests from its measured use: 1.1 × the p95 of its working set. A check (`make capacity`) proves the requests still fit with any one node down.
-- **Record:** [03](03-upgrades.md), [04](04-sizing.md).
+- **Record:** [03](0003-upgrades.md), [04](0004-sizing.md).
 - **Lodestar:** partly. The template sets CPU and memory requests on every container, but as fixed defaults (backend and frontend 1Gi each), not measured. Neither the infra repo nor GKE has a capacity check. **Open:** measure the app on GKE and add a one-node-down capacity check for Lodestar clusters (new OPEN item) (since 2026-12-10, from the RSS p95: see 'Working set counts page cache charged to the first reader').
 
 ### No CPU request starved the Gateway's Envoy
@@ -25,7 +25,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Happened:** requests failed with 000 during drains.
 - **Cause:** a container with no CPU request gets the minimum `cpu.weight` under cgroup v2.
 - **Lesson:** a CPU request is a share of the CPU under contention, not only a scheduling hint.
-- **Record:** [03](03-upgrades.md).
+- **Record:** [03](0003-upgrades.md).
 - **Lodestar:** already true. The template sets a CPU request on every container (`values.yaml`).
 
 ### A pod's memory depends on the node's size
@@ -33,13 +33,13 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Happened:** moving from 10 to 11 GiB nodes made five controllers look 3 to 4 times bigger. Their own memory (RSS) was 16 to 48 MiB; the rest was active page cache.
 - **Cause:** with spare memory, the kernel keeps file pages active, and the working set counts them.
 - **Lesson:** split RSS from cache before deciding a container grew. Raise requests from any hour of data, lower them only from a day of it.
-- **Record:** [04](04-sizing.md).
+- **Record:** [04](0004-sizing.md).
 - **Lodestar:** open, part of the Lodestar capacity-check item above.
 
 ### A short history understates what fills up over hours
 - **Happened:** four requests (Loki, Tempo, the otel cluster collector, argocd-server) were lowered from 1.7 h of data, then reverted.
 - **Lesson:** Loki and Prometheus grow for hours, so a request may be lowered only from at least 24 h.
-- **Record:** [04](04-sizing.md).
+- **Record:** [04](0004-sizing.md).
 - **Lodestar:** same as above.
 
 ## Kubernetes
@@ -48,13 +48,13 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Happened:** a reboot stopped Longhorn together with the database. The primary never terminated, and the node powered off while the database was still Running.
 - **Cause:** the kubelet's single shutdown grace pair (30 s, with 10 s for critical Pods).
 - **Fix:** grace periods by Pod priority. After it, an undrained reboot cost 4 to 5 s.
-- **Record:** [03](03-upgrades.md).
+- **Record:** [03](0003-upgrades.md).
 - **Lodestar:** n/a. GKE manages its nodes' graceful shutdown. P3 inherits it if it runs its own nodes.
 
 ### A spread constraint counted the old ReplicaSet
 - **Happened:** a rolling update left Kyverno's admission Pods at 2 / 1 / 0 across the nodes.
 - **Cause:** `topologySpreadConstraints` without `matchLabelKeys: [pod-template-hash]` counts the old Pods too.
-- **Record:** [03](03-upgrades.md).
+- **Record:** [03](0003-upgrades.md).
 - **Lodestar:** **applies to the template.** Its backend and frontend use a hard spread (`DoNotSchedule`, maxSkew 1) without `matchLabelKeys`, so a rolling update on a small cluster can leave Pods Pending. **Applied:** `lodestar-platform/fullstack_template` PR #64.
 
 ### One drain took both DNS replicas
@@ -69,14 +69,14 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Happened:** an upgrade lost one request.
 - **Cause:** the control-plane VIP was the lowest address on the NIC, so Cilium took it as the node's fallback address. Each VIP move re-initialised that node's datapath.
 - **Fix:** the VIP sits above every node IP, and a test enforces it.
-- **Record:** [04](04-sizing.md).
+- **Record:** [04](0004-sizing.md).
 - **Lodestar:** n/a. GKE has no Talos VIP. The lesson, "a floating address on a CNI-selected device is seen as the node's own", applies to any self-managed cluster (P3, Hetzner).
 
 ### Default-looking map settings cost 1.4 GiB per node
 - **Happened:** the Cilium agent used about 1.6 GiB, 1.37 GiB of it kernel memory for BPF maps.
 - **Cause:** a tuning guide's map ratio (0.08) with distributed LRU sizes the maps from node RAM.
 - **Fix:** back on the defaults, the agent uses about 490 MiB.
-- **Record:** [04](04-sizing.md).
+- **Record:** [04](0004-sizing.md).
 - **Lodestar:** n/a on GKE (Dataplane V2 is managed). It applies to a self-managed Cilium (P3, Hetzner).
 
 ### Node-to-Pod traffic arrived as "world"
@@ -140,7 +140,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 ### The Argo CD root was left on a merged feature branch
 - **Happened:** the root Application still tracked `feat/sizing`, a branch already squash-merged, so a merge to `main` would not have reached the cluster. Found when planning a handover; `GITOPS_REVISION=main make gitops-up` re-pointed it.
 - **Lesson:** after a merge, check the root's `targetRevision`. Merging is not deploying.
-- **Record:** [07](07-dead-nodes.md).
+- **Record:** [07](0007-dead-nodes.md).
 - **Lodestar:** **open** for the deploy repos and infra: a runbook step or a pipeline check that the GitOps root tracks the default branch after a merge.
 
 ## Database (CloudNativePG)
@@ -148,7 +148,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 ### The operator refuses a bare image digest
 - **Happened:** "Can't use just the image sha".
 - **Fix:** use `tag@digest`.
-- **Record:** [addons-cloudnative-pg](addons-cloudnative-pg.md).
+- **Record:** [addons-cnpg](addons-cnpg.md).
 - **Lodestar:** n/a. Lodestar runs no CloudNativePG; the template ships its own PostgreSQL StatefulSet.
 
 ### `kubectl cnpg psql` ignores `--kubeconfig`
@@ -156,7 +156,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Happened:** `psql` runs a plain `kubectl exec` that does not get `--kubeconfig`, so it reached whatever `KUBECONFIG` or `~/.kube/config` named, the wrong cluster.
 - **Fix:** export `KUBECONFIG` for plugin calls. The scripts do it themselves, with a test, and `writer-verify` uses `kubectl exec` directly.
 - **Lesson:** for a kubectl plugin that shells out, check which cluster it reached before trusting its output.
-- **Record:** [07](07-dead-nodes.md), [troubleshooting](../docs/operations/troubleshooting.md#kubectl-cnpg-psql-reaches-the-wrong-cluster-it-ignores---kubeconfig).
+- **Record:** [07](0007-dead-nodes.md), [troubleshooting](../docs/operations/troubleshooting.md#kubectl-cnpg-psql-reaches-the-wrong-cluster-it-ignores---kubeconfig).
 - **Lodestar:** n/a for the plugin (Lodestar runs no CloudNativePG). The habit applies as a review rule for runbooks that call plugins: show `KUBECONFIG` explicitly.
 
 ### A fixed archive path breaks the first backup after a rebuild
@@ -199,7 +199,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 
 ### Restoring etcd brings back the cluster's past, not the data's
 - **Happened:** etcd recovered to the snapshot's moment in 9 min 23 s: a deleted object came back, and a newer one vanished. The database stayed on Longhorn's disks, outside etcd.
-- **Record:** [05](05-etcd-recovery.md).
+- **Record:** [05](0005-etcd-recovery.md).
 - **Drill B:** every system disk was lost and rebuilt from code, then recovered in 12 min 45 s, with all 200 rows intact and no new etcd bootstrapped.
 - **Lodestar:** n/a on GKE, which manages etcd. For self-managed clusters (P3, Hetzner), the scripts and both drills carry over: open (P3).
 
@@ -207,31 +207,31 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Happened:** after both recoveries, `make gitops-status` showed every Application Synced and Healthy for about 4 minutes. It then dropped to 11 of 17 before it healed.
 - **Cause:** the Applications' status objects came back with etcd, from the snapshot's moment, until Argo CD reconciled them again.
 - **Lesson:** after a restore, trust a status only once it was reconciled after the recovery.
-- **Record:** [05](05-etcd-recovery.md).
+- **Record:** [05](0005-etcd-recovery.md).
 - **Lodestar:** open (P3 Argo CD, the same item as above).
 
 ### Replacing a VM's system disk in code needs a restart
 - **Happened:** `tofu apply -replace` of the root volumes left the VMs running on the old, unlinked disks.
 - **Lesson:** the procedure is replace, hard power-off and start, re-apply the node config, then recover.
-- **Record:** [05](05-etcd-recovery.md).
+- **Record:** [05](0005-etcd-recovery.md).
 - **Lodestar:** n/a (libvirt). The lesson for any IaC is that a replaced resource under a running consumer may not take effect until that consumer restarts.
 
 ### Restoring from the off-site copy must not source the credentials
 - **Happened:** the restore runbook sourced `backup-s3.env` into an interactive shell, against the repo's rule that the file is read only as data.
 - **Fix:** `make etcd-offsite-fetch` (PR #57, merged as 88e2cc8) downloads, checks, decrypts into a mode-700 directory and reads the newest copy; with `--build` it needs no cluster.
-- **Record:** [14](14-offsite-restore.md).
+- **Record:** [14](0014-offsite-restore.md).
 - **Lodestar:** **applied (PR #57).** Script the restore, so credentials are never sourced into an interactive shell.
 
 ### The kept-copies list was empty below the limit
 - **Happened:** with fewer than 7 copies the list of kept copies printed nothing: bash's `${a[@]: -7}` is empty on a shorter array.
 - **Fix:** PR #57, with tests for 1 and 9 copies.
-- **Record:** [14](14-offsite-restore.md).
+- **Record:** [14](0014-offsite-restore.md).
 - **Lodestar:** **applied (PR #57).** Test retention code at sizes below and above the limit.
 
 ### A restore that says Completed may carry a warning nobody read
 - **Happened:** the Velero restore was `Completed` with 1 warning and 0 errors. Velero keeps the results in object storage; reading them needs the `velero` CLI (not pinned) or a DownloadRequest.
 - **Status:** open; the 4 restored objects and the identical ConfigMap data were the evidence.
-- **Record:** [14](14-offsite-restore.md).
+- **Record:** [14](0014-offsite-restore.md).
 - **Lodestar:** **open.** Make the restore result readable with the pinned tools before relying on "Completed".
 
 ## Certificates (Talos and Kubernetes CAs)
@@ -239,38 +239,38 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 ### Talos 1.14 does not serve the machine config as a file
 - **Happened:** `talosctl read /system/state/config.yaml` answered NotFound, so the first drill stopped before changing anything.
 - **Fix:** read the `MachineConfig` resource: `talosctl get machineconfig v1alpha1 -o yaml`, its `.spec` (31 documents).
-- **Record:** [06](06-certificates.md).
+- **Record:** [06](0006-certificates.md).
 - **Lodestar:** n/a (a Talos detail). It applies to P3 or Hetzner if they run Talos.
 
 ### `talosctl rotate-ca` prints the CA keys
 - **Happened:** it prints the old and new CA certificates and private keys on stdout. The second drill's output reached a transcript.
 - **Fix:** the script writes its output to a private file and prints only a ✓ or ✗. The CAs of that run were rotated again.
 - **Lesson:** never run it by hand without redirecting its output.
-- **Record:** [06](06-certificates.md).
+- **Record:** [06](0006-certificates.md).
 - **Lodestar:** applies to any Talos platform (P3, Hetzner): run it only through a script that hides its output. Open (P3).
 
 ### Pods keep the old Kubernetes CA in memory
 - **Happened:** after a Kubernetes CA rotation, in-cluster clients logged `x509: certificate signed by unknown authority`. Some healed by crashing; others failed for good (the Argo CD controller logged about 12 700 lines in 2 minutes).
 - **Fix:** restart them in order: kube-system first, the admission controller before the workloads it admits, an operator before what it manages, and never Longhorn's instance-manager or engine-image Pods. `make certs-restart` does this.
-- **Record:** [06](06-certificates.md).
+- **Record:** [06](0006-certificates.md).
 - **Lodestar:** applies to P3 (a self-managed cluster). On GKE the provider rotates the CA. Open (P3).
 
 ### The provider's import sets `talos_version` to `"v1.3"`
 - **Happened:** after importing `talos_machine_secrets` (provider v0.12.0), the next plan updated it in place, with `machine_secrets` unknown.
 - **Fix:** `ignore_changes = [talos_version]` on the resource, because the secrets are generated once.
-- **Record:** [06](06-certificates.md).
+- **Record:** [06](0006-certificates.md).
 - **Lodestar:** applies to any Talos root that imports its secrets (P3). Open (P3).
 
 ### CloudNativePG restarts the primary in place by default
 - **Happened:** a rolling restart with 2 instances restarted the primary where it ran (`primaryUpdateMethod: restart`, the default), and the app gave 503 for about 32 s.
 - **Fix:** `switchover` should cut this. It is not measured yet: Task 8 does it with the probe.
-- **Record:** [06](06-certificates.md).
+- **Record:** [06](0006-certificates.md).
 - **Lodestar:** n/a. The template uses no CloudNativePG Cluster. An orrery follow-up only.
 
 ### A Talos CA ends 3 days before its anniversary
 - **Happened:** a CA lasts 87600 h, which is 3650 days, so leap days make it end 3 days before the 10-year anniversary. A same-day rotation therefore keeps the same NotAfter.
 - **Lesson:** to prove a rotation, compare the fingerprint or the issue date. `make certs` prints the issue date.
-- **Record:** [06](06-certificates.md).
+- **Record:** [06](0006-certificates.md).
 - **Lodestar:** n/a (a Talos detail).
 
 ## Losing a node
@@ -281,7 +281,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Cause:** client-go checks an idle HTTP/2 connection with a ping: 30 s read-idle plus 15 s ping timeout, so about 45 s before it gives up on a connection to a dead API server.
 - **Fix:** `HTTP2_READ_IDLE_TIMEOUT_SECONDS=10` and `HTTP2_PING_TIMEOUT_SECONDS=5` on the controller-manager, the scheduler, and the Cilium agent and operator. The takeover took 14.6 to 17.3 s after it.
 - **Lesson:** a client's idea of "dead" is its own timer, not the server's lease. Look for the client's health check before blaming the server.
-- **Record:** [07](07-dead-nodes.md).
+- **Record:** [07](0007-dead-nodes.md).
 - **Lodestar:** n/a on GKE: Google runs the control plane and its clients. It would apply to a self-managed control plane (P3, Hetzner): the same two variables in its controller-manager and scheduler settings.
 
 ### A new controller-manager leader restarts every node's grace clock
@@ -289,7 +289,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Happened:** NotReady came at the leader's takeover plus 50 s: 104 s in drill B, when the leader had died too, against 50 s when it survived.
 - **Cause:** a newly elected node lifecycle controller logs `Missing timestamp for Node. Assuming now as a timestamp`, so it starts every node's clock at its own start.
 - **Lesson:** the time to NotReady is the takeover plus the grace period, whenever the leader is on the lost node. Everything that waits for NotReady (endpoints, Pods, a database failover) inherits it.
-- **Record:** [07](07-dead-nodes.md).
+- **Record:** [07](0007-dead-nodes.md).
 - **Lodestar:** n/a on GKE (managed control plane). Applies to a self-managed cluster (P3): measure the takeover before setting `node-monitor-grace-period`.
 
 ### KubePrism keeps dead connections, and the survivors' kubelets stall about 40 s
@@ -297,7 +297,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Happened:** two later drills showed survivors' heartbeat gaps of 37.5 s and 40.7 s, above the 30 s. The nodes stayed Ready only because the leader had died as well. The 30 s was reverted.
 - **Cause:** KubePrism, Talos's local API load balancer, stops sending new connections to a dead upstream only after its health checks fail (every 20 s, 15 s timeout), and never closes the connections it already proxied. Its upstream sockets time out after 30 s. The control-plane kubelets use it.
 - **Lesson:** the grace period must stay above the survivors' longest stall (about 41 s), so 50 s only just clears it. Do not lower it before the stall itself is shortened. Talos 1.15 lists KubePrism recovery fixes; the kubelet's HTTP/2 environment is another lever; neither was tried.
-- **Record:** [07](07-dead-nodes.md).
+- **Record:** [07](0007-dead-nodes.md).
 - **Lodestar:** n/a on GKE. A P3 cluster on Talos inherits it: keep the default grace period.
 
 ### Talos's VIP failover is about 60 s by design
@@ -305,14 +305,14 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Happened:** 53 s, 62.4 s and 62.4 s.
 - **Cause:** the VIP is an etcd lease. Talos v1.14.7 makes its session with no TTL, so etcd's default 60 s applies, and no machine config field changes it. Talos's documentation says up to a minute after a crash. In-cluster clients use KubePrism, so only administrators wait.
 - **Lesson:** use a surviving node's IP meanwhile (the runbook). A fair mark is "the VIP within about 65 s, a survivor's IP at once".
-- **Record:** [07](07-dead-nodes.md), [operate](../docs/operations/operate.md#the-vip-does-not-answer-after-a-node-loss).
+- **Record:** [07](0007-dead-nodes.md), [operate](../docs/operations/operate.md#the-vip-does-not-answer-after-a-node-loss).
 - **Lodestar:** n/a. GKE has a managed API endpoint; a Hetzner cluster would use the provider's floating IP or load balancer, not Talos's VIP.
 
 ### The Cilium L2 lease: faster failover, a blip at every upgrade
 - **Expected:** with a 5 s lease (5 s / 3 s / 1 s, from 15 s / 10 s / 2 s) the Gateway's address would move within about 7 s of a node loss.
 - **Happened:** it moved after 17.0 s in the one drill that tested it (B3), the same 17 to 20 s as the controller-manager and the scheduler, while etcd re-elected in 1.1 s. The shorter lease is a trade: the API restarts for about 8 s during `upgrade-k8s`, which is longer than the 3 s renew deadline.
 - **Lesson:** a lease value is only as fast as the client that renews it; the 15 s HTTP/2 detection probably bound the agent (not isolated). Re-measure the upgrade at the next one and watch the probe for the 5 s blip.
-- **Record:** [07](07-dead-nodes.md), [operate](../docs/operations/operate.md#upgrade-kubernetes).
+- **Record:** [07](0007-dead-nodes.md), [operate](../docs/operations/operate.md#upgrade-kubernetes).
 - **Lodestar:** n/a. GKE and Hetzner put a cloud load balancer in front of the Gateway; L2 announcements are for bare-metal labs.
 
 ### Talos's `upgrade-k8s` prunes the manifests you disable
@@ -320,7 +320,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Happened:** the node side deleted nothing, but a plain `talosctl upgrade-k8s` deletes every object of Talos's inventory that it no longer renders: all six CoreDNS objects. The dry run showed six `Pruned` lines.
 - **Fix:** remove the six keys from the inventory ConfigMap once, then check that the dry run prints nothing. Removing the annotation does not help, and `--manifests-no-prune` leaves the keys in.
 - **Lesson:** read the dry run of any upgrade after changing what Talos renders, and never run the real one while it lists a delete.
-- **Record:** [07](07-dead-nodes.md), [operate](../docs/operations/operate.md#one-time-coredns-moved-to-argo-cd-done-on-2026-12-10).
+- **Record:** [07](0007-dead-nodes.md), [operate](../docs/operations/operate.md#one-time-coredns-moved-to-argo-cd-done-on-2026-12-10).
 - **Lodestar:** n/a on GKE (no Talos). A P3 Talos cluster that disables a bootstrap manifest needs the same inventory step, in its runbook.
 
 ### Moving CoreDNS to GitOps without a bootstrap deadlocks a rebuild
@@ -328,7 +328,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Happened:** found in review, before any rebuild: a fresh cluster has no DNS, Argo CD's repo-server cannot reach GitHub, and CoreDNS is never deployed.
 - **Fix:** `make gitops-up` applies `gitops/coredns/` itself when the Deployment is missing and waits for a ready `kube-dns` endpoint.
 - **Lesson:** whatever the GitOps controller needs in order to start (DNS, the network) cannot be deployed by it. Give it a bootstrap step, and a test of a rebuild.
-- **Record:** [07](07-dead-nodes.md), [troubleshooting](../docs/operations/troubleshooting.md#a-fresh-build-has-no-dns-argo-cd-cannot-reach-the-repository).
+- **Record:** [07](0007-dead-nodes.md), [troubleshooting](../docs/operations/troubleshooting.md#a-fresh-build-has-no-dns-argo-cd-cannot-reach-the-repository).
 - **Lodestar:** n/a on GKE (kube-dns is managed). **Open** for P3: any component Argo CD itself depends on needs a bootstrap step in the infra repo.
 
 ### A fail-closed webhook stalls creates for 10 s while its Pod's node is dead
@@ -336,7 +336,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Happened:** until the node was NotReady, the Service still listed the dead Pod. A call that picked it waited the webhook's 10 s timeout, then was refused (`failing closed ivpol.mutate.kyverno.svc-fail`, A2 03:49:27; Longhorn's `validator.longhorn.io`, B3 04:10:53). Kyverno's `monitor-webhooks`, suspected first, was harmless: it sees only Kyverno's own health Lease and failed open once (B3 04:10:33).
 - **Cause:** endpoints stay until NotReady (about 50 s after the takeover), and a webhook's timeout is 10 s whatever the replica count.
 - **Lesson:** a fail-closed webhook adds 10 s to each affected request for as long as a dead endpoint is listed. Scope such a webhook narrowly (here the policy matches only namespace `app`). Do not shorten the global `--webhookTimeout`: it would cut the image-verification calls, which fail closed and do registry lookups.
-- **Record:** [07](07-dead-nodes.md), [troubleshooting](../docs/operations/troubleshooting.md#pod-creates-fail-with-failing-closed-and-a-10-s-timeout-while-a-node-is-down).
+- **Record:** [07](0007-dead-nodes.md), [troubleshooting](../docs/operations/troubleshooting.md#pod-creates-fail-with-failing-closed-and-a-10-s-timeout-while-a-node-is-down).
 - **Lodestar:** open to check, partly. The template ships example Kyverno policies (`deploy/policies/kyverno-verify-images.yaml` and `kyverno-deny-image-aliases.yaml`, both `failurePolicy: Fail`), but its chart does not install Kyverno; the infra repo (OpenTofu GKE and Cloudflare) has no Kyverno or webhook of its own. Whether a Lodestar cluster runs them depends on the cluster that installs them, and I cannot tell from these repos. A cluster that installs those policies should scope them to the app namespaces and spread the replicas over nodes, as here. **Applied:** template PR #68 (`wiki/admission-control.md` now covers a node that dies, not only one that is drained).
 
 ### A plugin on the database's failover path must be highly available
@@ -344,30 +344,30 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Happened:** the plugin ran one replica, on the node that lost power. CloudNativePG stopped reconciling app-db, failover included (`cannot proceed to reconciliation due to an error while interacting with plugins`), until the plugin Pod was evicted after 300 s. The new primary came after about 6 min 23 s instead of 91 s.
 - **Fix:** 2 replicas, a hard hostname spread and a PDB (PR #41).
 - **Lesson:** anything the operator calls on every reconcile is on the failover path, so it needs the database's own availability.
-- **Record:** [09](09-lost-storage-node.md).
+- **Record:** [09](0009-lost-storage-node.md).
 - **Lodestar:** open (OPEN: "Lodestar backups are not off the cluster yet"). If Lodestar's CloudNativePG uses the Barman Cloud plugin, run it with 2 replicas and a PDB.
 
 ### Longhorn deletes a lost node only in one order
 - **Happened:** Longhorn refuses to delete a node while `allowScheduling` is true, while failed replicas are on it, and while the Kubernetes Node exists.
 - **Fix:** delete the Node, delete its failed replicas, set `allowScheduling=false`, then delete the Longhorn node.
-- **Record:** [09](09-lost-storage-node.md).
+- **Record:** [09](0009-lost-storage-node.md).
 - **Lodestar:** n/a. Lodestar on GKE uses Persistent Disk, not Longhorn.
 
 ### A lost node's volumes wait 6 minutes to detach without the out-of-service taint
 - **Happened:** Prometheus, Loki and Tempo waited for the attach-detach controller's 6-minute force-detach, and monitoring was down about 15 min. With `node.kubernetes.io/out-of-service=nodeshutdown:NoExecute` the attachments were gone in 10 s.
 - **Lesson:** set the taint only for a machine confirmed off.
-- **Record:** [09](09-lost-storage-node.md).
+- **Record:** [09](0009-lost-storage-node.md).
 - **Lodestar:** n/a. GKE node auto-repair recreates the VM, and Persistent Disk attachments follow it.
 
 ### Nothing rebalances spread Deployments after a node rejoins
 - **Happened:** after one node loss, 2 of 3 CoreDNS sat on one node. The next loss took both, and the writer saw sporadic failures (about 1 %) while one CoreDNS served alone. The DNS failure mode is not proven: it is a correlation over two runs.
 - **Fix:** a rebalance step by hand in the runbook. Open: `nodeTaintsPolicy: Honor` and a descheduler.
-- **Record:** [09](09-lost-storage-node.md).
+- **Record:** [09](0009-lost-storage-node.md).
 - **Lodestar:** open. GKE node repairs and upgrades skew spreads the same way, so a descheduler belongs in the platform design.
 
 ### switchover halves a rolling restart's errors; synchronous replication was not needed at this load
 - **Happened:** `primaryUpdateMethod: switchover` took a rolling restart from 16 to 7 failed probe seconds. Asynchronous replication lost no acknowledged write in two node losses at about 5 writes/s, so by the rule agreed beforehand app-db stays asynchronous.
-- **Record:** [09](09-lost-storage-node.md).
+- **Record:** [09](0009-lost-storage-node.md).
 - **Lodestar:** open. The platform's CloudNativePG defaults should be switchover, with synchronous replication decided per project by its write load.
 
 ## Checks and evidence
@@ -408,7 +408,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
   - A file on `/var/mnt/longhorn` was on the system partition, not the data disk.
   - A row count matched because the table was empty.
 - **Lesson:** design every check so that it could fail. Write from outside, read from the host, and seed data before the drill.
-- **Record:** [addons-longhorn](addons-longhorn.md), [data-disk](data-disk.md), [05](05-etcd-recovery.md).
+- **Record:** [addons-longhorn](addons-longhorn.md), [data-disk](data-disk.md), [05](0005-etcd-recovery.md).
 - **Lodestar:** applies to every repo's tests as a review rule. Status: a review rule for every repo; no code change.
 
 ### A chart's example limit is not a size
@@ -426,7 +426,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 ### One sample is not a bound
 - **Happened:** the survivors' heartbeat gap was 10.4 s in one drill, so `node-monitor-grace-period` was set to 30 s. Two later drills had gaps of 37.5 s and 40.7 s. The setting was reverted to the default before it could mark a healthy node NotReady.
 - **Lesson:** before a timeout protects something, take the distribution (every renewal of every survivor over several drills), not the one run that fits. A passing drill says nothing about its tail.
-- **Record:** [07](07-dead-nodes.md).
+- **Record:** [07](0007-dead-nodes.md).
 - **Lodestar:** applies as a review rule for every repo (any threshold set from one measurement). No code change.
 
 ### Working set counts page cache charged to the first reader
@@ -435,39 +435,39 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
   - 13 of 27 containers failed the 24 h request check on it.
   - This reverses the earlier choice (sizing PR #31), which judged the working set because the kubelet ranks Pods for eviction by working set against request. The cost now is a warning: under node pressure a cache-heavy Pod is evicted first. Prometheus keeps a request over its working set for that reason.
 - **Lesson:** size requests from RSS, and use the working set for the over-request (lowering) side only.
-- **Record:** [04](04-sizing.md).
+- **Record:** [04](0004-sizing.md).
 - **Lodestar:** P3 capacity guidance for GKE. The VerticalPodAutoscaler recommends from the working set, so its memory recommendations over-read the same way; review them against RSS.
 
 ### A drill inside the measurement window sets the p95
 - **Happened:** the lost-node drill ran 3 h inside a 24 h window. That is 12 % of the samples, more than the 5 % tail the p95 ignores, so the drill set the p95 of the cilium-agent and the app backend.
 - **Lesson:** measure outside drills, or read the hours.
-- **Record:** [04](04-sizing.md).
+- **Record:** [04](0004-sizing.md).
 - **Lodestar:** capacity reviews exclude incident and load-test windows.
 
 ### The lowering warning looks at current replicas only
 - **Happened:** otel-cluster reads 31 MiB now, but a replaced Pod ran at 206 MiB within the window. The warning would have invited a cut to 48 MiB.
 - **Lesson:** a lowering judges the highest p95 of every Pod the workload had in the window, not only the ones running now.
 - **Status:** not fixed here; an OPEN item.
-- **Record:** [04](04-sizing.md).
+- **Record:** [04](0004-sizing.md).
 - **Lodestar:** any right-sizing tool must judge a workload's replaced Pods too.
 
 ### Prometheus holds 178k head series, half from the API server job
 - **Happened:** 177,974 head series, 90,075 from the API server job. The four biggest names are API server and etcd histogram buckets. RSS p95 is about 1 GiB.
 - **Lesson:** count the series by job before sizing Prometheus; in a small cluster most series can be histogram buckets that nobody reads.
 - **Status:** a series cut is an OPEN item.
-- **Record:** [04](04-sizing.md).
+- **Record:** [04](0004-sizing.md).
 - **Lodestar:** a cardinality budget for the platform's Prometheus; drop histogram buckets no rule or dashboard uses.
 
 ### A stale CA file after a rebuild failed every probe request
 - **Happened:** the 2026-12-11 rebuild made a new lab CA, but `~/.local/state/orrery/orrery-ca.crt` still held the 2026-12-10 one (subject key ID `78:11...` against the served certificate's authority key ID `33:62...`). `make probe` failed all requests with curl 60 until `make ca-cert`.
 - **Fix:** PR #57: `gitops-up` exports the CA at its end, and the probe hints at `make ca-cert` on curl 60.
-- **Record:** [14](14-offsite-restore.md).
+- **Record:** [14](0014-offsite-restore.md).
 - **Lodestar:** **applied (PR #57).** Export trust anchors as part of every rebuild, and make probes name the stale-trust case.
 
 ### A drill that ignored a step's exit code ran without its probe
 - **Happened:** the first drill run called `make probe` without `DURATION`, which exits 2 at usage. The drill went on; the probe ran in the second run.
 - **Lesson:** a drill script checks each step's exit code, not only its output.
-- **Record:** [14](14-offsite-restore.md).
+- **Record:** [14](0014-offsite-restore.md).
 - **Lodestar:** **applied** in the second drill run (the script checks the probe's exit code). Drill scripts check each step's exit code, not only its output.
 
 ### OVHcloud's security-group quota of 0 is enforced on a new project

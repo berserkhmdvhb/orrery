@@ -417,7 +417,7 @@ kubectl delete namespace lb-test
 ## Compare two clusters' configs
 
 Save each node's effective machine config from each cluster to files (mode 700 directory, never printed), then
-compare. This is how [exercise 1](../../records/01-build-by-hand-then-from-code.md#the-configs-the-nodes-really-run)
+compare. This is how [exercise 1](../../records/0001-build-by-hand-then-from-code.md#the-configs-the-nodes-really-run)
 compares the by-hand and the from-code build. For the cluster from code (use that cluster's own talosconfig;
 use `b` for the second cluster, and delete the first before building the second, since the names and IPs
 are shared):
@@ -432,7 +432,7 @@ cd ~/Documents/projects/k8s/repo/orrery
       get machineconfig -o yaml > "${HOME}/.local/state/orrery/compare/a/orrery-${n%:*}.yaml"
   done
 )
-python3 -I scripts/compare-configs.py "${HOME}/.local/state/orrery/compare/a" "${HOME}/.local/state/orrery/compare/b"
+python3 -I scripts/compare_configs.py "${HOME}/.local/state/orrery/compare/a" "${HOME}/.local/state/orrery/compare/b"
 rm -rf "${HOME}/.local/state/orrery/compare"
 ```
 
@@ -509,7 +509,7 @@ rm -f "${HOME}/.local/state/orrery/machines.tfplan"
 
 ## Back up and recover etcd
 
-Git holds the desired state; etcd holds what the cluster made itself (generated Secrets, CloudNativePG's credentials, Argo CD's state, Longhorn's volume objects). Snapshots are encrypted with age. The record is [05](../../records/05-etcd-recovery.md).
+Git holds the desired state; etcd holds what the cluster made itself (generated Secrets, CloudNativePG's credentials, Argo CD's state, Longhorn's volume objects). Snapshots are encrypted with age. The record is [05](../../records/0005-etcd-recovery.md).
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
@@ -543,7 +543,7 @@ Stop if a plan touches a `libvirt_volume.data`, `talos_machine_bootstrap` or `ta
 
 ## Keep etcd off site, and restore from the off-site copy
 
-A snapshot on the laptop's disk does not survive the laptop. `make etcd-offsite` keeps an encrypted copy in the R2 bucket of `~/.config/orrery/backup-s3.env` (the second company's storage, decision 9A). The record is [14](../../records/14-offsite-restore.md).
+A snapshot on the laptop's disk does not survive the laptop. `make etcd-offsite` keeps an encrypted copy in the R2 bucket of `~/.config/orrery/backup-s3.env` (the second company's storage, decision 9A). The record is [14](../../records/0014-offsite-restore.md).
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
@@ -610,7 +610,7 @@ kubectl --kubeconfig "${K}" -n drill get configmaps probe -o jsonpath='{.data.k}
 
 ## Check certificate expiry
 
-Read-only. The record is [06](../../records/06-certificates.md).
+Read-only. The record is [06](../../records/0006-certificates.md).
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
@@ -749,7 +749,7 @@ make admission-check
 ```
 
 *Expected:* five `✓` lines (two refused by the allowlist rule, one by the signature rule, the template's backend admitted by tag and by digest) and `✓ 5 checks passed`. A `✗` names the case and
-gives Kyverno's answer. See [records/11-refused-images.md](../../records/11-refused-images.md). A network policy that broke DNS in a namespace: [troubleshooting](troubleshooting.md#dns-times-out-after-a-network-policy-change).
+gives Kyverno's answer. See [records/0011-refused-images.md](../../records/0011-refused-images.md). A network policy that broke DNS in a namespace: [troubleshooting](troubleshooting.md#dns-times-out-after-a-network-policy-change).
 
 ## The app's database (CloudNativePG)
 
@@ -774,7 +774,7 @@ kubectl cnpg promote app-db app-db-2 -n app --kubeconfig ~/.local/state/orrery/k
 `psql` without printing the password: the database accepts only Pods in `app` labelled `orrery.io/db-client=true` (and the template's backend and migration).
 Run a throwaway Pod with the allowlisted `postgres@sha256:f2f98726...` image, the restricted security context, and the password from the Secret as the env
 variable `PGPASSWORD` through `secretKeyRef` (name `app-db-credentials`, key `password`); never write the value on a command line. The commands of the record
-[addons-cloudnative-pg.md](../../records/addons-cloudnative-pg.md) do it.
+[addons-cnpg.md](../../records/addons-cnpg.md) do it.
 
 ## Back up and restore the database (Cloudflare R2)
 
@@ -877,7 +877,7 @@ kubectl --kubeconfig "$K" -n app delete ciliumnetworkpolicy app-db-restore
 
 If the recovery fails, read the recovery Job's log (`kubectl --kubeconfig "$K" -n app get pods`, then `logs` of the `app-db-restore-1-full-recovery` Pod);
 the first suspects are in [troubleshooting.md](troubleshooting.md#wal-archiving-fails-the-objectstore-or-its-secret-is-missing).
-The record is [10-point-in-time-restore.md](../../records/10-point-in-time-restore.md).
+The record is [0010-point-in-time-restore.md](../../records/0010-point-in-time-restore.md).
 
 **Read the sidecar's memory.** Prometheus scrapes every 30 s and misses jobs shorter than that (the base backup took 5 s), so read the cgroup's
 peak from inside the container. The image has no `cat`, so use `python3`:
@@ -955,7 +955,7 @@ make upgrade-talos VERSION=v1.14.7
 
 Every output line of `make upgrade-talos` and `make upgrade-k8s`, stdout and stderr, starts with the UTC time (`HH:MM:SSZ `), so a log shows how long each step took.
 
-For each node, in the order of the address plan, the maintenance order (move what users depend on off the node before draining it; [records/03-upgrades.md](../../records/03-upgrades.md), U1): if the node holds the database primary, `kubectl cnpg promote` a ready instance on another node and wait until it is the primary, `app-db-rw` points at it and the Cluster is healthy; label the node `orrery.lab/maintenance` (the L2 policy excludes it) and wait, at most 30 s, until another node holds the Gateway's L2 lease; drain; `talosctl upgrade --wait` to the installer image of the same schematic (`image/schematic.id`); wait for Ready, etcd healthy and the new version; uncordon; remove the label. A node already at VERSION is skipped, so a re-run after a failure resumes; an error that names a node left cordoned is cleared by re-running, or `kubectl uncordon NODE`. If it names the label left on a node, re-running clears it at the end, or clear it: `kubectl label node NODE orrery.lab/maintenance-`. A ✗ that says the L2 lease is still held 30 s after the label means the policy (`gitops/cilium-config/l2-policy.yaml`) does not exclude the label, or Cilium did not give the lease up: nothing was drained.
+For each node, in the order of the address plan, the maintenance order (move what users depend on off the node before draining it; [records/0003-upgrades.md](../../records/0003-upgrades.md), U1): if the node holds the database primary, `kubectl cnpg promote` a ready instance on another node and wait until it is the primary, `app-db-rw` points at it and the Cluster is healthy; label the node `orrery.lab/maintenance` (the L2 policy excludes it) and wait, at most 30 s, until another node holds the Gateway's L2 lease; drain; `talosctl upgrade --wait` to the installer image of the same schematic (`image/schematic.id`); wait for Ready, etcd healthy and the new version; uncordon; remove the label. A node already at VERSION is skipped, so a re-run after a failure resumes; an error that names a node left cordoned is cleared by re-running, or `kubectl uncordon NODE`. If it names the label left on a node, re-running clears it at the end, or clear it: `kubectl label node NODE orrery.lab/maintenance-`. A ✗ that says the L2 lease is still held 30 s after the label means the policy (`gitops/cilium-config/l2-policy.yaml`) does not exclude the label, or Cilium did not give the lease up: nothing was drained.
 
 About 4 s of 503 is expected at each planned database primary switchover, before a node is drained (measured in phase C2).
 
@@ -972,7 +972,7 @@ It prints the plan (`talosctl upgrade-k8s --dry-run`), asks, then upgrades the c
 
 *Expected:* ends `✓ every node runs Kubernetes v1.36.7`, the probe 0 s of ✗.
 
-**Watch the probe for the L2 lease.** The Gateway's address is announced by one node with a Cilium L2 lease of 5 s, a renew deadline of 3 s and a retry of 1 s (`addons/cilium/values.yaml`). The API restarts for about 8 s during this upgrade, which is longer than the 3 s deadline, so the lease can drop and the address can move node for about 5 s. That was a deliberate trade for a faster failover after a node loss ([records/07-dead-nodes.md](../../records/07-dead-nodes.md)). Keep `make probe DURATION=1200` running through the upgrade and note any failed seconds: the first measurement (a same-version run) showed 1 failed second, during the Cilium rollout. If the probe shows a gap here, set the lease back to 15 s / 10 s / 2 s, or to a middle value, and run `make render-cilium`.
+**Watch the probe for the L2 lease.** The Gateway's address is announced by one node with a Cilium L2 lease of 5 s, a renew deadline of 3 s and a retry of 1 s (`addons/cilium/values.yaml`). The API restarts for about 8 s during this upgrade, which is longer than the 3 s deadline, so the lease can drop and the address can move node for about 5 s. That was a deliberate trade for a faster failover after a node loss ([records/0007-dead-nodes.md](../../records/0007-dead-nodes.md)). Keep `make probe DURATION=1200` running through the upgrade and note any failed seconds: the first measurement (a same-version run) showed 1 failed second, during the Cilium rollout. If the probe shows a gap here, set the lease back to 15 s / 10 s / 2 s, or to a middle value, and run `make render-cilium`.
 
 ## One-time: CoreDNS moved to Argo CD (done on 2026-12-10)
 
@@ -1059,7 +1059,7 @@ Checks: `✗ no sustained swap-in` when swap-in averages above 1 MiB/s over any 
 
 ## Add a node, remove a node, make a node bigger
 
-The nodes file lists the nodes that exist (name, role, vCPU, memory, disks); the MAC and IP of every slot (three control planes and two workers) are in the address plan `network/hosts.json`, so a nodes file can add or drop a node without touching the network. A node whose name is not in the plan is refused with its name. See [records/02-three-control-planes.md](../../records/02-three-control-planes.md) for a run with every number.
+The nodes file lists the nodes that exist (name, role, vCPU, memory, disks); the MAC and IP of every slot (three control planes and two workers) are in the address plan `network/hosts.json`, so a nodes file can add or drop a node without touching the network. A node whose name is not in the plan is refused with its name. See [records/0002-three-control-planes.md](../../records/0002-three-control-planes.md) for a run with every number.
 
 **Add a node.** Copy `nodes.json` to a file outside the repository, add the node, and build from it:
 
@@ -1088,7 +1088,7 @@ It is for **planned** removals only. A machine that is already gone follows [Rec
 
 ## Recover a lost node (unplanned)
 
-A node whose machine is gone (power cut, dead disks) and is not coming back as it was. **`scripts/nodes.sh remove` is for planned removals only**: it drains and evicts through a live node, and it refuses when another Node is NotReady. This procedure was run three times (records: [09-lost-storage-node.md](../../records/09-lost-storage-node.md)); the last run took 15 min 19 s from the power cut to everything healthy, the node returning with empty disks. The commands below assume a control plane was lost and the node is rebuilt with the same name. Set the shell variables once, and replace each `<...>`: `<node>` (the lost node's name, as `kubectl get nodes` shows it), `<healthy cp IP>` (the IP of a control plane that is up, from `network/hosts.json`), `<N>` (the number the lost database instance ends with: the `app-db-<N>` Pod), `<node IP>` (the lost node's IP).
+A node whose machine is gone (power cut, dead disks) and is not coming back as it was. **`scripts/nodes.sh remove` is for planned removals only**: it drains and evicts through a live node, and it refuses when another Node is NotReady. This procedure was run three times (records: [0009-lost-storage-node.md](../../records/0009-lost-storage-node.md)); the last run took 15 min 19 s from the power cut to everything healthy, the node returning with empty disks. The commands below assume a control plane was lost and the node is rebuilt with the same name. Set the shell variables once, and replace each `<...>`: `<node>` (the lost node's name, as `kubectl get nodes` shows it), `<healthy cp IP>` (the IP of a control plane that is up, from `network/hosts.json`), `<N>` (the number the lost database instance ends with: the `app-db-<N>` Pod), `<node IP>` (the lost node's IP).
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
@@ -1222,7 +1222,7 @@ kubectl --kubeconfig "$K" -n <namespace> rollout status deployment/<name> --time
 
 ## Run a dead-node drill
 
-Powers one control-plane node off without warning (`virt.sh destroy`, like a power cut), with the request probe and the database writer running, and measures what recovers by itself. The results of the first six drills are in [records/07-dead-nodes.md](../../records/07-dead-nodes.md). Only for this lab: it stops a node on purpose. Set the shell variables once:
+Powers one control-plane node off without warning (`virt.sh destroy`, like a power cut), with the request probe and the database writer running, and measures what recovers by itself. The results of the first six drills are in [records/0007-dead-nodes.md](../../records/0007-dead-nodes.md). Only for this lab: it stops a node on purpose. Set the shell variables once:
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
@@ -1332,7 +1332,7 @@ make gitops-status
 
 **Symptom.** After a control-plane node dies, `kubectl` through the kubeconfig (server `https://10.231.0.39:6443`, the VIP) times out for up to about a minute, and `talosctl` calls that depend on etcd or the API are slow. The measured outages were 53 s, 62 s and 62 s.
 
-**Why.** The Talos VIP is a lease in etcd with a 60 s session TTL, so after a crash the surviving nodes wait for the dead node's lease to expire. Nothing can shorten it. The other nodes' own addresses answer at once: the in-cluster clients reach the API through KubePrism on each node, not through the VIP. See [records/07-dead-nodes.md](../../records/07-dead-nodes.md).
+**Why.** The Talos VIP is a lease in etcd with a 60 s session TTL, so after a crash the surviving nodes wait for the dead node's lease to expire. Nothing can shorten it. The other nodes' own addresses answer at once: the in-cluster clients reach the API through KubePrism on each node, not through the VIP. See [records/0007-dead-nodes.md](../../records/0007-dead-nodes.md).
 
 **Reach the API through a surviving node.** `talosctl` first: the talosconfig's endpoints are the three node IPs, never the VIP, so it already works. Give it a survivor with `-e` and `-n` (here cp2, 10.231.0.12, when cp1 is down):
 

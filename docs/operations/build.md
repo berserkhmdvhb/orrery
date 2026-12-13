@@ -159,7 +159,7 @@ directory is `700` and the files `600`.
 ## 5. From code: the Talos cluster
 
 Needs the three VMs from sections 2 to 4 (or run `make up`, which does sections 2 and 5 in one go). The
-`talos/` root mirrors the by-hand build ([Part A](../../records/01-build-by-hand-then-from-code.md); the step-for-step table and the config comparison are in [Part B](../../records/01-build-by-hand-then-from-code.md#part-b-the-from-code-build)): secrets,
+`talos/` root mirrors the by-hand build ([Part A](../../records/0001-build-by-hand-then-from-code.md); the step-for-step table and the config comparison are in [Part B](../../records/0001-build-by-hand-then-from-code.md#part-b-the-from-code-build)): secrets,
 configs, one apply per node, bootstrap, kubeconfig.
 
 ```
@@ -278,7 +278,7 @@ apply, and `--dry-run` first shows the diff. `make upgrade-k8s` skips a cluster 
 
 *Expected:* only the Cilium objects you changed show a diff (`< unchanged` for the rest). Run it again without `--dry-run`: the Cilium
 DaemonSet rolls (`rollOutCiliumPods`), a few seconds of network blip per node, no reboot. Seen live on 2026-12-08 for the memory requests
-(records/03-upgrades.md).
+(records/0003-upgrades.md).
 
 *Expected:* `✓ wrote talos/manifests/cilium.yaml (9s)`, then `✓ talos/manifests/cilium.yaml is up to date`
 and one `✓ <chart> <version> matches the lock` per chart, ending `✓ 8 checks passed (7s)`. These need the network, so CI runs them (job `Add-ons`), not

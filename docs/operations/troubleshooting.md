@@ -1229,7 +1229,7 @@ make probe DURATION=10
 
 **Symptom.** `machines.sh` prints `✗ the plan replaces or destroys libvirt_network.net while orrery-... run: stop the VMs first (make down)` and exits 1 before any apply.
 
-**Cause.** Something changed the network's DHCP reservations (the address plan `network/hosts.json`, the subnet, the bridge). libvirt replaces the network for any such change and the running VMs lose their bridge: the first grow attempt did this and the cluster went dark (`no route to host`, 329 failed seconds, [records/02-three-control-planes.md](../../records/02-three-control-planes.md)).
+**Cause.** Something changed the network's DHCP reservations (the address plan `network/hosts.json`, the subnet, the bridge). libvirt replaces the network for any such change and the running VMs lose their bridge: the first grow attempt did this and the cluster went dark (`no route to host`, 329 failed seconds, [records/0002-three-control-planes.md](../../records/0002-three-control-planes.md)).
 
 **Fix.** Do not apply. If you meant to change the plan, `make down` first. If you only meant to add or remove a node, the nodes file must not change the plan: the reservations come from `network/hosts.json` alone, so look at what else differs (`git diff network/ machines/`).
 
@@ -1257,7 +1257,7 @@ make probe DURATION=10
 
 **Cause.** The kubelet stops Pods in groups. With the old pair (30 s, critical 10 s) Longhorn's instance manager stopped together with the database, the database's volume returned I/O errors or stalled, the primary never terminated, and the node powered off with it Running and Ready: the replica waited for the old primary's lease. The tiers in `talos/patches/kubelet.yaml` stop Longhorn after its consumers (`tests/shutdown-budget.bats` keeps the order). Other causes seen: both CoreDNS Pods on the rebooted node (`kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide`; the alert `CoreDNSReplicasColocated` says so after 10 minutes; fix `kubectl -n kube-system rollout restart deployment/coredns`), and the node freezing (next entry).
 
-**Fix.** Use `make reboot NODE=<node>`. If the tiers are missing, `make up` applies `talos/patches/kubelet.yaml`. Full chain: [records/03-upgrades.md](../../records/03-upgrades.md).
+**Fix.** Use `make reboot NODE=<node>`. If the tiers are missing, `make up` applies `talos/patches/kubelet.yaml`. Full chain: [records/0003-upgrades.md](../../records/0003-upgrades.md).
 
 ## A node freezes under memory pressure
 
@@ -1265,9 +1265,9 @@ make probe DURATION=10
 
 **Check.** `make capacity`: a ✗ on "all requests fit" or a node near 100 % of its allocatable by requests. The pressure on the node: `.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n <ip> read /proc/pressure/memory` (`full avg10` above 0.10 for more than 10 s is a squeeze; the lab's normal is 0.00) and `read /proc/meminfo | grep -E 'MemAvailable|MemFree'`.
 
-**Cause.** Memory requests that understate use (the Cilium agent asked for 0 and used 1.6 GiB; kube-apiserver asked for 512Mi and used 1.7 GiB) let the scheduler pack a node to its limit; when the page cache that holds the running binaries is squeezed, the kernel's reclaim burned about 2 of 4 cores and starved containerd, the kubelet and the Pods. Evidence: [records/03-upgrades.md](../../records/03-upgrades.md) and [records/04-sizing.md](../../records/04-sizing.md).
+**Cause.** Memory requests that understate use (the Cilium agent asked for 0 and used 1.6 GiB; kube-apiserver asked for 512Mi and used 1.7 GiB) let the scheduler pack a node to its limit; when the page cache that holds the running binaries is squeezed, the kernel's reclaim burned about 2 of 4 cores and starved containerd, the kubelet and the Pods. Evidence: [records/0003-upgrades.md](../../records/0003-upgrades.md) and [records/0004-sizing.md](../../records/0004-sizing.md).
 
-**Fix.** Keep requests at the p95 of the working set (the rule and the table are in [records/03-upgrades.md](../../records/03-upgrades.md)), the reserves in `talos/patches/kubelet.yaml` (`kubeReserved`, `systemReserved`), and run `make capacity` after any change. A component that cannot carry a request goes in `capacity/unrequested.tsv`. Eviction thresholds are Task 9's.
+**Fix.** Keep requests at the p95 of the working set (the rule and the table are in [records/0003-upgrades.md](../../records/0003-upgrades.md)), the reserves in `talos/patches/kubelet.yaml` (`kubeReserved`, `systemReserved`), and run `make capacity` after any change. A component that cannot carry a request goes in `capacity/unrequested.tsv`. Eviction thresholds are Task 9's.
 
 ## A node runs an older Talos than the pin
 
@@ -1281,7 +1281,7 @@ make probe DURATION=10
 
 **Symptom.** After `make reboot` or an upgrade the node never comes back; its console shows `failed to unmount "EPHEMERAL"`.
 
-**Cause.** A `talosctl logs -k -f` stream of a static Pod (kube-apiserver) keeps the Pod's log file open in Talos's init, so the volume stays busy ([records/03-upgrades.md](../../records/03-upgrades.md)).
+**Cause.** A `talosctl logs -k -f` stream of a static Pod (kube-apiserver) keeps the Pod's log file open in Talos's init, so the volume stays busy ([records/0003-upgrades.md](../../records/0003-upgrades.md)).
 
 **Fix.** Reset the machine: `scripts/virt.sh reset orrery-cp<N>`. It is a power reset; check afterwards that the node is Ready and every etcd member answers (`make status`).
 
@@ -1317,7 +1317,7 @@ make probe DURATION=10
 
 **Check.** The CPU pressure of the node that serves the Gateway's address (the holder of the lease `cilium-l2announce-...`): `.tools/bin/talosctl --talosconfig ~/.local/state/orrery/talosconfig -n <node-ip> read /proc/pressure/cpu` (a `some` total rising by seconds per second), and, in Prometheus, `container_pressure_cpu_waiting_seconds_total{container="cilium-envoy"}`. Which container has CPU requests: `kubectl -n kube-system get ds cilium cilium-envoy -o jsonpath='{..resources}'`.
 
-**Cause.** A drain's rescheduled Pods start on the other two nodes and saturate their CPU. `cilium-envoy` had no CPU request, so under cgroup v2 it had the minimum `cpu.weight` and got the smallest share (records/03-upgrades.md, "The Gateway's CPU"). A priority class does not change a runtime share.
+**Cause.** A drain's rescheduled Pods start on the other two nodes and saturate their CPU. `cilium-envoy` had no CPU request, so under cgroup v2 it had the minimum `cpu.weight` and got the smallest share (records/0003-upgrades.md, "The Gateway's CPU"). A priority class does not change a runtime share.
 
 **Fix.** CPU requests on `cilium-envoy` (50m) and the agent (150m) in `addons/cilium/values.yaml`; reach a built cluster with `make up`, then `talosctl upgrade-k8s --from <current> --to <current>` (the first puts the manifest in the machine config, the second syncs it).
 
@@ -1438,7 +1438,7 @@ make probe DURATION=10
 
 **Symptom.** A control-plane node was lost without warning (a crash, a power cut, `virt.sh destroy`). `kubectl` through the kubeconfig (the VIP `10.231.0.39`) times out for 50 to 65 s, then works. The Pods and the app are not affected by this.
 
-**Cause.** The Talos VIP is a lease in etcd with a 60 s session TTL (Talos v1.14.7 `vip.go` creates the session with no TTL, so etcd's default applies; no machine config field changes it). After a crash the survivors wait for the dead node's lease to expire. Measured: 53 s, 62.4 s and 62.4 s ([records/07-dead-nodes.md](../../records/07-dead-nodes.md)). A clean shutdown hands the VIP over at once.
+**Cause.** The Talos VIP is a lease in etcd with a 60 s session TTL (Talos v1.14.7 `vip.go` creates the session with no TTL, so etcd's default applies; no machine config field changes it). After a crash the survivors wait for the dead node's lease to expire. Measured: 53 s, 62.4 s and 62.4 s ([records/0007-dead-nodes.md](../../records/0007-dead-nodes.md)). A clean shutdown hands the VIP over at once.
 
 **Check.**
 
@@ -1467,7 +1467,7 @@ kubectl --kubeconfig "$K" -n kube-system get lease cilium-l2announce-gateway-sys
 
 *Expected:* the dead node `Ready` until about 50 s after the takeover, with its Pods' addresses still listed; then `NotReady` and the addresses gone, and the failures stop 1 to 2 s later. The lease's holder is a live node.
 
-**Fix.** Wait for NotReady; nothing is lost (every acknowledged write survived in all six drills). Do not lower `node-monitor-grace-period`: the survivors' heartbeats stalled for up to 40.7 s through KubePrism, and 30 s was tried and reverted because it would have marked healthy nodes NotReady ([records/07-dead-nodes.md](../../records/07-dead-nodes.md)).
+**Fix.** Wait for NotReady; nothing is lost (every acknowledged write survived in all six drills). Do not lower `node-monitor-grace-period`: the survivors' heartbeats stalled for up to 40.7 s through KubePrism, and 30 s was tried and reverted because it would have marked healthy nodes NotReady ([records/0007-dead-nodes.md](../../records/0007-dead-nodes.md)).
 
 ## `kubectl cnpg psql` reaches the wrong cluster (it ignores `--kubeconfig`)
 
@@ -1553,13 +1553,13 @@ EOF
 kubectl --kubeconfig "$K" -n "$NS" exec "$POD" -- nslookup kubernetes.default.svc.cluster.local
 ```
 
-*Expected:* the lookup answers. Measured in [records/08-dns-policy.md](../../records/08-dns-policy.md).
+*Expected:* the lookup answers. Measured in [records/0008-dns-policy.md](../../records/0008-dns-policy.md).
 
 ## Pod creates fail with "failing closed" and a 10 s timeout while a node is down
 
 **Symptom.** While a node is dead (before it is NotReady), creating or updating a Pod, Deployment or Job in `app` waits 10 s and fails with `failed calling webhook "ivpol.mutate.kyverno.svc-fail" ... context deadline exceeded` (or `validator.longhorn.io` for a Longhorn object). The kube-apiserver logs `Failed calling webhook, failing closed ...`.
 
-**Cause.** The webhook's failurePolicy is Fail, and the Service still lists the dead node's admission Pod as an endpoint until the node is NotReady (about 50 s after the controller-manager takeover). A call that picks it waits the 10 s timeout. Measured: [records/07-dead-nodes.md](../../records/07-dead-nodes.md), mechanism 7.
+**Cause.** The webhook's failurePolicy is Fail, and the Service still lists the dead node's admission Pod as an endpoint until the node is NotReady (about 50 s after the controller-manager takeover). A call that picks it waits the 10 s timeout. Measured: [records/0007-dead-nodes.md](../../records/0007-dead-nodes.md), mechanism 7.
 
 **Check.**
 
@@ -1594,7 +1594,7 @@ talosctl --talosconfig "$T" -n $NIP etcd status
 
 *Expected:* the condition and the taint; the Evicted Pod and its Event; free space near the threshold; `eviction_manager` lines `must evict pod(s) to reclaim` and `pod is evicted successfully`; the biggest directory under `lib` (the Pod directories) or `log`; etcd answering with its DB size.
 
-**Fix.** Delete or fix what fills the disk (the Pod that writes, a runaway log), then wait: the condition and the taint clear 5 minutes after the free space is back, not at once. Do not delete files under `/var/lib/etcd`. etcd and the API server were not touched in the drill ([records/12-node-pressure.md](../../records/12-node-pressure.md)); if they are, the node's reserve (`ephemeral-storage` in `talos/patches/kubelet.yaml`) or the thresholds need a change, with a test.
+**Fix.** Delete or fix what fills the disk (the Pod that writes, a runaway log), then wait: the condition and the taint clear 5 minutes after the free space is back, not at once. Do not delete files under `/var/lib/etcd`. etcd and the API server were not touched in the drill ([records/0012-node-pressure.md](../../records/0012-node-pressure.md)); if they are, the node's reserve (`ephemeral-storage` in `talos/patches/kubelet.yaml`) or the thresholds need a change, with a test.
 
 ## A node stalls on memory but stays Ready
 
@@ -1616,7 +1616,7 @@ kubectl --kubeconfig "$K" get pod <pod> -n <ns> -o jsonpath='{.status.containerS
 
 *Expected:* the three `[talos]` lines with the cgroup of the Pod (`.../kubepods/besteffort/pod<uid>`); `full total` (microseconds) much higher than before the event; no `eviction_manager` line; the Pod `terminated` with `exitCode: 137`. A kernel `Out of memory` line would mean the controller was too late.
 
-**Fix.** Give the Pod a request and a limit (the app path has them; a BestEffort Pod has neither and is the first victim). Check that etcd and the API server answered meanwhile: `talosctl etcd status` on all three nodes and `kubectl get --raw /readyz` through each node. Measured in [records/12-node-pressure.md](../../records/12-node-pressure.md): 24 s of partial failures through the Gateway, 0 for etcd and the API.
+**Fix.** Give the Pod a request and a limit (the app path has them; a BestEffort Pod has neither and is the first victim). Check that etcd and the API server answered meanwhile: `talosctl etcd status` on all three nodes and `kubectl get --raw /readyz` through each node. Measured in [records/0012-node-pressure.md](../../records/0012-node-pressure.md): 24 s of partial failures through the Gateway, 0 for etcd and the API.
 
 ## WAL archiving fails: the ObjectStore or its Secret is missing
 
@@ -1725,7 +1725,7 @@ command and script. `tests/docs.bats` fails a runbook or record line that names 
 
 **Symptom.** `kubectl --kubeconfig "$K" -n longhorn-system delete nodes.longhorn.io <node>` is refused with a message such as "1 replica, 3 engine running on it", while the machine is gone and the Node shows `NotReady` or `KubernetesNodeGone`.
 
-**Cause.** Longhorn refuses while any of three things holds (measured on 2026-12-10, [records/09-lost-storage-node.md](../../records/09-lost-storage-node.md)): its `allowScheduling` is true, even with 0 replicas; failed replicas are still on the node; the Kubernetes Node object still exists.
+**Cause.** Longhorn refuses while any of three things holds (measured on 2026-12-10, [records/0009-lost-storage-node.md](../../records/0009-lost-storage-node.md)): its `allowScheduling` is true, even with 0 replicas; failed replicas are still on the node; the Kubernetes Node object still exists.
 
 **Check.**
 

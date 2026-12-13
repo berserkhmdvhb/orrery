@@ -2,7 +2,7 @@
 # shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
 
 # scripts/capacity.sh (make capacity): a read-only look at what the nodes can hold. Fixtures in tests/fixtures/capacity/<case>: three nodes of
-# 8000 MiB, answered through the kubectl stub (STUB_CAPACITY_DIR). Why it exists: records/03-upgrades.md, "Requests match reality".
+# 8000 MiB, answered through the kubectl stub (STUB_CAPACITY_DIR). Why it exists: records/0003-upgrades.md, "Requests match reality".
 
 bats_require_minimum_version 1.5.0
 

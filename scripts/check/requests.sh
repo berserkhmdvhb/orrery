@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Every container (init containers included) of every Deployment, StatefulSet, DaemonSet, Job, CronJob and Pod in the given manifests
 # carries a memory request and a CPU request, apart from the documented allowlists: a container with no memory request is BestEffort, and
-# the kernel kills it first; one with no CPU request gets the minimum cpu.weight and stalls when its node is busy (records/03-upgrades.md,
+# the kernel kills it first; one with no CPU request gets the minimum cpu.weight and stalls when its node is busy (records/0003-upgrades.md,
 # "The Gateway's CPU"). Run by make gitops-lint on the render of every chart and by tests/requests.bats.
 set -Eeuo pipefail
 # shellcheck source=../lib/common.sh

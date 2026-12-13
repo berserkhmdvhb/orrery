@@ -2,7 +2,7 @@
 
 # The operator image by digest: the operator injects its own image into every instance Pod as an init container, so the image policy of
 # the namespace app sees it (gitops/policies/app-images.yaml allowlists this exact string). The chart builds "repository:tag", and
-# a tag may carry the digest: 1.30.2 is the chart's appVersion (chart 0.29.2). Signature verified with cosign (records/addons-cloudnative-pg.md).
+# a tag may carry the digest: 1.30.2 is the chart's appVersion (chart 0.29.2). Signature verified with cosign (records/addons-cnpg.md).
 image:
   repository: ghcr.io/cloudnative-pg/cloudnative-pg
   tag: 1.30.2@sha256:f96f6be3d81ec93819b443c665c575c609342fca840df90d4d87dae314a5b913

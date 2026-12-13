@@ -275,7 +275,7 @@ Save the same configs from this cluster, then compare them with Part A's:
       get machineconfig -o yaml > "${HOME}/.local/state/orrery/compare/b/orrery-${n%:*}.yaml"
   done
 )
-python3 -I scripts/compare-configs.py "${HOME}/.local/state/orrery/compare/a" "${HOME}/.local/state/orrery/compare/b"
+python3 -I scripts/compare_configs.py "${HOME}/.local/state/orrery/compare/a" "${HOME}/.local/state/orrery/compare/b"
 ```
 
 Clean up with `make down` (or the saved-plan form in [teardown.md](../docs/operations/teardown.md)), then
@@ -332,7 +332,7 @@ timings do not include. Your times:
 
 ### The configs the nodes really run
 
-`scripts/compare-configs.py` is the tool that made this comparison. It reads each node's effective machine
+`scripts/compare_configs.py` is the tool that made this comparison. It reads each node's effective machine
 config (`talosctl get machineconfig -o yaml`), expands the `spec` string into its documents, and prints one
 line per difference: `<node> <path> <kind>`, the kind being `value differs`, `redacted value differs`,
 `only in A` or `only in B`. It never prints a value of a redacted field: it hashes the two values in memory

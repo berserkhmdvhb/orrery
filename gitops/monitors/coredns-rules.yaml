@@ -1,6 +1,6 @@
 # CoreDNS placement. Talos v1.14.7 documents no field for it (KubeCoreDNSConfig has `enabled` and `image` only) and its Deployment has
 # a *preferred* pod anti-affinity, so both replicas can end up on one node (they did, on cp1, in the reboot test of 2026-12-08: cluster
-# DNS went down with the node). K3 ruling: accurate requests (records/03-upgrades.md, "Requests match reality") make the preference win
+# DNS went down with the node). K3 ruling: accurate requests (records/0003-upgrades.md, "Requests match reality") make the preference win
 # more often, and this alert says when it did not; the hard guarantee is Task 5. Validated by `make rules` (promtool), tests/rules/.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
@@ -24,4 +24,4 @@ spec:
             severity: warning
           annotations:
             summary: "Every ready CoreDNS Pod is on one node"
-            description: "Both CoreDNS replicas share a node, so that node going down takes cluster DNS with it (the 2026-12-08 reboot test). Talos's anti-affinity is only a preference. Fix: kubectl -n kube-system rollout restart deployment/coredns, then check the Pods are on different nodes. See records/03-upgrades.md, 'CoreDNS placement'."
+            description: "Both CoreDNS replicas share a node, so that node going down takes cluster DNS with it (the 2026-12-08 reboot test). Talos's anti-affinity is only a preference. Fix: kubectl -n kube-system rollout restart deployment/coredns, then check the Pods are on different nodes. See records/0003-upgrades.md, 'CoreDNS placement'."

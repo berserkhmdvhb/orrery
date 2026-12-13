@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
 
-# Memory requests that match use (records/03-upgrades.md, "Requests match reality"). The G2 reboot of 2026-12-08 stalled cp2 because
+# Memory requests that match use (records/0003-upgrades.md, "Requests match reality"). The G2 reboot of 2026-12-08 stalled cp2 because
 # the scheduler had packed it by requests that understated real use by gigabytes (the Cilium agent asked for 0 and used 1.6 GiB,
 # kube-apiserver asked for 512Mi and used 1.7 GiB). The rule: a container whose steady working set differs from its request by more than
 # 25 % and 100 MiB gets, as its request, the p95 of its working set over the lab's history (the G2 window left out), rounded up to 64 MiB;
@@ -41,7 +41,7 @@ ciliumres() { yq "select(.kind == \"$1\" and .metadata.name == \"$2\") | .spec.t
 }
 
 # CPU: the Gateway's data path (cilium-envoy) had no CPU request, so under cgroup v2 it got the minimum cpu.weight and starved when a drain's
-# reschedule wave saturated its node (records/03-upgrades.md, "The Gateway's CPU"). Requests are the p95 of the A runs' CPU use, rounded up to 50m; the agent's has been 1.1 x its 24 h p95, rounded up to 5 m, since the 24 h review (records/04-sizing.md).
+# reschedule wave saturated its node (records/0003-upgrades.md, "The Gateway's CPU"). Requests are the p95 of the A runs' CPU use, rounded up to 50m; the agent's has been 1.1 x its 24 h p95, rounded up to 5 m, since the 24 h review (records/0004-sizing.md).
 @test "cilium-envoy requests 50m of CPU and 112Mi (p95 98Mi), the agent 210m (its 24 h CPU p95 186 m x 1.1, rounded up to 5 m)" {
   [ "$(ciliumres DaemonSet cilium-envoy cilium-envoy .requests.cpu)" = 50m ]
   [ "$(ciliumres DaemonSet cilium-envoy cilium-envoy .requests.memory)" = 112Mi ]

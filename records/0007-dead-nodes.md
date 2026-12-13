@@ -65,7 +65,7 @@ Drill B needed the primary off the VIP's node, so the replica was promoted first
 
 - The new primary at 4 s, `readyInstances` 2 and the Cluster healthy at 15 s.
 - Probe: 5 failed seconds, all 503. Writer: 24 failed writes in 5 s, 2076 acknowledged, 0 lost.
-- A controlled switchover costs 5 s of 503 and no lost write, against 32 s for an in-place primary restart (record [06](06-certificates.md)).
+- A controlled switchover costs 5 s of 503 and no lost write, against 32 s for an in-place primary restart (record [06](0006-certificates.md)).
 
 ### Drill B: the VIP's node, orrery-cp1 (first run)
 

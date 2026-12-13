@@ -18,7 +18,7 @@ admissionController:
   podDisruptionBudget:
     enabled: true
     minAvailable: 1
-  # One admission Pod per node, required (maxSkew 1 over kubernetes.io/hostname, DoNotSchedule). Capture S5 (records/03-upgrades.md): two
+  # One admission Pod per node, required (maxSkew 1 over kubernetes.io/hostname, DoNotSchedule). Capture S5 (records/0003-upgrades.md): two
   # of the three Pods sat on the rebooted node, so two of the three kyverno-svc endpoints went stale and the fail-closed webhook
   # ivpol.validate.kyverno.svc-fail timed out for 10 s, delaying the replacement Pods. A rolling update's surge Pod still schedules (skew 1);
   # with one node down the third replica waits Pending, which the PodDisruptionBudget tolerates (minAvailable 1 of 3). This replaces the
@@ -31,7 +31,7 @@ admissionController:
       whenUnsatisfiable: DoNotSchedule
       # Only the Pods of the same ReplicaSet count (the Deployment controller sets pod-template-hash; beta and on by default since Kubernetes
       # 1.27, so in 1.35 and 1.36). A spread is checked only when a Pod is scheduled, so without this key the old ReplicaSet's Pods skew where
-      # the new ones land: the sync at fefa201 ended cp1, cp1, cp3 and a restart cp1, cp1, cp2 (records/03-upgrades.md).
+      # the new ones land: the sync at fefa201 ended cp1, cp1, cp3 and a restart cp1, cp1, cp2 (records/0003-upgrades.md).
       matchLabelKeys:
         - pod-template-hash
       labelSelector:

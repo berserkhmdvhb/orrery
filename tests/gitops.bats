@@ -1688,7 +1688,7 @@ backup_docs() {
   [ "$(yq "${c}.wal.compression + \" \" + ${c}.data.compression" <<< "${o}")" = "gzip gzip" ]
   [ "$(yq '.spec.retentionPolicy' <<< "${o}")" = 7d ]
   [ "$(yq '.spec.instanceSidecarConfiguration.env | map(.name + "=" + .value) | join(" ")' <<< "${o}")" = "AWS_REQUEST_CHECKSUM_CALCULATION=when_required AWS_RESPONSE_CHECKSUM_VALIDATION=when_required" ]
-  # The sidecar runs in every instance Pod: it gets requests and a memory limit like every long-running container (records/04-sizing.md).
+  # The sidecar runs in every instance Pod: it gets requests and a memory limit like every long-running container (records/0004-sizing.md).
   [ "$(yq -o=json -I=0 '.spec.instanceSidecarConfiguration.resources' <<< "${o}")" = '{"requests":{"cpu":"10m","memory":"64Mi"},"limits":{"memory":"512Mi"}}' ]
 }
 

@@ -34,13 +34,13 @@ prometheus:
           resources:
             requests:
               storage: 5Gi
-    # Upstream sizing guidance: about 1 GiB per few hundred thousand series; this cluster has far fewer. Measured in the 24 h review (2026-12-10, records/04-sizing.md):
+    # Upstream sizing guidance: about 1 GiB per few hundred thousand series; this cluster has far fewer. Measured in the 24 h review (2026-12-10, records/0004-sizing.md):
     # RSS p95 1002 MiB; working set p95 outside the drill 1274 MiB; working set peak 1395 MiB against the old 1400 MiB limit. 177,974 head series, half of them
     # from the API server job. The request covers the working set (not only the RSS as for the others), because the cache is Prometheus's own TSDB and an
     # eviction costs a WAL replay: 1408Mi. Limit = 1.5 x the peak, rounded up to 16 MiB: 2096Mi.
     resources:
       requests:
-        # Lowered only from a window of at least a day with no drill in it (records/03-upgrades.md, "Requests from the settled data"): Prometheus holds 2 to 3 h of samples in memory before it compacts them, so a young p95 understates it (the p95 62 min after a build was 610Mi).
+        # Lowered only from a window of at least a day with no drill in it (records/0003-upgrades.md, "Requests from the settled data"): Prometheus holds 2 to 3 h of samples in memory before it compacts them, so a young p95 understates it (the p95 62 min after a build was 610Mi).
         cpu: 100m
         memory: 1408Mi
       limits:
@@ -73,7 +73,7 @@ grafana:
   persistence:
     enabled: false
   # 256Mi (the chart's example) was OOM-killed in the real run while Grafana 13 started; request = max working set over 10 minutes (391 MiB) + 25 %; the limit is re-tuned from
-  # measured working sets afterwards. Peak 563Mi over the lab's history (records/03-upgrades.md, "Requests match reality"): limit = peak x 1.5; the
+  # measured working sets afterwards. Peak 563Mi over the lab's history (records/0003-upgrades.md, "Requests match reality"): limit = peak x 1.5; the
   # request (p95 453Mi) is within the rule's 25 % and stays.
   # 24 h (phase B, task 2b): p95 696Mi, above the request, so request = 1.1 x p95 rounded up to 16 MiB = 768Mi; peak 698Mi, so limit =
   # max(peak x 1.5 rounded up to 16 MiB = 1056Mi, 848Mi). The chart derives GOMEMLIMIT from the limit (763Mi of 848Mi), so no value is set here.

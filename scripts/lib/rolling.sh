@@ -3,7 +3,7 @@
 # shellcheck source=common.sh
 [[ -n "$(type -t ok)" ]] || source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 # The per-node sequence of a planned disruption, shared by scripts/upgrade.sh (a Talos upgrade) and scripts/nodes.sh (reboot, remove): the
-# standard maintenance order, moving what users depend on off the node before it is drained (records/03-upgrades.md, U1): the same
+# standard maintenance order, moving what users depend on off the node before it is drained (records/0003-upgrades.md, U1): the same
 # pre-checks, switch the database primary over explicitly, hand the Gateway's L2 announcement to another node, drain, the disruptive
 # command, wait until the node is back, uncordon, remove the maintenance label.
 # The caller defines KUBECTL, CNPG, TALOSCTL, state_dir, db, db_ns, wait_for, decline and rerun_hint (the command that resumes a stopped run).

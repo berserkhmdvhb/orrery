@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
 
-# Reserves for the node's own daemons (records/03-upgrades.md, the cp2 stall of 2026-12-08): with no kubeReserved the scheduler can fill a
+# Reserves for the node's own daemons (records/0003-upgrades.md, the cp2 stall of 2026-12-08): with no kubeReserved the scheduler can fill a
 # node to its allocatable, and the container runtime and the kubelet then compete with the Pods for the last memory.
 # Kubernetes "Reserve Compute Resources for System Daemons" (kubeReserved for the Kubernetes system daemons, systemReserved for the OS).
 # Talos v1.14.7 fills systemReserved with 50m / 512Mi on a control plane only when the key is absent (kubelet_spec.go:378-390,

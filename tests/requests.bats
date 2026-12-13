@@ -5,7 +5,7 @@ bats_require_minimum_version 1.5.0
 # scripts/check/requests.sh: every container of every shipped workload carries a memory request and a CPU request, apart from the documented
 # allowlists (capacity/no-memory-request.tsv, capacity/no-cpu-request.tsv, and capacity/unrequested.tsv for what a chart cannot set). Why: a
 # container with no memory request is BestEffort and the first the kernel kills; with no CPU request it gets the minimum cpu.weight
-# (records/03-upgrades.md, "The Gateway's CPU").
+# (records/0003-upgrades.md, "The Gateway's CPU").
 
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"

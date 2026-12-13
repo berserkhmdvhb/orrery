@@ -8,7 +8,7 @@ Two CAs sign everything. The Talos CA signs the `talosctl` client certificate an
 
 ## Commands
 
-From the repository root. The bundle is encrypted with age, to the key made by `make backup-keygen` (record [05](05-etcd-recovery.md)).
+From the repository root. The bundle is encrypted with age, to the key made by `make backup-keygen` (record [05](0005-etcd-recovery.md)).
 
 ```
 make certs                                # read-only: each certificate's subject, issue date, expiry date and days left; ✗ under 30 days

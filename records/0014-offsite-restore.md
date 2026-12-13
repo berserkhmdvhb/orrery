@@ -104,7 +104,7 @@ The drill backup expires after its 24 h TTL.
 
 **`make capacity` afterwards:** 16 checks passed. 105 containers were checked over about 5.2 h of history. Velero had under 1 h of history, so it was not judged yet. The over-request warnings are pre-existing.
 
-**Pass mark.** Decision 9A asks that a restore works without the machine it came from. The `--build` fetch and the Velero restore meet it for etcd and for cluster objects. The database has its own backups (step 6, [10](10-point-in-time-restore.md)).
+**Pass mark.** Decision 9A asks that a restore works without the machine it came from. The `--build` fetch and the Velero restore meet it for etcd and for cluster objects. The database has its own backups (step 6, [10](0010-point-in-time-restore.md)).
 
 ## What happened
 

@@ -3,7 +3,7 @@
 #  - replicas 3 (was 2): one Pod per node, so a lost node takes exactly 1 of 3 and 2 keep answering. Drills A, B and B2 (2026-12-10): the dead
 #    node's CoreDNS stayed in the kube-dns endpoints until NotReady and the queries sent to it timed out.
 #  - a hard spread, maxSkew 1 over kubernetes.io/hostname, DoNotSchedule, with matchLabelKeys: [pod-template-hash] so that only the Pods of one
-#    ReplicaSet count (records/03-upgrades.md): Talos's anti-affinity (kept below) is only a preference, and both Pods sat on one node.
+#    ReplicaSet count (records/0003-upgrades.md): Talos's anti-affinity (kept below) is only a preference, and both Pods sat on one node.
 # Resources are Talos's, kept: the working set of the live Pods peaked at 95 MiB (Prometheus, 9 h, 2026-12-10), 25 MiB above the 70Mi request, inside
 # Image by digest (the index digest of v1.14.7, the registry's and the live Pods'), so it cannot change under the tag. The "requests match reality" rule (it moves a request only when use is more than 25 % and 100 MiB off); the limit 170Mi is above peak x 1.5 (143 MiB).
 apiVersion: apps/v1
