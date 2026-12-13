@@ -167,7 +167,7 @@ With no terminal and no `ORRERY_YES=1` it refuses with exit 2 and changes nothin
 | `redact_stream` | stdin to stdout with every registered value replaced by `***`, longest first (see Redaction). |
 | `run_redacted CMD...` | Run CMD with stderr, and stdout too unless `REDACT_STDOUT=0`, through `redact_stream`. Returns CMD's exit status, and only after both filters have flushed. |
 | `cleanup_add PATH...` | The exit path removes each path, whatever the exit, last of all (after the exit hooks and the run log's closing). |
-| `cleanup_keep PATH...` | Exempts a path from the cleanup; a registered directory that holds it stays too. `tofu.sh` keeps the state and the saved plan of an `apply` or `destroy`. |
+| `cleanup_keep PATH...` | Exempts a path from the cleanup; a registered directory that holds it stays too. For a script that must leave a path for you to inspect. |
 | `exit_hook_add CMD` | Runs CMD (a function name or a command line) at every exit and on INT, TERM and HUP, in the order added, before the run log's closing line and the cleanup. It sees `$?` as the run's own status; its own status is dropped. The scripts' scrub, `left_cordoned`, the writer's Pod delete and the allow-list restore are exit hooks. |
 | `write_private FILE CMD...` | CMD's stdout becomes FILE (mode 600), atomically: a temp file in the same directory, renamed only when CMD (every stage of a pipeline) succeeded; on failure the old FILE stays, or none. Returns 1 on failure. |
 | `pass TEXT`, `fail TEXT`, `summary [TEXT]` | The `✓`/`✗` lines, and the result line with the time taken (exit 1 if any `fail`). |

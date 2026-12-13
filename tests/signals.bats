@@ -227,11 +227,25 @@ run false SENTINEL-SECRET-VALUE'
   run ! grep -q 192.0.2.1/32 "${BATS_TEST_TMPDIR}/applied-owner"
 }
 
+# trap_hits: stdin is grep -rn output (file:line:text); print what sets a trap on a signal or EXIT: `trap X ...`, `trap -- X ...`, first on the line or after ; && || { ( ...
+# `trap -p` and `trap - SIG` (read, remove) are not setting one. A comment line is not code.
+trap_hits() {
+  grep -E '(^|[:;&|{(])[[:space:]]*trap[[:space:]]+(--|[^-[:space:]])' | grep -vE '^[^:]*:[0-9]+:[[:space:]]*#' || true
+}
+
+@test "the trap matcher catches trap -- X, a trap after ; and a trap after {, and lets trap -p and trap - alone" {
+  for s in "trap -- 'x' EXIT" "true; trap 'x' INT" "{ trap 'x' TERM; }" "a && trap 'x' HUP" "(trap 'x' EXIT)"; do
+    [ -n "$(trap_hits <<<"f.sh:3:${s}")" ]
+  done
+  for s in "saved=\$(trap -p INT TERM)" "trap - ERR" "# trap 'x' EXIT" "echo trap"; do
+    [ -z "$(trap_hits <<<"f.sh:3:${s}")" ]
+  done
+}
+
 @test "no script sets an EXIT, INT, TERM or HUP trap except the allow-list" {
   cd "${ROOT}"
-  # a trap command in code (not a comment, not inside a heredoc of another script): scripts/ and scripts/check/
-  run grep -rnE '^[[:space:]]*trap [^-]' scripts --include='*.sh'
-  # allow-list: lib/common.sh (the library's own), host.sh (a loop-local INT TERM, restored by itself), writer.sh's one line inside the drill script that runs in the pod
-  found="$(grep -vE "^scripts/(lib/common\.sh|host\.sh):|^scripts/writer\.sh:[0-9]+:trap 'stop=1' TERM INT\$" <<<"${output}" || true)"
+  run grep -rn 'trap' scripts --include='*.sh'
+  # allow-list: lib/common.sh (the library's own), and one line each of host.sh (a loop-local INT TERM that puts the library's back) and writer.sh (inside the drill script that runs in the pod)
+  found="$(trap_hits <<<"${output}" | grep -vE "^scripts/lib/common\.sh:|^scripts/(host\.sh:[0-9]+:  trap 'stop=1' INT TERM|writer\.sh:[0-9]+:trap 'stop=1' TERM INT)\$" || true)"
   [ -z "${found}" ] || { echo "${found}"; false; }
 }

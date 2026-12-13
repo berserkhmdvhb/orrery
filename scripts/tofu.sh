@@ -124,6 +124,4 @@ _run_tf 1 "${tf[@]}" -chdir="${here}/../${root}" init -input=false \
   -backend-config="path=${state_dir}/${root}.tfstate" >&2
 text=0
 case "$1" in init | validate | plan | apply | destroy) [[ " $* " == *" -json "* ]] || text=1 ;; esac
-# An apply or destroy in flight: its state and the saved plan it applies outlive any cleanup (the library's exit path honours cleanup_keep).
-case "$1" in apply | destroy) cleanup_keep "${state_dir}/${root}.tfstate" && { [[ ! -f "${!#}" ]] || cleanup_keep "${!#}"; } ;; esac
 _run_tf "${text}" "${tf[@]}" -chdir="${here}/../${root}" "$@"
