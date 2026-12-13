@@ -1,4 +1,4 @@
-<!-- lodestar-naming 2.0.0 sha256=3cc03b8959bc095eb864474201b6e23f3910aab726d862a91022cf41c36cc659 -->
+<!-- lodestar-naming 2.0.1 sha256=e824c5f7d18166fea96c222c763eee7a32ddca7669ed8b5bb4600bb45ed0ad43 -->
 # NAMING.md
 
 The Lodestar naming convention, version 2.0.0, as orrery applies it: this repository's own section first, then the shared part.
@@ -200,7 +200,7 @@ Exit codes are the shell standard's table, which this file does not copy.
 
 | # | Rule | Example |
 |---|---|---|
-| N10.1 | Runbooks live under `docs/operations/`, one file per category: `setup`, `deploy`, `operate`, `debug`, `teardown`, `troubleshooting` | `docs/operations/operate.md` |
+| N10.1 | Runbooks live under `docs/operations/`, one file per category: `setup`, `deploy`, `operate`, `debug`, `teardown`, `troubleshooting`. These six names are fixed; the glossary's "Not" words do not apply to them | `docs/operations/operate.md` |
 | N10.2 | Headings are sentence case; numbered only in procedures read in order | `## Restore a snapshot` |
 | N10.3 | A README's first heading is the repository's name | `# deploy` |
 | N10.4 | `.md`, or `.mdx` when the page imports components | |
