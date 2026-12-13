@@ -34,14 +34,14 @@ EOS
 parse_args "$@"
 need_cmd curl sha256sum xz openstack jq
 
-dir=${ORRERY_IMAGE_DIR:-${ORRERY_ROOT}/image}
+dir=${ORRERY_IMAGE_DIR:-${REPO_ROOT}/image}
 cache=${ORRERY_CACHE_DIR:-${XDG_CACHE_HOME:-${HOME}/.cache}/orrery}
 base=https://factory.talos.dev
 curl_flags=(--fail --silent --show-error --proto '=https' --proto-redir '=https')
 
 run_banner "ovh-image"
 banner "ovh-image" "Talos image for OVHcloud"
-ovh_env_load "$(orrery_ovh_openstack_env_file)"
+ovh_env::load "$(orrery_ovh_openstack_env_file)"
 
 version=$(tr -d '[:space:]' <"${dir}/talos-version")
 id=$(tr -d '[:space:]' <"${dir}/schematic.id")

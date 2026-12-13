@@ -32,7 +32,7 @@ EOS
   help_common
 }
 parse_args "$@"
-set -- "${ARGS[@]}"
+set -- "${args[@]}"
 [[ "${1:-}" == run ]] || usage_error "a subcommand is required: run SECONDS"
 [[ $# -eq 2 && "$2" =~ ^[1-9][0-9]*$ ]] || usage_error "SECONDS must be a positive integer"
 secs=$2
@@ -50,7 +50,7 @@ if [[ -z "${PROBE_ADDR:-}" && "${ORRERY_ENV}" == ovh ]]; then
   [[ "${PROBE_ADDR}" =~ ^[0-9A-Fa-f:.]+$ ]] || die "no usable api_address in ${ep}: set PROBE_ADDR"
 elif [[ -z "${PROBE_ADDR:-}" ]]; then
   need_cmd yq
-  PROBE_ADDR="$(yq 'select(.kind == "Gateway") | .spec.addresses[0].value' "${ORRERY_ROOT}/gitops/gateway/gateway.yaml")"
+  PROBE_ADDR="$(yq 'select(.kind == "Gateway") | .spec.addresses[0].value' "${REPO_ROOT}/gitops/gateway/gateway.yaml")"
   [[ -n "${PROBE_ADDR}" && "${PROBE_ADDR}" != null ]] || die "no spec.addresses[0].value in gitops/gateway/gateway.yaml: set PROBE_ADDR"
 fi
 addr="${PROBE_ADDR}"

@@ -25,8 +25,8 @@ EOS
   help_common
 }
 parse_args "$@"
-[[ ${#ARGS[@]} -eq 0 ]] || usage_error "no arguments expected, got: ${ARGS[*]}"
-require_lab
+[[ ${#args[@]} -eq 0 ]] || usage_error "no arguments expected, got: ${args[*]}"
+need_lab
 run_log_start down
 
 run_banner "down"

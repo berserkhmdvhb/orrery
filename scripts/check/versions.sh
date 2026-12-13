@@ -25,18 +25,17 @@ EOS
   help_common
 }
 parse_args "$@"
-set -- "${ARGS[@]}"
+set -- "${args[@]}"
 
-ROOT="${ORRERY_ROOT}"
-PINS="${1:-${ROOT}/tools/pins.tsv}"
-K8S_FILE="${2:-${ROOT}/image/kubernetes-version}"
+PINS="${1:-${REPO_ROOT}/tools/pins.tsv}"
+K8S_FILE="${2:-${REPO_ROOT}/image/kubernetes-version}"
 # Kubernetes minors Talos v1.14 supports: 1.33 to 1.37 (https://docs.siderolabs.com/talos/v1.14/getting-started/support-matrix).
 K8S_MIN=33 K8S_MAX=37
 
 banner "versions" "tool pins against the image versions"
 check() { # tool version-file
   local want got
-  want="$(tr -d '[:space:]' <"${ROOT}/image/$2")"
+  want="$(tr -d '[:space:]' <"${REPO_ROOT}/image/$2")"
   [[ "$2" != kubernetes-version ]] || want="$(tr -d '[:space:]' <"${K8S_FILE}")"
   got="$(awk -F'\t' -v n="$1" '!/^#/ && $1==n {print $2; exit}' "${PINS}")"
   if [[ "${got}" != "${want}" ]]; then

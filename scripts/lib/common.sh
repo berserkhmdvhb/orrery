@@ -3,22 +3,23 @@
 # The one library every orrery script sources (docs/operations/scripts.md). Source it first, then define usage() and call parse_args:
 #   source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"      (scripts/check/ uses ../lib/common.sh)
 # It sets strict mode and an ERR trap, and gives every script the same logging, banner, command printing (run, DRY_RUN),
-# checks (need_cmd, need_file, the guards (refuse_root, need_secret_file, need_cluster), confirm, require_lab), cleanup and result line (pass, fail, summary).
+# checks (need_cmd, need_file, the guards (refuse_root, need_secret_file, need_cluster), confirm, need_lab), cleanup and result line (pass, fail, summary).
 # Presentation goes to stderr, so a script's stdout stays data. Colour only on a terminal, never with NO_COLOR or TERM=dumb.
 # Sourced twice (a library sourcing the library) is a no-op; not exported, so a child script still loads its own copy.
 [[ -z "${_ORRERY_COMMON_SOURCED:-}" ]] || return 0
 _ORRERY_COMMON_SOURCED=1
 set -Eeuo pipefail
 
-ORRERY_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+readonly REPO_ROOT
 # The pinned tools of `make tools` come first, unless PATH already holds them (the Makefile prepends them; the tests put stubs before).
-case ":${PATH}:" in *":${ORRERY_ROOT}/.tools/bin:"*) ;; *) PATH="${ORRERY_ROOT}/.tools/bin:${PATH}" ;; esac
+case ":${PATH}:" in *":${REPO_ROOT}/.tools/bin:"*) ;; *) PATH="${REPO_ROOT}/.tools/bin:${PATH}" ;; esac
 _ME="${ORRERY_SCRIPT:-$(basename "${BASH_SOURCE[${#BASH_SOURCE[@]} - 1]}")}"
 _T0=${SECONDS}
 # One id per run: make sets it once; a script started outside make makes its own, and the scripts it starts inherit it.
 [[ -n "${ORRERY_RUN_ID:-}" ]] || ORRERY_RUN_ID=$(printf '%06x' $(((RANDOM * 32768 + RANDOM) & 0xffffff)))
 export ORRERY_RUN_ID
-QUIET=0 # -q: only failures and the result line
+quiet=0 # -q: only failures and the result line
 _PASS=0 _FAIL=0
 _SUMMARIZED=0 # 1 once the result line is printed (or the script's output is data and has none)
 _GROUP=0
@@ -37,8 +38,8 @@ fi
 _gha() { [[ "${GITHUB_ACTIONS:-}" == true ]]; }
 
 # --- logging: all of it on stderr, with the script's name -----------------------------------------------------------------
-info() { [[ "${QUIET}" == 1 ]] || printf '%s: %s\n' "${_ME}" "$*" >&2; }
-ok() { [[ "${QUIET}" == 1 ]] || printf '%s: %s✓%s %s\n' "${_ME}" "${C_GRN}" "${C_OFF}" "$*" >&2; }
+info() { [[ "${quiet}" == 1 ]] || printf '%s: %s\n' "${_ME}" "$*" >&2; }
+ok() { [[ "${quiet}" == 1 ]] || printf '%s: %s✓%s %s\n' "${_ME}" "${C_GRN}" "${C_OFF}" "$*" >&2; }
 warn() {
   if _gha; then printf '::warning::%s: %s\n' "${_ME}" "$*" >&2; else printf '%s: %swarning:%s %s\n' "${_ME}" "${C_YEL}" "${C_OFF}" "$*" >&2; fi
 }
@@ -54,7 +55,7 @@ die() {
 # --- output ---------------------------------------------------------------------------------------------------------------
 # banner TITLE [SUBTITLE]: opens a ::group:: under GitHub Actions.
 banner() {
-  [[ "${QUIET}" == 1 ]] && return 0
+  [[ "${quiet}" == 1 ]] && return 0
   if _gha; then
     _GROUP=1
     printf '::group::%s\n' "$1" >&2
@@ -63,12 +64,12 @@ banner() {
   fi
   [[ -z "${2:-}" ]] || printf '%s%s%s\n' "${C_DIM}" "$2" "${C_OFF}" >&2
 }
-step() { [[ "${QUIET}" == 1 ]] || printf '%s==>%s %s\n' "${C_BOLD}" "${C_OFF}" "$*" >&2; }
+step() { [[ "${quiet}" == 1 ]] || printf '%s==>%s %s\n' "${C_BOLD}" "${C_OFF}" "$*" >&2; }
 # run_banner TITLE: the run's header on stderr: what runs (title), where (environment, region once loaded, git state), when (UTC) and the
 # command (make target → script and arguments, masked like the ▶ lines). Once per run: a script started by one that showed it prints one line.
 # Form: ORRERY_BANNER=box|plain|group (off: test-only, prints nothing), else a box on a terminal, a ::group:: under GITHUB_ACTIONS, plain lines otherwise. Nothing under -q or data_script.
 run_banner() {
-  [[ "${QUIET}" == 1 || "${ORRERY_BANNER:-}" == off ]] && return 0
+  [[ "${quiet}" == 1 || "${ORRERY_BANNER:-}" == off ]] && return 0
   local LC_ALL=C.UTF-8 form="${ORRERY_BANNER:-}" envl region when cmd src br sha dirty line rule
   if [[ -z "${form}" ]]; then
     if _gha; then
@@ -88,19 +89,19 @@ run_banner() {
     done <"$(orrery_ovh_openstack_env_file)"
   fi
   [[ -z "${region}" ]] || envl+=" · region ${region}"
-  if command -v git >/dev/null && [[ "$(git -C "${ORRERY_ROOT}" rev-parse --is-inside-work-tree 2>/dev/null)" == true ]]; then
-    br=$(git -C "${ORRERY_ROOT}" rev-parse --abbrev-ref HEAD 2>/dev/null) || br=HEAD
-    sha=$(git -C "${ORRERY_ROOT}" rev-parse --short HEAD 2>/dev/null) || sha=''
+  if command -v git >/dev/null && [[ "$(git -C "${REPO_ROOT}" rev-parse --is-inside-work-tree 2>/dev/null)" == true ]]; then
+    br=$(git -C "${REPO_ROOT}" rev-parse --abbrev-ref HEAD 2>/dev/null) || br=HEAD
+    sha=$(git -C "${REPO_ROOT}" rev-parse --short HEAD 2>/dev/null) || sha=''
     dirty=clean
-    [[ -z "$(git -C "${ORRERY_ROOT}" status --porcelain 2>/dev/null)" ]] || dirty=dirty
+    [[ -z "$(git -C "${REPO_ROOT}" status --porcelain 2>/dev/null)" ]] || dirty=dirty
     envl+=" · ${br}@${sha} (${dirty})"
   fi
   when="$(TZ=UTC printf '%(%Y-%m-%d %H:%M:%SZ)T' -1) · run ${ORRERY_RUN_ID}"
   src="${BASH_SOURCE[${#BASH_SOURCE[@]} - 1]}"
   src="$(cd "$(dirname "${src}")" && pwd)/$(basename "${src}")"
-  cmd="${src#"${ORRERY_ROOT}"/}"
-  [[ "${#ORRERY_ARGV[@]}" -eq 0 ]] || cmd+=" $(printf '%q ' "${ORRERY_ARGV[@]}")"
-  cmd="$(_mask_api "${cmd% }")"
+  cmd="${src#"${REPO_ROOT}"/}"
+  [[ "${#argv[@]}" -eq 0 ]] || cmd+=" $(printf '%q ' "${argv[@]}")"
+  cmd="$(_redact_api "${cmd% }")"
   if [[ "${ORRERY_BANNER_SHOWN:-}" == "${ORRERY_RUN_ID}" ]]; then # a script of this run already showed the header: one line
     printf '%s\n' "$(_cut 60 "── orrery · $1 · ${cmd}")" >&2
     return 0
@@ -137,11 +138,11 @@ _end_group() {
 # --- running commands -----------------------------------------------------------------------------------------------------
 # run CMD...: print "▶ CMD..." (quoted so it can be pasted), then run it; DRY_RUN=1 prints without running.
 # Secrets never travel in argv (they go by stdin or the environment), so every command is safe to print.
-# _print_cmd CMD...: print "▶ CMD..." (quoted so it can be pasted, the load balancer address masked) unless QUIET; run and certs.sh's show print through it.
+# _print_cmd CMD...: print "▶ CMD..." (quoted so it can be pasted, the load balancer address masked) unless quiet; run and certs.sh's show print through it.
 _print_cmd() {
   local s
-  s="$(_mask_api "$(printf '%q ' "$@")")"
-  [[ "${QUIET}" == 1 ]] || printf '%s▶%s %s\n' "${C_DIM}" "${C_OFF}" "${s% }" >&2
+  s="$(_redact_api "$(printf '%q ' "$@")")"
+  [[ "${quiet}" == 1 ]] || printf '%s▶%s %s\n' "${C_DIM}" "${C_OFF}" "${s% }" >&2
 }
 _RUN_ARGV=() # the argv of the run in progress: _on_err prints it (the trap sees only the wrapper's "$@")
 run() {
@@ -150,14 +151,14 @@ run() {
   [[ "${DRY_RUN:-}" == 1 ]] || "$@"
 }
 dry() { [[ "${DRY_RUN:-}" == 1 ]]; }
-# _mask_api TEXT: TEXT with the load balancer's address shown as <api> (ORRERY_ENV=ovh, endpoints.json present); for printing only.
-_mask_api() {
+# _redact_api TEXT: TEXT with the load balancer's address shown as <api> (ORRERY_ENV=ovh, endpoints.json present); for printing only.
+_redact_api() {
   local f api
   f="$(orrery_endpoints_file)"
   if [[ "${ORRERY_ENV}" == ovh && -f "${f}" ]]; then
     api=$(jq -r '.api_address // empty' "${f}" 2>/dev/null) || api=""
     [[ -z "${api}" ]] || {
-      _redact_api_set "${api}"
+      _redaction::api_set "${api}"
       printf '%s' "${1//"${api}"/<api>}"
       return 0
     }
@@ -193,7 +194,7 @@ need_file() {
 _refuse() { die "✗ $1" 2; }
 # _uid: the user id; a function so a test can stub it.
 _uid() { id -u; }
-# refuse_root: orrery never needs root (a root run would also leave root-owned state); require_lab calls it, scripts/check/* never does.
+# refuse_root: orrery never needs root (a root run would also leave root-owned state); need_lab calls it, scripts/check/* never does.
 refuse_root() { [[ "$(_uid)" != 0 ]] || _refuse "orrery never needs root; run it as your user"; }
 # need_secret_file PATH [HINT]: a secret file is a regular file (not a symlink), owned by you, with mode 600 or stricter. Never reads it.
 need_secret_file() {
@@ -213,29 +214,29 @@ need_cluster() {
   kubectl --kubeconfig "${kc}" --request-timeout=10s get --raw /readyz >/dev/null 2>&1 ||
     _refuse "the Kubernetes API does not answer (kubeconfig $(display_path "${kc}")); run make status"
 }
-# backup_read: the owner's R2 file ${BACKUP_S3} (checked with need_secret_file) into the array BK, read line by line as KEY=value
+# backup_read: the owner's R2 file ${BACKUP_S3_FILE} (checked with need_secret_file) into the array BK, read line by line as NAME=value
 # (an optional pair of quotes around the value is dropped), never sourced, so nothing in it runs. Used by gitops.sh and etcd-offsite.sh.
 declare -A BK=()
-# shellcheck disable=SC2154 # BACKUP_S3 is the caller's
+# shellcheck disable=SC2154 # BACKUP_S3_FILE is the caller's
 backup_read() {
   local line key val n=0 k
-  need_secret_file "${BACKUP_S3}"
+  need_secret_file "${BACKUP_S3_FILE}"
   while IFS= read -r line || [[ -n "${line}" ]]; do
     n=$((n + 1))
     line="${line%$'\r'}"
     [[ "${line}" =~ ^[[:space:]]*(#.*)?$ ]] && continue
-    [[ "${line}" =~ ^[[:space:]]*([A-Z0-9_]+)=(.*)$ ]] || die "${BACKUP_S3}, line ${n}, is neither a comment nor KEY=value (its content is not shown)"
+    [[ "${line}" =~ ^[[:space:]]*([A-Z0-9_]+)=(.*)$ ]] || die "${BACKUP_S3_FILE}, line ${n}, is neither a comment nor NAME=value (its content is not shown)"
     key="${BASH_REMATCH[1]}"
     val="${BASH_REMATCH[2]}"
     [[ "${val}" =~ ^\"(.*)\"$ || "${val}" =~ ^\'(.*)\'$ ]] && val="${BASH_REMATCH[1]}"
     BK["${key}"]="${val}"
-  done <"${BACKUP_S3}"
+  done <"${BACKUP_S3_FILE}"
   k="${BK[S3_ENDPOINT]:-}"
-  redact_add "${k}" "${k#https://}" "${BK[S3_BUCKET]:-}" "${BK[S3_ACCESS_KEY_ID]:-}" "${BK[S3_SECRET_ACCESS_KEY]:-}"
+  redaction::add "${k}" "${k#https://}" "${BK[S3_BUCKET]:-}" "${BK[S3_ACCESS_KEY_ID]:-}" "${BK[S3_SECRET_ACCESS_KEY]:-}"
   for k in S3_ENDPOINT S3_BUCKET S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY; do
-    [[ -n "${BK[${k}]:-}" ]] || die "${BACKUP_S3} has no value for ${k}"
+    [[ -n "${BK[${k}]:-}" ]] || die "${BACKUP_S3_FILE} has no value for ${k}"
   done
-  [[ "${BK[S3_ENDPOINT]}" == https://* ]] || die "S3_ENDPOINT in ${BACKUP_S3} must start with https:// (the value is not shown)"
+  [[ "${BK[S3_ENDPOINT]}" == https://* ]] || die "S3_ENDPOINT in ${BACKUP_S3_FILE} must start with https:// (the value is not shown)"
 }
 # confirm PROMPT: type yes. ORRERY_YES=1 answers for you; with no terminal and no ORRERY_YES it refuses.
 confirm() {
@@ -263,18 +264,18 @@ _stamp_lines() {
 }
 # display_path PATH: a path as a person reads it: repo-relative under the repository, ~/... under $HOME, otherwise unchanged.
 display_path() {
-  if [[ "$1" == "${ORRERY_ROOT}"/* ]]; then
-    printf '%s\n' "${1#"${ORRERY_ROOT}"/}"
+  if [[ "$1" == "${REPO_ROOT}"/* ]]; then
+    printf '%s\n' "${1#"${REPO_ROOT}"/}"
   elif [[ -n "${HOME:-}" && "$1" == "${HOME}"/* ]]; then
     printf '%s/%s\n' '~' "${1#"${HOME}"/}"
   else
     printf '%s\n' "$1"
   fi
 }
-# require_lab [cluster]: a lab script needs the VMs, so it refuses in CI and when libvirt is not there. `cluster` skips the libvirt
+# need_lab [cluster]: a lab script needs the VMs, so it refuses in CI and when libvirt is not there. `cluster` skips the libvirt
 # check (gitops talks to the cluster, not to libvirt). ORRERY_VIRSH set means a test double: nothing to look for. ORRERY_ENV=ovh has no
 # libvirt either: it still refuses in CI.
-require_lab() {
+need_lab() {
   if [[ (-n "${CI:-}" && "${CI}" != false) || "${GITHUB_ACTIONS:-}" == true ]]; then
     die "${_ME} is a lab script (it needs the VMs); it refuses to run in CI (CI is set)" 2
   fi
@@ -312,7 +313,7 @@ write_private() {
 # pass TEXT / fail TEXT: one ✓ or ✗ line per thing compared; summary counts them.
 pass() {
   _PASS=$((_PASS + 1))
-  [[ "${QUIET}" == 1 ]] || printf '%s✓%s %s\n' "${C_GRN}" "${C_OFF}" "$*" >&2
+  [[ "${quiet}" == 1 ]] || printf '%s✓%s %s\n' "${C_GRN}" "${C_OFF}" "$*" >&2
 }
 fail() {
   _FAIL=$((_FAIL + 1))
@@ -338,17 +339,17 @@ summary() {
 }
 # data_script: for a script whose stdout is data or that is called in a loop (virt.sh): no banner and no result line.
 data_script() {
-  QUIET=1
+  quiet=1
   _SUMMARIZED=1
 }
 
 # --- the run log ------------------------------------------------------------------------------------------------------------
 # run_log_start TARGET: from here on stdout and stderr also go to a private log, $(orrery_state_dir)/logs/<UTC time>-<run id>-TARGET.log
-# (mode 600, directory 700, the newest 30 kept), each line with a UTC time and masked like redact_stream. Call it right after parse_args
+# (mode 600, directory 700, the newest 30 kept), each line with a UTC time and masked like redaction::stream. Call it right after parse_args
 # in a mutating target, never in a data_script. ORRERY_LOG=0 turns it off; a child script of a logging run writes into the same log.
 # Plumbing, in the run's private directory (mktemp -d, mode 700, removed on exit): each stream goes through tee to a FIFO, a timestamp filter
 # merges them line by line into a third FIFO and the logger (awk) masks and appends. The logger reads the values to mask from the
-# registrations file of that directory (redact_add and _redact_api_set append to it while ORRERY_LOG_REGS is set), so a value
+# registrations file of that directory (redaction::add and _redaction::api_set append to it while ORRERY_LOG_REGS is set), so a value
 # registered after this call, or by a child, is masked too. The EXIT trap closes the streams, waits for the logger and removes the directory.
 _LOG_DIR='' _LOG_FILE='' _LOG_OUT='' _LOG_ERR='' _LOG_LW='' _LOG_TO='' _LOG_TE='' _LOG_FO='' _LOG_FE='' _LOG_LG=''
 run_log_start() {
@@ -446,19 +447,19 @@ _log_finish() {
 _on_err() {
   [[ "$1" != 141 ]] || return 0 # SIGPIPE: the reader (head) went away; not a failure to report
   local cmd i lib n="${#BASH_SOURCE[@]}" src
-  lib="${ORRERY_ROOT}/scripts/lib"
+  lib="${REPO_ROOT}/scripts/lib"
   for ((i = 1; i < n; i++)); do
     src="${BASH_SOURCE[i]}"
     [[ "$(cd "$(dirname "${src}")" 2>/dev/null && pwd)" == "${lib}" ]] || break
   done
   [[ "${i}" -lt "${n}" ]] || i=1
   if [[ "${FUNCNAME[1]:-}" == run && "$2" == '"$@"' ]]; then
-    cmd=$(_mask_api "$(printf '%q ' "${_RUN_ARGV[@]}")")
+    cmd=$(_redact_api "$(printf '%q ' "${_RUN_ARGV[@]}")")
     cmd="${cmd% }"
   else
     cmd="$2"
   fi
-  cmd=$(printf '%s' "${cmd}" | redact_stream) || cmd='(not shown)'
+  cmd=$(printf '%s' "${cmd}" | redaction::stream) || cmd='(not shown)'
   printf '%s: %s%s:%s: command failed (exit %s): %s%s\n' "${_ME}" "${C_RED}" "$(display_path "${BASH_SOURCE[i]}")" "${BASH_LINENO[i - 1]}" "$1" "${cmd}" "${C_OFF}" >&2
 }
 # _on_exit: the one EXIT trap. In this order: the exit hooks (each sees the run's status in $?), the closing line and the run log's flush, the
@@ -561,12 +562,29 @@ usage_error() {
   _SUMMARIZED=1
   exit 2
 }
+# library_direct_run USAGE_FUNCTION "$@": what a library does when it is run instead of sourced (its usage function is <library>::usage,
+# which parse_args and usage_error cannot call by name): -h/--help prints it and exits 0; anything else is a usage error, exit 2.
+library_direct_run() {
+  local usage_function=$1
+  shift
+  case "${1:-}" in
+    -h | --help)
+      "${usage_function}"
+      _SUMMARIZED=1
+      exit 0
+      ;;
+  esac
+  err "this is a library: source it from a script"
+  "${usage_function}" >&2
+  _SUMMARIZED=1
+  exit 2
+}
 # parse_args "$@": the leading -h/--help and -q/--quiet; any other leading option goes to script_opt (if the script defines it:
-# return 0 when it took the option), else it is a usage error. The rest is left in ARGS: `set -- "${ARGS[@]}"`.
-ARGS=()
-ORRERY_ARGV=() # the script's own arguments as given, for run_banner
+# return 0 when it took the option), else it is a usage error. The rest is left in args: `set -- "${args[@]}"`.
+args=()
+argv=() # the script's own arguments as given, for run_banner
 parse_args() {
-  ORRERY_ARGV=("$@")
+  argv=("$@")
   while [[ $# -gt 0 ]]; do
     case $1 in
       -h | --help)
@@ -574,7 +592,7 @@ parse_args() {
         _SUMMARIZED=1
         exit 0
         ;;
-      -q | --quiet) QUIET=1 ;;
+      -q | --quiet) quiet=1 ;;
       --)
         shift
         break
@@ -587,7 +605,7 @@ parse_args() {
     shift
   done
   # shellcheck disable=SC2034 # read by the scripts, after parse_args
-  ARGS=("$@")
+  args=("$@")
 }
 
 # --- environments: ORRERY_ENV is laptop (default) or ovh; the differences are named here, not branched on in the scripts -------
@@ -596,7 +614,7 @@ ORRERY_ENV="${ORRERY_ENV:-laptop}"
 # orrery_hosts_file (the address plan) and orrery_nodes_file (the nodes) are repo-relative paths.
 # orrery_endpoints_file: the API address, Talos ports and private MACs machines.sh writes (ovh; read by talos_endpoint, probe.sh, tofu.sh).
 # orrery_machines_desc: what machines.sh down destroys, for a confirmation. orrery_env_label: laptop or ovh, for a banner.
-# require_laptop [HINT]: a laptop-only script (it talks to libvirt) refuses ORRERY_ENV=ovh: ✗ and exit 2, before anything runs.
+# need_local [HINT]: a laptop-only script (it talks to libvirt) refuses ORRERY_ENV=ovh: ✗ and exit 2, before anything runs.
 # orrery_secrets_bundle: the age-encrypted Talos secrets bundle of the environment's cluster (laptop: unchanged); one path per cluster, so one never overwrites another.
 case "${ORRERY_ENV}" in
   laptop)
@@ -629,7 +647,7 @@ orrery_endpoints_file() { printf '%s/endpoints.json\n' "$(orrery_state_dir)"; }
 orrery_ovh_openstack_env_file() { printf '%s\n' "${ORRERY_OVH_OPENSTACK_ENV:-${HOME}/.config/orrery/ovh-openstack.env}"; }
 orrery_ovh_owner_file() { printf '%s\n' "${ORRERY_OVH_ENV:-${HOME}/.config/orrery/ovh.env}"; }
 orrery_backup_s3_file() { printf '%s\n' "${ORRERY_BACKUP_S3_FILE:-${HOME}/.config/orrery/backup-s3.env}"; }
-require_laptop() {
+need_local() {
   local hint="${1:-}"
   [[ "${ORRERY_ENV}" != ovh ]] && return 0
   fail "${_ME} works on the laptop environment only"
@@ -639,12 +657,12 @@ require_laptop() {
 }
 # The nodes file: ORRERY_NODES (make up NODES=<file>) or the environment's (nodes.json on the laptop). NODES_VAR hands a given file to tofu as -var nodes_file=<abs path>.
 [[ -z "${ORRERY_NODES:-}" || "${ORRERY_NODES}" == /* ]] || ORRERY_NODES="${PWD}/${ORRERY_NODES}"
-export NODES_FILE="${ORRERY_NODES:-${ORRERY_ROOT}/$(orrery_nodes_file)}"
+export NODES_FILE="${ORRERY_NODES:-${REPO_ROOT}/$(orrery_nodes_file)}"
 # shellcheck disable=SC2034 # an array cannot be exported; machines.sh and cluster.sh read it
 if [[ -n "${ORRERY_NODES:-}" ]]; then NODES_VAR=(-var "nodes_file=${ORRERY_NODES}"); else NODES_VAR=(); fi
 # HOSTS_FILE: the address plan of the environment (an absolute path).
 # shellcheck disable=SC2034 # read by the scripts that source this file
-HOSTS_FILE="${ORRERY_ROOT}/$(orrery_hosts_file)"
+HOSTS_FILE="${REPO_ROOT}/$(orrery_hosts_file)"
 
 # talos_endpoint IP: where talosctl connects for the node at IP: `ep=$(talos_endpoint "${ip}")`, then `--nodes "${ip}" --endpoints "${ep}"`.
 # Laptop: the IP. ovh: the nodes have no public address, so the load balancer's Talos listener of that node, <api_address>:<talos_port>
@@ -662,7 +680,7 @@ talos_endpoint() {
   [[ -n "${name}" ]] || die "${ip} is not a node of ${HOSTS_FILE}"
   api=$(jq -r '.api_address // empty' "${f}")
   port=$(jq -r --arg n "${name}" '.nodes[$n].talos_port // empty' "${f}")
-  _redact_api_set "${api}"
+  _redaction::api_set "${api}"
   [[ -n "${api}" && -n "${port}" ]] || die "${f} has no api_address or no talos_port for ${name}: run ORRERY_ENV=ovh make machines-up first"
   printf '%s:%s\n' "${api}" "${port}"
 }
@@ -674,7 +692,7 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
 Usage: source scripts/lib/common.sh
 
 The shared library of every orrery script: strict mode, logging (info ok warn err die), banner and step, run and DRY_RUN,
-need_cmd, need_file, confirm, require_lab, require_laptop, cleanup_add, pass, fail and summary. Source it; it does nothing when run.
+need_cmd, need_file, confirm, need_lab, need_local, cleanup_add, pass, fail and summary. Source it; it does nothing when run.
 See docs/operations/scripts.md.
 EOS
     help_common

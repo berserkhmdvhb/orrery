@@ -4,7 +4,7 @@ set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 
-KEY="${HOME}/.config/orrery/backup-age.key"
+readonly BACKUP_KEY_FILE="${HOME}/.config/orrery/backup-age.key"
 
 usage() {
   cat <<'EOS'
@@ -24,7 +24,7 @@ EOS
   help_common
 }
 parse_args "$@"
-set -- "${ARGS[@]}"
+set -- "${args[@]}"
 case "${1:-}" in
   keygen) [[ $# -eq 1 ]] || usage_error "keygen takes no argument" ;;
   '') usage_error "a subcommand is required" ;;
@@ -33,21 +33,21 @@ esac
 
 run_banner "backup keygen"
 banner "backup keygen" "the age key for etcd snapshots"
-[[ ! -e "${KEY}" ]] || die "${KEY} already exists; not overwriting it"
+[[ ! -e "${BACKUP_KEY_FILE}" ]] || die "${BACKUP_KEY_FILE} already exists; not overwriting it"
 need_cmd age-keygen
 (
   umask 077
-  dry || mkdir -p "$(dirname "${KEY}")"
+  dry || mkdir -p "$(dirname "${BACKUP_KEY_FILE}")"
   # age-keygen prints the public key on stderr: it is dropped, and so is nothing else that matters (a failure is the exit status).
-  printf '%s▶%s age-keygen -o %s\n' "${C_DIM}" "${C_OFF}" "${KEY}" >&2
-  dry || age-keygen -o "${KEY}" >/dev/null 2>&1 || exit $?
+  printf '%s▶%s age-keygen -o %s\n' "${C_DIM}" "${C_OFF}" "${BACKUP_KEY_FILE}" >&2
+  dry || age-keygen -o "${BACKUP_KEY_FILE}" >/dev/null 2>&1 || exit $?
 ) || {
   rc=$?
-  rm -f -- "${KEY}"
+  rm -f -- "${BACKUP_KEY_FILE}"
   fail "age-keygen failed (exit ${rc}); nothing was written"
   summary
 }
-dry || chmod 600 "${KEY}"
-dry || need_secret_file "${KEY}"
-ok "wrote ${KEY} (mode 600); copy it somewhere off this computer, then run: make etcd-snapshot"
+dry || chmod 600 "${BACKUP_KEY_FILE}"
+dry || need_secret_file "${BACKUP_KEY_FILE}"
+ok "wrote ${BACKUP_KEY_FILE} (mode 600); copy it somewhere off this computer, then run: make etcd-snapshot"
 summary "backup key written"

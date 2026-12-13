@@ -98,23 +98,23 @@ endpoints() {
   [ "${bad}" -eq 0 ]
 }
 
-@test "run and show both print through _print_cmd, with the load balancer address masked in both" {
+@test "run and print_command both print through _print_cmd, with the load balancer address masked in both" {
   endpoints
-  mk "$(sed -n '/^show() {/,/^}/p' "${ROOT}/scripts/certs.sh")"'
-_print_cmd() { printf "PC:%s\n" "$(_mask_api "$*")"; }
+  mk "$(sed -n '/^print_command() {/,/^}/p' "${ROOT}/scripts/certs.sh")"'
+_print_cmd() { printf "PC:%s\n" "$(_redact_api "$*")"; }
 run true 198.51.100.7:50001
-show true 198.51.100.7:50001'
+print_command true 198.51.100.7:50001'
   ORRERY_ENV=ovh run -0 "${T}"
   [ "$(grep -c '^PC:' <<<"${output}")" -eq 2 ]
   [[ "${output}" != *"198.51.100.7"* ]]
   [[ "${output}" == *"PC:true <api>:50001"* ]]
 }
 
-@test "show prints a command as run does: masked, quoted" {
+@test "print_command prints a command as run does: masked, quoted" {
   endpoints
-  mk "$(sed -n '/^show() {/,/^}/p' "${ROOT}/scripts/certs.sh")"'
+  mk "$(sed -n '/^print_command() {/,/^}/p' "${ROOT}/scripts/certs.sh")"'
 run true "a b" 198.51.100.7:50001
-show true "a b" 198.51.100.7:50001'
+print_command true "a b" 198.51.100.7:50001'
   ORRERY_ENV=ovh run -0 "${T}"
   [ "$(grep -c '▶ true a\\ b <api>:50001' <<<"${output}")" -eq 2 ]
   [[ "${output}" != *"198.51.100.7"* ]]

@@ -6,10 +6,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 # shellcheck source=lib/ovh-env.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/ovh-env.sh"
 
-KEEP_IMAGE=0
+keep_image=0
 script_opt() {
   [[ "$1" == --keep-image ]] || return 1
-  KEEP_IMAGE=1
+  keep_image=1
 }
 usage() {
   cat <<'EOS'
@@ -39,18 +39,18 @@ EOS
   help_common
 }
 parse_args "$@"
-[[ ${#ARGS[@]} -eq 0 ]] || usage_error "no argument expected, got: ${ARGS[*]}"
+[[ ${#args[@]} -eq 0 ]] || usage_error "no argument expected, got: ${args[*]}"
 [[ "${ORRERY_ENV}" == ovh ]] || {
   fail "ovh-check needs ORRERY_ENV=ovh (it reads the OVHcloud project, not the laptop)"
   summary
 }
-require_lab
+need_lab
 need_cmd openstack jq
 
 run_banner "ovh-check"
 banner "ovh-check" "what the OVHcloud project still holds"
-ovh_env_load "$(orrery_ovh_openstack_env_file)"
-# shellcheck disable=SC2154 # OS_REGION_NAME comes from ovh_env_load
+ovh_env::load "$(orrery_ovh_openstack_env_file)"
+# shellcheck disable=SC2154 # OS_REGION_NAME comes from ovh_env::load
 regions=()
 for r in ${ORRERY_OVH_CHECK_REGIONS:-${OS_REGION_NAME} GRA11}; do
   [[ " ${regions[*]:-} " == *" ${r} "* ]] || regions+=("${r}")
@@ -100,10 +100,10 @@ for r in "${regions[@]}"; do
   check "${r}" "floating IPs" yes lines floating ip list
   check "${r}" "load balancers" yes lines loadbalancer list
   check "${r}" routers yes lines router list
-  if [[ "${KEEP_IMAGE}" == 1 ]]; then img=no; else img=yes; fi
+  if [[ "${keep_image}" == 1 ]]; then img=no; else img=yes; fi
   check "${r}" images "${img}" lines image list --private
   # Ext-Net is not the project's: only what the project owns
-  # shellcheck disable=SC2154 # OS_PROJECT_ID comes from ovh_env_load
+  # shellcheck disable=SC2154 # OS_PROJECT_ID comes from ovh_env::load
   check "${r}" networks no lines network list --project "${OS_PROJECT_ID}"
   check "${r}" ports no lines port list --project "${OS_PROJECT_ID}"
   check "${r}" subnets no lines subnet list --project "${OS_PROJECT_ID}"

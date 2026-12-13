@@ -36,7 +36,7 @@ EOS
   help_common
 }
 parse_args "$@"
-set -- "${ARGS[@]}"
+set -- "${args[@]}"
 sub="${1:-}"
 [[ $# -le 1 ]] || usage_error "one subcommand expected, got: $*"
 case "${sub}" in
@@ -44,7 +44,7 @@ case "${sub}" in
   '') usage_error "a subcommand is required" ;;
   *) usage_error "unknown subcommand: ${sub}" ;;
 esac
-require_lab
+need_lab
 run_log_start "cluster-${sub}"
 
 state_dir=$(orrery_state_dir)
@@ -146,9 +146,9 @@ if n == 0:
     if [[ "${SECONDS}" -ge "${deadline}" ]]; then
       while read -r n ip id state; do
         if [[ "${id}" == - ]]; then
-          fail "${n}: ${state}; run $(_mask_api "talosctl --nodes ${ip} -e ${ep} services")"
+          fail "${n}: ${state}; run $(_redact_api "talosctl --nodes ${ip} -e ${ep} services")"
         else
-          fail "${n}: ${id} is ${state}; the last event: $(_mask_api "talosctl --nodes ${ip} -e ${ep} services")"
+          fail "${n}: ${id} is ${state}; the last event: $(_redact_api "talosctl --nodes ${ip} -e ${ep} services")"
         fi
       done <<<"${bad%$'\n'}"
       summary

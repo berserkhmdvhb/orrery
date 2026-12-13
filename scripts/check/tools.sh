@@ -38,14 +38,13 @@ EOS
   help_common
 }
 parse_args "$@"
-set -- "${ARGS[@]}"
+set -- "${args[@]}"
 
-ROOT="${ORRERY_ROOT}"
-PINS="${PINS:-${ROOT}/tools/pins.tsv}"
-REQS="${REQS:-${ROOT}/tools/requirements}"
-TOOLS_DIR="${TOOLS_DIR:-${ROOT}/.tools}"
-TMP="" PART=""
-SILENT=0 # 1: the call is housekeeping on a tool that is already installed, so no ▶ line
+PINS="${PINS:-${REPO_ROOT}/tools/pins.tsv}"
+REQS="${REQS:-${REPO_ROOT}/tools/requirements}"
+TOOLS_DIR="${TOOLS_DIR:-${REPO_ROOT}/.tools}"
+tmp_dir="" part_dir=""
+silent=0 # 1: the call is housekeeping on a tool that is already installed, so no ▶ line
 
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) PLATFORM=linux-amd64 ;;
@@ -53,9 +52,9 @@ case "$(uname -s)-$(uname -m)" in
   *) die "unsupported platform $(uname -s)-$(uname -m)" ;;
 esac
 
-# hk CMD...: run, with a ▶ line unless SILENT.
+# hk CMD...: run, with a ▶ line unless silent.
 hk() {
-  if [[ "${SILENT}" == 1 ]]; then "$@"; else run "$@"; fi
+  if [[ "${silent}" == 1 ]]; then "$@"; else run "$@"; fi
 }
 
 # Executable path(s) inside the unpacked artifact: "<relpath>:<link name>" (VER is the pinned version).
@@ -98,7 +97,7 @@ safe_python() {
 safe_extract() { # archive dest
   local py
   py="$(safe_python)"
-  "${py}" -I "${ROOT}/scripts/safe_extract.py" "$1" "$2" || die "${NAME}: unsafe archive; refusing to install"
+  "${py}" -I "${REPO_ROOT}/scripts/safe_extract.py" "$1" "$2" || die "${NAME}: unsafe archive; refusing to install"
 }
 
 link_exes() { # dir of the unpacked artifact
@@ -161,36 +160,36 @@ install_pin() { # uses NAME VER URL SHA
   dest="${TOOLS_DIR}/opt/${NAME}-${VER}"
   if [[ -d "${dest}" ]] && ! dry; then
     pass "${NAME} ${VER} already installed"
-    SILENT=1
+    silent=1
   else
     step "${NAME} ${VER} (${URL})"
     if dry; then
       info "DRY_RUN: would download, verify sha256 ${SHA}, extract to ${dest}"
     else
-      TMP="$(mktemp -d)"
-      cleanup_add "${TMP}"
-      file="${TMP}/${URL##*/}"
+      tmp_dir="$(mktemp -d)"
+      cleanup_add "${tmp_dir}"
+      file="${tmp_dir}/${URL##*/}"
       curl -fsSL --proto "${TOOLS_PROTO:-=https}" --proto-redir =https -o "${file}" "${URL}"
       verify "${file}" "${SHA}"
-      PART="${dest}.part"
-      cleanup_add "${PART}"
-      rm -rf "${PART}"
-      mkdir -p "${PART}"
+      part_dir="${dest}.part"
+      cleanup_add "${part_dir}"
+      rm -rf "${part_dir}"
+      mkdir -p "${part_dir}"
       if [[ "${URL}" == *.tar.* || "${URL}" == *.tgz || "${URL}" == *.zip ]]; then
-        safe_extract "${file}" "${PART}"
+        safe_extract "${file}" "${part_dir}"
       else
-        cp "${file}" "${PART}/${NAME}"
+        cp "${file}" "${part_dir}/${NAME}"
       fi
-      mv "${PART}" "${dest}"
-      PART=""
-      rm -rf "${TMP}"
-      TMP=""
+      mv "${part_dir}" "${dest}"
+      part_dir=""
+      rm -rf "${tmp_dir}"
+      tmp_dir=""
     fi
   fi
   hk mkdir -p "${TOOLS_DIR}/bin"
   link_exes "${dest}"
-  [[ "${SILENT}" == 1 ]] || dry || pass "${NAME} ${VER} installed"
-  SILENT=0
+  [[ "${silent}" == 1 ]] || dry || pass "${NAME} ${VER} installed"
+  silent=0
 }
 
 # split_row LINE: set NAME VER PLAT URL SHA from exactly five tab-separated, non-empty fields.

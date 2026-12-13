@@ -63,7 +63,7 @@ restore_tries="${ORRERY_ALLOWLIST_RESTORE_TRIES:-3}" restore_pause="${ORRERY_ALL
 [[ "${restore_tries}" =~ ^0*[1-9][0-9]*$ ]] || usage_error "ORRERY_ALLOWLIST_RESTORE_TRIES must be a positive integer, got: ${restore_tries}"
 [[ "${restore_pause}" =~ ^[0-9]+$ ]] || usage_error "ORRERY_ALLOWLIST_RESTORE_PAUSE must be a non-negative integer (seconds), got: ${restore_pause}"
 restore_tries=$((10#${restore_tries})) restore_pause=$((10#${restore_pause}))
-require_lab
+need_lab
 need_cmd jq
 
 ports=(6443 80 443 50001 50002 50003) # the listeners of ovh/main.tf: 3 shared pools, then 1 Talos pool per node
@@ -154,8 +154,8 @@ use_owner_file() {
 apply_listeners() {
   local rc=0
   use_owner_file "${1:-}"
-  ovh_plan_listeners_only "${plan_dir}" -var with_servers=false || rc=1
-  [[ "${rc}" == 1 || "${OVH_PLAN_CHANGES}" == 0 ]] || run "${here}/tofu.sh" ovh apply "${plan_dir}/plan" || rc=1
+  ovh_env::plan_listeners_only "${plan_dir}" -var with_servers=false || rc=1
+  [[ "${rc}" == 1 || "${ovh_plan_changes}" == 0 ]] || run "${here}/tofu.sh" ovh apply "${plan_dir}/plan" || rc=1
   use_owner_file
   return "${rc}"
 }
@@ -213,7 +213,7 @@ run "${ORRERY_PREFLIGHT:-${here}/preflight-ovh.sh}"
 confirm "apply the OVHcloud network and load balancer without servers, then limit the listeners to a TEST-NET address and back?"
 
 step "phase 1: apply with_servers=false"
-ovh_plan "${plan_dir}" -var with_servers=false
+ovh_env::plan "${plan_dir}" -var with_servers=false
 deletes=$(jq -r '.resource_changes[]? | select(.change.actions | index("delete")) | "\(.address) (\(.change.actions | join(",")))"' "${plan_dir}/plan.json") ||
   die "could not read the plan (tofu show -json)"
 if [[ -n "${deletes}" ]]; then

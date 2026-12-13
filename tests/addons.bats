@@ -7,7 +7,7 @@ load lib/stub-path
 
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
-  export ADDONS_ROOT="${BATS_TEST_TMPDIR}/repo"
+  ADDONS_ROOT="${BATS_TEST_TMPDIR}/repo"
   stub_path "${BATS_TEST_DIRNAME}/stubs"
   mkdir -p "${ADDONS_ROOT}/addons/cilium"
   cat > "${ADDONS_ROOT}/addons/cilium/Chart.yaml" <<'YAML'
@@ -25,20 +25,20 @@ YAML
 
 @test "verify passes when the lock matches" {
   printf '# a comment\nhttps://helm.example.test cilium 1.2.3 %s\n' "${SUM}" > "${LOCK}"
-  run "${ROOT}/scripts/addons.sh" verify
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
   [ "${status}" -eq 0 ]
 }
 
 @test "verify fails naming the chart when the sha256 differs" {
   printf 'https://helm.example.test cilium 1.2.3 %s\n' "$(printf 'x%.0s' {1..64})" > "${LOCK}"
-  run "${ROOT}/scripts/addons.sh" verify
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
   [ "${status}" -eq 1 ]
   [[ "${output}" == *cilium* ]]
 }
 
 @test "verify fails when a chart has no lock line" {
   : > "${LOCK}"
-  run "${ROOT}/scripts/addons.sh" verify
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
   [ "${status}" -eq 1 ]
   [[ "${output}" == *cilium* ]]
 }
@@ -46,19 +46,19 @@ YAML
 @test "lock appends a missing line and leaves existing lines unchanged" {
   printf '# keep\nhttps://other.example.test zzz 9.9.9 %s\n' "$(printf 'a%.0s' {1..64})" > "${LOCK}"
   cp "${LOCK}" "${BATS_TEST_TMPDIR}/before"
-  run "${ROOT}/scripts/addons.sh" lock
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" lock
   [ "${status}" -eq 0 ]
   grep -qxF "https://helm.example.test cilium 1.2.3 ${SUM}" "${LOCK}"
   grep -qxF '# keep' "${LOCK}"
   grep -qxF "$(sed -n 2p "${BATS_TEST_TMPDIR}/before")" "${LOCK}"
-  run "${ROOT}/scripts/addons.sh" verify
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
   [ "${status}" -eq 0 ]
 }
 
 @test "lock does not rewrite a line that is already there" {
   printf 'https://helm.example.test cilium 1.2.3 %s\n' "$(printf 'b%.0s' {1..64})" > "${LOCK}"
   cp "${LOCK}" "${BATS_TEST_TMPDIR}/before"
-  run "${ROOT}/scripts/addons.sh" lock
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" lock
   [ "${status}" -eq 0 ]
   cmp "${LOCK}" "${BATS_TEST_TMPDIR}/before"
 }
@@ -78,26 +78,26 @@ spec:
     targetRevision: 4.5.6
 YAML
   : > "${LOCK}"
-  run "${ROOT}/scripts/addons.sh" verify
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
   [ "${status}" -eq 1 ]
   [[ "${output}" == *longhorn* ]]
 }
 
 @test "verify with no chart references exits 0 and says so" {
   rm "${ADDONS_ROOT}/addons/cilium/Chart.yaml"
-  run "${ROOT}/scripts/addons.sh" verify
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"no chart references"* ]]
 }
 
 @test "a missing gitops/apps directory and an empty one are not errors" {
   rm "${ADDONS_ROOT}/addons/cilium/Chart.yaml"
-  run "${ROOT}/scripts/addons.sh" verify
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
   [ "${status}" -eq 0 ]
   mkdir -p "${ADDONS_ROOT}/gitops/apps"
-  run "${ROOT}/scripts/addons.sh" verify
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
   [ "${status}" -eq 0 ]
-  run "${ROOT}/scripts/addons.sh" lock
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" lock
   [ "${status}" -eq 0 ]
 }
 
@@ -112,7 +112,7 @@ dependencies:
     repository: oci://registry.example.test/charts
 YAML
   printf 'oci://registry.example.test/charts ocichart 7.8.9 %s\n' "${SUM}" > "${LOCK}"
-  run "${ROOT}/scripts/addons.sh" verify
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
   [ "${status}" -eq 0 ]
   grep -q '^helm pull oci://registry.example.test/charts/ocichart --version 7.8.9 ' "${BATS_TEST_TMPDIR}/calls"
   run ! grep -q -- '--repo' "${BATS_TEST_TMPDIR}/calls"
@@ -123,7 +123,7 @@ YAML
   mkdir -p "${ADDONS_ROOT}/gitops/apps"
   printf 'spec:\n  source:\n    repoURL: registry.example.test/charts\n    chart: ocichart\n    targetRevision: 7.8.9\n' > "${ADDONS_ROOT}/gitops/apps/a.yaml"
   : > "${LOCK}"
-  run "${ROOT}/scripts/addons.sh" lock
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" lock
   [ "${status}" -eq 0 ]
   grep -qxF "oci://registry.example.test/charts ocichart 7.8.9 ${SUM}" "${LOCK}"
 }
@@ -144,38 +144,38 @@ gateway_fixture() { # a wrapper chart, values, kube version, a Gateway API versi
 
 @test "verify downloads the Gateway API CRD file with retries and --fail, and checks its sha256" {
   gateway_fixture
-  run "${ROOT}/scripts/addons.sh" verify
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
   [ "${status}" -eq 0 ]
   grep -q -- "^curl .*--fail .*--retry .*${GW_URL}" "${BATS_TEST_TMPDIR}/calls"
   printf '%s gateway-api v9.9.9 %s\n' "${GW_URL}" "$(printf 'c%.0s' {1..64})" > "${LOCK}.new"
   grep -v gateway-api "${LOCK}" > "${LOCK}.old"; cat "${LOCK}.old" "${LOCK}.new" > "${LOCK}"
-  run "${ROOT}/scripts/addons.sh" verify
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
   [ "${status}" -eq 1 ]
   [[ "${output}" == *gateway-api* ]]
 }
 
 @test "verify fails when the Gateway API download fails" {
   gateway_fixture
-  STUB_CURL_FAIL_GET=1 run "${ROOT}/scripts/addons.sh" verify
+  STUB_CURL_FAIL_GET=1 run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
   [ "${status}" -ne 0 ]
 }
 
 @test "lock adds the Gateway API CRD line from addons/gateway-api/version" {
   gateway_fixture
   : > "${LOCK}"
-  run "${ROOT}/scripts/addons.sh" lock
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" lock
   [ "${status}" -eq 0 ]
   grep -qxF "${GW_URL} gateway-api v9.9.9 ${GSUM}" "${LOCK}"
 }
 
 @test "render-check fails after a values change without a re-render" {
   gateway_fixture
-  run "${ROOT}/scripts/addons.sh" render-cilium
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" render-cilium
   [ "${status}" -eq 0 ]
-  run "${ROOT}/scripts/addons.sh" render-check
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" render-check
   [ "${status}" -eq 0 ]
   printf 'cilium:\n  a: 2\n' > "${ADDONS_ROOT}/addons/cilium/values.yaml"
-  run "${ROOT}/scripts/addons.sh" render-check
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" render-check
   [ "${status}" -eq 1 ]
   [[ "${output}" == *stale* ]]
   [[ "${output}" == *"a: 2"* ]]
@@ -183,14 +183,14 @@ gateway_fixture() { # a wrapper chart, values, kube version, a Gateway API versi
 
 @test "render-check fails when the committed render is missing" {
   gateway_fixture
-  run "${ROOT}/scripts/addons.sh" render-check
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" render-check
   [ "${status}" -eq 1 ]
   [[ "${output}" == *missing* ]]
 }
 
 @test "render-cilium refuses a chart whose sha256 differs from the lock" {
   gateway_fixture
-  STUB_CHART_BYTES=tampered run "${ROOT}/scripts/addons.sh" render-cilium
+  STUB_CHART_BYTES=tampered run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" render-cilium
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"differs from the lock"* ]]
   [ ! -e "${ADDONS_ROOT}/talos/manifests/cilium.yaml" ]
@@ -198,7 +198,7 @@ gateway_fixture() { # a wrapper chart, values, kube version, a Gateway API versi
 
 @test "render-cilium runs helm template for the wrapper chart in kube-system" {
   gateway_fixture
-  run "${ROOT}/scripts/addons.sh" render-cilium
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" render-cilium
   [ "${status}" -eq 0 ]
   grep -q '^helm template cilium .* --namespace kube-system --kube-version v1.36.7' "${BATS_TEST_TMPDIR}/calls"
 }
@@ -209,7 +209,7 @@ ovh_fixture() { printf 'cilium:\n  b: 2\n' > "${ADDONS_ROOT}/addons/cilium/value
 @test "render-cilium also renders the ovh overlay on top of values.yaml, into cilium-ovh.yaml" {
   gateway_fixture
   ovh_fixture
-  run "${ROOT}/scripts/addons.sh" render-cilium
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" render-cilium
   [ "${status}" -eq 0 ]
   [ -s "${ADDONS_ROOT}/talos/manifests/cilium-ovh.yaml" ]
   grep -qx '  b: 2' "${ADDONS_ROOT}/talos/manifests/cilium-ovh.yaml"
@@ -222,13 +222,13 @@ ovh_fixture() { printf 'cilium:\n  b: 2\n' > "${ADDONS_ROOT}/addons/cilium/value
 @test "render-check fails when only the ovh render is stale, or missing" {
   gateway_fixture
   ovh_fixture
-  run "${ROOT}/scripts/addons.sh" render-check
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" render-check
   [ "${status}" -eq 1 ]
-  run "${ROOT}/scripts/addons.sh" render-cilium
-  run "${ROOT}/scripts/addons.sh" render-check
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" render-cilium
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" render-check
   [ "${status}" -eq 0 ]
   printf 'cilium:\n  b: 3\n' > "${ADDONS_ROOT}/addons/cilium/values-ovh.yaml"
-  run "${ROOT}/scripts/addons.sh" render-check
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" render-check
   [ "${status}" -eq 1 ]
   [[ "${output}" == *cilium-ovh.yaml*stale* ]]
 }
@@ -288,22 +288,22 @@ spec:
       ref: values
 YAML
   printf 'https://helm.example.test cilium 1.2.3 %s\nhttps://charts.example.test widget 4.5.6 %s\n' "${SUM}" "${SUM}" > "${LOCK}"
-  run "${ROOT}/scripts/addons.sh" verify
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
   [ "${status}" -eq 0 ]
   printf 'https://helm.example.test cilium 1.2.3 %s\n' "${SUM}" > "${LOCK}"
-  run "${ROOT}/scripts/addons.sh" verify
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
   [ "${status}" -eq 1 ]
   [[ "${output}" == *widget* ]]
 }
 
 @test "fetch copies a locked archive and prints its path; a sha256 mismatch fails and copies nothing" {
   printf 'https://helm.example.test cilium 1.2.3 %s\n' "${SUM}" > "${LOCK}"
-  run "${ROOT}/scripts/addons.sh" fetch https://helm.example.test cilium 1.2.3 "${BATS_TEST_TMPDIR}/out"
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" fetch https://helm.example.test cilium 1.2.3 "${BATS_TEST_TMPDIR}/out"
   [ "${status}" -eq 0 ]
   [ "${output}" = "${BATS_TEST_TMPDIR}/out/cilium-1.2.3.tgz" ]
   [ -f "${output}" ]
   printf 'https://helm.example.test cilium 1.2.3 %s\n' "$(printf 'x%.0s' {1..64})" > "${LOCK}"
-  run "${ROOT}/scripts/addons.sh" fetch https://helm.example.test cilium 1.2.3 "${BATS_TEST_TMPDIR}/out2"
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" fetch https://helm.example.test cilium 1.2.3 "${BATS_TEST_TMPDIR}/out2"
   [ "${status}" -eq 1 ]
   [ ! -e "${BATS_TEST_TMPDIR}/out2" ]
 }
@@ -327,7 +327,7 @@ template_fixture() { # a gitops app that uses the template chart, locked
 
 @test "verify cosign-verifies the locked template chart by its digest, with the lodestar identity and the GitHub issuer" {
   template_fixture
-  run "${ROOT}/scripts/addons.sh" verify
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
   [ "${status}" -eq 0 ]
   grep -q "^cosign verify ${TPL#oci://}/your-service-name@sha256:" "${BATS_TEST_TMPDIR}/calls"
   grep -q -- "--certificate-identity-regexp ^https://github.com/lodestar-platform/fullstack_template/" "${BATS_TEST_TMPDIR}/calls"
@@ -336,7 +336,7 @@ template_fixture() { # a gitops app that uses the template chart, locked
 
 @test "verify fails with a cross when the template chart's signature does not verify" {
   template_fixture
-  STUB_COSIGN_FAIL=1 run "${ROOT}/scripts/addons.sh" verify
+  STUB_COSIGN_FAIL=1 run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"✗"* ]]
   [[ "${output}" == *your-service-name* ]]
@@ -345,7 +345,7 @@ template_fixture() { # a gitops app that uses the template chart, locked
 
 @test "verify does not run cosign for third-party charts" {
   printf 'https://helm.example.test cilium 1.2.3 %s\n' "${SUM}" > "${LOCK}"
-  run "${ROOT}/scripts/addons.sh" verify
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
   [ "${status}" -eq 0 ]
   run grep -q '^cosign' "${BATS_TEST_TMPDIR}/calls"
   [ "${status}" -ne 0 ]

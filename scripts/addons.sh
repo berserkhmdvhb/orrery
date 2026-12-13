@@ -15,7 +15,7 @@ usage() {
   cat <<'EOS'
 addons.sh: the chart lock for the add-ons: addons/charts.lock pins each chart archive by sha256.
 
-Usage: scripts/addons.sh [-q] SUBCOMMAND
+Usage: scripts/addons.sh [--repo-root DIR] [-q] SUBCOMMAND
        scripts/addons.sh -h
 
 Subcommands:
@@ -37,8 +37,8 @@ An OCI chart is a repo URL starting oci://; an Argo CD OCI source has no scheme 
 Lock line: <repo-url> <chart> <version> <sha256>, one per line, sorted; '#' comments are kept. fetch and render-apps print data
 on stdout, so they print no banner and no result line.
 
-Environment:
-  ADDONS_ROOT  the repository root (tests; default: this repository)
+Options:
+  --repo-root DIR  the repository root (tests, and gitops.sh; default: this repository)
 Examples:
   make addons-verify
   scripts/addons.sh lock
@@ -46,16 +46,35 @@ Examples:
 EOS
   help_common
 }
-parse_args "$@"
-set -- "${ARGS[@]}"
+# --repo-root takes a value, which parse_args cannot hand to script_opt: take it out first
+repo_root="${REPO_ROOT}"
+rest=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --repo-root)
+      [[ $# -ge 2 ]] || usage_error "--repo-root needs a directory"
+      repo_root="$2"
+      shift 2
+      ;;
+    --repo-root=*)
+      repo_root="${1#--repo-root=}"
+      shift
+      ;;
+    *)
+      rest+=("$1")
+      shift
+      ;;
+  esac
+done
+parse_args ${rest[@]+"${rest[@]}"}
+set -- "${args[@]}"
 
-ROOT="${ADDONS_ROOT:-${ORRERY_ROOT}}"
-LOCK="${ROOT}/addons/charts.lock"
-TMP=""
-# tmp: a fresh temp directory in $TMP, removed at exit.
+LOCK="${repo_root}/addons/charts.lock"
+tmp_dir=""
+# tmp: a fresh temp directory in $tmp_dir, removed at exit.
 tmp() {
-  TMP="$(mktemp -d)"
-  cleanup_add "${TMP}"
+  tmp_dir="$(mktemp -d)"
+  cleanup_add "${tmp_dir}"
 }
 
 gateway_url() { echo "https://github.com/kubernetes-sigs/gateway-api/releases/download/$1/standard-install.yaml"; }
@@ -64,27 +83,27 @@ gateway_url() { echo "https://github.com/kubernetes-sigs/gateway-api/releases/do
 refs() {
   local f
   {
-    f="${ROOT}/addons/cilium/Chart.yaml"
+    f="${repo_root}/addons/cilium/Chart.yaml"
     if [[ -f "${f}" ]]; then
       yq '.dependencies[]? | .repository + " " + .name + " " + .version' "${f}"
     fi
-    f="${ROOT}/addons/gateway-api/version"
+    f="${repo_root}/addons/gateway-api/version"
     if [[ -f "${f}" ]]; then
       echo "$(gateway_url "$(tr -d '[:space:]' <"${f}")") gateway-api $(tr -d '[:space:]' <"${f}")"
     fi
     shopt -s nullglob
-    for f in "${ROOT}"/gitops/apps/*.yaml "${ROOT}"/gitops/apps/templates/*.yaml; do
+    for f in "${repo_root}"/gitops/apps/*.yaml "${repo_root}"/gitops/apps/templates/*.yaml; do
       yq '(select(.spec.source.chart) | .spec.source | .repoURL + " " + .chart + " " + .targetRevision),
           (.spec.sources[]? | select(.chart) | .repoURL + " " + .chart + " " + .targetRevision)' "${f}"
     done
   } | sed -E 's#^([^:/ ]+/)#oci://\1#' | sort -u
 }
 
-# fetch_sha URL NAME VERSION: sha256 of the artifact, left in $TMP/NAME-VERSION/. A repository URL means a pulled
+# fetch_sha URL NAME VERSION: sha256 of the artifact, left in $tmp_dir/NAME-VERSION/. A repository URL means a pulled
 # chart archive (NAME-VERSION.tgz); a release-file URL (the Gateway API CRDs) means a downloaded NAME-VERSION.yaml.
 fetch_sha() {
   local url="$1" name="$2" ver="$3" dir
-  dir="${TMP}/${name}-${ver}"
+  dir="${tmp_dir}/${name}-${ver}"
   mkdir -p "${dir}"
   case "${url}" in
     https://*/releases/download/*)
@@ -107,7 +126,7 @@ locked_sha() { # URL NAME VERSION: the sha256 in the lock, empty when there is n
 TEMPLATE_CHARTS="oci://ghcr.io/lodestar-platform/fullstack_template/charts"
 verify_signature() { # URL NAME VERSION: cosign verify of the digest helm pulled
   local ref err
-  ref="${1#oci://}/$2@$(tr -d '[:space:]' <"${TMP}/$2-$3/digest")"
+  ref="${1#oci://}/$2@$(tr -d '[:space:]' <"${tmp_dir}/$2-$3/digest")"
   if err=$(cosign verify "${ref}" \
     --certificate-identity-regexp '^https://github.com/lodestar-platform/fullstack_template/\.github/workflows/reusable-(build|chart-release)\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$' \
     --certificate-oidc-issuer https://token.actions.githubusercontent.com 2>&1 >/dev/null); then
@@ -173,8 +192,8 @@ cmd_lock() {
       grep -v '^#' "${LOCK}" || true
       printf '%s' "${new}"
     } | sed '/^$/d' | sort -u
-  } >"${TMP}/lock"
-  run cp "${TMP}/lock" "${LOCK}"
+  } >"${tmp_dir}/lock"
+  run cp "${tmp_dir}/lock" "${LOCK}"
   summary "lock updated"
 }
 
@@ -192,7 +211,7 @@ cmd_fetch() {
   tmp
   fetch_locked "${url}" "${name}" "${ver}"
   mkdir -p "${dir}"
-  cp "${TMP}/${name}-${ver}/${name}-${ver}.tgz" "${dir}/"
+  cp "${tmp_dir}/${name}-${ver}/${name}-${ver}.tgz" "${dir}/"
   echo "${dir}/${name}-${ver}.tgz"
 }
 
@@ -201,9 +220,9 @@ cmd_render_apps() {
   local apps kv i n url chart ver rel ns f
   local -a vals
   tmp
-  apps="${TMP}/apps.yaml"
-  helm template apps "${ROOT}/gitops/apps" --set repoURL=https://example.invalid/repo.git --set "env=${ORRERY_ENV}" >"${apps}"
-  kv="$(tr -d '[:space:]' <"${ROOT}/image/kubernetes-version")"
+  apps="${tmp_dir}/apps.yaml"
+  helm template apps "${repo_root}/gitops/apps" --set repoURL=https://example.invalid/repo.git --set "env=${ORRERY_ENV}" >"${apps}"
+  kv="$(tr -d '[:space:]' <"${repo_root}/image/kubernetes-version")"
   # shellcheck disable=SC2016
   while IFS=$'\t' read -r n i url chart ver rel ns; do
     # An Argo CD OCI source has no scheme (registry/path); the lock holds it as oci:// (see refs).
@@ -214,15 +233,15 @@ cmd_render_apps() {
       [[ -z "${f}" ]] && continue
       if [[ "${f}" == '$values/'* ]]; then
         # the environment's file may be missing (ignoreMissingValueFiles in the Application); any other missing file is an error
-        [[ "${f}" != */values/"${ORRERY_ENV}"/* || -f "${ROOT}/${f#\$values/}" ]] || continue
-        vals+=(-f "${ROOT}/${f#\$values/}")
+        [[ "${f}" != */values/"${ORRERY_ENV}"/* || -f "${repo_root}/${f#\$values/}" ]] || continue
+        vals+=(-f "${repo_root}/${f#\$values/}")
       else # no $values/ prefix: a file inside the chart (the template's values.production.yaml), as Argo CD reads it
-        tar -xzOf "${TMP}/${chart}-${ver}/${chart}-${ver}.tgz" "${chart}/${f}" >"${TMP}/${chart}-${ver}/${f##*/}" || die "${f} is not in ${chart} ${ver}"
-        vals+=(-f "${TMP}/${chart}-${ver}/${f##*/}")
+        tar -xzOf "${tmp_dir}/${chart}-${ver}/${chart}-${ver}.tgz" "${chart}/${f}" >"${tmp_dir}/${chart}-${ver}/${f##*/}" || die "${f} is not in ${chart} ${ver}"
+        vals+=(-f "${tmp_dir}/${chart}-${ver}/${f##*/}")
       fi
     done < <(N="${n}" I="${i}" yq 'select(.kind == "Application" and .metadata.name == strenv(N)) | (.spec.sources // [.spec.source])[env(I)].helm.valueFiles[]?' "${apps}")
     echo "---"
-    helm template "${rel}" "${TMP}/${chart}-${ver}/${chart}-${ver}.tgz" --namespace "${ns}" --kube-version "${kv}" --include-crds "${vals[@]}" ||
+    helm template "${rel}" "${tmp_dir}/${chart}-${ver}/${chart}-${ver}.tgz" --namespace "${ns}" --kube-version "${kv}" --include-crds "${vals[@]}" ||
       die "helm template of ${n} (${chart} ${ver}) failed"
   done < <(yq 'select(.kind == "Application") | .metadata.name as $n | .spec.destination.namespace as $ns | (.spec.sources // [.spec.source]) | to_entries | .[] | select(.value.chart) | [$n, .key, .value.repoURL, .value.chart, .value.targetRevision, (.value.helm.releaseName // $n), $ns] | @tsv' "${apps}" | grep -v -e '^---$' -e '^$')
 }
@@ -231,27 +250,27 @@ cmd_render_apps() {
 # addons/cilium/values-ovh.yaml is layered over values.yaml.
 render_to() {
   local out="$1" env="${2:-laptop}" cu cn cv gv w kv note=''
-  cv="$(yq '.dependencies[] | select(.name == "cilium") | .version' "${ROOT}/addons/cilium/Chart.yaml")"
-  cu="$(yq '.dependencies[] | select(.name == "cilium") | .repository' "${ROOT}/addons/cilium/Chart.yaml")"
+  cv="$(yq '.dependencies[] | select(.name == "cilium") | .version' "${repo_root}/addons/cilium/Chart.yaml")"
+  cu="$(yq '.dependencies[] | select(.name == "cilium") | .repository' "${repo_root}/addons/cilium/Chart.yaml")"
   cn=cilium
-  gv="$(tr -d '[:space:]' <"${ROOT}/addons/gateway-api/version")"
-  kv="$(tr -d '[:space:]' <"${ROOT}/image/kubernetes-version")"
+  gv="$(tr -d '[:space:]' <"${repo_root}/addons/gateway-api/version")"
+  kv="$(tr -d '[:space:]' <"${repo_root}/image/kubernetes-version")"
   fetch_locked "${cu}" "${cn}" "${cv}"
   fetch_locked "$(gateway_url "${gv}")" gateway-api "${gv}"
-  w="${TMP}/wrapper-${env}"
+  w="${tmp_dir}/wrapper-${env}"
   mkdir -p "${w}/charts"
-  cp "${ROOT}/addons/cilium/Chart.yaml" "${ROOT}/addons/cilium/values.yaml" "${w}/"
+  cp "${repo_root}/addons/cilium/Chart.yaml" "${repo_root}/addons/cilium/values.yaml" "${w}/"
   if [[ "${env}" == ovh ]]; then
     # Merged into the wrapper's own values.yaml, not given as -f: helm keeps the chart's null defaults (debug.verbose, ...) as empty strings
     # when a values file is passed, and the render would differ from the laptop's in more than the overlay.
     # shellcheck disable=SC2016
-    yq eval-all '. as $i ireduce ({}; . * $i)' "${ROOT}/addons/cilium/values.yaml" "${ROOT}/addons/cilium/values-ovh.yaml" >"${w}/values.yaml"
+    yq eval-all '. as $i ireduce ({}; . * $i)' "${repo_root}/addons/cilium/values.yaml" "${repo_root}/addons/cilium/values-ovh.yaml" >"${w}/values.yaml"
     note=", addons/cilium/values-ovh.yaml over values.yaml"
   fi
-  cp "${TMP}/${cn}-${cv}/${cn}-${cv}.tgz" "${w}/charts/"
+  cp "${tmp_dir}/${cn}-${cv}/${cn}-${cv}.tgz" "${w}/charts/"
   {
     echo "# Generated by scripts/addons.sh render-cilium: Gateway API ${gv} CRDs, then Cilium ${cv}${note}. Do not edit."
-    cat "${TMP}/gateway-api-${gv}/gateway-api-${gv}.yaml"
+    cat "${tmp_dir}/gateway-api-${gv}/gateway-api-${gv}.yaml"
     echo "---"
     helm template cilium "${w}" --namespace kube-system --kube-version "${kv}"
   } >"${out}"
@@ -260,7 +279,7 @@ render_to() {
 # The renders: the laptop's always; ovh's when addons/cilium/values-ovh.yaml exists.
 render_files() {
   echo "talos/manifests/cilium.yaml laptop"
-  if [[ -f "${ROOT}/addons/cilium/values-ovh.yaml" ]]; then echo "talos/manifests/cilium-ovh.yaml ovh"; fi
+  if [[ -f "${repo_root}/addons/cilium/values-ovh.yaml" ]]; then echo "talos/manifests/cilium-ovh.yaml ovh"; fi
 }
 
 cmd_render_cilium() {
@@ -268,10 +287,10 @@ cmd_render_cilium() {
   run_banner "addons render-cilium"
   banner "addons render-cilium" "talos/manifests/cilium.yaml, and cilium-ovh.yaml when addons/cilium/values-ovh.yaml exists"
   tmp
-  dry || mkdir -p "${ROOT}/talos/manifests"
+  dry || mkdir -p "${repo_root}/talos/manifests"
   while read -r f env; do
-    render_to "${TMP}/render-${env}.yaml" "${env}"
-    run cp "${TMP}/render-${env}.yaml" "${ROOT}/${f}"
+    render_to "${tmp_dir}/render-${env}.yaml" "${env}"
+    run cp "${tmp_dir}/render-${env}.yaml" "${repo_root}/${f}"
     ok "wrote ${f}"
   done < <(render_files)
   summary
@@ -283,11 +302,11 @@ cmd_render_check() {
   banner "addons render-check" "the committed Cilium renders against fresh ones"
   tmp
   while read -r f env; do
-    [[ -f "${ROOT}/${f}" ]] || die "${f} is missing (run: scripts/addons.sh render-cilium)"
-    render_to "${TMP}/render-${env}.yaml" "${env}"
-    if ! diff -u "${ROOT}/${f}" "${TMP}/render-${env}.yaml" >"${TMP}/diff-${env}"; then
-      fail "${f} is stale: $(grep -c '^+[^+]' "${TMP}/diff-${env}") lines added, $(grep -c '^-[^-]' "${TMP}/diff-${env}") removed; run: scripts/addons.sh render-cilium"
-      head -n 40 "${TMP}/diff-${env}" >&2
+    [[ -f "${repo_root}/${f}" ]] || die "${f} is missing (run: scripts/addons.sh render-cilium)"
+    render_to "${tmp_dir}/render-${env}.yaml" "${env}"
+    if ! diff -u "${repo_root}/${f}" "${tmp_dir}/render-${env}.yaml" >"${tmp_dir}/diff-${env}"; then
+      fail "${f} is stale: $(grep -c '^+[^+]' "${tmp_dir}/diff-${env}") lines added, $(grep -c '^-[^-]' "${tmp_dir}/diff-${env}") removed; run: scripts/addons.sh render-cilium"
+      head -n 40 "${tmp_dir}/diff-${env}" >&2
     else
       pass "${f} is up to date"
     fi

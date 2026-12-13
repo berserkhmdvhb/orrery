@@ -5,7 +5,7 @@ bats_require_minimum_version 1.5.0
 load lib/stub-path
 
 # scripts/check/names.sh, the names gate (NAMING.md section 17, convention 2.0.0), and scripts/naming-sync.sh. Each test builds a scratch git repository in BATS_TEST_TMPDIR, copies scripts/ and
-# NAMING.md into it (so ORRERY_ROOT is the scratch repository) and tracks only the files the test names: the gate reads git ls-files.
+# NAMING.md into it (so REPO_ROOT is the scratch repository) and tracks only the files the test names: the gate reads git ls-files.
 # One violating tree is reported and one conforming tree is not, per rule; then the exceptions file and the two modes.
 
 setup() {
@@ -337,6 +337,15 @@ EOS
   hit N5.5 scripts/b.sh:KC
   hit N5.5 scripts/b.sh:KCFG
   miss N5.5 scripts/b.sh:KEEP
+}
+
+@test "N5.5: KEY=value inside a quoted message is not an assignment, a bare KEY=1 twice still is" {
+  put scripts/c.sh $'echo "KEY=value is wrong"\ndie "KC=x is not a name"'
+  put scripts/d.sh $'KEY=1\nKEY=2'
+  gate --report
+  miss N5.5 scripts/c.sh:KEY
+  miss N5.5 scripts/c.sh:KC
+  hit N5.5 scripts/d.sh:KEY
 }
 
 @test "N5.3: a library function is <lib>::<name> or _<lib>::<name>, the lib being the stem with - as _; common.sh stays flat" {

@@ -4,7 +4,7 @@
 bats_require_minimum_version 1.5.0
 
 # scripts/check/actions.sh and scripts/check/scripts.sh (characterisation tests, rule C01: they pin today's verdict lines and exit codes
-# before the hardening changes anything). Each test copies scripts/ into its own directory, so ORRERY_ROOT is the copy, and puts stubs for
+# before the hardening changes anything). Each test copies scripts/ into its own directory, so REPO_ROOT is the copy, and puts stubs for
 # the five tools (shellcheck, shfmt, bats, actionlint, zizmor) first on PATH: the real tools and the real suite never run. A stub prints one line on
 # stderr, exits with $STUB_RC_<NAME> (0 when unset) and appends its argv to $STUB_CALLS.
 

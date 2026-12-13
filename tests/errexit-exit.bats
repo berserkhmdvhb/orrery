@@ -32,7 +32,7 @@ stub() { printf '#!/bin/bash\n%s\n' "$2" > "${BIN}/$1"; chmod +x "${BIN}/$1"; }
 # closing: the stderr line the script closes with after an errexit death; empty when there is none.
 closing() { grep -E '^(.*Z )?✗ .* failed \(exit [0-9]+' <<<"${stderr}" || true; }
 
-# Task 4b changed this assertion to the closing line (C03): the scrub is an exit hook now, and _on_exit sees the run's status.
+# Task 4b changed this assertion to the closing line (C03): remove_plaintext is an exit hook now, and _on_exit sees the run's status.
 @test "etcd.sh snapshot, talosctl etcd snapshot exits 7: exit 7, the command-failed line, and the closing line" {
   printf '# c\nAGE-SECRET-KEY-STUBSECRET\n' > "${HOME}/.config/orrery/backup-age.key"
   chmod 600 "${HOME}/.config/orrery/backup-age.key"
@@ -46,7 +46,7 @@ closing() { grep -E '^(.*Z )?✗ .* failed \(exit [0-9]+' <<<"${stderr}" || true
   [ -z "$(ls -A "${XDG_RUNTIME_DIR}")" ]
 }
 
-# Task 4b changed this assertion to the closing line (C03); certs.sh's scrub_all is an exit hook too. `bundle` is the subcommand that dies by
+# Task 4b changed this assertion to the closing line (C03); certs.sh's remove_all_plaintext is an exit hook too. `bundle` is the subcommand that dies by
 # errexit on talosctl: the `get machineconfig` pipeline runs in a subshell under `if ! dry`, with no `||`.
 @test "certs.sh bundle, talosctl get machineconfig exits 7: exit 7, the command-failed line, and the closing line" {
   printf '# c\nAGE-SECRET-KEY-STUBSECRET\n' > "${HOME}/.config/orrery/backup-age.key"

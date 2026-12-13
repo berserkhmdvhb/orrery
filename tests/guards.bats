@@ -62,9 +62,9 @@ echo ran'
   [[ "${output}" == ran ]]
 }
 
-@test "require_lab refuses root, and a script that does not call it (every scripts/check/ script) is not stopped" {
+@test "need_lab refuses root, and a script that does not call it (every scripts/check/ script) is not stopped" {
   mk '_uid() { echo 0; }
-require_lab cluster'
+need_lab cluster'
   run --separate-stderr "${T}"
   [ "${status}" -eq 2 ]
   [[ "${stderr}" == *"orrery never needs root"* ]]
@@ -72,7 +72,7 @@ require_lab cluster'
 echo ran'
   run --separate-stderr "${T}"
   [ "${status}" -eq 0 ]
-  run grep -rn 'require_lab\|refuse_root' "${ROOT}"/scripts/check/
+  run grep -rn 'need_lab\|refuse_root' "${ROOT}"/scripts/check/
   [ "${status}" -eq 1 ]
 }
 

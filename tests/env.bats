@@ -105,9 +105,9 @@ state() { bash -c 'source "$1"; orrery_state_dir' _ "${COMMON}"; }
 }
 
 @test "the hosts file and the nodes file are named per environment" {
-  run bash -c 'source "$1"; orrery_hosts_file; orrery_nodes_file; echo "${NODES_FILE#"${ORRERY_ROOT}"/}"' _ "${COMMON}"
+  run bash -c 'source "$1"; orrery_hosts_file; orrery_nodes_file; echo "${NODES_FILE#"${REPO_ROOT}"/}"' _ "${COMMON}"
   [ "${lines[0]}" = network/hosts.json ] && [ "${lines[1]}" = nodes.json ] && [ "${lines[2]}" = nodes.json ]
-  ORRERY_ENV=ovh run bash -c 'source "$1"; orrery_hosts_file; orrery_nodes_file; echo "${NODES_FILE#"${ORRERY_ROOT}"/}"' _ "${COMMON}"
+  ORRERY_ENV=ovh run bash -c 'source "$1"; orrery_hosts_file; orrery_nodes_file; echo "${NODES_FILE#"${REPO_ROOT}"/}"' _ "${COMMON}"
   [ "${lines[0]}" = network/hosts-ovh.json ] && [ "${lines[1]}" = nodes-ovh.json ] && [ "${lines[2]}" = nodes-ovh.json ]
   ORRERY_ENV=ovh ORRERY_NODES=/x/n.json run bash -c 'source "$1"; echo "${NODES_FILE}"' _ "${COMMON}"
   [ "${output}" = /x/n.json ]

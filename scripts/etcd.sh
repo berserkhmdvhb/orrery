@@ -42,7 +42,7 @@ EOS
   help_common
 }
 parse_args "$@"
-set -- "${ARGS[@]}"
+set -- "${args[@]}"
 sub="${1:-}"
 case "${sub}" in
   snapshot) [[ $# -eq 1 ]] || usage_error "snapshot takes no argument" ;;
@@ -51,14 +51,14 @@ case "${sub}" in
   *) usage_error "unknown subcommand: $1" ;;
 esac
 file="${2:-}"
-if [[ "${sub}" == snapshot ]]; then require_lab cluster; else require_lab; fi
+if [[ "${sub}" == snapshot ]]; then need_lab cluster; else need_lab; fi
 [[ "${sub}" != recover ]] || run_log_start etcd-recover
 
 state_dir=$(orrery_state_dir)
-KEY="${HOME}/.config/orrery/backup-age.key"
+readonly BACKUP_KEY_FILE="${HOME}/.config/orrery/backup-age.key"
 outdir="${state_dir}/etcd"
-KC=(kubectl --kubeconfig "${state_dir}/kubeconfig")
-TC=(talosctl --talosconfig "${state_dir}/talosconfig")
+readonly -a KUBECTL=(kubectl --kubeconfig "${state_dir}/kubeconfig")
+readonly -a TALOSCTL=(talosctl --talosconfig "${state_dir}/talosconfig")
 timeout="${ORRERY_NODE_TIMEOUT:-900}"
 poll="${ORRERY_NODE_POLL:-5}"
 
@@ -81,15 +81,15 @@ wait_for() {
 
 # The plaintext: a private directory or file under $XDG_RUNTIME_DIR, removed on every exit, INT, TERM and HUP (the exit hook below). The temporary
 # name of the encrypted file is removed the same way, so a failure leaves no half-written .db.age.
-PLAIN="" PART=""
-scrub() { rm -rf -- "${PLAIN:-}" "${PART:-}"; }
-exit_hook_add scrub
+plaintext_path="" part_file=""
+remove_plaintext() { rm -rf -- "${plaintext_path:-}" "${part_file:-}"; }
+exit_hook_add remove_plaintext
 
 run_banner "etcd ${sub}"
 [[ "${sub}" != recover ]] || env_lock etcd-recover
 banner "etcd ${sub}" "${file}"
-[[ -f "${KEY}" ]] || decline "${KEY} is missing: run make backup-keygen"
-need_secret_file "${KEY}"
+[[ -f "${BACKUP_KEY_FILE}" ]] || decline "${BACKUP_KEY_FILE} is missing: run make backup-keygen"
+need_secret_file "${BACKUP_KEY_FILE}"
 [[ -n "${XDG_RUNTIME_DIR:-}" && -d "${XDG_RUNTIME_DIR}" ]] || decline "XDG_RUNTIME_DIR is unset or not a directory: a snapshot is plaintext, and it never goes anywhere but a per-user tmpfs"
 need_cmd talosctl age age-keygen yq
 
@@ -109,7 +109,7 @@ if [[ "${sub}" == snapshot ]]; then
   src="" src_ip=""
   for i in "${!ips[@]}"; do
     ep=$(talos_endpoint "${ips[i]}")
-    if "${TC[@]}" --nodes "${ips[i]}" --endpoints "${ep}" etcd status >/dev/null 2>&1; then
+    if "${TALOSCTL[@]}" --nodes "${ips[i]}" --endpoints "${ep}" etcd status >/dev/null 2>&1; then
       src="${cps[i]}" src_ip="${ips[i]}"
       break
     fi
@@ -117,22 +117,22 @@ if [[ "${sub}" == snapshot ]]; then
   [[ -n "${src}" ]] || decline "no control plane answers etcd status (${cps[*]}): nothing was written"
   ok "etcd answers on ${src}: the snapshot comes from it"
   # The recipient is derived from the key; it is not printed.
-  recipient=$(age-keygen -y "${KEY}")
+  recipient=$(age-keygen -y "${BACKUP_KEY_FILE}")
   out="${outdir}/$(date -u +%Y%m%dT%H%M%SZ).db.age"
   (umask 077 && mkdir -p "${outdir}")
-  PLAIN=$(mktemp -d "${XDG_RUNTIME_DIR}/orrery-etcd.XXXXXX")
-  PART=$(mktemp "${outdir}/.snapshot.XXXXXX")
+  plaintext_path=$(mktemp -d "${XDG_RUNTIME_DIR}/orrery-etcd.XXXXXX")
+  part_file=$(mktemp "${outdir}/.snapshot.XXXXXX")
   step "snapshot of ${src}"
   ep=$(talos_endpoint "${src_ip}")
-  run "${TC[@]}" --nodes "${src_ip}" --endpoints "${ep}" etcd snapshot "${PLAIN}/snapshot.db"
+  run "${TALOSCTL[@]}" --nodes "${src_ip}" --endpoints "${ep}" etcd snapshot "${plaintext_path}/snapshot.db"
   dry && summary "dry run: nothing was written"
   step "encrypt"
-  age -r "${recipient}" -o "${PART}" "${PLAIN}/snapshot.db"
-  chmod 600 "${PART}"
-  mv -- "${PART}" "${out}"
-  PART=""
-  scrub
-  PLAIN=""
+  age -r "${recipient}" -o "${part_file}" "${plaintext_path}/snapshot.db"
+  chmod 600 "${part_file}"
+  mv -- "${part_file}" "${out}"
+  part_file=""
+  remove_plaintext
+  plaintext_path=""
   ok "snapshot encrypted (mode 600), the plaintext removed"
   printf '%s\n' "${out}"
   summary "etcd snapshot written"
@@ -147,21 +147,21 @@ total=$(yq -r 'length' "${NODES_FILE}")
 
 confirm "This wipes etcd on ${cps[*]} and restores it from ${file}: whatever was created in the cluster after the snapshot is lost."
 
-PLAIN=$(mktemp "${XDG_RUNTIME_DIR}/orrery-etcd.XXXXXX")
+plaintext_path=$(mktemp "${XDG_RUNTIME_DIR}/orrery-etcd.XXXXXX")
 step "decrypt into the runtime directory"
-run age -d -i "${KEY}" -o "${PLAIN}" "${file}"
+run age -d -i "${BACKUP_KEY_FILE}" -o "${plaintext_path}" "${file}"
 
 step "reset EPHEMERAL (etcd's data) on every control plane; the data disk and the machine config stay"
 for ip in "${ips[@]}"; do
   ep=$(talos_endpoint "${ip}")
-  run "${TC[@]}" --nodes "${ip}" --endpoints "${ep}" reset --system-labels-to-wipe EPHEMERAL --graceful=false --reboot --wait=false
+  run "${TALOSCTL[@]}" --nodes "${ip}" --endpoints "${ep}" reset --system-labels-to-wipe EPHEMERAL --graceful=false --reboot --wait=false
 done
 
 # etcd_waiting IP: the node answers and its etcd service waits to be bootstrapped.
 etcd_waiting() {
   local s ep
   ep=$(talos_endpoint "$1")
-  s=$("${TC[@]}" --nodes "$1" --endpoints "${ep}" service etcd) || return 1
+  s=$("${TALOSCTL[@]}" --nodes "$1" --endpoints "${ep}" service etcd) || return 1
   grep -qE 'STATE[: ]+(Preparing|Waiting)' <<<"${s}"
 }
 for i in "${!ips[@]}"; do
@@ -170,7 +170,7 @@ done
 
 step "bootstrap etcd from the snapshot on ${cps[0]}, and on no other node"
 ep=$(talos_endpoint "${first}")
-run "${TC[@]}" --nodes "${first}" --endpoints "${ep}" bootstrap --recover-from "${PLAIN}"
+run "${TALOSCTL[@]}" --nodes "${first}" --endpoints "${ep}" bootstrap --recover-from "${plaintext_path}"
 
 # etcd_healthy: every control plane is a member exactly once, no member is a learner (Talos adds a joining member as a learner, then
 # promotes it), and each control plane answers. Columns of `etcd members`: NODE ID HOSTNAME PEER URLS CLIENT URLS LEARNER; the URLs hold no
@@ -178,7 +178,7 @@ run "${TC[@]}" --nodes "${first}" --endpoints "${ep}" bootstrap --recover-from "
 etcd_healthy() {
   local m ip rows n ep
   ep=$(talos_endpoint "${first}")
-  rows=$("${TC[@]}" --nodes "${first}" --endpoints "${ep}" etcd members | awk 'NR > 1 && NF {print $3, $NF}') || return 1
+  rows=$("${TALOSCTL[@]}" --nodes "${first}" --endpoints "${ep}" etcd members | awk 'NR > 1 && NF {print $3, $NF}') || return 1
   [[ "$(wc -l <<<"${rows}")" -eq "${#cps[@]}" ]] || return 1
   for m in "${cps[@]}"; do
     n=$(grep -cx "${m} false" <<<"${rows}" || true)
@@ -186,19 +186,19 @@ etcd_healthy() {
   done
   for ip in "${ips[@]}"; do
     ep=$(talos_endpoint "${ip}")
-    "${TC[@]}" --nodes "${ip}" --endpoints "${ep}" etcd status >/dev/null 2>&1 || return 1
+    "${TALOSCTL[@]}" --nodes "${ip}" --endpoints "${ep}" etcd status >/dev/null 2>&1 || return 1
   done
 }
 # nodes_ready: every Node of nodes.json reports Ready.
 nodes_ready() {
   local r
-  r=$("${KC[@]}" get nodes -o jsonpath='{range .items[*]}{range .status.conditions[?(@.type=="Ready")]}{.status}{"\n"}{end}{end}') || return 1
+  r=$("${KUBECTL[@]}" get nodes -o jsonpath='{range .items[*]}{range .status.conditions[?(@.type=="Ready")]}{.status}{"\n"}{end}{end}') || return 1
   [[ "$(grep -cx True <<<"${r}" || true)" -eq "${total}" ]]
 }
 wait_for "etcd has ${#ips[@]} members, none a learner, and every one answers" etcd_healthy
 wait_for "every one of the ${total} Nodes is Ready" nodes_ready
 
-scrub
-PLAIN=""
+remove_plaintext
+plaintext_path=""
 ok "the plaintext is removed"
 summary "etcd is recovered from ${file}; check that every Application is Synced and Healthy (make gitops-status)"

@@ -36,7 +36,7 @@ parse_args "$@"
   fail "ovh-firewall needs ORRERY_ENV=ovh (it changes the OVHcloud listeners, not the laptop)"
   summary
 }
-require_lab
+need_lab
 need_cmd jq
 
 run_banner "ovh-firewall"
@@ -45,8 +45,8 @@ export TF_VAR_image_id=unchanged-placeholder
 plan_dir=$(mktemp -d)
 cleanup_add "${plan_dir}"
 step "tofu plan"
-ovh_plan_listeners_only "${plan_dir}" || summary
-if [[ "${OVH_PLAN_CHANGES}" == 0 ]]; then
+ovh_env::plan_listeners_only "${plan_dir}" || summary
+if [[ "${ovh_plan_changes}" == 0 ]]; then
   ok "no changes: the listeners already hold your addresses"
   summary "no changes"
   exit 0

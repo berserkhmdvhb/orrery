@@ -27,8 +27,8 @@ EOS
 parse_args "$@"
 need_cmd tofu
 
-cd "${ORRERY_ROOT}"
-export TF_PLUGIN_CACHE_DIR="${TF_PLUGIN_CACHE_DIR:-${ORRERY_ROOT}/.tools/tf-plugin-cache}"
+cd "${REPO_ROOT}"
+export TF_PLUGIN_CACHE_DIR="${TF_PLUGIN_CACHE_DIR:-${REPO_ROOT}/.tools/tf-plugin-cache}"
 mkdir -p "${TF_PLUGIN_CACHE_DIR}"
 run_banner "tofu"
 banner "tofu" "fmt, validate and test per root"

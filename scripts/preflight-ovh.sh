@@ -37,12 +37,12 @@ EOS
   help_common
 }
 parse_args "$@"
-ovh_security_group_load
+ovh_env::load_security_group
 need_cmd openstack jq
 
 banner "preflight (OVHcloud)" "credentials, flavors, QoS policy, Ext-Net, quotas"
-ovh_env_load "$(orrery_ovh_openstack_env_file)"
-ovh_owner_cidrs_load "$(orrery_ovh_owner_file)"
+ovh_env::load "$(orrery_ovh_openstack_env_file)"
+ovh_env::load_owner_cidrs "$(orrery_ovh_owner_file)"
 pass "the credentials file and the owner file are valid"
 # One token request first: bad credentials are one ✗ here, not a ✗ per check. The token and openstack's stderr are never shown.
 if ! openstack token issue -f value -c id >/dev/null 2>&1; then
@@ -50,7 +50,7 @@ if ! openstack token issue -f value -c id >/dev/null 2>&1; then
   summary
 fi
 
-# shellcheck disable=SC2154 # OS_REGION_NAME comes from ovh_env_load
+# shellcheck disable=SC2154 # OS_REGION_NAME comes from ovh_env::load
 # exists WHAT NAME CMD...: one read-only `show`.
 exists() {
   local what="$1" name="$2"
@@ -149,7 +149,7 @@ fi
 
 # The Octavia quota: the project ID comes from the credentials file and is never printed. Key names differ between versions, so the
 # usual spellings are accepted; a quota the user cannot read, or a key that is absent, is a ⚠ (the apply would say if it is short).
-# shellcheck disable=SC2154 # OS_PROJECT_ID comes from ovh_env_load
+# shellcheck disable=SC2154 # OS_PROJECT_ID comes from ovh_env::load
 if lbq=$(openstack loadbalancer quota show "${OS_PROJECT_ID}" -f json 2>/dev/null); then
   for want in "listeners:listener,listeners:6" "pools:pool,pools:6" "health monitors:healthmonitor,health_monitor,health_monitors:6" "members:member,members:12"; do
     IFS=: read -r label keys need <<<"${want}"

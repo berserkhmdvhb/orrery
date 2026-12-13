@@ -27,17 +27,16 @@ EOS
   help_common
 }
 parse_args "$@"
-set -- "${ARGS[@]}"
+set -- "${args[@]}"
 need_cmd yq promtool
 
-ROOT="${ORRERY_ROOT}"
-DIR="${1:-${ROOT}/gitops/monitors}"
-TESTS="${2:-${ROOT}/tests/rules}"
+DIR="${1:-${REPO_ROOT}/gitops/monitors}"
+TESTS="${2:-${REPO_ROOT}/tests/rules}"
 WORK="$(mktemp -d)"
 cleanup_add "${WORK}"
 
 run_banner "rules"
-banner "rules" "PrometheusRules in ${DIR#"${ROOT}"/} and their unit tests"
+banner "rules" "PrometheusRules in ${DIR#"${REPO_ROOT}"/} and their unit tests"
 n=0
 for f in "${DIR}"/*.yaml; do
   [[ -e "${f}" ]] || continue
@@ -49,7 +48,7 @@ for f in "${DIR}"/*.yaml; do
     yq "[select(.kind == \"PrometheusRule\")][${i}] | .spec" "${f}" >"${out}"
     n=$((n + 1))
     if res="$(promtool check rules "${out}" 2>&1)"; then
-      [[ "${QUIET}" == 1 ]] || printf '%s\n' "${res}" >&2
+      [[ "${quiet}" == 1 ]] || printf '%s\n' "${res}" >&2
       pass "$(basename "${f}") (PrometheusRule $((i + 1)) of ${count}) is valid"
     else
       printf '%s\n' "${res}" >&2
@@ -61,7 +60,7 @@ for t in "${TESTS}"/*.test.yaml; do
   [[ -e "${t}" ]] || continue
   cp "${t}" "${WORK}/"
   if res="$(cd "${WORK}" && promtool test rules "$(basename "${t}")" 2>&1)"; then
-    [[ "${QUIET}" == 1 ]] || printf '%s\n' "${res}" >&2
+    [[ "${quiet}" == 1 ]] || printf '%s\n' "${res}" >&2
     pass "$(basename "${t}") unit tests pass"
   else
     printf '%s\n' "${res}" >&2

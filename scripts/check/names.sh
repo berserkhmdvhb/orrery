@@ -35,11 +35,11 @@ script_opt() {
   esac
 }
 parse_args "$@"
-[[ ${#ARGS[@]} -eq 0 ]] || usage_error "unexpected argument: ${ARGS[0]}"
+[[ ${#args[@]} -eq 0 ]] || usage_error "unexpected argument: ${args[0]}"
 need_cmd git awk
 data_script
 
-cd "${ORRERY_ROOT}"
+cd "${REPO_ROOT}"
 EXC_FILE="tools/naming-exceptions.txt"
 NAMING="NAMING.md"
 [[ -f "${NAMING}" ]] || die "${NAMING} is missing: the gate reads the convention from it" 2
@@ -67,6 +67,20 @@ function skiphd(   t, s) {
     hd = s
   }
   return 0
+}
+function blank(s,   out, q, c, e, body) {
+  out = ""
+  while (length(s) > 0) {
+    c = substr(s, 1, 1)
+    if (c == "\"" || c == "'") {
+      e = index(substr(s, 2), c)
+      if (e == 0) { out = out s; break }
+      body = substr(s, 2, e - 1)
+      if (index(body, "$") > 0) out = out c body c; else out = out c c
+      s = substr(s, e + 2)
+    } else { out = out c; s = substr(s, 2) }
+  }
+  return out
 }
 AWK
 
@@ -325,20 +339,6 @@ check_env() {
 # env_names FILE: the UPPER_SNAKE names the file exports, sets in front of a command, defaults with : "${NAME:=...}", or (a workflow) sets under env:.
 env_names() {
   awk "${AWKLIB}"'
-    function blank(s,   out, q, c, e, body) {
-      out = ""
-      while (length(s) > 0) {
-        c = substr(s, 1, 1)
-        if (c == "\"" || c == "'"'"'") {
-          e = index(substr(s, 2), c)
-          if (e == 0) { out = out s; break }
-          body = substr(s, 2, e - 1)
-          if (index(body, "$") > 0) out = out c body c; else out = out c c
-          s = substr(s, e + 2)
-        } else { out = out c; s = substr(s, 2) }
-      }
-      return out
-    }
     function addexp(s,   nm) {
       # export NAME NAME=value ...
       while (1) {
@@ -362,7 +362,7 @@ env_names() {
       }
       if (n > 0 && s ~ /^[ \t]+[^ \t;&|)#]/) {
         # a command of ours (a script in scripts/ or ${here}/) makes the prefix an interface between scripts; a tool makes it plumbing for that call
-        k = (s ~ /^[ \t]+"?\$\{(here|ROOT|ORRERY_ROOT)\}\// || s ~ /^[ \t]+"?([^ \t]*\/)?scripts\//) ? "inline-ours" : "inline-tool"
+        k = (s ~ /^[ \t]+"?\$\{(here|ROOT|REPO_ROOT|ORRERY_ROOT)\}\// || s ~ /^[ \t]+"?([^ \t]*\/)?scripts\//) ? "inline-ours" : "inline-tool"
         for (i = 1; i <= n; i++) print names[i] "\t" k
       }
     }
@@ -448,7 +448,7 @@ check_shell() {
       match($0, /^[ \t]*(function[ \t]+)?[A-Za-z_][A-Za-z0-9_:]*[ \t]*\(\)/) { s = substr($0, RSTART, RLENGTH); sub(/^[ \t]*(function[ \t]+)?/, "", s); sub(/[ \t]*\(\)$/, "", s); print s }
     ' "${f}")
     for g in ${OLD_GLOBALS}; do
-      if grep -qE "(^|[^A-Za-z0-9_])${g}\+?=" "${f}"; then viol N5.5 "${f}:${g}" "${g} is on NAMING.md's old-names list: a constant is spelled-out UPPER_SNAKE, a global that changes is lower_snake"; fi
+      if awk "${AWKLIB}"'skiphd() { next } /^[ \t]*#/ { next } { print blank($0) }' "${f}" | grep -qE "(^|[^A-Za-z0-9_])${g}\+?="; then viol N5.5 "${f}:${g}" "${g} is on NAMING.md's old-names list: a constant is spelled-out UPPER_SNAKE, a global that changes is lower_snake"; fi
     done
     count=() seen_var=()
     while IFS=$'\t' read -r name kind; do

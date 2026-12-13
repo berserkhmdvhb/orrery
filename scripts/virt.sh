@@ -38,7 +38,7 @@ esac
 
 uri=qemu:///system
 unset LIBVIRT_DEFAULT_URI
-require_laptop
+need_local
 
 for a in "$@"; do
   case ${a} in *';'* | *$'\n'*) die "';' or newline in an argument is not allowed" 2 ;; esac

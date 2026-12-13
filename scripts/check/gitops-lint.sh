@@ -34,7 +34,7 @@ EOS
 parse_args "$@"
 need_cmd helm kubeconform kyverno yq
 
-cd "${ORRERY_ROOT}"
+cd "${REPO_ROOT}"
 # The CRDs catalog is pinned to a full commit so the schemas cannot change under the check.
 CRDS_CATALOG_SHA=b47880ea17febcd167ee477066b2dee882a5c37a
 # The schemas are cached in .tools/kubeconform-cache (kubeconform has no cache by default and fetches every schema on every run), and the

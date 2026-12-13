@@ -16,14 +16,14 @@ setup() {
   export HOME="${BATS_TEST_TMPDIR}/home"
   export TMPDIR="${BATS_TEST_TMPDIR}/tmp"
   mkdir -p "${HOME}/.config/orrery" "${TMPDIR}" "${BATS_TEST_TMPDIR}/state"
-  export GITOPS_ROOT="${BATS_TEST_TMPDIR}/repo"
-  mkdir -p "${GITOPS_ROOT}/image" "${GITOPS_ROOT}/addons"
-  cp -r "${REPO}/gitops" "${GITOPS_ROOT}/gitops"
-  cp "${REPO}/image/kubernetes-version" "${GITOPS_ROOT}/image/"
-  git -C "${GITOPS_ROOT}" init -q
-  git -C "${GITOPS_ROOT}" remote add origin https://github.com/someone/thing.git
+  export ORRERY_GITOPS_DIR="${BATS_TEST_TMPDIR}/repo"
+  mkdir -p "${ORRERY_GITOPS_DIR}/image" "${ORRERY_GITOPS_DIR}/addons"
+  cp -r "${REPO}/gitops" "${ORRERY_GITOPS_DIR}/gitops"
+  cp "${REPO}/image/kubernetes-version" "${ORRERY_GITOPS_DIR}/image/"
+  git -C "${ORRERY_GITOPS_DIR}" init -q
+  git -C "${ORRERY_GITOPS_DIR}" remote add origin https://github.com/someone/thing.git
   SUM="$(printf '%s' chart-bytes | sha256sum | cut -d' ' -f1)"
-  for v in 10.20.2 9.9.9; do echo "https://argoproj.github.io/argo-helm argo-cd ${v} ${SUM}"; done > "${GITOPS_ROOT}/addons/charts.lock"
+  for v in 10.20.2 9.9.9; do echo "https://argoproj.github.io/argo-helm argo-cd ${v} ${SUM}"; done > "${ORRERY_GITOPS_DIR}/addons/charts.lock"
   export ORRERY_KUBECONFIG="${BATS_TEST_TMPDIR}/kubeconfig"
   : > "${ORRERY_KUBECONFIG}"
   export ORRERY_DEPLOY_KEY="${BATS_TEST_TMPDIR}/keys/argocd-deploy-key"

@@ -45,12 +45,12 @@ EOS
   help_common
 }
 parse_args "$@"
-[ ${#ARGS[@]} -eq 0 ] || usage_error "no arguments expected, got: ${ARGS[*]}"
-require_lab cluster
+[ ${#args[@]} -eq 0 ] || usage_error "no arguments expected, got: ${args[*]}"
+need_lab cluster
 need_cmd jq
 
 state_dir=$(orrery_state_dir)
-KC=(kubectl --kubeconfig "${state_dir}/kubeconfig")
+readonly -a KUBECTL=(kubectl --kubeconfig "${state_dir}/kubeconfig")
 work="$(mktemp -d)"
 cleanup_add "${work}"
 
@@ -65,8 +65,8 @@ def mib($s): if $s == null then 0 else q($s) / 1048576 end;
 def mcpu($s): if $s == null then 0 else q($s) * 1000 end;
 EOJ
 
-"${KC[@]}" get nodes -o json >"${work}/nodes.json" || die "cannot read the nodes (is the cluster up? make cluster-up)"
-"${KC[@]}" get pods -A -o json >"${work}/pods.json" || die "cannot read the Pods"
+"${KUBECTL[@]}" get nodes -o json >"${work}/nodes.json" || die "cannot read the nodes (is the cluster up? make cluster-up)"
+"${KUBECTL[@]}" get pods -A -o json >"${work}/pods.json" || die "cannot read the Pods"
 jq -r "${JQLIB}"' .items[] | [.metadata.name, mib(.status.allocatable.memory), mcpu(.status.allocatable.cpu)] | @tsv' "${work}/nodes.json" >"${work}/nodes.tsv"
 # node, class (static: held by the kubelet; daemon: one per node; moves: the rest), request memory MiB, request CPU m: a Pod's
 # effective request is the larger of the sum of its containers and its largest init container.
@@ -90,12 +90,12 @@ jq -r "${JQLIB}"'
   | .spec.containers[]
   | [$m.namespace, $m.name, .name, mib(.resources.requests.memory), mib(.resources.limits.memory), $node, $w, mcpu(.resources.requests.cpu)] | @tsv' "${work}/pods.json" >"${work}/containers.tsv"
 # The allowance file: components whose Pods cannot carry a memory request. namespace, container, MiB per node, reason (no header, no comments).
-allow_file="${ORRERY_CAPACITY_UNREQUESTED:-${ORRERY_ROOT}/capacity/unrequested.tsv}"
+allow_file="${ORRERY_CAPACITY_UNREQUESTED:-${REPO_ROOT}/capacity/unrequested.tsv}"
 tail -n +2 "${allow_file}" | awk -F'\t' 'NF >= 5 {print $1 "\t" $2 "\t" $3 "\t" $5}' >"${work}/allow.tsv"
 # namespace, pod, container, working set MiB, the node: what each node uses now (the table).
 : >"${work}/use.tsv"
 while IFS=$'\t' read -r n _ _; do
-  "${KC[@]}" get --raw "/api/v1/nodes/${n}/proxy/metrics/resource" >"${work}/metrics-${n}.txt" || die "cannot read the kubelet metrics of ${n}"
+  "${KUBECTL[@]}" get --raw "/api/v1/nodes/${n}/proxy/metrics/resource" >"${work}/metrics-${n}.txt" || die "cannot read the kubelet metrics of ${n}"
   awk -v node="${n}" '/^container_memory_working_set_bytes\{/ {
       c = $0; sub(/.*container="/, "", c); sub(/".*/, "", c)
       ns = $0; sub(/.*namespace="/, "", ns); sub(/".*/, "", ns)
@@ -109,7 +109,7 @@ done <"${work}/nodes.tsv"
 prom() { # PROMQL: the query's result as TSV: namespace, pod, container, value
   local q
   q="$(jq -rn --arg q "$1" '$q | @uri')"
-  "${KC[@]}" get --raw "/api/v1/namespaces/monitoring/services/monitoring-kube-prometheus-prometheus:9090/proxy/api/v1/query?query=${q}" |
+  "${KUBECTL[@]}" get --raw "/api/v1/namespaces/monitoring/services/monitoring-kube-prometheus-prometheus:9090/proxy/api/v1/query?query=${q}" |
     jq -r '.data.result[] | [.metric.namespace, .metric.pod, .metric.container, .value[1]] | @tsv'
 }
 prom_ok=1
@@ -155,7 +155,7 @@ awk -F'\t' '
 
 while IFS=$'\t' read -r kind a b c d e; do
   case "${kind}" in
-    TABLE) [[ "${QUIET}" == 1 ]] || printf '%-12s %16s %20s %10s %30s\n' "${a}" "${b}" "${c}" "${d}" "${e}" >&2 ;;
+    TABLE) [[ "${quiet}" == 1 ]] || printf '%-12s %16s %20s %10s %30s\n' "${a}" "${b}" "${c}" "${d}" "${e}" >&2 ;;
     FITS) pass "all requests fit with ${a} down: ${b} MiB of requests, ${c} MiB allocatable on the other nodes (CPU ${d} m of ${e} m)" ;;
     NOFIT) fail "all requests fit with ${a} down: ${b} MiB of requests, ${c} MiB allocatable on the other nodes (CPU ${d} m of ${e} m)" ;;
   esac

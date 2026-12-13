@@ -42,7 +42,7 @@ EOS
 }
 # Only a leading option is read here: everything after ROOT belongs to tofu.
 parse_args "$@"
-set -- "${ARGS[@]}"
+set -- "${args[@]}"
 [ $# -ge 2 ] || usage_error "ROOT and TOFU-ARGS are required"
 root=$1
 shift
@@ -63,10 +63,10 @@ need_cmd tofu
 
 # The ovh root: the credentials and the owner's addresses, read at script level (a failure exits this shell), never printed.
 if [[ "${root}" == ovh ]]; then
-  ovh_env_load "$(orrery_ovh_openstack_env_file)"
-  ovh_owner_cidrs_load "$(orrery_ovh_owner_file)"
-  ovh_security_group_load
-  # shellcheck disable=SC2154 # OS_REGION_NAME comes from ovh_env_load
+  ovh_env::load "$(orrery_ovh_openstack_env_file)"
+  ovh_env::load_owner_cidrs "$(orrery_ovh_owner_file)"
+  ovh_env::load_security_group
+  # shellcheck disable=SC2154 # OS_REGION_NAME comes from ovh_env::load
   export TF_VAR_region="${OS_REGION_NAME}"
 fi
 
@@ -105,21 +105,21 @@ tofu=$(command -v tofu)
 # The libvirt provider needs the socket; the openstack one does not.
 if [[ "${root}" == ovh ]]; then tf=("${tofu}"); else tf=(with_libvirt_group "${tofu}"); fi
 # The ovh root's plans and errors carry the owner's addresses, the project and URLs: its init and the commands people read run through
-# run_redacted (lib/redaction.sh). Data keeps stdout byte for byte (output, show, state, anything with -json) and only stderr is masked.
+# redaction::run (lib/redaction.sh). Data keeps stdout byte for byte (output, show, state, anything with -json) and only stderr is masked.
 # The laptop roots run as they did.
 _run_tf() { # STDOUT-FILTERED CMD...: 1 masks stdout too (the laptop: nothing is masked)
-  # shellcheck disable=SC2034 # read by run_redacted
+  # shellcheck disable=SC2034 # read by redaction::run
   local REDACT_STDOUT="$1"
   shift
   if [[ "${root}" == ovh ]]; then
     local rc=0
-    run_redacted "$@" || rc=$?
+    redaction::run "$@" || rc=$?
     [[ "${rc}" == 0 ]] || die "tofu failed (exit ${rc})" "${rc}"
   else
     "$@"
   fi
 }
-[[ "${root}" != ovh ]] || _redact_api_load
+[[ "${root}" != ovh ]] || _redaction::api_load
 _run_tf 1 "${tf[@]}" -chdir="${here}/../${root}" init -input=false \
   -backend-config="path=${state_dir}/${root}.tfstate" >&2
 text=0

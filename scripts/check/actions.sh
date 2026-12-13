@@ -21,7 +21,7 @@ EOS
 parse_args "$@"
 need_cmd actionlint zizmor
 
-cd "${ORRERY_ROOT}"
+cd "${REPO_ROOT}"
 run_banner "actions"
 banner "actions" "workflow lint"
 if out="$(actionlint 2>&1)"; then pass "actionlint: .github/workflows is clean"; else

@@ -26,7 +26,7 @@ EOS
 parse_args "$@"
 need_cmd shellcheck shfmt bats
 
-cd "${ORRERY_ROOT}"
+cd "${REPO_ROOT}"
 run_banner "scripts"
 banner "scripts" "shellcheck, shfmt, bats, versions"
 mapfile -t sh_files < <(find scripts -name '*.sh' | sort)

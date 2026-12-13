@@ -39,7 +39,7 @@ EOS
   help_common
 }
 parse_args "$@"
-set -- "${ARGS[@]}"
+set -- "${args[@]}"
 sub="${1:-}"
 [[ $# -le 1 ]] || usage_error "one subcommand expected, got: $*"
 case "${sub}" in
@@ -47,7 +47,7 @@ case "${sub}" in
   '') usage_error "a subcommand is required" ;;
   *) usage_error "unknown subcommand: ${sub}" ;;
 esac
-require_lab
+need_lab
 run_log_start "machines-${sub}"
 need_cmd python3
 

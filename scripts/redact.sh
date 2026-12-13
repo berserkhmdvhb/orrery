@@ -30,11 +30,12 @@ load() {
   shift
   if [[ -f "${f}" ]]; then "$@" "${f}"; else warn "not loaded: ${f} is missing, so its values are not masked"; fi
 }
-BACKUP_S3="$(orrery_backup_s3_file)"
-if [[ -f "${BACKUP_S3}" ]]; then backup_read; else warn "not loaded: ${BACKUP_S3} is missing, so its values are not masked"; fi
+BACKUP_S3_FILE="$(orrery_backup_s3_file)"
+readonly BACKUP_S3_FILE
+if [[ -f "${BACKUP_S3_FILE}" ]]; then backup_read; else warn "not loaded: ${BACKUP_S3_FILE} is missing, so its values are not masked"; fi
 if [[ "${ORRERY_ENV}" == ovh ]]; then
-  load "$(orrery_ovh_openstack_env_file)" ovh_env_load
-  load "$(orrery_ovh_owner_file)" ovh_owner_cidrs_load
-  _redact_api_load
+  load "$(orrery_ovh_openstack_env_file)" ovh_env::load
+  load "$(orrery_ovh_owner_file)" ovh_env::load_owner_cidrs
+  _redaction::api_load
 fi
-redact_stream
+redaction::stream

@@ -29,7 +29,7 @@ EOS
   help_common
 }
 parse_args "$@"
-set -- "${ARGS[@]}"
+set -- "${args[@]}"
 need_cmd yq
 
 WORK="$(mktemp -d)"

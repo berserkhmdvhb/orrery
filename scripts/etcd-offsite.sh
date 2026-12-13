@@ -23,7 +23,7 @@ In this order:
   4. It lists that prefix, keeps the newest 7 copies and deletes older ones by name (only names of the form <UTC time>.db.age).
 It prints object names and sizes only; the bucket is shown as <bucket>. The client is s5cmd (make tools); the credentials and the endpoint reach it
 through its environment (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, S3_ENDPOINT_URL), and its commands, with the bucket in them, on stdin: never
-in argv. The file backup-s3.env is read as KEY=value lines, never sourced, and must have mode 600. DRY_RUN=1 takes no snapshot and calls no client.
+in argv. The file backup-s3.env is read as NAME=value lines, never sourced, and must have mode 600. DRY_RUN=1 takes no snapshot and calls no client.
 
 fetch [NAME] [--build ID] [--to DIR] [--keep]  (make etcd-offsite-fetch NAME= BUILD= DIR= ARGS=--keep)
   Downloads the newest copy under s3://<bucket>/orrery/<build id>/etcd/, or the named one (NAME: <UTC yyyymmddThhmmssZ>.db.age), into DIR
@@ -43,7 +43,7 @@ EOS
   help_common
 }
 parse_args "$@"
-set -- "${ARGS[@]}"
+set -- "${args[@]}"
 mode=upload
 if [[ "${1:-}" == fetch ]]; then
   mode=fetch
@@ -73,23 +73,24 @@ if [[ "${1:-}" == fetch ]]; then
 else
   [[ $# -eq 0 ]] || usage_error "etcd-offsite takes no argument (or the subcommand fetch)"
 fi
-require_lab cluster
+need_lab cluster
 
 KEEP=7
-BACKUP_S3="$(orrery_backup_s3_file)"
+BACKUP_S3_FILE="$(orrery_backup_s3_file)"
+readonly BACKUP_S3_FILE
 state_dir=$(orrery_state_dir)
-KC=(kubectl --kubeconfig "${state_dir}/kubeconfig")
+readonly -a KUBECTL=(kubectl --kubeconfig "${state_dir}/kubeconfig")
 need_cmd s5cmd
 [[ "${mode}" == fetch && -n "${build}" ]] || need_cmd kubectl
 [[ "${mode}" == upload ]] || need_cmd age etcdutl
 
 run_banner "etcd off-site"
 banner "etcd off-site" "$([[ "${mode}" == fetch ]] && echo "fetch and check a copy" || echo "snapshot, encrypt, upload, keep ${KEEP}")"
-need_secret_file "${BACKUP_S3}" "the R2 credentials: make backup-keygen and docs/operations/build.md"
+need_secret_file "${BACKUP_S3_FILE}" "the R2 credentials: make backup-keygen and docs/operations/build.md"
 backup_read
 
-# mask: stdin to stdout, every value of the file replaced (the bucket by <bucket>), so a client's error shows no bucket, endpoint or key.
-mask() {
+# redact_output: stdin to stdout, every value of the file replaced (the bucket by <bucket>), so a client's error shows no bucket, endpoint or key.
+redact_output() {
   local out v
   out="$(cat)"
   for v in "${BK[S3_ENDPOINT]}" "${BK[S3_ENDPOINT]#https://}" "${BK[S3_ACCESS_KEY_ID]}" "${BK[S3_SECRET_ACCESS_KEY]}"; do out="${out//"${v}"/***}"; done
@@ -105,7 +106,7 @@ s3() {
     s5cmd run <<<"$1" 2>&1
   )" || rc=$?
   if [[ "${rc}" -ne 0 ]]; then
-    mask <<<"${out}" >&2
+    redact_output <<<"${out}" >&2
     return "${rc}"
   fi
   printf '%s\n' "${out}"
@@ -120,7 +121,7 @@ if [[ "${mode}" == fetch ]]; then
     exit 0
   fi
   if [[ -z "${build}" ]]; then
-    build="$(k_uid=$("${KC[@]}" get namespace kube-system -o jsonpath='{.metadata.uid}') && printf '%s' "${k_uid:0:8}")" ||
+    build="$(k_uid=$("${KUBECTL[@]}" get namespace kube-system -o jsonpath='{.metadata.uid}') && printf '%s' "${k_uid:0:8}")" ||
       die "could not read the kube-system namespace UID, the source of the build id (the cluster is gone? use --build ID)"
     [[ -n "${build}" ]] || die "the kube-system namespace UID is empty: use --build ID"
   fi
@@ -188,7 +189,7 @@ if dry; then
   exit 0
 fi
 
-build_id="$(k_uid=$("${KC[@]}" get namespace kube-system -o jsonpath='{.metadata.uid}') && printf '%s' "${k_uid:0:8}")" ||
+build_id="$(k_uid=$("${KUBECTL[@]}" get namespace kube-system -o jsonpath='{.metadata.uid}') && printf '%s' "${k_uid:0:8}")" ||
   die "could not read the kube-system namespace UID, the source of the build id in the backup path"
 [[ -n "${build_id}" ]] || die "the kube-system namespace UID is empty, so there is no build id for the backup path (s3://<bucket>/orrery/<build id>)"
 prefix="s3://${BK[S3_BUCKET]}/orrery/${build_id}/etcd/"
