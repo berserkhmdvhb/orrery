@@ -20,7 +20,7 @@ Subcommands:
   down   ask to confirm, then `tofu destroy` of machines/ (image_path is only read when creating the base volume, so destroy
          gets a placeholder and downloads nothing)
 
-With ORRERY_ENV=ovh: `up` runs preflight-ovh.sh (the flavors, the QoS policy, Ext-Net and the quota), then ovh-image.sh (an existing
+With ORRERY_ENV=ovh: `up` runs ovh-preflight.sh (the flavors, the QoS policy, Ext-Net and the quota), then ovh-image.sh (an existing
 image is reused; its ID is TF_VAR_image_id), plans the ovh/ root (no libvirt guard), asks, applies that plan, and writes endpoints.json
 ({"api_address", "nodes": {name: {talos_port, private_mac}}}, mode 600) into the state directory without printing it. `down` destroys the ovh root and removes endpoints.json.
 
@@ -30,7 +30,7 @@ Environment:
   ORRERY_ENV         laptop (default) or ovh: ovh uses the ovh/ root and its own state directory
   ORRERY_YES=1       answer the confirmation of `down`
   ORRERY_NODES       the nodes file (make up NODES=<file>; default nodes.json): tofu gets -var nodes_file=<file>
-  ORRERY_PREFLIGHT   the preflight script (tests; default scripts/preflight.sh, scripts/preflight-ovh.sh with ovh)
+  ORRERY_PREFLIGHT   the preflight script (tests; default scripts/preflight.sh, scripts/ovh-preflight.sh with ovh)
   ORRERY_IMAGE       the image script (tests; default scripts/image.sh, scripts/ovh-image.sh with ovh: it prints "<name> <id>")
 Examples:
   make machines-up
@@ -57,7 +57,7 @@ if [[ "${sub}" == up ]]; then
   banner "machines up" "preflight, image, tofu apply"
   step "preflight"
   if [[ "${ORRERY_ENV}" == ovh ]]; then
-    run "${ORRERY_PREFLIGHT:-${here}/preflight-ovh.sh}"
+    run "${ORRERY_PREFLIGHT:-${here}/ovh-preflight.sh}"
     step "image"
     img="$(run "${ORRERY_IMAGE:-${here}/ovh-image.sh}")"
     : "${img:=<name> <image id>}"

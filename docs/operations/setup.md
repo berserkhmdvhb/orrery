@@ -192,6 +192,6 @@ Only for `ORRERY_ENV=ovh`. It takes 20-30 minutes and creates nothing that costs
    *Expected:* the printed address is your home connection's IPv4, and the mode is `-rw-------`. If your provider changes the address later: [operate.md](operate.md#ovhcloud-your-address-changed).
 8. **The spending alert.** Project, **Cost center**, **Estimate of my next invoice**, **On-demand consumption alert**, **Create an alert**: EUR 20, to your email.
 
-Then run the preflight, which reads only (`ORRERY_ENV=ovh scripts/preflight-ovh.sh`): a `✓` per file and per check. A `✗` line is explained in [troubleshooting.md](troubleshooting.md#ovh-the-preflight-says-a-flavor-the-qos-policy-ext-net-or-the-quota-is-missing).
+Then run the preflight, which reads only (`ORRERY_ENV=ovh scripts/ovh-preflight.sh`): a `✓` per file and per check. A `✗` line is explained in [troubleshooting.md](troubleshooting.md#ovh-the-preflight-says-a-flavor-the-qos-policy-ext-net-or-the-quota-is-missing).
 
 Checklist: account with two-factor; project `orrery` with a payment method; vRack attached; UK1 quota enough; OpenStack user with operator roles; `ovh-openstack.env` (8 keys, mode 600) and the RC download deleted; `ovh.env` (`OWNER_CIDRS`, mode 600); the EUR 20 alert.

@@ -1,7 +1,7 @@
 # shellcheck shell=bats disable=SC2154,SC2016,SC2030,SC2031,SC2089,SC2090 # BATS_* are bats's; single quotes hold script text
 bats_require_minimum_version 1.5.0
 
-# The ovh root's scripts (tofu.sh, machines.sh, preflight-ovh.sh, ovh-firewall.sh) with tofu and openstack stubbed, and the
+# The ovh root's scripts (tofu.sh, machines.sh, ovh-preflight.sh, ovh-firewall.sh) with tofu and openstack stubbed, and the
 # files of the ovh root. The real openstack CLI never answers: the stubs come first and .tools/bin is by absolute path.
 
 load lib/stub-path
@@ -184,7 +184,7 @@ state_files() { find "$1" -mindepth 1 -maxdepth 1 ! -name tf-data ! -name logs !
   absent '^tofu'
 }
 
-@test "machines.sh up ovh runs scripts/preflight-ovh.sh by default" {
+@test "machines.sh up ovh runs scripts/ovh-preflight.sh by default" {
   unset ORRERY_PREFLIGHT
   STUB_OS_MISSING="b3-16" run "${ROOT}/scripts/machines.sh" up
   [ "${status}" -ne 0 ]
@@ -210,10 +210,10 @@ state_files() { find "$1" -mindepth 1 -maxdepth 1 ! -name tf-data ! -name logs !
   [ "${status}" -eq 2 ]
 }
 
-# --- preflight-ovh.sh ------------------------------------------------------------------------------------------------
+# --- ovh-preflight.sh ------------------------------------------------------------------------------------------------
 
-@test "preflight-ovh: everything present and the quota free passes, with read-only calls only" {
-  run "${ROOT}/scripts/preflight-ovh.sh"
+@test "ovh-preflight: everything present and the quota free passes, with read-only calls only" {
+  run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -eq 0 ]
   [ -z "$(calls | grep '^openstack' | grep -Ev '^openstack (token issue|flavor show|loadbalancer flavor show|network qos policy show|network show|limits show|server list|quota show|loadbalancer quota show) ' || true)" ]
   calls | grep -q '^openstack flavor show b3-16 '
@@ -224,186 +224,186 @@ state_files() { find "$1" -mindepth 1 -maxdepth 1 ! -name tf-data ! -name logs !
   [[ "${output}" != *"s3cr3t"* && "${output}" != *"192.0.2.7"* ]]
 }
 
-@test "preflight-ovh: each missing thing is named and fails" {
+@test "ovh-preflight: each missing thing is named and fails" {
   for m in b3-16 small small_router Ext-Net; do
-    STUB_OS_MISSING="${m}" run "${ROOT}/scripts/preflight-ovh.sh"
+    STUB_OS_MISSING="${m}" run "${ROOT}/scripts/ovh-preflight.sh"
     [ "${status}" -ne 0 ] || { echo "passed without ${m}"; false; }
     [[ "${output}" == *"${m}"* ]]
   done
 }
 
-@test "preflight-ovh: the real snake_case limits (the default fixture) pass, with the free quota shown" {
-  run "${ROOT}/scripts/preflight-ovh.sh"
+@test "ovh-preflight: the real snake_case limits (the default fixture) pass, with the free quota shown" {
+  run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"free instances: 8"* && "${output}" == *"free cores: 34"* && "${output}" == *"free RAM (MB): 92160"* ]]
 }
 
-@test "preflight-ovh: the camelCase limits of older clients are read too" {
+@test "ovh-preflight: the camelCase limits of older clients are read too" {
   export STUB_OS_LIMITS='[{"Name":"maxTotalInstances","Value":3},{"Name":"totalInstancesUsed","Value":0},{"Name":"maxTotalCores","Value":12},{"Name":"totalCoresUsed","Value":0},{"Name":"maxTotalRAMSize","Value":49152},{"Name":"totalRAMUsed","Value":0}]'
-  run "${ROOT}/scripts/preflight-ovh.sh"
+  run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -eq 0 ]
 }
 
-@test "preflight-ovh: a short quota names what is short" {
+@test "ovh-preflight: a short quota names what is short" {
   export STUB_OS_LIMITS='[{"Name":"max_total_instances","Value":10},{"Name":"total_instances_used","Value":8},{"Name":"max_total_cores","Value":40},{"Name":"total_cores_used","Value":30},{"Name":"max_total_ram_size","Value":128000},{"Name":"total_ram_used","Value":100000}]'
-  run "${ROOT}/scripts/preflight-ovh.sh"
+  run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"instances"* && "${output}" == *"cores"* && "${output}" == *"RAM"* && "${output}" == *"short"* ]]
 }
 
-@test "preflight-ovh: a limit found under neither name is a could-not-be-read ✗, never a 0" {
+@test "ovh-preflight: a limit found under neither name is a could-not-be-read ✗, never a 0" {
   export STUB_OS_LIMITS='[{"Name":"max_total_instances","Value":8},{"Name":"total_instances_used","Value":0},{"Name":"max_total_cores","Value":34},{"Name":"total_cores_used","Value":0},{"Name":"total_ram_used","Value":0}]'
-  run "${ROOT}/scripts/preflight-ovh.sh"
+  run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"the quota RAM (MB) could not be read (no max_total_ram_size or maxTotalRAMSize in \`openstack limits show --absolute\`)"* ]]
   [[ "${output}" != *"short: 0"* ]]
 }
 
-@test "preflight-ovh: a max of -1 is unlimited and passes" {
+@test "ovh-preflight: a max of -1 is unlimited and passes" {
   export STUB_OS_LIMITS='[{"Name":"max_total_instances","Value":-1},{"Name":"total_instances_used","Value":5},{"Name":"max_total_cores","Value":-1},{"Name":"total_cores_used","Value":5},{"Name":"max_total_ram_size","Value":-1},{"Name":"total_ram_used","Value":5}]'
-  run "${ROOT}/scripts/preflight-ovh.sh"
+  run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -eq 0 ]
 }
 
 # a limits fixture: free instances, cores and RAM (MB) as max minus used
 limits_free() { printf '[{"Name":"max_total_instances","Value":%s},{"Name":"total_instances_used","Value":0},{"Name":"max_total_cores","Value":%s},{"Name":"total_cores_used","Value":0},{"Name":"max_total_ram_size","Value":%s},{"Name":"total_ram_used","Value":0}]' "$1" "$2" "$3"; }
 
-@test "preflight-ovh: servers that all exist need no room: free RAM below the full need passes, and the line says so" {
+@test "ovh-preflight: servers that all exist need no room: free RAM below the full need passes, and the line says so" {
   export STUB_OS_SERVER=$'orrery-ovh-cp1\norrery-ovh-cp2\norrery-ovh-cp3'
   STUB_OS_LIMITS="$(limits_free 0 0 44160)"; export STUB_OS_LIMITS
-  run "${ROOT}/scripts/preflight-ovh.sh"
+  run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"free RAM (MB): 44160, need 0 (3 of 3 servers exist)"* ]]
   [[ "${output}" == *"free instances: 0, need 0 (3 of 3 servers exist)"* && "${output}" == *"free cores: 0, need 0 (3 of 3 servers exist)"* ]]
   calls | grep -q "^openstack server list --name \^orrery-ovh- -f value -c Name"
 }
 
-@test "preflight-ovh: one server exists: the need is two servers' worth, both sides of the boundary" {
+@test "ovh-preflight: one server exists: the need is two servers' worth, both sides of the boundary" {
   export STUB_OS_SERVER="orrery-ovh-cp2"
   STUB_OS_LIMITS="$(limits_free 2 8 32768)"; export STUB_OS_LIMITS
-  run "${ROOT}/scripts/preflight-ovh.sh"
+  run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"free RAM (MB): 32768, need 32768 (1 of 3 servers exist)"* && "${output}" == *"free instances: 2, need 2 (1 of 3 servers exist)"* && "${output}" == *"free cores: 8, need 8 (1 of 3 servers exist)"* ]]
   STUB_OS_LIMITS="$(limits_free 1 7 32767)"; export STUB_OS_LIMITS
-  run "${ROOT}/scripts/preflight-ovh.sh"
+  run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"free RAM (MB) is short: 32767, need 32768 (1 of 3 servers exist)"* && "${output}" == *"free instances is short: 1, need 2 (1 of 3 servers exist)"* && "${output}" == *"free cores is short: 7, need 8 (1 of 3 servers exist)"* ]]
 }
 
-@test "preflight-ovh: no server exists: the full need and today's wording" {
+@test "ovh-preflight: no server exists: the full need and today's wording" {
   export STUB_OS_SERVER=""
   STUB_OS_LIMITS="$(limits_free 3 12 49151)"; export STUB_OS_LIMITS
-  run "${ROOT}/scripts/preflight-ovh.sh"
+  run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"free RAM (MB) is short: 49151, need 49152"* && "${output}" != *"servers exist"* ]]
   STUB_OS_LIMITS="$(limits_free 3 12 49152)"; export STUB_OS_LIMITS
-  run "${ROOT}/scripts/preflight-ovh.sh"
+  run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"free RAM (MB): 49152, at least 49152"* && "${output}" != *"servers exist"* ]]
 }
 
-@test "preflight-ovh: a server list that cannot be read is a failure, never 'none exist'" {
-  STUB_OS_FAILCMD="server list" run "${ROOT}/scripts/preflight-ovh.sh"
+@test "ovh-preflight: a server list that cannot be read is a failure, never 'none exist'" {
+  STUB_OS_FAILCMD="server list" run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"✗"*"server"* ]]
 }
 
-@test "preflight-ovh: an orrery-ovh server outside the nodes file is a warning naming it, and adds no need" {
+@test "ovh-preflight: an orrery-ovh server outside the nodes file is a warning naming it, and adds no need" {
   export STUB_OS_SERVER=$'orrery-ovh-cp1\norrery-ovh-cp2\norrery-ovh-cp3\norrery-ovh-old'
   STUB_OS_LIMITS="$(limits_free 0 0 0)"; export STUB_OS_LIMITS
-  run "${ROOT}/scripts/preflight-ovh.sh"
+  run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"⚠"*"orrery-ovh-old"* && "${output}" == *"need 0 (3 of 3 servers exist)"* ]]
 }
 
-@test "preflight-ovh: the security group quota has room (1 group, 4 rules), shown" {
-  run "${ROOT}/scripts/preflight-ovh.sh"
+@test "ovh-preflight: the security group quota has room (1 group, 4 rules), shown" {
+  run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -eq 0 ]
   calls | grep -q '^openstack quota show --network --usage -f json'
   [[ "${output}" == *"security groups"* && "${output}" == *"security group rules"* ]]
 }
 
-@test "preflight-ovh: a security group quota with no room is a failure naming OVH_SECURITY_GROUP=off and the quota request" {
+@test "ovh-preflight: a security group quota with no room is a failure naming OVH_SECURITY_GROUP=off and the quota request" {
   # the live answer of the project: limits 0 with 1 group and 20 rules in use
   export STUB_OS_NETQUOTA='[{"Resource":"security_group_rules","Limit":0,"In Use":20,"Reserved":0},{"Resource":"security_groups","Limit":0,"In Use":1,"Reserved":0}]'
-  run "${ROOT}/scripts/preflight-ovh.sh"
+  run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"OVH_SECURITY_GROUP=off"* && "${output}" == *"quota request"* ]]
 }
 
-@test "preflight-ovh: one group too few, or three rules too few, is not room; -1 is unlimited" {
+@test "ovh-preflight: one group too few, or three rules too few, is not room; -1 is unlimited" {
   export STUB_OS_NETQUOTA='[{"Resource":"security_group_rules","Limit":100,"In Use":20,"Reserved":0},{"Resource":"security_groups","Limit":1,"In Use":1,"Reserved":0}]'
-  run "${ROOT}/scripts/preflight-ovh.sh"
+  run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -ne 0 ]
   export STUB_OS_NETQUOTA='[{"Resource":"security_group_rules","Limit":23,"In Use":20,"Reserved":0},{"Resource":"security_groups","Limit":10,"In Use":1,"Reserved":0}]'
-  run "${ROOT}/scripts/preflight-ovh.sh"
+  run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -ne 0 ]
   export STUB_OS_NETQUOTA='[{"Resource":"security_group_rules","Limit":24,"In Use":20,"Reserved":0},{"Resource":"security_groups","Limit":2,"In Use":1,"Reserved":0}]'
-  run "${ROOT}/scripts/preflight-ovh.sh"
+  run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -eq 0 ]
   export STUB_OS_NETQUOTA='[{"Resource":"security_group_rules","Limit":-1,"In Use":20,"Reserved":0},{"Resource":"security_groups","Limit":-1,"In Use":1,"Reserved":0}]'
-  run "${ROOT}/scripts/preflight-ovh.sh"
+  run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -eq 0 ]
 }
 
-@test "preflight-ovh: OVH_SECURITY_GROUP=off skips the quota with a warning that the project's default group is used" {
+@test "ovh-preflight: OVH_SECURITY_GROUP=off skips the quota with a warning that the project's default group is used" {
   export STUB_OS_NETQUOTA='[{"Resource":"security_group_rules","Limit":0,"In Use":20,"Reserved":0},{"Resource":"security_groups","Limit":0,"In Use":1,"Reserved":0}]'
-  OVH_SECURITY_GROUP=off run "${ROOT}/scripts/preflight-ovh.sh"
+  OVH_SECURITY_GROUP=off run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"⚠"* && "${output}" == *"default group"* ]]
   absent '^openstack quota show'
 }
 
-@test "preflight-ovh: a bad OVH_SECURITY_GROUP value exits 2 before any openstack call" {
-  OVH_SECURITY_GROUP=maybe run "${ROOT}/scripts/preflight-ovh.sh"
+@test "ovh-preflight: a bad OVH_SECURITY_GROUP value exits 2 before any openstack call" {
+  OVH_SECURITY_GROUP=maybe run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -eq 2 ]
   [[ "${output}" == *"on or off"* ]]
   [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
 }
 
-@test "preflight-ovh: the Octavia quota is read for the project (never printed) and enough passes" {
-  run "${ROOT}/scripts/preflight-ovh.sh"
+@test "ovh-preflight: the Octavia quota is read for the project (never printed) and enough passes" {
+  run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -eq 0 ]
   calls | grep -q '^openstack loadbalancer quota show abc123 -f json'
   [[ "${output}" == *"listeners"* && "${output}" == *"members"* && "${output}" != *"abc123"* ]]
 }
 
-@test "preflight-ovh: too few Octavia listeners, pools, health monitors or members fail, each named; -1 is unlimited" {
+@test "ovh-preflight: too few Octavia listeners, pools, health monitors or members fail, each named; -1 is unlimited" {
   export STUB_OS_LBQUOTA='{"listener":5,"pool":5,"member":11,"healthmonitor":5}'
-  run "${ROOT}/scripts/preflight-ovh.sh"
+  run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"listeners"* && "${output}" == *"pools"* && "${output}" == *"health monitors"* && "${output}" == *"members"* && "${output}" == *"short"* ]]
   export STUB_OS_LBQUOTA='{"listeners":6,"pools":6,"members":12,"health_monitors":6}'
-  run "${ROOT}/scripts/preflight-ovh.sh"
+  run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -eq 0 ]
   export STUB_OS_LBQUOTA='{"listener":-1,"pool":-1,"member":-1,"healthmonitor":-1}'
-  run "${ROOT}/scripts/preflight-ovh.sh"
+  run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -eq 0 ]
 }
 
-@test "preflight-ovh: an unreadable Octavia quota (a command error, or a missing key) is a warning, not a failure" {
-  STUB_OS_FAILCMD="loadbalancer quota show" run "${ROOT}/scripts/preflight-ovh.sh"
+@test "ovh-preflight: an unreadable Octavia quota (a command error, or a missing key) is a warning, not a failure" {
+  STUB_OS_FAILCMD="loadbalancer quota show" run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"⚠"* && "${output}" == *"Octavia"* ]]
   export STUB_OS_LBQUOTA='{"listeners":50,"pools":50,"members":250}'
-  run "${ROOT}/scripts/preflight-ovh.sh"
+  run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"⚠"* && "${output}" == *"health monitors"* ]]
 }
 
-@test "preflight-ovh: a missing or malformed credentials file fails before any openstack call" {
+@test "ovh-preflight: a missing or malformed credentials file fails before any openstack call" {
   chmod 644 "${ORRERY_OVH_OPENSTACK_ENV}"
-  run "${ROOT}/scripts/preflight-ovh.sh"
+  run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -ne 0 ]
   rm "${ORRERY_OVH_OPENSTACK_ENV}"
-  run "${ROOT}/scripts/preflight-ovh.sh"
+  run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -ne 0 ]
   [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
 }
 
-@test "preflight-ovh: a missing OWNER_CIDRS fails before any openstack call" {
+@test "ovh-preflight: a missing OWNER_CIDRS fails before any openstack call" {
   printf '# nothing\n' > "${ORRERY_OVH_ENV}"
-  run "${ROOT}/scripts/preflight-ovh.sh"
+  run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"OWNER_CIDRS"* ]]
   [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
@@ -531,8 +531,8 @@ plan_of() { local IFS=,; printf '{"resource_changes":[%s]}' "$*"; }
   grep -q 'openstack_networking_router_v2.gw.external_qos_policy_id == data.openstack_networking_qos_policy_v2.small_router.id' "${ROOT}/ovh/main.tf"
 }
 
-@test "preflight-ovh: a failing token issue is one x line, exit 1, no openstack stderr, no other check" {
-  STUB_OS_AUTH_FAIL=1 run "${ROOT}/scripts/preflight-ovh.sh"
+@test "ovh-preflight: a failing token issue is one x line, exit 1, no openstack stderr, no other check" {
+  STUB_OS_AUTH_FAIL=1 run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -eq 1 ]
   [ "$(grep '✗' <<<"${output}" | grep -vc ' of [0-9]* ')" -eq 1 ]
   [[ "${output}" == *"✗ OpenStack authentication failed (check the credentials file)"* ]]
@@ -540,8 +540,8 @@ plan_of() { local IFS=,; printf '{"resource_changes":[%s]}' "$*"; }
   [ -z "$(grep -v 'token issue' "${BATS_TEST_TMPDIR}/calls" | grep '^openstack' || true)" ]
 }
 
-@test "preflight-ovh: the token is checked first and never printed" {
-  run "${ROOT}/scripts/preflight-ovh.sh"
+@test "ovh-preflight: the token is checked first and never printed" {
+  run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -eq 0 ]
   [ "$(grep '^openstack' "${BATS_TEST_TMPDIR}/calls" | head -n 1)" = "openstack token issue -f value -c id" ]
   [[ "${output}" != *"SENTINEL-TOKEN-0d"* ]]

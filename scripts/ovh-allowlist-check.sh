@@ -40,7 +40,7 @@ Environment:
   ORRERY_ALLOWLIST_RESTORE_PAUSE  seconds between two tries of the restore (default 15)
   ORRERY_ENV                must be ovh
   ORRERY_YES=1              answer the confirmation
-  ORRERY_PREFLIGHT          the preflight script (tests; default scripts/preflight-ovh.sh)
+  ORRERY_PREFLIGHT          the preflight script (tests; default scripts/ovh-preflight.sh)
   ORRERY_ALLOWLIST_CONNECT  the connect command (tests): it is run as COMMAND HOST PORT; exit 0 means connected and exit 124 silent
                             (timed out). Another exit is answered when its stderr says "Connection refused", else an error: "No route
                             to host" (no-route), "Network is unreachable" (unreachable) or anything else (other). Default: timeout 5 bash -c 'exec 3<>/dev/tcp/HOST/PORT'
@@ -209,7 +209,7 @@ plan_dir=$(mktemp -d)
 cleanup_add "${plan_dir}"
 
 step "preflight"
-run "${ORRERY_PREFLIGHT:-${here}/preflight-ovh.sh}"
+run "${ORRERY_PREFLIGHT:-${here}/ovh-preflight.sh}"
 confirm "apply the OVHcloud network and load balancer without servers, then limit the listeners to a TEST-NET address and back?"
 
 step "phase 1: apply with_servers=false"

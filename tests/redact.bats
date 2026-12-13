@@ -203,9 +203,9 @@ no_sentinel() { if grep -qE 'SENTINEL|203\.0\.113\.77' <<<"$1"; then echo "a reg
   no_sentinel "${stderr}"
 }
 
-@test "ovh-check.sh and preflight-ovh.sh print no registered value though openstack's errors name them" {
+@test "ovh-check.sh and ovh-preflight.sh print no registered value though openstack's errors name them" {
   ovh_fixture
-  for s in ovh-check.sh preflight-ovh.sh; do
+  for s in ovh-check.sh ovh-preflight.sh; do
     run --separate-stderr scripts/"${s}"
     no_sentinel "${output}"
     no_sentinel "${stderr}"

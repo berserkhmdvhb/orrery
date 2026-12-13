@@ -1837,11 +1837,11 @@ openstack --os-region-name UK1 limits show --absolute
 
 **Cause.** A name the region does not offer (the region in `OS_REGION_NAME` is not UK1, or the catalogue changed), a role of the OpenStack user that cannot see load balancers or QoS policies, or a quota lower than 3 instances, 12 cores and 48 GB of RAM.
 
-**Fix.** Another region: change `OS_REGION_NAME` in the credentials file, or choose the flavor, which is a change of the `ovh/` root's variables and a new decision. A role: add the missing operator role to the user in the control panel. Quota: request an increase in the project's quota page, or free a resource (`make ovh-check` shows what the project holds). Run the preflight again: `ORRERY_ENV=ovh scripts/preflight-ovh.sh`.
+**Fix.** Another region: change `OS_REGION_NAME` in the credentials file, or choose the flavor, which is a change of the `ovh/` root's variables and a new decision. A role: add the missing operator role to the user in the control panel. Quota: request an increase in the project's quota page, or free a resource (`make ovh-check` shows what the project holds). Run the preflight again: `ORRERY_ENV=ovh scripts/ovh-preflight.sh`.
 
 ## OVH: the preflight says "OpenStack authentication failed"
 
-**Symptom.** `preflight-ovh.sh` (also run by `make up` with `ORRERY_ENV=ovh`) prints one `✗ OpenStack authentication failed (check the credentials file)` and stops; no other check runs. The credentials file itself was accepted (the line before it is a `✓`).
+**Symptom.** `ovh-preflight.sh` (also run by `make up` with `ORRERY_ENV=ovh`) prints one `✗ OpenStack authentication failed (check the credentials file)` and stops; no other check runs. The credentials file itself was accepted (the line before it is a `✓`).
 
 **Check.** Names and mode only; the token and openstack's error are never printed:
 
