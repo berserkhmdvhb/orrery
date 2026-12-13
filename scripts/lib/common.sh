@@ -678,16 +678,18 @@ case "${ORRERY_ENV}" in
     ;;
 esac
 # orrery_state_root: the folder that holds every environment's state directory (and, until make state-move, local's files). orrery_config_dir: the
-# owner's folder (credentials, keys, passphrase) and the per-environment bundle folders. orrery_legacy_bundle ENV: where ENV's bundle was before them.
+# owner's folder (credentials, keys, passphrase) and the per-environment bundle folders. orrery_bundle_in ENV: ENV's bundle in its folder;
+# orrery_legacy_bundle ENV: where it was before them.
 orrery_state_root() { printf '%s\n' "${HOME}/.local/state/orrery"; }
 orrery_config_dir() { printf '%s\n' "${HOME}/.config/orrery"; }
+orrery_bundle_in() { printf '%s/%s/talos-secrets.yaml.age\n' "$(orrery_config_dir)" "$1"; }
 orrery_legacy_bundle() { if [[ "$1" == local ]]; then printf '%s\n' "${HOME}/.config/orrery/talos-secrets.yaml.age"; else printf '%s\n' "${HOME}/.config/orrery/talos-secrets-$1.yaml.age"; fi; }
 # _layout_check: the per-environment layout, or the old place when the files are still there, with one ⚠ per run (a function that prints cannot
 # remember it: orrery_state_dir runs in $(...)), so it is decided once, here, when the library is sourced.
 _layout_check() {
-  local root conf g old
+  local root g old
   [[ -n "${HOME:-}" ]] || return 0 # no home (a bare environment): the new layout, nothing to look for
-  root="$(orrery_state_root)" conf="$(orrery_config_dir)"
+  root="$(orrery_state_root)"
   if [[ "${ORRERY_ENV}" == local && ! -d "${root}/local" ]]; then
     for g in "${LOCAL_STATE_ROOT_NAMES[@]}" .lock; do
       compgen -G "${root}/${g}" >/dev/null || continue
@@ -697,7 +699,7 @@ _layout_check() {
     done
   fi
   old="$(orrery_legacy_bundle "${ORRERY_ENV}")"
-  if [[ ! -e "${conf}/${ORRERY_ENV}/talos-secrets.yaml.age" && -e "${old}" ]]; then
+  if [[ ! -e "$(orrery_bundle_in "${ORRERY_ENV}")" && -e "${old}" ]]; then
     _BUNDLE_LEGACY=1
     _layout_warn bundle-layout "the ${ORRERY_ENV} Talos secrets bundle is still ~/.config/orrery/${old##*/}; make state-move moves it to ~/.config/orrery/${ORRERY_ENV}/talos-secrets.yaml.age"
   fi

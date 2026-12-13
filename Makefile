@@ -52,7 +52,7 @@ ifdef UPGRADE_START
 export ORRERY_PINS_DIR := $(CURDIR)/image/upgrade-start
 endif
 
-.PHONY: help tools secrets actions scripts rules tofu check addons-verify addons-lock render-cilium render-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status backup-keygen etcd-snapshot etcd-offsite etcd-offsite-fetch etcd-recover certs talos-bundle talos-secrets-check talos-secrets-import certs-rotate certs-restart talosconfig-regain ca-cert probe writer writer-verify admission-check upgrade-talos upgrade-k8s reboot capacity host-watch host-report image ovh-image ovh-firewall ovh-allowlist-check ovh-check machines-up machines-down cluster-up cluster-down up down stop start status naming-sync
+.PHONY: help tools secrets actions scripts rules tofu check addons-verify addons-lock render-cilium render-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status backup-keygen etcd-snapshot etcd-offsite etcd-offsite-fetch etcd-recover certs talos-bundle talos-secrets-check talos-secrets-import certs-rotate certs-restart talosconfig-regain ca-cert probe writer writer-verify admission-check upgrade-talos upgrade-k8s reboot capacity host-watch host-report image ovh-image ovh-firewall ovh-allowlist-check ovh-check machines-up machines-down cluster-up cluster-down up down stop start status naming-sync state-move
 
 help:
 	@printf 'Available Makefile commands:\n'
@@ -111,7 +111,8 @@ help:
 	  stop "Shut the node VMs down (forced power-off after a timeout)" \
 	  start "Start the node VMs that are not running (preflight first)" \
 	  status "List the orrery- domains and any leftover networks, pools and volumes" \
-	  naming-sync "Copy the shared naming convention from lodestar-platform/.github (FROM=<file or URL> for another source)"
+	  naming-sync "Copy the shared naming convention from lodestar-platform/.github (FROM=<file or URL> for another source)" \
+	  state-move "Move local's state and the Talos secrets bundles to the per-environment layout (~/.local/state/orrery/local, ~/.config/orrery/<env>/); DRY_RUN=1 prints the moves and runs none"
 	@$(if $(RENAMED_TARGETS),printf '\nRenamed (until $(RENAMES_END)): %s\n' '$(RENAMED_TARGETS)')
 
 tools:
@@ -291,3 +292,7 @@ status:
 # make naming-sync [FROM=<file or URL>]: refresh the shared part of NAMING.md.
 naming-sync:
 	@scripts/naming-sync.sh $(if $(FROM),--from "$(FROM)")
+
+# One-off: the old layout (local's files at the root of ~/.local/state/orrery) moves into the per-environment one. Run DRY_RUN=1 make state-move first.
+state-move:
+	@scripts/state.sh move
