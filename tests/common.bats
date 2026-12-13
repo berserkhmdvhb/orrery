@@ -277,8 +277,8 @@ gitops.sh down
 EOS
 }
 
-@test "check scripts never call require_lab" {
-  run ! grep -rn 'require_lab' "${ROOT}/scripts/check"
+@test "check scripts never call need_lab" {
+  run ! grep -rn 'need_lab' "${ROOT}/scripts/check"
 }
 
 @test "every script sources lib/common.sh and defines no die, refuse, bad or say of its own" {

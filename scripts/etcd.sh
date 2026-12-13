@@ -51,7 +51,7 @@ case "${sub}" in
   *) usage_error "unknown subcommand: $1" ;;
 esac
 file="${2:-}"
-if [[ "${sub}" == snapshot ]]; then require_lab cluster; else require_lab; fi
+if [[ "${sub}" == snapshot ]]; then need_lab cluster; else need_lab; fi
 [[ "${sub}" != recover ]] || run_log_start etcd-recover
 
 state_dir=$(orrery_state_dir)

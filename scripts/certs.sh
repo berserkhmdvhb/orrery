@@ -86,7 +86,7 @@ case "${sub}" in
   '') usage_error "a subcommand is required" ;;
   *) usage_error "unknown subcommand: $1" ;;
 esac
-require_lab cluster
+need_lab cluster
 [[ "${sub}" != rotate ]] || run_log_start certs-rotate
 
 state_dir=$(orrery_state_dir)
@@ -152,7 +152,7 @@ kube_hostport() {
   server="${server#*://}"
   printf '%s' "${server%%/*}"
 }
-do_check() {
+cmd_check() {
   need_cmd yq openssl base64 timeout
   need_file "${TCFG}"
   need_file "${KCFG}"
@@ -240,7 +240,7 @@ check_bundle() {
   PLAIN=""
   decline "the bundle made from ${FIRST_NAME} is incomplete or does not match the talosconfig's CA: nothing was written (${bad})"
 }
-do_bundle() {
+cmd_bundle() {
   need_cmd talosctl age age-keygen yq
   need_key
   need_runtime
@@ -274,8 +274,8 @@ do_bundle() {
 }
 
 # --- check-bundle -----------------------------------------------------------------------------------------------------------
-# do_check_bundle: read-only and offline: does this environment's bundle hold the CA of this environment's talosconfig?
-do_check_bundle() {
+# cmd_check_bundle: read-only and offline: does this environment's bundle hold the CA of this environment's talosconfig?
+cmd_check_bundle() {
   need_cmd age yq openssl base64
   [[ -f "${BUNDLE}" ]] || decline "${BUNDLE} is missing: ORRERY_ENV=${ORRERY_ENV} make talos-bundle writes it from the running cluster"
   need_secret_file "${BUNDLE}"
@@ -297,7 +297,7 @@ do_check_bundle() {
 }
 
 # --- import -----------------------------------------------------------------------------------------------------------------
-do_import() {
+cmd_import() {
   need_cmd age
   need_key
   need_runtime
@@ -344,7 +344,7 @@ def changed: (.change.before // {}) as $b | (.change.after // {}) as $a | (.chan
 '
 # headers FILE-TEXT: the resource header lines of a plan, never an attribute value.
 plan_headers() { { grep -E '^ *# .*(will be |must be replaced)' <<<"$1" || true; } | sed 's/^ *//; s/^/  /' >&2; }
-do_rotate() {
+cmd_rotate() {
   need_cmd talosctl age age-keygen yq tofu jq kubectl kubectl-cnpg
   # Everything the steps after rotate-ca need is checked first: a rotated cluster with the old CAs in the bundle and the state is the failure to avoid.
   need_key
@@ -383,9 +383,9 @@ do_rotate() {
   run chmod 600 "${KCFG}"
   ok "the CAs are rotated; the new talosconfig and kubeconfig are in place"
   # The in-cluster clients first: Pods started before the rotation keep the old CA in memory. A later step that stops leaves a healed cluster.
-  do_restart "${rotate_start}"
-  do_bundle
-  do_import
+  cmd_restart "${rotate_start}"
+  cmd_bundle
+  cmd_import
   step "plan of the talos root, saved in the runtime directory; it applies only if it passes the gate"
   local plan="${RDIR}/talos.plan"
   show "${here}/tofu.sh" talos plan -input=false -no-color "-out=${plan}" "${NODES_VAR[@]}"
@@ -487,8 +487,8 @@ cnpg_healthy() {
               and ([.status.conditions[]? | select(.type == "Ready") | .status] == ["True"]))' \
     <(printf '%s' "${pods}") <(printf '%s' "${cluster}") >/dev/null
 }
-# do_restart SINCE: restart what holds the old Kubernetes CA in memory, owner by owner, in order. A step that fails is a ✗ and the next owner goes on.
-do_restart() {
+# cmd_restart SINCE: restart what holds the old Kubernetes CA in memory, owner by owner, in order. A step that fails is a ✗ and the next owner goes on.
+cmd_restart() {
   local since="$1" plan line kind lk ns name mode pods pod deadline after
   need_cmd kubectl kubectl-cnpg jq
   need_file "${KCFG}"
@@ -550,7 +550,7 @@ do_restart() {
 }
 
 # --- regain -----------------------------------------------------------------------------------------------------------------
-do_regain() {
+cmd_regain() {
   need_cmd talosctl age yq
   need_key
   need_runtime
@@ -598,32 +598,32 @@ run_banner "certs ${sub}"
 banner "certs ${sub}"
 case "${sub}" in
   check)
-    do_check
+    cmd_check
     ;;
   bundle)
-    do_bundle
+    cmd_bundle
     summary "the secrets bundle is written"
     ;;
-  check-bundle) do_check_bundle ;;
+  check-bundle) cmd_check_bundle ;;
   import)
     confirm "This replaces talos_machine_secrets.this in the talos root's state with the bundle (the state is copied to talos.tfstate.pre-import first)."
-    do_import
+    cmd_import
     summary "the bundle is imported"
     ;;
   restart)
     [[ -n "${SINCE}" ]] || SINCE=$(serving_since)
     confirm "This restarts every workload whose Pods started before ${SINCE} and use the API's service-account token (Cilium, CoreDNS, Argo CD, the monitoring stack, the database operator and others, one owner at a time)."
-    do_restart "${SINCE}"
+    cmd_restart "${SINCE}"
     summary "the API clients are restarted"
     ;;
   rotate)
     confirm "This rotates the Talos and Kubernetes CAs of the cluster: every talosconfig and kubeconfig made before it stops working."
-    do_rotate
+    cmd_rotate
     ;;
   regain)
     [[ ! -e "${TCFG}" ]] || decline "${TCFG} exists: move it away first"
     confirm "This makes a new talosconfig from the encrypted bundle and installs it at ${TCFG}."
-    do_regain
+    cmd_regain
     summary "a new talosconfig is installed"
     ;;
 esac

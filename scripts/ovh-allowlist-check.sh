@@ -63,7 +63,7 @@ restore_tries="${ORRERY_ALLOWLIST_RESTORE_TRIES:-3}" restore_pause="${ORRERY_ALL
 [[ "${restore_tries}" =~ ^0*[1-9][0-9]*$ ]] || usage_error "ORRERY_ALLOWLIST_RESTORE_TRIES must be a positive integer, got: ${restore_tries}"
 [[ "${restore_pause}" =~ ^[0-9]+$ ]] || usage_error "ORRERY_ALLOWLIST_RESTORE_PAUSE must be a non-negative integer (seconds), got: ${restore_pause}"
 restore_tries=$((10#${restore_tries})) restore_pause=$((10#${restore_pause}))
-require_lab
+need_lab
 need_cmd jq
 
 ports=(6443 80 443 50001 50002 50003) # the listeners of ovh/main.tf: 3 shared pools, then 1 Talos pool per node

@@ -56,7 +56,7 @@ case "${sub}" in
   *) usage_error "unknown subcommand: ${sub}" ;;
 esac
 version="$2"
-require_lab cluster
+need_lab cluster
 run_log_start "upgrade-${sub}"
 
 state_dir=$(orrery_state_dir)

@@ -44,7 +44,7 @@ case "${sub}" in
   '') usage_error "a subcommand is required" ;;
   *) usage_error "unknown subcommand: ${sub}" ;;
 esac
-require_lab
+need_lab
 run_log_start "cluster-${sub}"
 
 state_dir=$(orrery_state_dir)

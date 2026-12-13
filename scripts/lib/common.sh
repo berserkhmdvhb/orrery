@@ -3,7 +3,7 @@
 # The one library every orrery script sources (docs/operations/scripts.md). Source it first, then define usage() and call parse_args:
 #   source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"      (scripts/check/ uses ../lib/common.sh)
 # It sets strict mode and an ERR trap, and gives every script the same logging, banner, command printing (run, DRY_RUN),
-# checks (need_cmd, need_file, the guards (refuse_root, need_secret_file, need_cluster), confirm, require_lab), cleanup and result line (pass, fail, summary).
+# checks (need_cmd, need_file, the guards (refuse_root, need_secret_file, need_cluster), confirm, need_lab), cleanup and result line (pass, fail, summary).
 # Presentation goes to stderr, so a script's stdout stays data. Colour only on a terminal, never with NO_COLOR or TERM=dumb.
 # Sourced twice (a library sourcing the library) is a no-op; not exported, so a child script still loads its own copy.
 [[ -z "${_ORRERY_COMMON_SOURCED:-}" ]] || return 0
@@ -193,7 +193,7 @@ need_file() {
 _refuse() { die "✗ $1" 2; }
 # _uid: the user id; a function so a test can stub it.
 _uid() { id -u; }
-# refuse_root: orrery never needs root (a root run would also leave root-owned state); require_lab calls it, scripts/check/* never does.
+# refuse_root: orrery never needs root (a root run would also leave root-owned state); need_lab calls it, scripts/check/* never does.
 refuse_root() { [[ "$(_uid)" != 0 ]] || _refuse "orrery never needs root; run it as your user"; }
 # need_secret_file PATH [HINT]: a secret file is a regular file (not a symlink), owned by you, with mode 600 or stricter. Never reads it.
 need_secret_file() {
@@ -271,10 +271,10 @@ display_path() {
     printf '%s\n' "$1"
   fi
 }
-# require_lab [cluster]: a lab script needs the VMs, so it refuses in CI and when libvirt is not there. `cluster` skips the libvirt
+# need_lab [cluster]: a lab script needs the VMs, so it refuses in CI and when libvirt is not there. `cluster` skips the libvirt
 # check (gitops talks to the cluster, not to libvirt). ORRERY_VIRSH set means a test double: nothing to look for. ORRERY_ENV=ovh has no
 # libvirt either: it still refuses in CI.
-require_lab() {
+need_lab() {
   if [[ (-n "${CI:-}" && "${CI}" != false) || "${GITHUB_ACTIONS:-}" == true ]]; then
     die "${_ME} is a lab script (it needs the VMs); it refuses to run in CI (CI is set)" 2
   fi
@@ -596,7 +596,7 @@ ORRERY_ENV="${ORRERY_ENV:-laptop}"
 # orrery_hosts_file (the address plan) and orrery_nodes_file (the nodes) are repo-relative paths.
 # orrery_endpoints_file: the API address, Talos ports and private MACs machines.sh writes (ovh; read by talos_endpoint, probe.sh, tofu.sh).
 # orrery_machines_desc: what machines.sh down destroys, for a confirmation. orrery_env_label: laptop or ovh, for a banner.
-# require_laptop [HINT]: a laptop-only script (it talks to libvirt) refuses ORRERY_ENV=ovh: ✗ and exit 2, before anything runs.
+# need_local [HINT]: a laptop-only script (it talks to libvirt) refuses ORRERY_ENV=ovh: ✗ and exit 2, before anything runs.
 # orrery_secrets_bundle: the age-encrypted Talos secrets bundle of the environment's cluster (laptop: unchanged); one path per cluster, so one never overwrites another.
 case "${ORRERY_ENV}" in
   laptop)
@@ -629,7 +629,7 @@ orrery_endpoints_file() { printf '%s/endpoints.json\n' "$(orrery_state_dir)"; }
 orrery_ovh_openstack_env_file() { printf '%s\n' "${ORRERY_OVH_OPENSTACK_ENV:-${HOME}/.config/orrery/ovh-openstack.env}"; }
 orrery_ovh_owner_file() { printf '%s\n' "${ORRERY_OVH_ENV:-${HOME}/.config/orrery/ovh.env}"; }
 orrery_backup_s3_file() { printf '%s\n' "${ORRERY_BACKUP_S3_FILE:-${HOME}/.config/orrery/backup-s3.env}"; }
-require_laptop() {
+need_local() {
   local hint="${1:-}"
   [[ "${ORRERY_ENV}" != ovh ]] && return 0
   fail "${_ME} works on the laptop environment only"
@@ -674,7 +674,7 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
 Usage: source scripts/lib/common.sh
 
 The shared library of every orrery script: strict mode, logging (info ok warn err die), banner and step, run and DRY_RUN,
-need_cmd, need_file, confirm, require_lab, require_laptop, cleanup_add, pass, fail and summary. Source it; it does nothing when run.
+need_cmd, need_file, confirm, need_lab, need_local, cleanup_add, pass, fail and summary. Source it; it does nothing when run.
 See docs/operations/scripts.md.
 EOS
     help_common

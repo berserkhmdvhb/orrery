@@ -36,7 +36,7 @@ parse_args "$@"
   fail "ovh-firewall needs ORRERY_ENV=ovh (it changes the OVHcloud listeners, not the laptop)"
   summary
 }
-require_lab
+need_lab
 need_cmd jq
 
 run_banner "ovh-firewall"

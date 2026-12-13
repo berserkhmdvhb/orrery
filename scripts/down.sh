@@ -26,7 +26,7 @@ EOS
 }
 parse_args "$@"
 [[ ${#ARGS[@]} -eq 0 ]] || usage_error "no arguments expected, got: ${ARGS[*]}"
-require_lab
+need_lab
 run_log_start down
 
 run_banner "down"

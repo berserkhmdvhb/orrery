@@ -44,7 +44,7 @@ parse_args "$@"
   fail "ovh-check needs ORRERY_ENV=ovh (it reads the OVHcloud project, not the laptop)"
   summary
 }
-require_lab
+need_lab
 need_cmd openstack jq
 
 run_banner "ovh-check"

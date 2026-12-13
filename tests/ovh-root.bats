@@ -201,12 +201,12 @@ state_files() { find "$1" -mindepth 1 -maxdepth 1 ! -name tf-data ! -name logs !
   [ ! -e "${HOME}/.local/state/orrery/ovh/endpoints.json" ]
 }
 
-@test "require_lab with ORRERY_ENV=ovh refuses in CI and skips the libvirt socket check" {
-  run bash -c 'source "$1"; require_lab' _ "${ROOT}/scripts/lib/common.sh"
+@test "need_lab with ORRERY_ENV=ovh refuses in CI and skips the libvirt socket check" {
+  run bash -c 'source "$1"; need_lab' _ "${ROOT}/scripts/lib/common.sh"
   [ "${status}" -eq 0 ]
-  CI=true run bash -c 'source "$1"; require_lab' _ "${ROOT}/scripts/lib/common.sh"
+  CI=true run bash -c 'source "$1"; need_lab' _ "${ROOT}/scripts/lib/common.sh"
   [ "${status}" -eq 2 ]
-  GITHUB_ACTIONS=true run bash -c 'source "$1"; require_lab' _ "${ROOT}/scripts/lib/common.sh"
+  GITHUB_ACTIONS=true run bash -c 'source "$1"; need_lab' _ "${ROOT}/scripts/lib/common.sh"
   [ "${status}" -eq 2 ]
 }
 

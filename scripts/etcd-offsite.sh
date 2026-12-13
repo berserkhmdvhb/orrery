@@ -73,7 +73,7 @@ if [[ "${1:-}" == fetch ]]; then
 else
   [[ $# -eq 0 ]] || usage_error "etcd-offsite takes no argument (or the subcommand fetch)"
 fi
-require_lab cluster
+need_lab cluster
 
 KEEP=7
 BACKUP_S3="$(orrery_backup_s3_file)"

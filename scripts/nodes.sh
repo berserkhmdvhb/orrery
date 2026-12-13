@@ -66,7 +66,7 @@ case "${sub}" in
   *) usage_error "unknown subcommand: ${sub}" ;;
 esac
 node="$2"
-require_lab
+need_lab
 run_log_start "nodes-${sub}"
 
 state_dir=$(orrery_state_dir)

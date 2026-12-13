@@ -69,13 +69,13 @@ unexcused() {
 }
 
 @test "no libvirt wording in a message ovh can print" {
-  # scripts that call require_laptop refuse before any message; the others must not name libvirt or a VM
+  # scripts that call need_local refuse before any message; the others must not name libvirt or a VM
   hits=$(scan '/(info|ok|warn|die|confirm|step|banner|fail|pass|err)[ (]/ && (/libvirt/ || / VM/)' | unexcused \
     'preflight.sh||laptop-only by design: machines.sh and start.sh call it on the laptop branch only, and its virt.sh call refuses ovh' \
     'machines.sh|under running VMs|inside the laptop branch of machines.sh up (ORRERY_ENV != ovh)' \
     'machines.sh|stop the VMs first|inside the laptop branch of machines.sh up (ORRERY_ENV != ovh)' \
     'machines.sh|the libvirt machines: the VMs|the laptop branch of machines.sh down')
-  while read -r f; do hits=$(grep -v "^${f}:" <<<"${hits}" || true); done < <(grep -l '^require_laptop' scripts/*.sh)
+  while read -r f; do hits=$(grep -v "^${f}:" <<<"${hits}" || true); done < <(grep -l '^need_local' scripts/*.sh)
   [ -z "${hits}" ] || {
     echo "${hits}"
     false
@@ -87,12 +87,12 @@ unexcused() {
   [ "${lines[0]}" = laptop ]
   [ "${lines[1]}" = "the libvirt VMs, their disks and the network" ]
   [ "${lines[2]}" = "${HOME}/.local/state/orrery/endpoints.json" ]
-  ORRERY_ENV=ovh run bash -c 'source scripts/lib/common.sh; orrery_env_label; orrery_machines_desc; orrery_endpoints_file; require_laptop'
+  ORRERY_ENV=ovh run bash -c 'source scripts/lib/common.sh; orrery_env_label; orrery_machines_desc; orrery_endpoints_file; need_local'
   [ "${status}" -eq 2 ]
   [ "${lines[0]}" = ovh ]
   [ "${lines[1]}" = "the OVHcloud servers, their data volumes, the load balancer, the router and the network" ]
   [ "${lines[2]}" = "${HOME}/.local/state/orrery/ovh/endpoints.json" ]
-  run bash -c 'source scripts/lib/common.sh; require_laptop; echo fine'
+  run bash -c 'source scripts/lib/common.sh; need_local; echo fine'
   [ "${output}" = fine ]
 }
 

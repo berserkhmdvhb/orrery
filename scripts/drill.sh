@@ -39,7 +39,7 @@ case "${1:-}" in
   *) usage_error "unknown subcommand: $1" ;;
 esac
 need_cmd kubectl
-require_lab cluster
+need_lab cluster
 KCFG="$(orrery_state_dir)/kubeconfig"
 # Every tool this script starts uses the orrery cluster, whatever the caller's environment holds.
 export KUBECONFIG="${KCFG}"

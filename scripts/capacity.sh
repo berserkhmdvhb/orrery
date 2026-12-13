@@ -46,7 +46,7 @@ EOS
 }
 parse_args "$@"
 [ ${#ARGS[@]} -eq 0 ] || usage_error "no arguments expected, got: ${ARGS[*]}"
-require_lab cluster
+need_lab cluster
 need_cmd jq
 
 state_dir=$(orrery_state_dir)

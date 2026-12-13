@@ -645,7 +645,7 @@ sub="${1:-}"
 case "${sub}" in
   keygen) cmd_keygen ;;
   up | down | status)
-    require_lab cluster
+    need_lab cluster
     [[ "${sub}" == status ]] || run_log_start "gitops-${sub}"
     "cmd_${sub}"
     ;;
