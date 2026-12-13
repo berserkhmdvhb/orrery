@@ -112,6 +112,20 @@ lib() { bash -c 'source scripts/lib/common.sh; '"$1" _ "${@:2}"; }
   done
 }
 
+@test "sourcing the library a second time keeps the registered values" {
+  run lib 'redact_add SENTINEL-KEEP; source scripts/lib/redaction.sh; source scripts/lib/common.sh; echo "x SENTINEL-KEEP" | redact_stream'
+  [ "${output}" = 'x ***' ]
+}
+
+@test "the three credential-file paths come from common.sh, with their overrides" {
+  run lib 'orrery_ovh_openstack_env_file; orrery_ovh_owner_file; orrery_backup_s3_file'
+  [ "${lines[0]}" = "${HOME}/.config/orrery/ovh-openstack.env" ]
+  [ "${lines[1]}" = "${HOME}/.config/orrery/ovh.env" ]
+  [ "${lines[2]}" = "${HOME}/.config/orrery/backup-s3.env" ]
+  ORRERY_OVH_OPENSTACK_ENV=/a ORRERY_OVH_ENV=/b ORRERY_BACKUP_S3_FILE=/c run lib 'orrery_ovh_openstack_env_file; orrery_ovh_owner_file; orrery_backup_s3_file'
+  [ "${output}" = $'/a\n/b\n/c' ]
+}
+
 @test "no script redefines a library function" {
   lib_fns=$(grep -hoE '^[A-Za-z_][A-Za-z0-9_]*\(\)' scripts/lib/*.sh | LC_ALL=C sort -u)
   script_fns=$(grep -hoE '^[A-Za-z_][A-Za-z0-9_]*\(\)' scripts/*.sh scripts/check/*.sh | LC_ALL=C sort -u)

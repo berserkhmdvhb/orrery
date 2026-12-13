@@ -107,6 +107,7 @@ With no terminal and no `ORRERY_YES=1` it refuses with exit 2 and changes nothin
 | `require_lab [cluster]` | Refuse (exit 2) under CI or when libvirt is not reachable; `cluster` skips the libvirt check. |
 | `require_laptop [HINT]` | A laptop-only script refuses `ORRERY_ENV=ovh`: `✗ <script> works on the laptop environment only` (and HINT), exit 2. Call it before `require_lab`. |
 | `orrery_endpoints_file` | The path of `endpoints.json` in the environment's state directory (written by `machines.sh up` on ovh). |
+| `orrery_ovh_openstack_env_file`, `orrery_ovh_owner_file`, `orrery_backup_s3_file` | The path of the OVHcloud credentials file, the owner file (`OWNER_CIDRS`) and the R2 file: the override (`ORRERY_OVH_OPENSTACK_ENV`, `ORRERY_OVH_ENV`, `ORRERY_BACKUP_S3_FILE`) or `~/.config/orrery/ovh-openstack.env`, `ovh.env`, `backup-s3.env`. `tofu.sh`, `ovh-check.sh`, `preflight-ovh.sh`, `ovh-image.sh`, `etcd-offsite.sh`, `gitops.sh` and `redact.sh` all read them here. |
 | `orrery_machines_desc` | What `machines down` destroys, for a confirmation: the libvirt VMs, their disks and the network; on ovh the OVHcloud servers, volumes, load balancer, router and network. |
 | `orrery_env_label` | `laptop` or `ovh`. |
 | `redact_add VALUE...` | Register literal values to hide (`lib/redaction.sh`). Empty values and values shorter than 4 characters are ignored; a value with newlines is registered line by line. |

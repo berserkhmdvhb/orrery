@@ -41,8 +41,8 @@ ovh_security_group_load
 need_cmd openstack jq
 
 banner "preflight (OVHcloud)" "credentials, flavors, QoS policy, Ext-Net, quotas"
-ovh_env_load "${ORRERY_OVH_OPENSTACK_ENV:-${HOME}/.config/orrery/ovh-openstack.env}"
-ovh_owner_cidrs_load "${ORRERY_OVH_ENV:-${HOME}/.config/orrery/ovh.env}"
+ovh_env_load "$(orrery_ovh_openstack_env_file)"
+ovh_owner_cidrs_load "$(orrery_ovh_owner_file)"
 pass "the credentials file and the owner file are valid"
 # One token request first: bad credentials are one ✗ here, not a ✗ per check. The token and openstack's stderr are never shown.
 if ! openstack token issue -f value -c id >/dev/null 2>&1; then

@@ -332,6 +332,11 @@ case "${ORRERY_ENV}" in
     ;;
 esac
 orrery_endpoints_file() { printf '%s/endpoints.json\n' "$(orrery_state_dir)"; }
+# The owner's three credential files, each with its override (the tests and other paths): the OVHcloud OpenStack credentials, the owner file
+# (OWNER_CIDRS) and the R2 file. One place, so scripts/redact.sh loads exactly what the other scripts load.
+orrery_ovh_openstack_env_file() { printf '%s\n' "${ORRERY_OVH_OPENSTACK_ENV:-${HOME}/.config/orrery/ovh-openstack.env}"; }
+orrery_ovh_owner_file() { printf '%s\n' "${ORRERY_OVH_ENV:-${HOME}/.config/orrery/ovh.env}"; }
+orrery_backup_s3_file() { printf '%s\n' "${ORRERY_BACKUP_S3_FILE:-${HOME}/.config/orrery/backup-s3.env}"; }
 require_laptop() {
   local hint="${1:-}"
   [[ "${ORRERY_ENV}" != ovh ]] && return 0

@@ -8,6 +8,9 @@
 #   run_redacted CMD...   CMD with stderr (and stdout, unless REDACT_STDOUT=0) through redact_stream; CMD's exit status
 # The registered values live in an unexported array. They reach awk only as an assignment prefixed to the awk command alone,
 # so no child process inherits them and no command line shows them.
+# Sourced twice in one process (a script and a library both source common.sh), the second time changes nothing: it must not empty the list.
+[[ -z "${_REDACTION_LOADED:-}" ]] || return 0
+_REDACTION_LOADED=1
 _REDACT=()
 _REDACT_API=""
 

@@ -63,8 +63,8 @@ need_cmd tofu
 
 # The ovh root: the credentials and the owner's addresses, read at script level (a failure exits this shell), never printed.
 if [[ "${root}" == ovh ]]; then
-  ovh_env_load "${ORRERY_OVH_OPENSTACK_ENV:-${HOME}/.config/orrery/ovh-openstack.env}"
-  ovh_owner_cidrs_load "${ORRERY_OVH_ENV:-${HOME}/.config/orrery/ovh.env}"
+  ovh_env_load "$(orrery_ovh_openstack_env_file)"
+  ovh_owner_cidrs_load "$(orrery_ovh_owner_file)"
   ovh_security_group_load
   # shellcheck disable=SC2154 # OS_REGION_NAME comes from ovh_env_load
   export TF_VAR_region="${OS_REGION_NAME}"

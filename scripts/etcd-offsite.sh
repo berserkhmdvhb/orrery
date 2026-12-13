@@ -76,7 +76,7 @@ fi
 require_lab cluster
 
 KEEP=7
-BACKUP_S3="${ORRERY_BACKUP_S3_FILE:-${HOME}/.config/orrery/backup-s3.env}"
+BACKUP_S3="$(orrery_backup_s3_file)"
 state_dir=$(orrery_state_dir)
 KC=(kubectl --kubeconfig "${state_dir}/kubeconfig")
 need_cmd s5cmd
