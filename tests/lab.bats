@@ -337,3 +337,22 @@ ADD='{"resource_changes":[{"address":"libvirt_domain.node[\"orrery-cp2\"]","type
   [[ "${output}" == *"✗"*"-e <api>:50001 services"* ]]
   [[ "${output}" != *"203.0.113.9"* ]]
 }
+
+# banner_first OUTPUT: the banner's first line comes before the first ▶ line of the merged output (a bare ! does not fail a bats test)
+banner_first() {
+  local b a
+  local out="$1"
+  b=$(grep -n "^orrery · " <<<"${out}" | head -1 | cut -d: -f1)
+  a=$(grep -n "▶" <<<"${out}" | head -1 | cut -d: -f1)
+  [ -n "${b}" ] && [ -n "${a}" ] && [ "${b}" -lt "${a}" ]
+}
+
+@test "the banner comes before the first ▶ line: machines.sh up, cluster.sh up and down.sh" {
+  unset ORRERY_BANNER_SHOWN # set when this run is itself under make scripts
+  ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" up
+  banner_first "${output}"
+  run "${ROOT}/scripts/cluster.sh" up
+  banner_first "${output}"
+  ORRERY_YES=1 run "${ROOT}/scripts/down.sh"
+  banner_first "${output}"
+}

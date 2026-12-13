@@ -60,11 +60,11 @@ banner() {
 }
 step() { [[ "${QUIET}" == 1 ]] || printf '%s==>%s %s\n' "${C_BOLD}" "${C_OFF}" "$*" >&2; }
 # run_banner TITLE: the run's header on stderr: what runs (title), where (environment, region once loaded, git state), when (UTC) and the
-# command (make target → script and arguments, masked like the ▶ lines). Form: ORRERY_BANNER=box|plain|group (off: test-only, prints
-# nothing), else a box on a terminal, a ::group:: under GITHUB_ACTIONS, plain lines otherwise. Nothing under -q or data_script.
+# command (make target → script and arguments, masked like the ▶ lines). Once per run: a script started by one that showed it prints one line.
+# Form: ORRERY_BANNER=box|plain|group (off: test-only, prints nothing), else a box on a terminal, a ::group:: under GITHUB_ACTIONS, plain lines otherwise. Nothing under -q or data_script.
 run_banner() {
   [[ "${QUIET}" == 1 || "${ORRERY_BANNER:-}" == off ]] && return 0
-  local LC_ALL=C.UTF-8 form="${ORRERY_BANNER:-}" envl when cmd src br sha dirty line rule
+  local LC_ALL=C.UTF-8 form="${ORRERY_BANNER:-}" envl region when cmd src br sha dirty line rule
   if [[ -z "${form}" ]]; then
     if _gha; then
       form=group
@@ -75,7 +75,14 @@ run_banner() {
     fi
   fi
   envl="environment ${ORRERY_ENV}"
-  [[ -z "${OS_REGION_NAME:-}" ]] || envl+=" · region ${OS_REGION_NAME}"
+  # On ovh the region is the credentials file's OS_REGION_NAME: read here (not a secret, not exported), because the parent scripts load it only in tofu.sh.
+  region="${OS_REGION_NAME:-}"
+  if [[ -z "${region}" && "${ORRERY_ENV}" == ovh && -r "$(orrery_ovh_openstack_env_file)" ]]; then
+    while IFS= read -r line || [[ -n "${line}" ]]; do
+      [[ "${line}" =~ ^OS_REGION_NAME=([A-Za-z0-9_-]+)$ ]] && region="${BASH_REMATCH[1]}"
+    done <"$(orrery_ovh_openstack_env_file)"
+  fi
+  [[ -z "${region}" ]] || envl+=" · region ${region}"
   if command -v git >/dev/null && [[ "$(git -C "${ORRERY_ROOT}" rev-parse --is-inside-work-tree 2>/dev/null)" == true ]]; then
     br=$(git -C "${ORRERY_ROOT}" rev-parse --abbrev-ref HEAD 2>/dev/null) || br=HEAD
     sha=$(git -C "${ORRERY_ROOT}" rev-parse --short HEAD 2>/dev/null) || sha=''
@@ -89,8 +96,13 @@ run_banner() {
   cmd="${src#"${ORRERY_ROOT}"/}"
   [[ "${#ORRERY_ARGV[@]}" -eq 0 ]] || cmd+=" $(printf '%q ' "${ORRERY_ARGV[@]}")"
   cmd="$(_mask_api "${cmd% }")"
+  if [[ "${ORRERY_BANNER_SHOWN:-}" == "${ORRERY_RUN_ID}" ]]; then # a script of this run already showed the header: one line
+    printf '%s\n' "$(_cut 60 "── orrery · $1 · ${cmd}")" >&2
+    return 0
+  fi
   [[ -z "${ORRERY_MAKE_TARGET+x}" ]] || cmd="make${ORRERY_MAKE_TARGET:+ ${ORRERY_MAKE_TARGET}} → ${cmd}"
   cmd="command: ${cmd}"
+  export ORRERY_BANNER_SHOWN="${ORRERY_RUN_ID}"
   if [[ "${form}" == box ]]; then
     printf -v rule '%58s' ''
     printf '╔%s╗\n' "${rule// /═}" >&2
@@ -101,7 +113,7 @@ run_banner() {
     printf '╚%s╝\n' "${rule// /═}" >&2
   elif [[ "${form}" == group ]]; then
     _GROUP=1
-    printf '::group::%s\n%s\n' "$(_cut 60 "orrery · $1 · ${envl} · ${when}")" "$(_cut 60 "${cmd}")" >&2
+    printf '::group::orrery · %s\n%s\n%s\n%s\n' "$1" "${envl}" "${when}" "${cmd}" >&2
   else
     printf '%s\n%s\n%s\n%s\n' "$(_cut 60 "orrery · $1")" "$(_cut 60 "${envl}")" "$(_cut 60 "${when}")" "$(_cut 60 "${cmd}")" >&2
   fi

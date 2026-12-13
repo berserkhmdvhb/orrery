@@ -546,3 +546,20 @@ plan_of() { local IFS=,; printf '{"resource_changes":[%s]}' "$*"; }
   [ "$(grep '^openstack' "${BATS_TEST_TMPDIR}/calls" | head -n 1)" = "openstack token issue -f value -c id" ]
   [[ "${output}" != *"SENTINEL-TOKEN-0d"* ]]
 }
+
+# banner_first OUTPUT: the banner's first line comes before the first ▶ line of the merged output (a bare ! does not fail a bats test)
+banner_first() {
+  local b a
+  local out="$1"
+  b=$(grep -n "^orrery · " <<<"${out}" | head -1 | cut -d: -f1)
+  a=$(grep -n "▶" <<<"${out}" | head -1 | cut -d: -f1)
+  [ -n "${b}" ] && [ -n "${a}" ] && [ "${b}" -lt "${a}" ]
+}
+
+@test "ovh: machines.sh up prints the banner before the first ▶ line, with the credentials file's region and no secret" {
+  unset ORRERY_BANNER_SHOWN # set when this run is itself under make scripts
+  ORRERY_BANNER=plain ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" up
+  banner_first "${output}"
+  [[ "${output}" == *"environment ovh · region GRA11 · "* ]]
+  [[ "${output}" != *"s3cr3t"* ]]
+}

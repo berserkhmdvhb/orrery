@@ -11,7 +11,7 @@ setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   LIB="${ROOT}/scripts/lib/common.sh"
   stub_path "${BATS_TEST_DIRNAME}/stubs"
-  unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES ORRERY_BANNER ORRERY_RUN_ID ORRERY_MAKE_TARGET OS_REGION_NAME
+  unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES ORRERY_BANNER ORRERY_BANNER_SHOWN ORRERY_RUN_ID ORRERY_MAKE_TARGET OS_REGION_NAME
   export HOME="${BATS_TEST_TMPDIR}/home"
   mkdir -p "${HOME}"
   T="${BATS_TEST_TMPDIR}/t.sh"
@@ -67,11 +67,13 @@ mk() {
   [[ "${output}" != *"orrery · x"* ]]
 }
 
-@test "group form under GITHUB_ACTIONS: one ::group:: line with the facts, then the command line" {
-  mk 'run_banner "cluster up"'
+@test "group form under GITHUB_ACTIONS: ::group:: with the title, then the facts and the command uncut" {
+  mk 'run_banner "$(printf "t%.0s" $(seq 100))"'
   GITHUB_ACTIONS=true run --separate-stderr "${T}"
-  [[ "${stderr_lines[0]}" == "::group::orrery · cluster up · environment laptop"* ]]
-  [[ "${stderr_lines[1]}" == "command: "* ]]
+  [ "${stderr_lines[0]}" = "::group::orrery · $(printf 't%.0s' $(seq 100))" ]
+  [[ "${stderr_lines[1]}" =~ ^environment\ laptop\ ·\ .+@[0-9a-f]+\ \((clean|dirty)\)$ ]]
+  [[ "${stderr_lines[2]}" =~ ^[0-9]{4}-.*\ ·\ run\ [0-9a-f]{6}$ ]]
+  [[ "${stderr_lines[3]}" == "command: "* ]]
   [[ "${stderr}" == *"::endgroup::"* ]]
 }
 
@@ -108,11 +110,10 @@ mk() {
   local long
   long=$(printf 'a%.0s' $(seq 100))
   local f
-  for f in plain group box; do
+  for f in plain box; do
     ORRERY_BANNER="${f}" run --separate-stderr "${T}" "${long}"
     [[ "${stderr}" == *"command: "*"…"* ]]
     while IFS= read -r l; do
-      l="${l#::group::}"
       [ "$(printf '%s' "${l}" | LC_ALL=C.UTF-8 wc -m)" -le 60 ]
     done <<<"${stderr}"
   done
@@ -146,4 +147,24 @@ mk() {
   for f in redact tofu virt; do
     ! grep -q '^[[:space:]]*run_banner ' "${ROOT}/scripts/${f}.sh"
   done
+}
+
+@test "one box per run: a child script of the run prints one compact line, a sibling or another run a box" {
+  mk 'run_banner parent'
+  printf '#!/bin/bash\nsource "%s"\nparse_args "$@"\nrun_banner child\n' "${LIB}" >"${BATS_TEST_TMPDIR}/child.sh"
+  chmod +x "${BATS_TEST_TMPDIR}/child.sh"
+  mk 'run_banner parent; "'"${BATS_TEST_TMPDIR}"'/child.sh" a b'
+  ORRERY_BANNER=plain run --separate-stderr "${T}"
+  [ "$(grep -c '^orrery · ' <<<"${stderr}")" -eq 1 ]
+  [[ "${stderr_lines[4]}" == "── orrery · child · "* && "${#stderr_lines[4]}" -le 60 ]]
+  [ "${#stderr_lines[@]}" -eq 5 ]
+  # siblings: two separate invocations with one run id and no marker (as make starts them) print a box each
+  mk 'run_banner one'
+  ORRERY_RUN_ID=abc123 ORRERY_BANNER=plain run --separate-stderr "${T}"
+  [ "${#stderr_lines[@]}" -eq 4 ]
+  ORRERY_RUN_ID=abc123 ORRERY_BANNER=plain run --separate-stderr "${T}"
+  [ "${#stderr_lines[@]}" -eq 4 ]
+  # a marker from another run does not hide the box
+  ORRERY_RUN_ID=abc123 ORRERY_BANNER_SHOWN=ffffff ORRERY_BANNER=plain run --separate-stderr "${T}"
+  [ "${#stderr_lines[@]}" -eq 4 ]
 }

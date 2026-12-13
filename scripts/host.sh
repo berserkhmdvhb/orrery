@@ -83,9 +83,9 @@ cmd_watch() {
   [[ "${interval}" =~ ^[0-9]+$ ]] || usage_error "--interval takes whole seconds, got: ${interval}"
   [[ "${count}" =~ ^[0-9]+$ ]] || usage_error "--count takes a number, got: ${count}"
   [[ -n "${out}" ]] || out="$(orrery_state_dir)/host/watch-$(date +%Y%m%d-%H%M%S).tsv"
+  run_banner "host watch"
   mkdir -p "$(dirname "${out}")"
   printf '%s\n' "${HEADER}" >"${out}"
-  run_banner "host watch"
   banner "host watch" "every ${interval} s until SIGINT or SIGTERM$([[ "${count}" -eq 0 ]] || printf " or %s samples" "${count}")"
   printf '%s\n' "${out}"
   trap 'stop=1' INT TERM

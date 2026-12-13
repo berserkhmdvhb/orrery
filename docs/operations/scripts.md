@@ -24,7 +24,8 @@ runbooks then show only what is specific to a step.
 - **A run banner** (`run_banner TITLE`) opens every script a make target runs, except a `data_script`, on stderr: what runs, where
   (environment, the OVHcloud region once loaded, `branch@sha (clean|dirty)`), when (UTC, with the run id) and the command
   (`command: make status → scripts/status.sh --check`, repo-relative, masked like the `▶` lines, cut with `…` at 60 columns).
-  Three forms: a 60-column box on a terminal, a `::group::` line under `GITHUB_ACTIONS`, plain lines otherwise.
+  Three forms: a 60-column box on a terminal, a `::group::orrery · <title>` line followed by the facts uncut under `GITHUB_ACTIONS`, plain lines otherwise.
+  One header per run: a script started by one that showed it (same run id, `ORRERY_BANNER_SHOWN`) prints one `── orrery · <title> · <command>` line instead; on ovh the region is read from the credentials file (`OS_REGION_NAME` only).
   `ORRERY_BANNER=box|plain|group` forces a form; `ORRERY_BANNER=off` prints none and is for the tests only. The run id
   (`ORRERY_RUN_ID`, six hex characters) is made once per `make` invocation (and by a script run outside make) and inherited by every
   child script; the `Makefile` also exports `ORRERY_MAKE_TARGET` (the goals as typed). `-q` prints no banner.
