@@ -729,7 +729,7 @@ make state-move                # moves local's state and the bundles, the old .l
 
 *Expected:* each `▶ mv -- <old> <new>` line, a `left in ~/.local/state/orrery, not local's: ovh ...` line naming what stayed, and one `✓ moved N entries` line. A second `make state-move` says `✓ nothing to move`. After the first `make tofu`-based run (for example `make cluster-up`), OpenTofu starts a fresh data directory in `~/.local/state/orrery/local/tf-data` and downloads the providers again (network needed once).
 
-If it stops with `✗ ~/.local/state/orrery/local is not empty`, something is already in the new folder (an earlier partial move, or a run with a fresh HOME): look at it, move or remove what is there, run it again. See troubleshooting, "make state-move stops".
+A move that stopped half way (Ctrl-C, a full disk) is finished by running `make state-move` again: it moves what is left. Until then the scripts say `⚠ the local state is split ...` and every run that changes state refuses. It also refuses while another run holds the local or the ovh lock, and when a name it would move is already in the new place. See troubleshooting, "make state-move stops" and "the local state is split".
 
 ## Where state lives
 

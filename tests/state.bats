@@ -104,16 +104,59 @@ tree() { (cd "${HOME}" && find . -mindepth 1 | sort | while read -r p; do if [ -
   diff <(grep -v '^./.local/state/orrery/local/.lock' "${BATS_TEST_TMPDIR}/after1") <(grep -v '^./.local/state/orrery/local/.lock' "${BATS_TEST_TMPDIR}/after2")
 }
 
-@test "it refuses when local/ is not empty: exit 2, nothing moved" {
+@test "it refuses on a clash, a name already in local/: exit 2, the names listed, nothing moved" {
   mkdir -p "${SR}/local"
   printf 'earlier\n' >"${SR}/local/kubeconfig"
+  printf 'earlier\n' >"${SR}/local/etcd"
   tree >"${BATS_TEST_TMPDIR}/before"
   run --separate-stderr "${STATE}" move
   [ "${status}" -eq 2 ]
-  [[ "${stderr}" == *"✗ ~/.local/state/orrery/local is not empty"* ]]
-  [[ "${stderr}" == *"nothing was moved"* ]]
+  [[ "${stderr}" == *"✗ these names are in both ~/.local/state/orrery and ~/.local/state/orrery/local: "*kubeconfig*etcd*"nothing was moved"* ]]
   tree >"${BATS_TEST_TMPDIR}/after"
-  diff <(grep -v '/local/.lock' "${BATS_TEST_TMPDIR}/before") <(grep -v '/local/.lock' "${BATS_TEST_TMPDIR}/after")
+  diff <(grep -v '/local/.lock\|/ovh/.lock' "${BATS_TEST_TMPDIR}/before") <(grep -v '/local/.lock\|/ovh/.lock' "${BATS_TEST_TMPDIR}/after")
+}
+
+@test "a move that stopped half way is finished by a second run (exit 0)" {
+  mkdir -p "${SR}/local"
+  mv "${SR}/kubeconfig" "${SR}/talosconfig" "${SR}/logs" "${SR}/local/"
+  run --separate-stderr "${STATE}" move
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" == *"✓ moved "* ]]
+  [ "$(cat "${SR}/local/kubeconfig")" = "content of kubeconfig" ]
+  [ "$(cat "${SR}/local/machines.tfstate")" = "content of machines.tfstate" ]
+  [ "$(cat "${SR}/local/logs/20261201T000000Z-aaaaaa-up.log")" = "content of logs/20261201T000000Z-aaaaaa-up.log" ]
+  [ ! -e "${SR}/kubeconfig" ] && [ ! -e "${SR}/etcd" ] && [ ! -e "${SR}/.lock" ]
+  [ "$(cat "${CF}/local/talos-secrets.yaml.age")" = "local bundle" ]
+}
+
+@test "a split state: a read-only script gets the ⚠ once, a state-changing one is refused (exit 2)" {
+  mkdir -p "${SR}/local"
+  mv "${SR}/kubeconfig" "${SR}/local/"
+  printf '#!/bin/bash\nsource "%s"\norrery_state_dir\n' "${ROOT}/scripts/lib/common.sh" >"${BATS_TEST_TMPDIR}/ro.sh"
+  printf '#!/bin/bash\nsource "%s"\nenv_lock demo\necho ran\n' "${ROOT}/scripts/lib/common.sh" >"${BATS_TEST_TMPDIR}/rw.sh"
+  chmod +x "${BATS_TEST_TMPDIR}/ro.sh" "${BATS_TEST_TMPDIR}/rw.sh"
+  run --separate-stderr "${BATS_TEST_TMPDIR}/ro.sh"
+  [ "${status}" -eq 0 ]
+  [ "$(grep -cF '⚠ the local state is split between ~/.local/state/orrery and ~/.local/state/orrery/local; make state-move finishes the move' <<<"${stderr}")" -eq 1 ]
+  run --separate-stderr "${BATS_TEST_TMPDIR}/rw.sh"
+  [ "${status}" -eq 2 ]
+  [[ "${output}" != *ran* ]]
+  [[ "${stderr}" == *"✗ the local state is split between ~/.local/state/orrery and ~/.local/state/orrery/local; make state-move finishes the move"* ]]
+}
+
+@test "it refuses while an ovh run holds ovh/.lock: exit 2, nothing moved" {
+  mkfifo "${F}"
+  : >"${SR}/ovh/.lock"
+  flock "${SR}/ovh/.lock" bash -c ': >"$1"; read -r -t 30 <>"$2" || true' _ "${M}" "${F}" &
+  PID=$!
+  for _ in $(seq 100); do [ -e "${M}" ] && break; sleep 0.1; done
+  [ -e "${M}" ]
+  run --separate-stderr "${STATE}" move
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"✗ another orrery run holds the ovh lock"* ]]
+  [ "$(cat "${SR}/kubeconfig")" = "content of kubeconfig" ]
+  [ "$(cat "${CF}/talos-secrets-ovh.yaml.age")" = "ovh bundle" ]
+  [ ! -e "${SR}/local" ]
 }
 
 @test "it refuses when a bundle already exists in its new place: exit 2, nothing moved" {

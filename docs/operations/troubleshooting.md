@@ -2203,11 +2203,19 @@ talosctl --nodes <ip> --endpoints <node listener> services | grep ext-qemu-guest
 
 **Fix.** Move once: [Move to the per-environment layout](operate.md#move-to-the-per-environment-layout) (`DRY_RUN=1 make state-move`, then `make state-move`). The old places stop working on 2027-01-15.
 
+## `⚠ the local state is split between ~/.local/state/orrery and ~/.local/state/orrery/local`
+
+**Symptom.** Every run prints `⚠ the local state is split between ~/.local/state/orrery and ~/.local/state/orrery/local; make state-move finishes the move`, and a run that changes state (`make up`, `cluster-up`, `gitops-up`, `certs-rotate`, ...) stops at once with `✗ the local state is split ...` and exit 2.
+
+**Cause.** An earlier `make state-move` stopped between two moves (Ctrl-C, a full disk): some of local's files are in `~/.local/state/orrery/local`, the rest are still at the root. A run on half the files could plan against an empty tfstate, so only reads and the move itself are allowed.
+
+**Fix.** Run `make state-move` again (`DRY_RUN=1 make state-move` shows what is left). It moves what is left and refuses only on a name that is in both places.
+
 ## `make state-move` stops
 
-**Symptom.** `✗ ~/.local/state/orrery/local is not empty (it holds ...); nothing was moved`, `✗ ~/.config/orrery/<env>/talos-secrets.yaml.age exists already; ... (nothing was moved)`, or `✗ another orrery run holds the local lock`. Exit 2 in each case.
+**Symptom.** `✗ these names are in both ~/.local/state/orrery and ~/.local/state/orrery/local: kubeconfig ...; nothing was moved`, `✗ ~/.config/orrery/<env>/talos-secrets.yaml.age exists already; ... (nothing was moved)`, or `✗ another orrery run holds the local lock` (or `the ovh lock`: the bundles of ovh move too). Exit 2 in each case.
 
-**Cause.** The new place already has files, so a move would overwrite them (an earlier partial move, or a run that wrote there), or another run holds the lock.
+**Cause.** A name to move is already in the new place, so a move would overwrite it (a run wrote there after a half move), or another run holds a lock.
 
-**Fix.** Look at what the message names (names only; the script never reads a file). If the files in the new place are the ones you want, move or remove the old ones by hand; otherwise move the new ones away. For the lock, see the entry on the lock above. Then run `make state-move` again; nothing was changed by the refused run.
+**Fix.** Look at what the message names (names only; the script never reads a file). Keep the copy you want: move or remove the other by hand. For a lock, wait for the run, or see the entry on the lock above. Then run `make state-move` again; nothing was changed by the refused run.
 

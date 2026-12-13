@@ -64,9 +64,9 @@ count() { grep -cF -- "$2" <<<"$1" || true; }
   done
 }
 
-@test "local/ present: the new layout is used and nothing is said, whatever sits at the root" {
-  mkdir -p "${SR}/local"
-  : >"${SR}/kubeconfig"
+@test "local/ present: the new layout is used and nothing is said, whatever not local's sits at the root" {
+  mkdir -p "${SR}/local" "${SR}/ovh"
+  : >"${SR}/notes.txt"
   mk "${P}" 'orrery_state_dir'
   run --separate-stderr "${P}"
   [ "${output}" = "${SR}/local" ]

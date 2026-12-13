@@ -515,6 +515,8 @@ _LOCK_FD=''
 env_lock() {
   [[ "${ORRERY_LOCK_HELD:-}" != "${ORRERY_RUN_ID}" ]] || return 0
   ! dry || return 0
+  # A run that changes state on half the files can plan against an empty tfstate: only the move itself may run on a split state.
+  [[ "${_STATE_SPLIT}" != 1 || "${_STATE_MOVE}" == 1 ]] || _refuse "the local state is split between ~/.local/state/orrery and ~/.local/state/orrery/local; make state-move finishes the move"
   command -v flock >/dev/null || die "flock not found; install util-linux (it ships flock)" 127
   local d f h='' pid='' hint=''
   d="$(orrery_state_dir)"
@@ -651,7 +653,7 @@ fi
 # The files local's state had at the root of ~/.local/state/orrery before the per-environment layout (globs); scripts/state.sh moves exactly these,
 # and .lock last. Anything else there (ovh/, what the owner put) is not local's.
 LOCAL_STATE_ROOT_NAMES=(kubeconfig 'kubeconfig.*' talosconfig 'talosconfig.*' talos.tfstate 'talos.tfstate.*' machines.tfstate 'machines.tfstate.*' orrery-ca.crt logs host etcd drills)
-_STATE_LEGACY=0 _BUNDLE_LEGACY=0
+_STATE_LEGACY=0 _BUNDLE_LEGACY=0 _STATE_SPLIT=0 _STATE_MOVE=0 # _STATE_MOVE: state.sh sets it (a move may run on a split state)
 case "${ORRERY_ENV}" in
   local)
     orrery_state_dir() { if [[ "${_STATE_LEGACY}" == 1 ]]; then printf '%s\n' "${HOME}/.local/state/orrery"; else printf '%s\n' "${HOME}/.local/state/orrery/local"; fi; }
@@ -695,6 +697,14 @@ _layout_check() {
       compgen -G "${root}/${g}" >/dev/null || continue
       _STATE_LEGACY=1
       _layout_warn state-layout "the local state is still in ~/.local/state/orrery; make state-move moves it to ~/.local/state/orrery/local"
+      break
+    done
+  fi
+  if [[ "${ORRERY_ENV}" == local && -d "${root}/local" ]]; then # a move that stopped half way: some of local's files in local/, the rest at the root
+    for g in "${LOCAL_STATE_ROOT_NAMES[@]}"; do
+      compgen -G "${root}/${g}" >/dev/null || continue
+      _STATE_SPLIT=1
+      _layout_warn state-split "the local state is split between ~/.local/state/orrery and ~/.local/state/orrery/local; make state-move finishes the move"
       break
     done
   fi
