@@ -86,6 +86,7 @@ scrub() { rm -rf -- "${PLAIN:-}" "${PART:-}"; }
 exit_hook_add scrub
 
 run_banner "etcd ${sub}"
+[[ "${sub}" != recover ]] || env_lock etcd-recover
 banner "etcd ${sub}" "${file}"
 [[ -f "${KEY}" ]] || decline "${KEY} is missing: run make backup-keygen"
 need_secret_file "${KEY}"

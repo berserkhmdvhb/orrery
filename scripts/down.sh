@@ -30,6 +30,7 @@ require_lab
 run_log_start down
 
 run_banner "down"
+env_lock down
 banner "down" "the Talos cluster state, then the machines"
 confirm "This destroys the Talos cluster state and $(orrery_machines_desc)."
 export ORRERY_YES=1 # asked once, here

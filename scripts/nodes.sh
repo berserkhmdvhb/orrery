@@ -99,6 +99,7 @@ wait_for() {
 }
 
 run_banner "nodes ${sub}"
+env_lock "nodes-${sub}"
 banner "nodes ${sub}" "${node}"
 [[ "${node}" == orrery-* ]] || decline "${node} is not an orrery- node"
 need_cluster
