@@ -295,3 +295,65 @@ EOS
   [ "${status}" -eq 0 ]
   [[ "${output}" == *Usage:* ]]
 }
+
+@test "is_on: 1, true, yes and on are on; 0, false, no, off, empty and unset are off" {
+  mk 'if is_on SW; then echo on; else echo off; fi'
+  for v in 1 true yes on; do
+    SW="${v}" run "${T}"
+    [ "${status}" -eq 0 ]
+    [ "${output}" = on ]
+  done
+  for v in 0 false no off ''; do
+    SW="${v}" run "${T}"
+    [ "${status}" -eq 0 ]
+    [ "${output}" = off ]
+  done
+  unset SW
+  run "${T}"
+  [ "${output}" = off ]
+}
+
+@test "is_on NAME DEFAULT: unset is the default, set (even empty) is the value" {
+  mk 'if is_on SW 1; then echo on; else echo off; fi'
+  unset SW
+  run "${T}"
+  [ "${output}" = on ]
+  SW=0 run "${T}"
+  [ "${output}" = off ]
+  SW='' run "${T}"
+  [ "${output}" = off ]
+}
+
+@test "is_on: any other value is one ✗ line naming the variable and the value, exit 2" {
+  mk 'is_on SW; echo ran'
+  SW=maybe run --separate-stderr "${T}"
+  [ "${status}" -eq 2 ]
+  [[ "${output}" != *ran* ]]
+  [[ "${stderr}" == *"✗ SW=maybe: use 1 or 0"* ]]
+  [ "$(grep -c '✗' <<<"${stderr}")" -eq 1 ]
+}
+
+@test "DRY_RUN=0 means off: run executes the command; DRY_RUN=true means on" {
+  mk 'run touch "$1"'
+  DRY_RUN=0 run "${T}" "${BATS_TEST_TMPDIR}/made"
+  [ "${status}" -eq 0 ]
+  [ -e "${BATS_TEST_TMPDIR}/made" ]
+  rm "${BATS_TEST_TMPDIR}/made"
+  DRY_RUN=true run "${T}" "${BATS_TEST_TMPDIR}/made"
+  [ "${status}" -eq 0 ]
+  [ ! -e "${BATS_TEST_TMPDIR}/made" ]
+}
+
+@test "ORRERY_YES=true confirms and ORRERY_YES=0 does not; a wrong DRY_RUN value stops with exit 2" {
+  mk 'confirm "Go?"; echo confirmed'
+  ORRERY_YES=true run "${T}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *confirmed* ]]
+  ORRERY_YES=0 run "${T}" </dev/null
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"Refusing without a terminal"* ]]
+  mk 'run true; echo ran'
+  DRY_RUN=2 run "${T}"
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"✗ DRY_RUN=2: use 1 or 0"* ]]
+}

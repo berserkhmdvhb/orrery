@@ -2,6 +2,8 @@
 # Needs lib/common.sh: sourced here when the caller has not.
 # shellcheck source=common.sh
 [[ -n "$(type -t ok)" ]] || source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+# renamed in task 10c: the old name works until RENAMES_END, with a ⚠
+env_rename ORRERY_L2_TIMEOUT ORRERY_L2_TIMEOUT_SECONDS
 # The per-node sequence of a planned disruption, shared by scripts/upgrade.sh (a Talos upgrade) and scripts/nodes.sh (reboot, remove): the
 # standard maintenance order, moving what users depend on off the node before it is drained (records/0003-upgrades.md, U1): the same
 # pre-checks, switch the database primary over explicitly, hand the Gateway's L2 announcement to another node, drain, the disruptive
@@ -92,9 +94,9 @@ maint_label="orrery.lab/maintenance"
 labeled=""
 # _rolling::l2_leases: "lease holder" per L2 announcement lease (the holder is empty while the lease is free).
 _rolling::l2_leases() { "${KUBECTL[@]}" -n kube-system get leases -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.holderIdentity}{"\n"}{end}' | awk '$1 ~ /^cilium-l2announce-/'; }
-# rolling::l2_handoff NODE: label NODE and wait (at most ORRERY_L2_TIMEOUT seconds, default 30) until every L2 lease it held has another holder.
+# rolling::l2_handoff NODE: label NODE and wait (at most ORRERY_L2_TIMEOUT_SECONDS seconds, default 30) until every L2 lease it held has another holder.
 rolling::l2_handoff() {
-  local node="$1" held deadline=$((SECONDS + ${ORRERY_L2_TIMEOUT:-30}))
+  local node="$1" held deadline=$((SECONDS + ${ORRERY_L2_TIMEOUT_SECONDS:-30}))
   # The leases NODE holds are read before the label: Cilium frees a lease the moment its holder stops matching the policy (2026-12-09 live
   # run: within 0.1 s), and another node takes it about 3 s later. Read after the label, a freed lease would look as if NODE held none.
   held=$(_rolling::l2_leases | awk -v n="${node}" '$2 == n {print $1}')
@@ -109,7 +111,7 @@ rolling::l2_handoff() {
     return 0
   }
   until _rolling::l2_moved; do
-    [[ "${SECONDS}" -lt "${deadline}" ]] || die "the L2 lease ${held} is still held by ${node} ${ORRERY_L2_TIMEOUT:-30}s after labelling it ${maint_label}: the policy gitops/cilium-config/l2-policy.yaml must exclude that label, and Cilium must give the lease up"
+    [[ "${SECONDS}" -lt "${deadline}" ]] || die "the L2 lease ${held} is still held by ${node} ${ORRERY_L2_TIMEOUT_SECONDS:-30}s after labelling it ${maint_label}: the policy gitops/cilium-config/l2-policy.yaml must exclude that label, and Cilium must give the lease up"
     sleep "$((poll > 1 ? 1 : poll))"
   done
   ok "another node holds ${held}"

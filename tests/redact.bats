@@ -10,7 +10,7 @@ load lib/stub-path
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   stub_path "${BATS_TEST_DIRNAME}/stubs"
-  unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES ORRERY_ENV ORRERY_NODES_FILE REDACT_STDOUT
+  unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES ORRERY_ENV ORRERY_NODES_FILE
   export HOME="${BATS_TEST_TMPDIR}/home"
   mkdir -p "${HOME}/.config/orrery" "${HOME}/.local/state/orrery/ovh"
   cd "${ROOT}" || return 1
@@ -89,9 +89,9 @@ lib() { bash -c 'source scripts/lib/common.sh; '"$1" _ "${@:2}"; }
   [ "${stderr}" = $'err1 ***\nerr2' ]
 }
 
-@test "REDACT_STDOUT=0 leaves stdout byte-identical and still masks stderr" {
+@test "--stderr-only leaves stdout byte-identical and still masks stderr" {
   printf 'x\0y\r\nSENTINEL-A no newline' > "${BATS_TEST_TMPDIR}/data"
-  REDACT_STDOUT=0 bash -c 'source scripts/lib/common.sh; redaction::add SENTINEL-A; redaction::run bash -c "cat \"\$1\"; echo SENTINEL-A >&2" _ "$1"' _ "${BATS_TEST_TMPDIR}/data" > "${BATS_TEST_TMPDIR}/got" 2> "${BATS_TEST_TMPDIR}/err"
+  bash -c 'source scripts/lib/common.sh; redaction::add SENTINEL-A; redaction::run --stderr-only bash -c "cat \"\$1\"; echo SENTINEL-A >&2" _ "$1"' _ "${BATS_TEST_TMPDIR}/data" > "${BATS_TEST_TMPDIR}/got" 2> "${BATS_TEST_TMPDIR}/err"
   [ "$(cat "${BATS_TEST_TMPDIR}/err")" = '***' ]
   cmp "${BATS_TEST_TMPDIR}/data" "${BATS_TEST_TMPDIR}/got"
 }
@@ -100,7 +100,7 @@ lib() { bash -c 'source scripts/lib/common.sh; '"$1" _ "${@:2}"; }
   # a stub that runs env and greps for the sentinel: the unmasked output of the child is what it prints
   printf '#!/bin/bash\n{ env; ps -eo args; } | grep -c \"[S]ENTINEL-HIDDEN-VALUE\" || true\n' > "${BATS_TEST_TMPDIR}/envstub"
   chmod +x "${BATS_TEST_TMPDIR}/envstub"
-  REDACT_STDOUT=0 run lib 'v=VALUE; redaction::add "SENTINEL-HIDDEN-${v}"; redaction::run "$1"' "${BATS_TEST_TMPDIR}/envstub"
+  run lib 'v=VALUE; redaction::add "SENTINEL-HIDDEN-${v}"; redaction::run --stderr-only "$1"' "${BATS_TEST_TMPDIR}/envstub"
   [ "${output}" = 0 ]
 }
 
@@ -124,7 +124,7 @@ lib() { bash -c 'source scripts/lib/common.sh; '"$1" _ "${@:2}"; }
   [ "${lines[0]}" = "${HOME}/.config/orrery/ovh-openstack.env" ]
   [ "${lines[1]}" = "${HOME}/.config/orrery/ovh.env" ]
   [ "${lines[2]}" = "${HOME}/.config/orrery/backup-s3.env" ]
-  ORRERY_OVH_OPENSTACK_ENV=/a ORRERY_OVH_ENV=/b ORRERY_BACKUP_S3_FILE=/c run lib 'orrery_ovh_openstack_env_file; orrery_ovh_owner_file; orrery_backup_s3_file'
+  ORRERY_OVH_OPENSTACK_ENV_FILE=/a ORRERY_OVH_ENV_FILE=/b ORRERY_BACKUP_S3_FILE=/c run lib 'orrery_ovh_openstack_env_file; orrery_ovh_owner_file; orrery_backup_s3_file'
   [ "${output}" = $'/a\n/b\n/c' ]
 }
 
@@ -217,7 +217,7 @@ no_sentinel() { if grep -qE 'SENTINEL|203\.0\.113\.77' <<<"$1"; then echo "a reg
   s="${BATS_TEST_TMPDIR}/s.sh"
   printf '#!/bin/bash\nsource "%s/scripts/lib/common.sh"\nbackup_read\nfalse SENTINEL-S3-KEY-ID\n' "${ROOT}" > "${s}"
   chmod +x "${s}"
-  ORRERY_ENV=local BACKUP_S3_FILE="${HOME}/.config/orrery/backup-s3.env" run --separate-stderr -1 "${s}"
+  ORRERY_ENV=local run --separate-stderr -1 "${s}"
   [[ "${stderr}" == *"command failed (exit 1): false ***"* ]]
   no_sentinel "${stderr}"
 }

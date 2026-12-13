@@ -23,7 +23,7 @@ setup() {
   export NO_COLOR=1 TZ=UTC STUB_URI="${URI}" PGPASSWORD="${URI}"
   export STUB_LOG="${BATS_TEST_TMPDIR}/log"
   unset CI GITHUB_ACTIONS DRY_RUN
-  export WRITER_GRACE=0 # a stub log that ends early is not retried for 30 s
+  export ORRERY_WRITER_GRACE_SECONDS=0 # a stub log that ends early is not retried for 30 s
   # Second 0: 5 acks. Second 1: 2 acks, 3 fails. Second 2: nothing. Second 3: 5 acks. Second 4 is past a 4 s window; the line of second 7
   # is the one that closes it (a second is final once a line 3 s later has arrived).
   cat > "${STUB_LOG}" <<'EOS'

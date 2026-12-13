@@ -38,8 +38,8 @@ does not wait. Reads still run. It uses ~/.local/state/orrery/<env>/kubeconfig a
 
 Environment:
   ORRERY_YES=1           answer the confirmation
-  ORRERY_UPGRADE_TIMEOUT seconds each wait may take before it fails (default 900)
-  ORRERY_UPGRADE_POLL    seconds between polls (default 5)
+  ORRERY_UPGRADE_TIMEOUT_SECONDS seconds each wait may take before it fails (default 900)
+  ORRERY_UPGRADE_POLL_SECONDS    seconds between polls (default 5)
   ORRERY_IMAGE_DIR       the image/ directory with schematic.id (default: <repo>/image)
 Examples:
   scripts/upgrade.sh talos v1.14.7
@@ -65,8 +65,8 @@ export KUBECONFIG="${state_dir}/kubeconfig" TALOSCONFIG="${state_dir}/talosconfi
 readonly -a KUBECTL=(kubectl --kubeconfig "${state_dir}/kubeconfig")
 CNPG=(kubectl-cnpg --kubeconfig "${state_dir}/kubeconfig")
 readonly -a TALOSCTL=(talosctl --talosconfig "${state_dir}/talosconfig")
-timeout="${ORRERY_UPGRADE_TIMEOUT:-900}"
-poll="${ORRERY_UPGRADE_POLL:-5}"
+timeout="${ORRERY_UPGRADE_TIMEOUT_SECONDS:-900}"
+poll="${ORRERY_UPGRADE_POLL_SECONDS:-5}"
 db="app-db"
 db_ns=app
 
@@ -75,7 +75,7 @@ decline() {
   fail "$1"
   summary
 }
-# wait_for DESCRIPTION CMD...: poll CMD until it succeeds, for at most ORRERY_UPGRADE_TIMEOUT seconds.
+# wait_for DESCRIPTION CMD...: poll CMD until it succeeds, for at most ORRERY_UPGRADE_TIMEOUT_SECONDS seconds.
 wait_for() {
   local what="$1" deadline=$((SECONDS + timeout))
   shift
@@ -88,7 +88,7 @@ wait_for() {
 }
 
 # Every output line gets a UTC time; with a prompt to come (a terminal and no ORRERY_YES) it starts after the confirmation instead.
-[[ -t 0 && "${ORRERY_YES:-}" != 1 ]] || stamp_output
+{ [[ -t 0 ]] && ! is_on ORRERY_YES; } || stamp_output
 run_banner "upgrade ${sub}"
 env_lock "upgrade-${sub}"
 banner "upgrade ${sub}" "${version}"

@@ -13,7 +13,7 @@ make stop
 ```
 
 It stops the workers first (a nodes file with workers), then the control planes: with three control planes the one group is every node. For each group it asks every running node to shut down
-through libvirt (the guest-agent path), in parallel, and waits up to `ORRERY_STOP_TIMEOUT` seconds (default
+through libvirt (the guest-agent path), in parallel, and waits up to `ORRERY_STOP_TIMEOUT_SECONDS` seconds (default
 120, per group). Any node still running after that is a forced power-off, and that asks first: it names the machines and says a forced
 power-off loses what the guests have not synced (etcd and Longhorn writes); type `yes`. With no terminal and no `ORRERY_YES=1` it refuses
 with exit 2 before any `destroy`, and the VMs stay as they are. A graceful stop never asks.
@@ -33,7 +33,7 @@ The facts behind it, measured on Talos v1.14.7:
 - A node in Talos maintenance mode (no config yet, no guest agent) also shuts down gracefully once the domain
   has ACPI: all three stopped in 4 s, through the ACPI power button. No forced power-off was needed.
 
-For a faster forced stop: `ORRERY_YES=1 ORRERY_STOP_TIMEOUT=10 make stop`. After `make start`, `talosctl health` passed within
+For a faster forced stop: `ORRERY_YES=1 ORRERY_STOP_TIMEOUT_SECONDS=10 make stop`. After `make start`, `talosctl health` passed within
 about a minute, and all three nodes were `Ready`.
 
 ## Start the nodes
@@ -617,7 +617,7 @@ cd ~/Documents/projects/k8s/repo/orrery
 make certs
 ```
 
-*Expected:* five `✓` lines: the Talos CA, the talosconfig's client certificate, the Kubernetes CA, the kubeconfig's client certificate and the API server's serving certificate (read through the VIP). Each reads `<subject>, issued <date time> UTC, not after <date> (<N> days)`. A `✗` means fewer than 30 days left (`CERT_MIN_DAYS=60 make certs` moves the line), or the API server did not answer within `CERT_TIMEOUT` seconds (default 10). The client and serving certificates last a year; the CAs 10 years (87600 h, which ends 3 days before the anniversary). Nothing secret is printed.
+*Expected:* five `✓` lines: the Talos CA, the talosconfig's client certificate, the Kubernetes CA, the kubeconfig's client certificate and the API server's serving certificate (read through the VIP). Each reads `<subject>, issued <date time> UTC, not after <date> (<N> days)`. A `✗` means fewer than 30 days left (`CERT_MIN_DAYS=60 make certs` moves the line), or the API server did not answer within `ORRERY_CERT_TIMEOUT_SECONDS` seconds (default 10). The client and serving certificates last a year; the CAs 10 years (87600 h, which ends 3 days before the anniversary). Nothing secret is printed.
 
 To renew a client or serving certificate, rotate: [Rotate the Talos and Kubernetes CAs](#rotate-the-talos-and-kubernetes-cas).
 
@@ -716,7 +716,7 @@ less ~/.local/state/orrery/local/logs/<name>.log          # every line starts wi
 grep -n '✗\|error' ~/.local/state/orrery/local/logs/<name>.log
 ```
 
-*Expected:* the failing command and its message, with every secret shown as `***`, the load balancer as `<api>`. `make up` writes two logs with the same run id (machines, cluster); the run id is in the banner. `ORRERY_LOG=0 make ...` writes none. Then look at the message in `troubleshooting.md`.
+*Expected:* the failing command and its message, with every secret shown as `***`, the load balancer as `<api>`. `make up` writes two logs with the same run id (machines, cluster); the run id is in the banner. `ORRERY_LOG_ENABLED=0 make ...` writes none. Then look at the message in `troubleshooting.md`.
 
 ## Move to the per-environment layout
 
@@ -1063,7 +1063,7 @@ make host-report FILE=~/.local/state/orrery/local/host/watch-<date>-<time>.tsv
 - **lowest MemAvailable** and when: the moment the host came closest to running out; **peak used** is RAM minus MemAvailable at its worst.
 - **peak VM RSS sum** and each VM's peak: what QEMU holds in RAM for the guests.
 - **host's own peak**: the most, in any one sample, of used minus the VMs minus the scratch that sits in RAM (the desktop, the browser, the page cache that cannot be dropped).
-- **scratch reserve**: when the scratch filesystem (`/tmp`, or `ORRERY_HOST_TMP`) is a tmpfs it lives in RAM or swap, so its peak use is reserved separately; otherwise it is 0 (`scratch not RAM-backed`). `--scratch-gib N` (`SCRATCH=N` on `make host-report`) sets the reserve instead, for example a planned cap, and the report says so.
+- **scratch reserve**: when the scratch filesystem (`/tmp`, or `ORRERY_HOST_TMP_DIR`) is a tmpfs it lives in RAM or swap, so its peak use is reserved separately; otherwise it is 0 (`scratch not RAM-backed`). `--scratch-gib N` (`SCRATCH=N` on `make host-report`) sets the reserve instead, for example a planned cap, and the report says so.
 - **swap-in** and **swap-out**: MiB in total and the highest 60 s average in MiB/s (4 KiB pages). Swap-out of cold pages is normal; swap-in is the host waiting for its memory back.
 - **memory pressure** some and full, **cpu pressure** some: the highest 10 s average, the share of time tasks stalled (`/proc/pressure`).
 - **VM budget = RAM - host peak - scratch reserve - margin**, then divided by 3 nodes. The scratch is taken out of the host peak and reserved on its own because it can peak at a different time from the rest of the host's use, and counting it in both would take it twice. The margin defaults to 10 % of RAM rounded up to a whole GiB. The node size is chosen from this number.
@@ -1397,7 +1397,7 @@ ip=$(curl -4 -s https://ifconfig.me); print -r -- "${ip}"
 ORRERY_ENV=ovh make ovh-firewall
 ```
 
-`ovh-firewall` plans, prints the changed listeners (addresses of resources, never your IP), refuses any other change (a security group rule change is refused too: the nodes have no public rules), asks you to type `yes` and applies exactly that plan. *Expected:* `no changes` when the file already matches the listeners. It does not touch the image or the servers. If you built with `OVH_SECURITY_GROUP=off`, pass the same value: `OVH_SECURITY_GROUP=off ORRERY_ENV=ovh make ovh-firewall`.
+`ovh-firewall` plans, prints the changed listeners (addresses of resources, never your IP), refuses any other change (a security group rule change is refused too: the nodes have no public rules), asks you to type `yes` and applies exactly that plan. *Expected:* `no changes` when the file already matches the listeners. It does not touch the image or the servers. If you built with `ORRERY_OVH_SECURITY_GROUP_ENABLED=0`, pass the same value: `ORRERY_OVH_SECURITY_GROUP_ENABLED=0 ORRERY_ENV=ovh make ovh-firewall`.
 
 ## OVHcloud: reading the cost
 

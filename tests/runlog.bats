@@ -11,7 +11,7 @@ setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   LIB="${ROOT}/scripts/lib/common.sh"
   stub_path "${BATS_TEST_DIRNAME}/stubs"
-  unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES ORRERY_BANNER ORRERY_BANNER_SHOWN ORRERY_RUN_ID ORRERY_MAKE_TARGET ORRERY_LOG ORRERY_LOG_ACTIVE ORRERY_LOG_REGS ORRERY_TTY2 ORRERY_ENV XDG_RUNTIME_DIR
+  unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES ORRERY_BANNER ORRERY_BANNER_SHOWN ORRERY_RUN_ID ORRERY_MAKE_TARGET ORRERY_LOG_ENABLED ORRERY_LOG_ACTIVE ORRERY_LOG_REGS ORRERY_TTY2 ORRERY_ENV XDG_RUNTIME_DIR
   export HOME="${BATS_TEST_TMPDIR}/home" TMPDIR="${BATS_TEST_TMPDIR}/tmp" ORRERY_BANNER=off
   mkdir -p "${HOME}" "${TMPDIR}"
   LOGS="${HOME}/.local/state/orrery/local/logs"
@@ -163,9 +163,9 @@ for p in /proc/[0-9]*; do ! tr "\0" "\n" <"${p}/environ" 2>/dev/null | grep -q S
   [ "$(find "${LOGS}" -name '*.log' | wc -l)" -eq 30 ]
 }
 
-@test "ORRERY_LOG=0 writes no log and leaves the output as it was" {
+@test "ORRERY_LOG_ENABLED=0 writes no log and leaves the output as it was" {
   mk 'run_log_start demo; echo out; echo err >&2'
-  ORRERY_LOG=0 run --separate-stderr "${T}"
+  ORRERY_LOG_ENABLED=0 run --separate-stderr "${T}"
   [ "${status}" -eq 0 ]
   [ "${output}" = out ]
   [ "${stderr}" = err ]
@@ -263,4 +263,12 @@ for p in /proc/[0-9]*; do ! tr "\0" "\n" <"${p}/environ" 2>/dev/null | grep -q S
   [[ "${lines[0]}" == "${TMPDIR}/orrery-run."*"/regs" ]]
   XDG_RUNTIME_DIR="${BATS_TEST_TMPDIR}/missing" run --separate-stderr "${T}"
   [[ "${lines[0]}" == "${TMPDIR}/orrery-run."*"/regs" ]]
+}
+
+@test "the old ORRERY_LOG still works as ORRERY_LOG_ENABLED, with the ⚠ once" {
+  mk 'run_log_start demo; echo out; echo err >&2'
+  ORRERY_LOG=0 run --separate-stderr "${T}"
+  [ "${status}" -eq 0 ]
+  [ ! -e "${LOGS}" ]
+  [ "$(grep -cF '⚠ ORRERY_LOG is now ORRERY_LOG_ENABLED; ORRERY_LOG stops working on 2027-01-15' <<<"${stderr}")" -eq 1 ]
 }

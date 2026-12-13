@@ -17,7 +17,7 @@ Usage: scripts/check/requests.sh [-q] [--strict] FILE...
   --strict  also fail on an allowlist line that matches no container of FILE... (use it with the full render)
 
 The allowlists are capacity/no-memory-request.tsv and capacity/no-cpu-request.tsv (kind, namespace/name, container, reason; a header
-line); ORRERY_REQUESTS_ALLOW and ORRERY_REQUESTS_CPU_ALLOW name others. A component whose Pods a chart creates itself and cannot carry
+line); ORRERY_REQUESTS_ALLOW_FILE and ORRERY_REQUESTS_CPU_ALLOW_FILE name others. A component whose Pods a chart creates itself and cannot carry
 a memory request is also in capacity/unrequested.tsv (make capacity).
 One ✗ line per container with no request, then the result line per resource. Exit 1 on any.
 
@@ -33,8 +33,8 @@ set -- "${args[@]}"
 need_cmd yq jq
 [[ "$#" -gt 0 ]] || die "no manifest given (usage: scripts/check/requests.sh FILE...)"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-allow_memory="${ORRERY_REQUESTS_ALLOW:-${root}/capacity/no-memory-request.tsv}"
-allow_cpu="${ORRERY_REQUESTS_CPU_ALLOW:-${root}/capacity/no-cpu-request.tsv}"
+allow_memory="${ORRERY_REQUESTS_ALLOW_FILE:-${root}/capacity/no-memory-request.tsv}"
+allow_cpu="${ORRERY_REQUESTS_CPU_ALLOW_FILE:-${root}/capacity/no-cpu-request.tsv}"
 
 rows="$(mktemp)"
 cleanup_add "${rows}"

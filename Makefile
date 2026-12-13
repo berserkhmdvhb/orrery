@@ -103,7 +103,7 @@ help:
 	  ovh-firewall "ORRERY_ENV=ovh: re-read ovh.env, plan, refuse unless only load balancer listeners change, then apply that plan (asks to confirm)" \
 	  ovh-allowlist-check "ORRERY_ENV=ovh, before the first servers: apply the network and load balancer without servers, then prove from here that the listeners answer you and stay silent for 192.0.2.1/32; restores your addresses (asks to confirm)" \
 	  ovh-check "ORRERY_ENV=ovh, read-only: count what the OVHcloud project still holds per region and type; exit 1 if anything billable remains (make ovh-check ARGS=--keep-image allows the Talos image)" \
-	  machines-up "Preflight, then tofu apply the libvirt machines, or the OVHcloud ones with ORRERY_ENV=ovh (asks to confirm; OVH_SECURITY_GROUP=off skips the orrery-private group)" \
+	  machines-up "Preflight, then tofu apply the libvirt machines, or the OVHcloud ones with ORRERY_ENV=ovh (asks to confirm; ORRERY_OVH_SECURITY_GROUP_ENABLED=0 skips the orrery-private group)" \
 	  machines-down "Ask to confirm, then tofu destroy the libvirt machines (ORRERY_ENV=ovh: the OVHcloud ones)" \
 	  cluster-up "tofu apply the Talos cluster, then write talosconfig and kubeconfig (asks to confirm)" \
 	  cluster-down "Ask to confirm, then tofu destroy the Talos cluster state and remove those two files" \

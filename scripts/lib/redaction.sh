@@ -5,7 +5,7 @@
 #                         newlines is registered line by line
 #   redaction::stream         stdin to stdout: every registered value becomes ***, longest first; the API address becomes <api>;
 #                         under ORRERY_ENV=ovh a UUID becomes <id>
-#   redaction::run CMD...   CMD with stderr (and stdout, unless REDACT_STDOUT=0) through redaction::stream; CMD's exit status
+#   redaction::run [--stderr-only] CMD...   CMD with stderr (and stdout, unless --stderr-only) through redaction::stream; CMD's exit status
 # The registered values live in an unexported array. They reach awk only as an assignment prefixed to the awk command alone,
 # so no child process inherits them and no command line shows them. The run log's logger gets them from a mode-600 registrations file instead
 # (_redaction::log_reg), because it must see values registered after it started.
@@ -112,10 +112,14 @@ redaction::stream() {
   REDACT_LIST="$(printf '%s\n' ${_REDACT[@]+"${_REDACT[@]}"})" REDACT_API="${_REDACT_API}" awk -v ovh="${ovh}" "${_REDACT_AWK}"
 }
 
-# redaction::run CMD...: returns only after both filters have flushed, so a masked line never prints after the next step's output.
+# redaction::run [--stderr-only] CMD...: returns only after both filters have flushed, so a masked line never prints after the next step's output.
 redaction::run() {
-  local rc=0 o e po="" pe=""
-  if [[ "${REDACT_STDOUT:-1}" != 0 ]]; then
+  local rc=0 o e po="" pe="" stdout=1
+  if [[ "${1:-}" == --stderr-only ]]; then
+    stdout=0
+    shift
+  fi
+  if [[ "${stdout}" == 1 ]]; then
     exec {o}> >(redaction::stream)
     po=$!
   fi

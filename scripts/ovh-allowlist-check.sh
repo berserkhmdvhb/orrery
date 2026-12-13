@@ -21,7 +21,7 @@ proves OVHcloud enforces that limit, with no server behind it. In order:
      servers up, with_servers=false would remove them.
   2. from this computer, every listener port (6443, 80, 443, 50001, 50002, 50003) on the floating IP must answer: connect, or be
      refused. Both mean the packet reached the load balancer. A port that is silent or not testable is retried until
-     the ORRERY_ALLOWLIST_SETTLE deadline (a just-attached floating IP takes a few seconds to route); still silent then, it fails. A port this computer cannot test
+     the ORRERY_ALLOWLIST_SETTLE_SECONDS deadline (a just-attached floating IP takes a few seconds to route); still silent then, it fails. A port this computer cannot test
      (no route, network unreachable) is a separate ✗ naming only a reason word; it never counts as an answer, and it never blames OVHcloud.
   3. it applies owner_cidrs = 192.0.2.1/32 (an address that is not yours) through the same listeners-only guard as `make ovh-firewall`:
      the value goes through a temporary owner file (mode 600) read by both the plan and the apply. It then reads every listener's
@@ -34,13 +34,13 @@ One ✓ or ✗ line per port and phase. The floating IP and your addresses are n
 is a placeholder.
 
 Environment:
-  ORRERY_ALLOWLIST_SETTLE   seconds phases 2 and 4 keep retrying a port that does not answer, one deadline per phase (default 120)
-  ORRERY_ALLOWLIST_PAUSE    seconds between two tries of a port (default 5)
+  ORRERY_ALLOWLIST_SETTLE_SECONDS   seconds phases 2 and 4 keep retrying a port that does not answer, one deadline per phase (default 120)
+  ORRERY_ALLOWLIST_PAUSE_SECONDS    seconds between two tries of a port (default 5)
   ORRERY_ALLOWLIST_RESTORE_TRIES  tries of the restore (a transient network or DNS error can fail one apply), a positive integer (default 3)
-  ORRERY_ALLOWLIST_RESTORE_PAUSE  seconds between two tries of the restore (default 15)
+  ORRERY_ALLOWLIST_RESTORE_PAUSE_SECONDS  seconds between two tries of the restore (default 15)
   ORRERY_ENV                must be ovh
   ORRERY_YES=1              answer the confirmation
-  ORRERY_PREFLIGHT          the preflight script (tests; default scripts/ovh-preflight.sh)
+  ORRERY_PREFLIGHT_FILE          the preflight script (tests; default scripts/ovh-preflight.sh)
   ORRERY_ALLOWLIST_CONNECT  the connect command (tests): it is run as COMMAND HOST PORT; exit 0 means connected and exit 124 silent
                             (timed out). Another exit is answered when its stderr says "Connection refused", else an error: "No route
                             to host" (no-route), "Network is unreachable" (unreachable) or anything else (other). Default: timeout 5 bash -c 'exec 3<>/dev/tcp/HOST/PORT'
@@ -50,18 +50,22 @@ EOS
   help_common
 }
 parse_args "$@"
+# renamed in task 10c: the old name works until RENAMES_END, with a ⚠
+env_rename ORRERY_ALLOWLIST_SETTLE ORRERY_ALLOWLIST_SETTLE_SECONDS
+env_rename ORRERY_ALLOWLIST_PAUSE ORRERY_ALLOWLIST_PAUSE_SECONDS
+env_rename ORRERY_ALLOWLIST_RESTORE_PAUSE ORRERY_ALLOWLIST_RESTORE_PAUSE_SECONDS
 [[ $# -eq 0 ]] || usage_error "no argument expected, got: $*"
 [[ "${ORRERY_ENV}" == ovh ]] || {
   fail "ovh-allowlist-check needs ORRERY_ENV=ovh (it checks the OVHcloud load balancer, not the local environment)"
   summary
 }
-settle="${ORRERY_ALLOWLIST_SETTLE:-120}" pause="${ORRERY_ALLOWLIST_PAUSE:-5}"
-[[ "${settle}" =~ ^[0-9]+$ ]] || usage_error "ORRERY_ALLOWLIST_SETTLE must be a non-negative integer (seconds), got: ${settle}"
-[[ "${pause}" =~ ^[0-9]+$ ]] || usage_error "ORRERY_ALLOWLIST_PAUSE must be a non-negative integer (seconds), got: ${pause}"
+settle="${ORRERY_ALLOWLIST_SETTLE_SECONDS:-120}" pause="${ORRERY_ALLOWLIST_PAUSE_SECONDS:-5}"
+[[ "${settle}" =~ ^[0-9]+$ ]] || usage_error "ORRERY_ALLOWLIST_SETTLE_SECONDS must be a non-negative integer (seconds), got: ${settle}"
+[[ "${pause}" =~ ^[0-9]+$ ]] || usage_error "ORRERY_ALLOWLIST_PAUSE_SECONDS must be a non-negative integer (seconds), got: ${pause}"
 settle=$((10#${settle})) pause=$((10#${pause}))
-restore_tries="${ORRERY_ALLOWLIST_RESTORE_TRIES:-3}" restore_pause="${ORRERY_ALLOWLIST_RESTORE_PAUSE:-15}"
+restore_tries="${ORRERY_ALLOWLIST_RESTORE_TRIES:-3}" restore_pause="${ORRERY_ALLOWLIST_RESTORE_PAUSE_SECONDS:-15}"
 [[ "${restore_tries}" =~ ^0*[1-9][0-9]*$ ]] || usage_error "ORRERY_ALLOWLIST_RESTORE_TRIES must be a positive integer, got: ${restore_tries}"
-[[ "${restore_pause}" =~ ^[0-9]+$ ]] || usage_error "ORRERY_ALLOWLIST_RESTORE_PAUSE must be a non-negative integer (seconds), got: ${restore_pause}"
+[[ "${restore_pause}" =~ ^[0-9]+$ ]] || usage_error "ORRERY_ALLOWLIST_RESTORE_PAUSE_SECONDS must be a non-negative integer (seconds), got: ${restore_pause}"
 restore_tries=$((10#${restore_tries})) restore_pause=$((10#${restore_pause}))
 need_lab
 need_cmd jq
@@ -69,7 +73,7 @@ need_cmd jq
 ports=(6443 80 443 50001 50002 50003) # the listeners of ovh/main.tf: 3 shared pools, then 1 Talos pool per node
 testnet_cidr=192.0.2.1/32
 api=""
-orig_env_set="${ORRERY_OVH_ENV+1}" orig_env="${ORRERY_OVH_ENV:-}" # the caller's owner file setting, put back by use_owner_file
+orig_env_set="${ORRERY_OVH_ENV_FILE+1}" orig_env="${ORRERY_OVH_ENV_FILE:-}" # the caller's owner file setting, put back by use_owner_file
 restore_needed=0
 
 # connect_port PORT: 0 when the load balancer answered (connected, or "Connection refused"), 1 when it stayed silent (timeout, exit 124),
@@ -98,8 +102,8 @@ connect_port() {
 # check_ports LABEL answer|silent: one ✓ or ✗ line per port; returns 1 when a port did not behave as expected or could not be tested.
 # PORT_ERRORS counts the ports that could not be tested (not an answer of OVHcloud's); PORT_WRONG the ports that behaved otherwise.
 # A floating IP that was just attached is not routed for a few seconds: its first port can stay silent (or have no route) while the rest
-# already answer. So with `answer`, a port that did not answer is retried every ORRERY_ALLOWLIST_PAUSE s until one deadline shared by the
-# call (ORRERY_ALLOWLIST_SETTLE s after it starts); past it every port still gets one try. The last try decides the line.
+# already answer. So with `answer`, a port that did not answer is retried every ORRERY_ALLOWLIST_PAUSE_SECONDS s until one deadline shared by the
+# call (ORRERY_ALLOWLIST_SETTLE_SECONDS s after it starts); past it every port still gets one try. The last try decides the line.
 # `silent` is single-shot: phase 2 proved the address reachable, so an answer under TEST-NET is definitive.
 check_ports() {
   local label="$1" want="$2" p got bad=0 tries start="${SECONDS}" deadline=$((SECONDS + settle))
@@ -138,14 +142,14 @@ check_ports() {
   [[ "${bad}" == 0 ]]
 }
 
-# use_owner_file [FILE]: tofu.sh reads the owner's addresses from ORRERY_OVH_ENV. With FILE it reads that file; without, the caller's own setting.
+# use_owner_file [FILE]: tofu.sh reads the owner's addresses from ORRERY_OVH_ENV_FILE. With FILE it reads that file; without, the caller's own setting.
 use_owner_file() {
   if [[ -n "${1:-}" ]]; then
-    export ORRERY_OVH_ENV="$1"
+    export ORRERY_OVH_ENV_FILE="$1"
   elif [[ -n "${orig_env_set}" ]]; then
-    export ORRERY_OVH_ENV="${orig_env}"
+    export ORRERY_OVH_ENV_FILE="${orig_env}"
   else
-    unset ORRERY_OVH_ENV
+    unset ORRERY_OVH_ENV_FILE
   fi
 }
 
@@ -209,7 +213,7 @@ plan_dir=$(mktemp -d)
 cleanup_add "${plan_dir}"
 
 step "preflight"
-run "${ORRERY_PREFLIGHT:-${here}/ovh-preflight.sh}"
+run "${ORRERY_PREFLIGHT_FILE:-${here}/ovh-preflight.sh}"
 confirm "apply the OVHcloud network and load balancer without servers, then limit the listeners to a TEST-NET address and back?"
 
 step "phase 1: apply with_servers=false"

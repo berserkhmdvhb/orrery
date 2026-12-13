@@ -139,7 +139,7 @@ mkcerts() {
 
 @test "check: an unreachable API server fails fast with 'no certificate to read', the others still report" {
   mkcerts
-  STUB_SERVING_HANGS=1 CERT_TIMEOUT=1 run "${CERTS}" check
+  STUB_SERVING_HANGS=1 ORRERY_CERT_TIMEOUT_SECONDS=1 run "${CERTS}" check
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"✗ API server serving certificate: no certificate to read"* ]]
   [ "$(grep -c '✓ .*, not after ' <<< "${output}")" -eq 3 ]
@@ -820,4 +820,12 @@ plain_bundle() { printf 'certs:\n  os:\n    crt: %s\n    key: SENTINEL-NOT-A-KEY
   KUBECONFIG=/some/other/cluster TALOSCONFIG=/some/other/talos restart
   [ "${status}" -eq 0 ]
   [ "$(sort -u "${BATS_TEST_TMPDIR}/cnpg-env")" = "KUBECONFIG=${HOME}/.local/state/orrery/local/kubeconfig TALOSCONFIG=${HOME}/.local/state/orrery/local/talosconfig" ]
+}
+
+@test "the old CERT_TIMEOUT still works as ORRERY_CERT_TIMEOUT_SECONDS, with the ⚠ once" {
+  mkcerts
+  STUB_SERVING_HANGS=1 CERT_TIMEOUT=1 run "${CERTS}" check
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ API server serving certificate: no certificate to read"* ]]
+  [ "$(grep -cF '⚠ CERT_TIMEOUT is now ORRERY_CERT_TIMEOUT_SECONDS; CERT_TIMEOUT stops working on 2027-01-15' <<<"${output}")" -eq 1 ]
 }

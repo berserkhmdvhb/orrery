@@ -20,17 +20,17 @@ Checks, one ✓ or ✗ line each; the exit is 0, or 1 when any failed (a ✗ nam
     still missing: 4 cores and 16384 MB of RAM each (all 3 nodes: 3 instances, 12 cores, 49152 MB). The servers that exist (`openstack server list`)
     are already in the quota's "in use", so they add no need; an `orrery-ovh-*` server outside the nodes file is a ⚠ (the apply leaves it alone);
     a server list that cannot be read is a ✗;
-  - with OVH_SECURITY_GROUP=on (the default), the network quota (`openstack quota show --network --usage`) leaves room for 1 security group
-    and 4 rules on top of what is in use (a limit of -1 is unlimited); short is a ✗ naming OVH_SECURITY_GROUP=off and the quota request.
-    With off, a ⚠ line says the private ports use the project's default group, and the quota is not read;
+  - with ORRERY_OVH_SECURITY_GROUP_ENABLED=1 (the default), the network quota (`openstack quota show --network --usage`) leaves room for 1 security group
+    and 4 rules on top of what is in use (a limit of -1 is unlimited); short is a ✗ naming ORRERY_OVH_SECURITY_GROUP_ENABLED=0 and the quota request.
+    With 0, a ⚠ line says the private ports use the project's default group, and the quota is not read;
   - the Octavia quota of the project (`openstack loadbalancer quota show <project>`) allows 6 listeners, 6 pools, 6 health monitors and
     12 members (-1 is unlimited); too few is a ✗, a quota the user cannot read (a command error, or a missing key) is a ⚠. The project ID is never printed.
 It only reads: no create, no delete, nothing is changed.
 
 Environment:
-  OVH_SECURITY_GROUP        on (default) or off; anything else is exit 2
-  ORRERY_OVH_OPENSTACK_ENV  the credentials file, mode 600 (default ~/.config/orrery/ovh-openstack.env)
-  ORRERY_OVH_ENV            the owner file, mode 600 (default ~/.config/orrery/ovh.env)
+  ORRERY_OVH_SECURITY_GROUP_ENABLED  1 (default) or 0; anything else is exit 2
+  ORRERY_OVH_OPENSTACK_ENV_FILE  the credentials file, mode 600 (default ~/.config/orrery/ovh-openstack.env)
+  ORRERY_OVH_ENV_FILE            the owner file, mode 600 (default ~/.config/orrery/ovh.env)
 Examples:
   ORRERY_ENV=ovh scripts/ovh-preflight.sh
 EOS
@@ -123,7 +123,7 @@ fi
 # room USED LIMIT NEED: 0 when a limit of -1 or LIMIT - USED >= NEED
 room() { [[ "$2" -eq -1 || $(($2 - $1)) -ge "$3" ]]; }
 if [[ "${TF_VAR_private_security_group}" == false ]]; then
-  info "⚠ OVH_SECURITY_GROUP=off: the private ports use the project's default group, and the security group quota is not checked"
+  info "⚠ ORRERY_OVH_SECURITY_GROUP_ENABLED=0: the private ports use the project's default group, and the security group quota is not checked"
 elif netq=$(openstack quota show --network --usage -f json 2>/dev/null); then
   # nq RESOURCE FIELD: that field of that entry (Limit or "In Use"), empty when absent
   nq() { jq -r --arg r "$1" --arg f "$2" '[.[] | select(.Resource == $r)] | first | .[$f] // empty' <<<"${netq}" 2>/dev/null || true; }
@@ -142,7 +142,7 @@ elif netq=$(openstack quota show --network --usage -f json 2>/dev/null); then
       sg_short=1
     fi
   done
-  [[ "${sg_short}" == 0 ]] || info "the security group quota leaves no room: ask OVHcloud to raise it (the open quota request), or build with OVH_SECURITY_GROUP=off (the ports then use the project's default group)"
+  [[ "${sg_short}" == 0 ]] || info "the security group quota leaves no room: ask OVHcloud to raise it (the open quota request), or build with ORRERY_OVH_SECURITY_GROUP_ENABLED=0 (the ports then use the project's default group)"
 else
   fail "the security group quota could not be read (openstack quota show --network --usage)"
 fi

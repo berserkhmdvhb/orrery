@@ -12,12 +12,12 @@ setup() {
   mkdir -p "${A}"
   printf '#!/bin/sh\necho fake-tool\n' > "${A}/fake-bin"
   SUM="$(sha256sum "${A}/fake-bin" | cut -d' ' -f1)"
-  export PINS="${BATS_TEST_TMPDIR}/pins.tsv" TOOLS_DIR="${BATS_TEST_TMPDIR}/tools" TOOLS_PROTO='=file'
+  export ORRERY_TOOL_PINS_FILE="${BATS_TEST_TMPDIR}/pins.tsv" ORRERY_TOOLS_DIR="${BATS_TEST_TMPDIR}/tools" ORRERY_TOOLS_PROTO='=file'
   pin fake 1.0 "file://${A}/fake-bin" "${SUM}"
 }
 
 # pin NAME VERSION URL SHA: the pins file, one row.
-pin() { printf '# comment\n%s\t%s\tlinux-amd64\t%s\t%s\n' "$1" "$2" "$3" "$4" > "${PINS}"; }
+pin() { printf '# comment\n%s\t%s\tlinux-amd64\t%s\t%s\n' "$1" "$2" "$3" "$4" > "${ORRERY_TOOL_PINS_FILE}"; }
 
 @test "list shows each pin of this platform" {
   run "${TOOLS}" list
@@ -28,8 +28,8 @@ pin() { printf '# comment\n%s\t%s\tlinux-amd64\t%s\t%s\n' "$1" "$2" "$3" "$4" > 
 @test "install verifies the sha256, installs, links, and ends with a result line" {
   run "${TOOLS}" install
   [ "${status}" -eq 0 ]
-  [ -x "${TOOLS_DIR}/bin/fake" ]
-  [ "$("${TOOLS_DIR}/bin/fake")" = fake-tool ]
+  [ -x "${ORRERY_TOOLS_DIR}/bin/fake" ]
+  [ "$("${ORRERY_TOOLS_DIR}/bin/fake")" = fake-tool ]
   [[ "${output}" == *"✓"*fake* ]]
 }
 
@@ -46,8 +46,8 @@ pin() { printf '# comment\n%s\t%s\tlinux-amd64\t%s\t%s\n' "$1" "$2" "$3" "$4" > 
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"checksum mismatch"* ]]
   [[ "${output}" == *fake* ]]
-  [ ! -e "${TOOLS_DIR}/bin/fake" ]
-  [ ! -e "${TOOLS_DIR}/opt/fake-1.0" ]
+  [ ! -e "${ORRERY_TOOLS_DIR}/bin/fake" ]
+  [ ! -e "${ORRERY_TOOLS_DIR}/opt/fake-1.0" ]
 }
 
 @test "--dry-run and DRY_RUN=1 print the steps with a triangle, install nothing and say so" {
@@ -55,10 +55,10 @@ pin() { printf '# comment\n%s\t%s\tlinux-amd64\t%s\t%s\n' "$1" "$2" "$3" "$4" > 
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"▶"* ]]
   [[ "${output}" == *"nothing was installed"* ]]
-  [ ! -e "${TOOLS_DIR}/bin/fake" ]
+  [ ! -e "${ORRERY_TOOLS_DIR}/bin/fake" ]
   DRY_RUN=1 run "${TOOLS}" install
   [ "${status}" -eq 0 ]
-  [ ! -e "${TOOLS_DIR}/bin/fake" ]
+  [ ! -e "${ORRERY_TOOLS_DIR}/bin/fake" ]
 }
 
 @test "install of a name with no pin fails naming it" {
@@ -68,7 +68,7 @@ pin() { printf '# comment\n%s\t%s\tlinux-amd64\t%s\t%s\n' "$1" "$2" "$3" "$4" > 
 }
 
 @test "a malformed pin row is refused" {
-  printf 'fake\t1.0\tlinux-amd64\tfile:///x\n' > "${PINS}"
+  printf 'fake\t1.0\tlinux-amd64\tfile:///x\n' > "${ORRERY_TOOL_PINS_FILE}"
   run "${TOOLS}" install
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"malformed pin"* ]]
@@ -90,26 +90,26 @@ pin() { printf '# comment\n%s\t%s\tlinux-amd64\t%s\t%s\n' "$1" "$2" "$3" "$4" > 
 @test "the bin links are relative to .tools/bin and resolve" {
   run "${TOOLS}" install
   [ "${status}" -eq 0 ]
-  [ "$(readlink "${TOOLS_DIR}/bin/fake")" = "../opt/fake-1.0/fake" ]
-  [ -x "${TOOLS_DIR}/bin/fake" ]
+  [ "$(readlink "${ORRERY_TOOLS_DIR}/bin/fake")" = "../opt/fake-1.0/fake" ]
+  [ -x "${ORRERY_TOOLS_DIR}/bin/fake" ]
 }
 
 @test "the links still resolve after the whole tools directory is moved" {
   run "${TOOLS}" install
   [ "${status}" -eq 0 ]
-  mv "${TOOLS_DIR}" "${BATS_TEST_TMPDIR}/moved"
+  mv "${ORRERY_TOOLS_DIR}" "${BATS_TEST_TMPDIR}/moved"
   [ "$("${BATS_TEST_TMPDIR}/moved/bin/fake")" = fake-tool ]
 }
 
 @test "a second install replaces old absolute links with relative ones" {
   run "${TOOLS}" install
   [ "${status}" -eq 0 ]
-  ln -sfn "${TOOLS_DIR}/opt/fake-1.0/fake" "${TOOLS_DIR}/bin/fake"
-  [[ "$(readlink "${TOOLS_DIR}/bin/fake")" == /* ]]
+  ln -sfn "${ORRERY_TOOLS_DIR}/opt/fake-1.0/fake" "${ORRERY_TOOLS_DIR}/bin/fake"
+  [[ "$(readlink "${ORRERY_TOOLS_DIR}/bin/fake")" == /* ]]
   run "${TOOLS}" install
   [ "${status}" -eq 0 ]
-  [ "$(readlink "${TOOLS_DIR}/bin/fake")" = "../opt/fake-1.0/fake" ]
-  [ -x "${TOOLS_DIR}/bin/fake" ]
+  [ "$(readlink "${ORRERY_TOOLS_DIR}/bin/fake")" = "../opt/fake-1.0/fake" ]
+  [ -x "${ORRERY_TOOLS_DIR}/bin/fake" ]
 }
 
 @test "the pins file pins cosign, kyverno and kubectl-cnpg, each with a sha256 and an https url" {

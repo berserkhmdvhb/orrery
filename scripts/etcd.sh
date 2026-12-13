@@ -33,8 +33,8 @@ commands that change something (the ▶ lines), runs none and does not wait.
 
 Environment:
   ORRERY_YES=1        answer the confirmation
-  ORRERY_NODE_TIMEOUT seconds each wait may take before it fails (default 900)
-  ORRERY_NODE_POLL    seconds between polls (default 5)
+  ORRERY_NODE_TIMEOUT_SECONDS seconds each wait may take before it fails (default 900)
+  ORRERY_NODE_POLL_SECONDS    seconds between polls (default 5)
 Examples:
   make etcd-snapshot
   make etcd-recover FILE=~/.local/state/orrery/local/etcd/20261209T120000Z.db.age
@@ -59,15 +59,15 @@ readonly BACKUP_KEY_FILE="${HOME}/.config/orrery/backup-age.key"
 outdir="${state_dir}/etcd"
 readonly -a KUBECTL=(kubectl --kubeconfig "${state_dir}/kubeconfig")
 readonly -a TALOSCTL=(talosctl --talosconfig "${state_dir}/talosconfig")
-timeout="${ORRERY_NODE_TIMEOUT:-900}"
-poll="${ORRERY_NODE_POLL:-5}"
+timeout="${ORRERY_NODE_TIMEOUT_SECONDS:-900}"
+poll="${ORRERY_NODE_POLL_SECONDS:-5}"
 
 # decline TEXT: one ✗ line, the result line, exit 1: nothing has changed yet.
 decline() {
   fail "$1"
   summary
 }
-# wait_for DESCRIPTION CMD...: poll CMD until it succeeds, for at most ORRERY_NODE_TIMEOUT seconds.
+# wait_for DESCRIPTION CMD...: poll CMD until it succeeds, for at most ORRERY_NODE_TIMEOUT_SECONDS seconds.
 wait_for() {
   local what="$1" deadline=$((SECONDS + timeout))
   shift

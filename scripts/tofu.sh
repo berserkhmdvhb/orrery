@@ -29,9 +29,9 @@ there is no -auto-approve here.
 Environment:
   ORRERY_ENV         local (default) or ovh: the state directory (and, for talos, TF_VAR_env)
   TF_VAR_image_file  the Talos image (machines apply; destroy takes a placeholder)
-  ORRERY_OVH_OPENSTACK_ENV  the OVHcloud credentials file (default ~/.config/orrery/ovh-openstack.env), the ovh root only
-  ORRERY_OVH_ENV     the owner file with OWNER_CIDRS (default ~/.config/orrery/ovh.env), the ovh root only
-  OVH_SECURITY_GROUP on (default) or off, the ovh root only: TF_VAR_private_security_group true or false. Off makes no orrery-private group; the ports get the project's default group. Anything else is exit 2
+  ORRERY_OVH_OPENSTACK_ENV_FILE  the OVHcloud credentials file (default ~/.config/orrery/ovh-openstack.env), the ovh root only
+  ORRERY_OVH_ENV_FILE     the owner file with OWNER_CIDRS (default ~/.config/orrery/ovh.env), the ovh root only
+  ORRERY_OVH_SECURITY_GROUP_ENABLED  1 (default) or 0, the ovh root only: TF_VAR_private_security_group true or false. 0 makes no orrery-private group; the ports get the project's default group. Anything else is exit 2
   TF_VAR_image_id    the Glance image (the ovh root; machines.sh gets it from scripts/ovh-image.sh)
   ORRERY_PINS_DIR    the directory of the Talos and Kubernetes pins (make up UPGRADE_START=1); tofu gets it as TF_VAR_pins_dir
 Examples:
@@ -107,13 +107,13 @@ if [[ "${root}" == ovh ]]; then tf=("${tofu}"); else tf=(with_libvirt_group "${t
 # The ovh root's plans and errors carry the owner's addresses, the project and URLs: its init and the commands people read run through
 # redaction::run (lib/redaction.sh). Data keeps stdout byte for byte (output, show, state, anything with -json) and only stderr is masked.
 # The local roots run as they did.
-_run_tf() { # STDOUT-FILTERED CMD...: 1 masks stdout too (local: nothing is masked)
-  # shellcheck disable=SC2034 # read by redaction::run
-  local REDACT_STDOUT="$1"
+_run_tf() { # STDOUT-FILTERED CMD...: 1 masks stdout too, 0 only stderr (local: nothing is masked)
+  local stdout_filtered="$1" only=()
   shift
+  [[ "${stdout_filtered}" == 1 ]] || only=(--stderr-only)
   if [[ "${root}" == ovh ]]; then
     local rc=0
-    redaction::run "$@" || rc=$?
+    redaction::run ${only[@]+"${only[@]}"} "$@" || rc=$?
     [[ "${rc}" == 0 ]] || die "tofu failed (exit ${rc})" "${rc}"
   else
     "$@"

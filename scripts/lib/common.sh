@@ -36,6 +36,19 @@ else
 fi
 
 _gha() { [[ "${GITHUB_ACTIONS:-}" == true ]]; }
+# is_on NAME [DEFAULT]: the boolean setting NAME (NAMING.md N3.5): 0 for 1, true, yes or on; 1 for 0, false, no, off or empty; unset is DEFAULT (empty
+# unless given). Anything else is `✗ NAME=<value>: use 1 or 0`, exit 2. Every boolean environment read goes through it.
+is_on() {
+  case "${!1-${2:-}}" in
+    1 | true | yes | on) return 0 ;;
+    0 | false | no | off | '') return 1 ;;
+    *)
+      err "✗ $1=${!1}: use 1 or 0"
+      _SUMMARIZED=1
+      exit 2
+      ;;
+  esac
+}
 
 # --- logging: all of it on stderr, with the script's name -----------------------------------------------------------------
 info() { [[ "${quiet}" == 1 ]] || printf '%s: %s\n' "${_ME}" "$*" >&2; }
@@ -148,9 +161,9 @@ _RUN_ARGV=() # the argv of the run in progress: _on_err prints it (the trap sees
 run() {
   _RUN_ARGV=("$@")
   _print_cmd "$@"
-  [[ "${DRY_RUN:-}" == 1 ]] || "$@"
+  is_on DRY_RUN || "$@"
 }
-dry() { [[ "${DRY_RUN:-}" == 1 ]]; }
+dry() { is_on DRY_RUN; }
 # _redact_api TEXT: TEXT with the load balancer's address shown as <api> (ORRERY_ENV=ovh, endpoints.json present); for printing only.
 _redact_api() {
   local f api
@@ -214,34 +227,34 @@ need_cluster() {
   kubectl --kubeconfig "${kc}" --request-timeout=10s get --raw /readyz >/dev/null 2>&1 ||
     _refuse "the Kubernetes API does not answer (kubeconfig $(display_path "${kc}")); run make status"
 }
-# backup_read: the owner's R2 file ${BACKUP_S3_FILE} (checked with need_secret_file) into the array BK, read line by line as NAME=value
+# backup_read: the owner's R2 file orrery_backup_s3_file (ORRERY_BACKUP_S3_FILE, checked with need_secret_file) into the array BK, read line by line as NAME=value
 # (an optional pair of quotes around the value is dropped), never sourced, so nothing in it runs. Used by gitops.sh and etcd-offsite.sh.
 declare -A BK=()
-# shellcheck disable=SC2154 # BACKUP_S3_FILE is the caller's
 backup_read() {
-  local line key val n=0 k
-  need_secret_file "${BACKUP_S3_FILE}"
+  local line key val n=0 k file
+  file="$(orrery_backup_s3_file)"
+  need_secret_file "${file}"
   while IFS= read -r line || [[ -n "${line}" ]]; do
     n=$((n + 1))
     line="${line%$'\r'}"
     [[ "${line}" =~ ^[[:space:]]*(#.*)?$ ]] && continue
-    [[ "${line}" =~ ^[[:space:]]*([A-Z0-9_]+)=(.*)$ ]] || die "${BACKUP_S3_FILE}, line ${n}, is neither a comment nor NAME=value (its content is not shown)"
+    [[ "${line}" =~ ^[[:space:]]*([A-Z0-9_]+)=(.*)$ ]] || die "${file}, line ${n}, is neither a comment nor NAME=value (its content is not shown)"
     key="${BASH_REMATCH[1]}"
     val="${BASH_REMATCH[2]}"
     [[ "${val}" =~ ^\"(.*)\"$ || "${val}" =~ ^\'(.*)\'$ ]] && val="${BASH_REMATCH[1]}"
     BK["${key}"]="${val}"
-  done <"${BACKUP_S3_FILE}"
+  done <"${file}"
   k="${BK[S3_ENDPOINT]:-}"
   redaction::add "${k}" "${k#https://}" "${BK[S3_BUCKET]:-}" "${BK[S3_ACCESS_KEY_ID]:-}" "${BK[S3_SECRET_ACCESS_KEY]:-}"
   for k in S3_ENDPOINT S3_BUCKET S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY; do
-    [[ -n "${BK[${k}]:-}" ]] || die "${BACKUP_S3_FILE} has no value for ${k}"
+    [[ -n "${BK[${k}]:-}" ]] || die "${file} has no value for ${k}"
   done
-  [[ "${BK[S3_ENDPOINT]}" == https://* ]] || die "S3_ENDPOINT in ${BACKUP_S3_FILE} must start with https:// (the value is not shown)"
+  [[ "${BK[S3_ENDPOINT]}" == https://* ]] || die "S3_ENDPOINT in ${file} must start with https:// (the value is not shown)"
 }
 # confirm PROMPT: type yes. ORRERY_YES=1 answers for you; with no terminal and no ORRERY_YES it refuses.
 confirm() {
   local ans=''
-  if [[ "${ORRERY_YES:-}" == 1 ]]; then
+  if is_on ORRERY_YES; then
     info "ORRERY_YES=1: confirmed: $1"
     return 0
   fi
@@ -346,14 +359,14 @@ data_script() {
 # --- the run log ------------------------------------------------------------------------------------------------------------
 # run_log_start TARGET: from here on stdout and stderr also go to a private log, $(orrery_state_dir)/logs/<UTC time>-<run id>-TARGET.log
 # (mode 600, directory 700, the newest 30 kept), each line with a UTC time and masked like redaction::stream. Call it right after parse_args
-# in a mutating target, never in a data_script. ORRERY_LOG=0 turns it off; a child script of a logging run writes into the same log.
+# in a mutating target, never in a data_script. ORRERY_LOG_ENABLED=0 turns it off; a child script of a logging run writes into the same log.
 # Plumbing, in the run's private directory (mktemp -d, mode 700, removed on exit): each stream goes through tee to a FIFO, a timestamp filter
 # merges them line by line into a third FIFO and the logger (awk) masks and appends. The logger reads the values to mask from the
 # registrations file of that directory (redaction::add and _redaction::api_set append to it while ORRERY_LOG_REGS is set), so a value
 # registered after this call, or by a child, is masked too. The EXIT trap closes the streams, waits for the logger and removes the directory.
 _LOG_DIR='' _LOG_FILE='' _LOG_OUT='' _LOG_ERR='' _LOG_LW='' _LOG_TO='' _LOG_TE='' _LOG_FO='' _LOG_FE='' _LOG_LG=''
 run_log_start() {
-  [[ "${ORRERY_LOG:-1}" != 0 && -z "${ORRERY_LOG_ACTIVE:-}" ]] || return 0
+  { is_on ORRERY_LOG_ENABLED 1 && [[ -z "${ORRERY_LOG_ACTIVE:-}" ]]; } || return 0
   local d ldir f v fs n base ovh=0
   base="$(_log_base)"
   _log_sweep "${base}"
@@ -633,6 +646,7 @@ env_rename() {
   fi
   renamed_warn "${old}" "${new}"
   export "${new}=${!old}"
+  unset "${old}" # a child script that gets another value under the new name must not see the old one too
 }
 
 # --- environments: ORRERY_ENV is local (default) or ovh; the differences are named here, not branched on in the scripts -------
@@ -724,9 +738,13 @@ _layout_check
 orrery_endpoints_file() { printf '%s/endpoints.json\n' "$(orrery_state_dir)"; }
 # The owner's three credential files, each with its override (the tests and other paths): the OVHcloud OpenStack credentials, the owner file
 # (OWNER_CIDRS) and the R2 file. One place, so scripts/redact.sh loads exactly what the other scripts load.
-orrery_ovh_openstack_env_file() { printf '%s\n' "${ORRERY_OVH_OPENSTACK_ENV:-${HOME}/.config/orrery/ovh-openstack.env}"; }
-orrery_ovh_owner_file() { printf '%s\n' "${ORRERY_OVH_ENV:-${HOME}/.config/orrery/ovh.env}"; }
+orrery_ovh_openstack_env_file() { printf '%s\n' "${ORRERY_OVH_OPENSTACK_ENV_FILE:-${HOME}/.config/orrery/ovh-openstack.env}"; }
+orrery_ovh_owner_file() { printf '%s\n' "${ORRERY_OVH_ENV_FILE:-${HOME}/.config/orrery/ovh.env}"; }
 orrery_backup_s3_file() { printf '%s\n' "${ORRERY_BACKUP_S3_FILE:-${HOME}/.config/orrery/backup-s3.env}"; }
+# renamed in task 10c: the old names work until RENAMES_END, with a ⚠
+env_rename ORRERY_OVH_OPENSTACK_ENV ORRERY_OVH_OPENSTACK_ENV_FILE
+env_rename ORRERY_OVH_ENV ORRERY_OVH_ENV_FILE
+env_rename ORRERY_LOG ORRERY_LOG_ENABLED
 need_local() {
   local hint="${1:-}"
   [[ "${ORRERY_ENV}" != ovh ]] && return 0

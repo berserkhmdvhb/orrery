@@ -115,7 +115,7 @@ make gitops-up
 ```
 
 It checks the key and the Grafana password file, pulls and verifies the Argo CD chart, installs Argo CD, creates the repository
-Secret, applies the root Application, then waits (up to `GITOPS_TIMEOUT`, 1200 s) until every Application is Synced and Healthy.
+Secret, applies the root Application, then waits (up to `ORRERY_GITOPS_TIMEOUT_SECONDS`, 1200 s) until every Application is Synced and Healthy.
 The waves: `coredns` first (-2, and deleted last: Argo CD needs DNS to reach its repo-server); `longhorn` (-1); then `argocd`, `cilium-config`, `monitoring`, `loki`, `tempo`, `otel-agent`, `otel-cluster`,
 `cert-manager`, `cnpg` and `kyverno` (0); then `monitors`, `gateway`, `policies` and `barman-cloud` (1); `app-db`, the database (2); and `app` (3). It
 also creates the two database Secrets `app-db-credentials` and `app-secrets` in namespace `app` (never printed; a second run keeps them), and, from the owner's `~/.config/orrery/backup-s3.env` ([operate.md](operate.md#back-up-and-restore-the-database-cloudflare-r2), [build.md](build.md#database-backups-need-a-file-before-make-gitops-up-owner-once)), the Secret `app-db-backup-s3` and the ObjectStore `app-db-r2`. Detail: [build.md, section 8](build.md#8-argo-cd-installed-once-then-self-managed).
@@ -391,7 +391,7 @@ The image step, the machines and the ovh machine configs exist so far (`ORRERY_E
 chmod 600 ~/.config/orrery/ovh-openstack.env ~/.config/orrery/ovh.env
 ORRERY_ENV=ovh make ovh-image
 ORRERY_ENV=ovh make ovh-allowlist-check   # once, before the first servers: proves the load balancer's allow-list, makes no server
-ORRERY_ENV=ovh make machines-up           # OVH_SECURITY_GROUP=off if the preflight says the security group quota has no room
+ORRERY_ENV=ovh make machines-up           # ORRERY_OVH_SECURITY_GROUP_ENABLED=0 if the preflight says the security group quota has no room
 ORRERY_ENV=ovh make up        # renders the ovh configs from endpoints.json and applies them (scripts.md, ovh/)
 ORRERY_ENV=ovh make gitops-up   # the root Application gets env=ovh (scripts.md, "The add-ons and the app on ovh")
 ORRERY_ENV=ovh make ca-cert

@@ -16,7 +16,7 @@ Reads the nodes from nodes.json. A node already running is left alone. If any no
 sized for those nodes, and a failing preflight stops the start with its exit code. Then each node is started.
 
 Environment:
-  ORRERY_PREFLIGHT  the preflight script (default: scripts/preflight.sh; the tests set a stub)
+  ORRERY_PREFLIGHT_FILE  the preflight script (default: scripts/preflight.sh; the tests set a stub)
 Examples:
   make start
   DRY_RUN=1 scripts/start.sh
@@ -61,7 +61,7 @@ done
 }
 
 step "preflight for ${todo[*]}"
-"${ORRERY_PREFLIGHT:-${here}/preflight.sh}" "${todo[@]}" || exit $?
+"${ORRERY_PREFLIGHT_FILE:-${here}/preflight.sh}" "${todo[@]}" || exit $?
 step "starting ${todo[*]}"
 for n in "${todo[@]}"; do run "${here}/virt.sh" start "${n}"; done
 summary "started ${#todo[@]} node(s)"

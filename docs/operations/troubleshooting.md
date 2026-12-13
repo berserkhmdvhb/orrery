@@ -537,7 +537,7 @@ unused volumes and PVCs.
 
 ## `longhorn-system` stuck Terminating after `gitops-down`
 
-**Symptom.** `make gitops-down` stops at `kubectl delete namespace longhorn-system` and, after `GITOPS_TIMEOUT`, prints
+**Symptom.** `make gitops-down` stops at `kubectl delete namespace longhorn-system` and, after `ORRERY_GITOPS_TIMEOUT_SECONDS`, prints
 the diagnostics and `namespace longhorn-system did not finish deleting`.
 
 **Check.**
@@ -652,7 +652,7 @@ talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n 10.231.0.11 -e
 `tofu apply (talos)` to three Ready nodes. A timeout means a node did not boot or cannot reach the others.
 
 **Fix.** `make cluster-up` waits for `/readyz`, then for every node of `nodes.json` to be registered and Ready, up to
-`ORRERY_READY_TIMEOUT` seconds (default 300). A `✓ the cluster is up` therefore means usable. On a slow host, raise the
+`ORRERY_READY_TIMEOUT_SECONDS` seconds (default 300). A `✓ the cluster is up` therefore means usable. On a slow host, raise the
 timeout and run `make cluster-up` again (tofu has nothing to change; only the wait repeats). If `talosctl health` names a
 node, see "a node's logs are missing" in `debug.md` and the VM console (`virsh console`).
 
@@ -1291,7 +1291,7 @@ make probe DURATION=10
 
 **Symptom.** `make reboot`, `make upgrade-talos` or `nodes.sh remove` stops before the drain with ✗ naming a lease `cilium-l2announce-...` still held by the node.
 
-**Meaning.** The node was labelled `orrery.lab/maintenance`, and no other node took over the Gateway's address within `ORRERY_L2_TIMEOUT` (30 s). Nothing was drained.
+**Meaning.** The node was labelled `orrery.lab/maintenance`, and no other node took over the Gateway's address within `ORRERY_L2_TIMEOUT_SECONDS` (30 s). Nothing was drained.
 
 **Check.** The leases: `kubectl -n kube-system get leases -o custom-columns=N:.metadata.name,H:.spec.holderIdentity | grep cilium-l2announce`. The policy: `kubectl get ciliuml2announcementpolicy orrery-l2 -o yaml`; its `nodeSelector` must select the control planes and exclude only `orrery.lab/maintenance`. Another node must be Ready and run a Cilium agent.
 
@@ -1929,7 +1929,7 @@ openstack quota show --network --usage -f json | jq '.[] | select(.Resource | st
 
 **Cause.** The project's network quota allows no new security group. The `ovh/` root makes one group, `orrery-private`, with two rules (and the project's default group uses some rules too).
 
-**Fix.** Ask OVHcloud to raise the quota (the open quota request), or build without the group: `OVH_SECURITY_GROUP=off ORRERY_ENV=ovh make machines-up`. With `off`, the ports get the project's default group and the preflight prints a `⚠` line. Use the same value on every `ovh` command of that build, `make ovh-firewall` and `make machines-down` included.
+**Fix.** Ask OVHcloud to raise the quota (the open quota request), or build without the group: `ORRERY_OVH_SECURITY_GROUP_ENABLED=0 ORRERY_ENV=ovh make machines-up`. With `0`, the ports get the project's default group and the preflight prints a `⚠` line. Use the same value on every `ovh` command of that build, `make ovh-firewall` and `make machines-down` included.
 
 The preflight also reads the Octavia quota (`openstack loadbalancer quota show <project>`). It needs 6 listeners, 6 pools, 6 health monitors and 12 members. Too few is a `✗` that names the kind. A quota it cannot read is a `⚠` and the build goes on: the apply says if it is short. Ask OVHcloud for more listeners, pools, health monitors or members if the `✗` appears.
 
@@ -1952,7 +1952,7 @@ openstack network qos policy list -c ID -c Name -f value
 
 ## OVH: allow-list check: a port answered under 192.0.2.1/32
 
-**Symptom.** `make ovh-allowlist-check` prints `✗ phase 3: port N answered` and `OVHcloud does not enforce the load balancer's allow-list: do not create servers.` It exits 1. A line `✗ phase 2: port N stayed silent until the 120 s deadline (K tries)` is the other failure: the listener is silent for your own address. A just-attached floating IP takes a few seconds to route, so the check retries every port of the answer phases (2 and 4) up to `ORRERY_ALLOWLIST_SETTLE` seconds (default 120, `ORRERY_ALLOWLIST_PAUSE` s between tries, default 5); a port that answers late prints `answers (after N s)`. A line `✗ ... could not test port N from this computer (no-route)` (or `unreachable`, `other`) is not an OVHcloud fault: the cause is this computer's network (no route to the floating IP), so the check proves nothing. Fix your connection, then run it again; your real addresses were restored.
+**Symptom.** `make ovh-allowlist-check` prints `✗ phase 3: port N answered` and `OVHcloud does not enforce the load balancer's allow-list: do not create servers.` It exits 1. A line `✗ phase 2: port N stayed silent until the 120 s deadline (K tries)` is the other failure: the listener is silent for your own address. A just-attached floating IP takes a few seconds to route, so the check retries every port of the answer phases (2 and 4) up to `ORRERY_ALLOWLIST_SETTLE_SECONDS` seconds (default 120, `ORRERY_ALLOWLIST_PAUSE_SECONDS` s between tries, default 5); a port that answers late prints `answers (after N s)`. A line `✗ ... could not test port N from this computer (no-route)` (or `unreachable`, `other`) is not an OVHcloud fault: the cause is this computer's network (no route to the floating IP), so the check proves nothing. Fix your connection, then run it again; your real addresses were restored.
 
 A line `✗ phase 3 is not proven: ...` means nothing is known about enforcement: read the line above it (the apply failed, or a listener did not hold `192.0.2.1/32` after the apply) and see the entry below. Only `OVHcloud does not enforce ...`, printed after the listeners were read back as holding only `192.0.2.1/32`, is a verdict.
 
@@ -1976,7 +1976,7 @@ Run the loop three times. For the other failure, check that your address is the 
 
 **Fix.** Phase 3: do not run `make machines-up`. The servers would have no other protection. Keep the project without servers, tell OVHcloud support, and run `ORRERY_ENV=ovh make machines-down` to remove the load balancer. Phase 2: run `ORRERY_ENV=ovh make ovh-firewall` after you fix `ovh.env`, wait until the load balancer is `ONLINE`, then run the check again.
 
-**Transient case.** A restore apply can fail on a passing network or DNS error (`OpenStack connection error, retries exhausted ... lookup ...`). The script retries the restore up to `ORRERY_ALLOWLIST_RESTORE_TRIES` times (default 3, `ORRERY_ALLOWLIST_RESTORE_PAUSE` s apart, default 15), printing `restore try N of 3 failed`, and the exit hook restores again on the way out. If it still prints `phase 4 is not proven: your real addresses could not be restored`, run `ORRERY_ENV=ovh make ovh-firewall`, then read the listeners back (it never prints an address; every line must say `testnet=false`):
+**Transient case.** A restore apply can fail on a passing network or DNS error (`OpenStack connection error, retries exhausted ... lookup ...`). The script retries the restore up to `ORRERY_ALLOWLIST_RESTORE_TRIES` times (default 3, `ORRERY_ALLOWLIST_RESTORE_PAUSE_SECONDS` s apart, default 15), printing `restore try N of 3 failed`, and the exit hook restores again on the way out. If it still prints `phase 4 is not proven: your real addresses could not be restored`, run `ORRERY_ENV=ovh make ovh-firewall`, then read the listeners back (it never prints an address; every line must say `testnet=false`):
 
 ```
 ORRERY_ENV=ovh scripts/tofu.sh ovh show -json | jq -r '[.values.root_module.resources[] | select(.type=="openstack_lb_listener_v2" and .name=="api")] | .[] | "\(.index) testnet=\(.values.allowed_cidrs == ["192.0.2.1/32"])"'
@@ -1988,7 +1988,7 @@ ORRERY_ENV=ovh scripts/tofu.sh ovh show -json | jq -r '[.values.root_module.reso
 
 **Cause.** A saved plan's apply refuses an input that differs from the plan's. The check planned with `-var owner_cidrs=...`, while `scripts/tofu.sh` always sets `TF_VAR_owner_cidrs` from the owner file, so the apply saw another value.
 
-**Fix.** This is fixed: the TEST-NET value goes through a temporary owner file (`ORRERY_OVH_ENV`) that both the plan and the apply read, and the listeners are read back before any port is judged. Update to the current `main`, and run the check again; your real addresses were restored.
+**Fix.** This is fixed: the TEST-NET value goes through a temporary owner file (`ORRERY_OVH_ENV_FILE`) that both the plan and the apply read, and the listeners are read back before any port is judged. Update to the current `main`, and run the check again; your real addresses were restored.
 
 ## OVH: cluster-up stops with "Invalid index" on local.host_ip
 
@@ -2181,7 +2181,7 @@ talosctl --nodes <ip> --endpoints <node listener> services | grep ext-qemu-guest
 
 ## `⚠ <name> is now <name>; <name> stops working on 2027-01-15`
 
-**Symptom.** A run prints one line like `⚠ ORRERY_ENV=laptop is now ORRERY_ENV=local; ORRERY_ENV=laptop stops working on 2027-01-15`, or the same for `ORRERY_NODES` (now `ORRERY_NODES_FILE`) or `make up NODES=<file>` (now `NODES_FILE=<file>`), and then carries on.
+**Symptom.** A run prints one line like `⚠ ORRERY_ENV=laptop is now ORRERY_ENV=local; ORRERY_ENV=laptop stops working on 2027-01-15`, or the same for `ORRERY_NODES` (now `ORRERY_NODES_FILE`) or `make up NODES=<file>` (now `NODES_FILE=<file>`), or one of the environment variables of task 10c2 (for example `GITOPS_TIMEOUT`, now `ORRERY_GITOPS_TIMEOUT_SECONDS`; `OVH_SECURITY_GROUP=off`, now `ORRERY_OVH_SECURITY_GROUP_ENABLED=0`), and then carries on.
 
 **Cause.** The name was renamed in task 10c. The old one still works, as the new one, until 2027-01-15, and says so once per run.
 
@@ -2219,3 +2219,11 @@ talosctl --nodes <ip> --endpoints <node listener> services | grep ext-qemu-guest
 
 **Fix.** Look at what the message names (names only; the script never reads a file). Keep the copy you want: move or remove the other by hand. For a lock, wait for the run, or see the entry on the lock above. Then run `make state-move` again; nothing was changed by the refused run.
 
+
+## `✗ <NAME>=<value>: use 1 or 0`
+
+**Symptom.** A run stops at once, exit 2, with one line such as `✗ DRY_RUN=2: use 1 or 0` or `✗ ORRERY_YES=maybe: use 1 or 0`, before anything changed.
+
+**Cause.** `NAME` is a yes-or-no setting (`DRY_RUN`, `ORRERY_YES`, `ORRERY_LOG_ENABLED`, `ORRERY_OVH_SECURITY_GROUP_ENABLED`) and its value is none of the accepted ones. They are `1`, `true`, `yes` and `on` for on, and `0`, `false`, `no`, `off`, empty or unset for off, in lower case (`is_on` in [scripts.md](scripts.md)). A typo such as `ON` or `2` is refused, not guessed: a mistyped `DRY_RUN` must not run for real.
+
+**Fix.** Write the setting as `1` or `0`: `DRY_RUN=1 make up`, or `unset NAME` for the default. `DRY_RUN=0` means off.

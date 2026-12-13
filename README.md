@@ -43,15 +43,15 @@ Keep a copy somewhere safe: without it the encrypted state cannot be read.
 | `make machines-down` | `tofu destroy` of the `machines/` root; asks you to confirm |
 | `make cluster-up` | `tofu apply` of the `talos/` root, then writes `talosconfig` and `kubeconfig` (mode 600) to `~/.local/state/orrery/local`; asks you to confirm |
 | `make cluster-down` | `tofu destroy` of the `talos/` root, then removes those two files; asks you to confirm |
-| `make up` / `make down` | `machines-up` then `cluster-up`, which waits until the API answers and all three nodes are Ready (`ORRERY_READY_TIMEOUT`, 300 s) / `cluster-down` then `machines-down` (`down` asks once; `ORRERY_YES=1` for an unattended run; tofu asks its own `yes`) |
-| `make stop` | Shuts the node VMs down (workers first when a nodes file has any); after `ORRERY_STOP_TIMEOUT` seconds per group (default 120) it asks before a forced power-off (`ORRERY_YES=1` for an unattended run) |
+| `make up` / `make down` | `machines-up` then `cluster-up`, which waits until the API answers and all three nodes are Ready (`ORRERY_READY_TIMEOUT_SECONDS`, 300 s) / `cluster-down` then `machines-down` (`down` asks once; `ORRERY_YES=1` for an unattended run; tofu asks its own `yes`) |
+| `make stop` | Shuts the node VMs down (workers first when a nodes file has any); after `ORRERY_STOP_TIMEOUT_SECONDS` seconds per group (default 120) it asks before a forced power-off (`ORRERY_YES=1` for an unattended run) |
 | `make start` | Starts the node VMs that are not running; runs the preflight first only if one needs starting |
 | `make status` | Lists the `orrery-` domains and any leftover network, pool or volume |
 | `make addons-lock`, `make addons-verify` | Append the sha256 of new chart archives to `addons/charts.lock`; check every chart reference against it (network) |
 | `make render-cilium`, `make render-check` | Re-render `talos/manifests/cilium.yaml`; fail when it is stale (network) |
 | `make gitops-lint` | `kubeconform -strict` over the rendered charts and manifests, the collector configs and the StatefulSet retention (network) |
 | `make gitops-keygen` | Writes the read-only Argo CD deploy key pair to `~/.config/orrery` (never overwrites) |
-| `make gitops-up` | Creates the database credentials once, installs Argo CD and the root Application, then waits until every Application is Synced and Healthy (`GITOPS_TIMEOUT`, default 1200 s; a fresh cluster needs about 13 minutes) |
+| `make gitops-up` | Creates the database credentials once, installs Argo CD and the root Application, then waits until every Application is Synced and Healthy (`ORRERY_GITOPS_TIMEOUT_SECONDS`, default 1200 s; a fresh cluster needs about 13 minutes) |
 | `make gitops-status` | Lists the Argo CD Applications |
 | `make gitops-down` | Asks you to confirm, then removes the Applications, Argo CD, their namespaces, CRDs and webhook configurations |
 | `make ca-cert` | Writes the lab CA certificate to `~/.local/state/orrery/local/orrery-ca.crt`, for `curl --cacert` against `https://app.orrery.test` |

@@ -17,7 +17,7 @@ Usage: scripts/ca.sh [-q] export
            ~/.local/state/orrery/<env>/orrery-ca.crt, mode 644, through a temporary file and a rename; never the key
 
 Environment:
-  ORRERY_KUBECONFIG  the kubeconfig (default ~/.local/state/orrery/<env>/kubeconfig)
+  ORRERY_KUBECONFIG_FILE  the kubeconfig (default ~/.local/state/orrery/<env>/kubeconfig)
 Examples:
   make ca-cert
   curl --cacert ~/.local/state/orrery/local/orrery-ca.crt https://app.orrery.test/
@@ -31,7 +31,7 @@ set -- "${args[@]}"
 need_lab cluster
 need_cmd kubectl base64
 
-KUBECONFIG_FILE="${ORRERY_KUBECONFIG:-$(orrery_state_dir)/kubeconfig}"
+KUBECONFIG_FILE="${ORRERY_KUBECONFIG_FILE:-$(orrery_state_dir)/kubeconfig}"
 OUT="$(orrery_state_dir)/orrery-ca.crt"
 
 # secret_key KEY: the base64 value of one key of the CA Secret, decoded (the certificate, which is public).

@@ -23,24 +23,26 @@ they cannot drain against a control plane that is going down. Within a group the
 deadline starts before them. A graceful stop needs no confirmation; a forced power-off asks you to type yes first (it can lose unsynced etcd and Longhorn writes).
 
 Environment:
-  ORRERY_STOP_TIMEOUT  seconds per group before the forced power-off (default 120)
-  ORRERY_STOP_POLL     seconds between state checks (default 2)
+  ORRERY_STOP_TIMEOUT_SECONDS  seconds per group before the forced power-off (default 120)
+  ORRERY_STOP_POLL_SECONDS     seconds between state checks (default 2)
   ORRERY_YES=1         answer the confirmation of a forced power-off
 Examples:
   make stop
-  ORRERY_STOP_TIMEOUT=60 scripts/stop.sh
+  ORRERY_STOP_TIMEOUT_SECONDS=60 scripts/stop.sh
 EOS
   help_common
 }
 parse_args "$@"
+# renamed in task 10c: the old name works until RENAMES_END, with a ⚠
+env_rename ORRERY_STOP_TIMEOUT ORRERY_STOP_TIMEOUT_SECONDS
 [ ${#args[@]} -eq 0 ] || usage_error "no arguments expected, got: ${args[*]}"
 need_local
 need_lab
 need_cmd python3
 
-timeout=${ORRERY_STOP_TIMEOUT:-120}
-poll=${ORRERY_STOP_POLL:-2}
-case ${timeout} in '' | *[!0-9]* | 0) die "ORRERY_STOP_TIMEOUT must be a positive integer, got $(printf '%q' "${timeout}")" ;; esac
+timeout=${ORRERY_STOP_TIMEOUT_SECONDS:-120}
+poll=${ORRERY_STOP_POLL_SECONDS:-2}
+case ${timeout} in '' | *[!0-9]* | 0) die "ORRERY_STOP_TIMEOUT_SECONDS must be a positive integer, got $(printf '%q' "${timeout}")" ;; esac
 
 run_banner "stop"
 banner "stop" "node VMs, workers first"
