@@ -608,6 +608,31 @@ parse_args() {
   args=("$@")
 }
 
+# --- renamed names (hardening task 10c): the old name keeps working, with one warning per run, until RENAMES_END ------------
+# The Makefile sets the same date (tests/renames.bats checks that the two match). ORRERY_RENAMES_WARNED, exported, lists the old names already
+# warned about as :NAME:, so a child script and a sub-make stay quiet.
+readonly RENAMES_END=2027-01-15
+# renamed_warn OLD NEW: the line "⚠ OLD is now NEW; OLD stops working on <date>", once per run. A parser calls it for a renamed option or
+# sub-command (`--old) renamed_warn --old --new; ...`); env_rename calls it for a variable.
+renamed_warn() {
+  [[ "${ORRERY_RENAMES_WARNED:-}" != *":$1:"* ]] || return 0
+  printf '%s: %s⚠ %s is now %s; %s stops working on %s%s\n' "${_ME}" "${C_YEL}" "$1" "$2" "$1" "${RENAMES_END}" "${C_OFF}" >&2
+  export ORRERY_RENAMES_WARNED="${ORRERY_RENAMES_WARNED:-}:$1:"
+}
+# env_rename OLD NEW: OLD set and NEW not -> export NEW with OLD's value, with the warning; both set to different values -> one ✗ line naming
+# both, exit 2. Both set to the same value: only the warning.
+env_rename() {
+  local old="$1" new="$2"
+  [[ -n "${!old:-}" ]] || return 0
+  if [[ -n "${!new:-}" && "${!new}" != "${!old}" ]]; then
+    err "✗ ${old} and ${new} are both set, to different values; set only ${new}"
+    _SUMMARIZED=1
+    exit 2
+  fi
+  renamed_warn "${old}" "${new}"
+  export "${new}=${!old}"
+}
+
 # --- environments: ORRERY_ENV is laptop (default) or ovh; the differences are named here, not branched on in the scripts -------
 ORRERY_ENV="${ORRERY_ENV:-laptop}"
 # orrery_state_dir: kubeconfig, talosconfig, tfstate and saved plans (laptop: unchanged). orrery_machines_root: the tofu root of the machines.

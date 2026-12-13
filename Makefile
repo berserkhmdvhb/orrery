@@ -11,6 +11,37 @@ ORRERY_RUN_ID := $(shell od -An -N3 -tx1 /dev/urandom | tr -d ' \n')
 endif
 ORRERY_MAKE_TARGET ?= $(MAKECMDGOALS)
 export ORRERY_RUN_ID ORRERY_MAKE_TARGET
+# Renamed names (hardening task 10c): the old name still works, with a one-line warning, until RENAMES_END (scripts/lib/common.sh sets the
+# same date; tests/renames.bats checks that the two match). The warning prints once per run: the marker is exported, so a sub-make and the scripts stay quiet.
+# $(call renamed_var,OLD,NEW) after the patterns: OLD given and NEW not -> NEW takes its value, with the warning; both, differing -> exit 2.
+# $(eval $(call renamed_target,OLD,NEW)): make OLD prints the warning and runs make NEW; `make help` lists OLD under "Renamed".
+# renames:begin
+RENAMES_END := 2027-01-15
+export ORRERY_RENAMES_WARNED
+renamed_warn = $(if $(findstring :$(1):,$(ORRERY_RENAMES_WARNED)),,$(shell printf '%s\n' '⚠ $(1) is now $(2); $(1) stops working on $(RENAMES_END)' >&2)$(eval ORRERY_RENAMES_WARNED := $(ORRERY_RENAMES_WARNED):$(1):))
+define renamed_var
+ifneq ($$($(1)),)
+ifneq ($$($(2)),)
+ifneq ($$($(1)),$$($(2)))
+$$(error ✗ $(1) and $(2) are both set, to different values; set only $(2))
+endif
+endif
+$$(call renamed_warn,$(1),$(2))
+ifeq ($$($(2)),)
+$(2) := $$($(1))
+endif
+endif
+endef
+RENAMED_TARGETS :=
+define renamed_target
+RENAMED_TARGETS += $(1)
+.PHONY: $(1)
+$(1):
+	@printf '%s\n' '⚠ make $(1) is now make $(2); make $(1) stops working on $(RENAMES_END)' >&2
+	@$$(MAKE) --no-print-directory $(2)
+endef
+# renames:end
+
 # make up NODES=<file> (and machines-up, cluster-up, down and their parts) builds from another nodes file; unset, nodes.json.
 ifdef NODES
 export ORRERY_NODES := $(abspath $(NODES))
@@ -81,6 +112,7 @@ help:
 	  start "Start the node VMs that are not running (preflight first)" \
 	  status "List the orrery- domains and any leftover networks, pools and volumes" \
 	  naming-sync "Copy the shared naming convention from lodestar-platform/.github (FROM=<file or URL> for another source)"
+	@$(if $(RENAMED_TARGETS),printf '\nRenamed (until $(RENAMES_END)): %s\n' '$(RENAMED_TARGETS)')
 
 tools:
 	@scripts/check/tools.sh install
