@@ -24,6 +24,24 @@ df -h ~/.local/state/orrery "${TMPDIR:-/tmp}"
 
 **Fix.** Make the directory writable (`chmod 700`), free the space, then rerun. The output of the run that warned is only on the terminal.
 
+## `another orrery run holds the laptop lock`
+
+**Symptom.** A mutating run (`make up`, `machines-up`, `gitops-up`, `certs-rotate`, `nodes`, `upgrade`, ...) stops at once with `✗ another orrery run holds the laptop lock: pid=N target=T run=ID started=UTC (~/.local/state/orrery/.lock)` (`ovh` for `ORRERY_ENV=ovh`) and exit 2.
+
+**Check.** The message names the holder. Is that pid alive, and what runs?
+
+```
+cat ~/.local/state/orrery/.lock
+ps -o pid,etime,args -p <pid>
+ps -eo pid,etime,args | grep -E 'tofu|talosctl|kubectl'
+```
+
+*Expected:* the pid is a running orrery script, or it is gone and a `tofu`, `talosctl` or `kubectl` child of it still runs.
+
+**Cause.** Another run is changing the same environment (another terminal), or a run died and left a child that may still write state; the lock stays until the last process that holds it ends. The holder's log (`~/.local/state/orrery/logs/`, named with its run id) shows what it was doing.
+
+**Fix.** Wait for the holder to finish, or end it from its own terminal (Ctrl-C). If only an orphaned child remains, let it finish or stop it yourself after reading what it is, then rerun: the lock frees by itself, nothing needs deleting (never delete `.lock`: a new holder would not be excluded).
+
 ## The domain fails to start: "Could not open '<base volume>': Permission denied"
 
 **Symptom.** `tofu apply` creates the volumes, then every domain fails with `Failed to Start Domain` and QEMU

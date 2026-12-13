@@ -616,3 +616,9 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** PR #83 (scripts hardening, task 4b). The library installs the INT, TERM and HUP traps (one line naming the signal, exit 130, 143, 129) and the only EXIT trap; scripts register `exit_hook_add` and `cleanup_keep` instead of their own traps. The order is the hooks, the run log's closing and flush, then the cleanup, and `_on_exit` takes the run's own status on entry. The ERR line names the first frame outside `scripts/lib/` and the expanded, masked argv of a `run`. `tests/signals.bats` has a static test that allows no other trap.
 - **Record:** PR #83 (scripts hardening, task 4b).
 - **Lodestar:** applied in plans: standard S50 (the ERR line names the caller's frame and the expanded argv) and the signal rules bind lodestar-infra and the template; Lodestar's own HUP/INT/TERM traps were the model.
+
+### Two runs could change the same environment at once
+- **Happened:** until 2026-12-13 nothing stopped a second terminal from running `make up`, `gitops-up` or `certs-rotate` while another run was applying: two `tofu apply` on one state, or a rotation under an upgrade.
+- **Fix:** scripts hardening, task 4c. `env_lock` (`scripts/lib/common.sh`) takes a non-blocking `flock` on `<state dir>/.lock` (mode 600, holding the pid, target, run id and UTC start time) after the run log and banner in the mutating targets; a second run exits 2 naming the holder. The descriptor is inherited, so an orphaned child of a killed run keeps the lock; a child script of the holder skips it through `ORRERY_LOCK_HELD`. `tests/lock.bats`, the lock section of `scripts.md` and a troubleshooting entry.
+- **Record:** scripts hardening, task 4c.
+- **Lodestar:** applied in plans: the lock rules (non-blocking, holder named, released by the kernel with the process) bind lodestar-infra and the template.

@@ -118,6 +118,18 @@ A guard stops a script early with one `✗` line and exit 2, before it does anyt
 
 `tests/guards.bats` holds the tests (the signals in `tests/signals.bats`); each message has a [troubleshooting](troubleshooting.md) entry.
 
+## The run lock
+
+One mutating run per environment. `env_lock TARGET` (`common.sh`) takes a non-blocking `flock` on `~/.local/state/orrery/.lock` (`.../orrery/ovh/.lock` on ovh), mode 600; the holder writes `pid=N target=T run=ID started=UTC` into it. It comes after `run_log_start` and `run_banner`, so a refused run still shows its banner and leaves a log that names the holder. Callers: `machines.sh up` and `down`, `cluster.sh up` and `down`, `down.sh`, `gitops.sh up` and `down`, `certs.sh rotate`, `etcd.sh recover`, `upgrade.sh`, `nodes.sh`. Read-only targets never take it.
+
+- **Refusal:** a second run prints one `✗ another orrery run holds the <environment> lock: pid=... target=... run=... started=... (~/.local/state/orrery/.lock)` line and exits 2 (`details not written yet` when the file is still empty). When that pid is gone it adds that a child of that run may still be running, with the `ps` command to find it: the lock descriptor is inherited on purpose, so an orphaned `tofu` or `talosctl` keeps the lock while it may still write state.
+- **Release:** the lock goes when the last process that holds the descriptor ends, SIGKILL included. The file is never deleted, so a new holder cannot race a removal.
+- **Child scripts:** a script that a locking script starts, inside the same run (`down.sh` runs `cluster.sh` and `machines.sh`), does not refuse: the holder exports `ORRERY_LOCK_HELD=<run id>` and a script whose `ORRERY_RUN_ID` equals it skips the lock, as `ORRERY_BANNER_SHOWN` does for the banner.
+- **`DRY_RUN=1`** takes no lock (it changes nothing).
+- **`flock`** is in util-linux (installed on every Linux this lab runs on); a missing one exits 127 (`need_cmd`: `flock not found; run make tools`; the hint is generic, install util-linux).
+
+`tests/lock.bats` holds the tests; the refusal has a [troubleshooting](troubleshooting.md) entry.
+
 ## Confirmations
 
 `confirm` asks you to type `yes`. These ask, and nothing else does:
@@ -156,6 +168,7 @@ With no terminal and no `ORRERY_YES=1` it refuses with exit 2 and changes nothin
 | `refuse_root` | `✗ orrery never needs root; run it as your user`, exit 2. `require_lab` calls it, so every lab script has it; `scripts/check/*` (CI may run them as root) never does. The uid comes from `_uid`, which a test stubs. |
 | `need_secret_file PATH [HINT]` | Exit 2 unless PATH exists, is a regular file (not a symlink, not a directory), is owned by you and has mode 600 or stricter; the `✗` names the rule. Never reads the file. Callers: `ovh_env_load`, `ovh_owner_cidrs_load`, `backup_read`, `gitops.sh` (deploy key, Grafana password, R2 file), `etcd-offsite.sh`, `etcd.sh` and `certs.sh` (the age key), `certs.sh` (the bundle), `backup-key.sh` (after it writes the key), `tofu.sh` (the state passphrase, by path only). |
 | `need_cluster [KUBECONFIG]` | `kubectl --kubeconfig <it> --request-timeout=10s get --raw /readyz`; on failure `✗ the Kubernetes API does not answer (kubeconfig ~/...); run make status`, exit 2. The environment's kubeconfig unless one is given. Callers: `gitops.sh down` and `status` (`up` waits for the API itself), `nodes.sh`, `upgrade.sh`, `writer.sh` (not under `DRY_RUN=1` for `run`). `probe.sh` does not use the API and `etcd.sh` talks to Talos, so neither calls it. |
+| `env_lock TARGET` | The run lock of a mutating target (see "The run lock"): exit 2 when another run holds it. |
 | `confirm PROMPT` | Type `yes`; `ORRERY_YES=1` answers; no terminal and no `ORRERY_YES`: exit 2; any other answer: exit 1. |
 | `require_lab [cluster]` | Refuse (exit 2) under CI or when libvirt is not reachable; `cluster` skips the libvirt check. |
 | `require_laptop [HINT]` | A laptop-only script refuses `ORRERY_ENV=ovh`: `✗ <script> works on the laptop environment only` (and HINT), exit 2. Call it before `require_lab`. |
