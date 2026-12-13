@@ -52,7 +52,7 @@ Environment:
   GITOPS_TIMEOUT    seconds to wait (default 1200)
   GITOPS_POLL       seconds between checks (default 5)
   ORRERY_YES=1      answer the confirmation of `down`
-  For the tests: GITOPS_ROOT, ORRERY_KUBECONFIG, ORRERY_DEPLOY_KEY, ORRERY_GRAFANA_PASSWORD_FILE, ORRERY_BACKUP_S3_FILE
+  For the tests: ORRERY_GITOPS_DIR, ORRERY_KUBECONFIG, ORRERY_DEPLOY_KEY, ORRERY_GRAFANA_PASSWORD_FILE, ORRERY_BACKUP_S3_FILE
 Examples:
   make gitops-keygen
   GITOPS_REVISION=my-branch make gitops-up
@@ -62,8 +62,8 @@ EOS
 }
 parse_args "$@"
 
-GITOPS_REPO_ROOT="${GITOPS_ROOT:-${REPO_ROOT}}"
-readonly GITOPS_REPO_ROOT
+GITOPS_DIR="${ORRERY_GITOPS_DIR:-${REPO_ROOT}}"
+readonly GITOPS_DIR
 readonly DEPLOY_KEY_FILE="${ORRERY_DEPLOY_KEY:-${HOME}/.config/orrery/argocd-deploy-key}"
 GRAFANA_PW="${ORRERY_GRAFANA_PASSWORD_FILE:-${HOME}/.config/orrery/grafana-admin-password}"
 BACKUP_S3_FILE="$(orrery_backup_s3_file)"
@@ -74,8 +74,8 @@ TIMEOUT="${GITOPS_TIMEOUT:-1200}"
 POLL="${GITOPS_POLL:-5}"
 readonly NAMESPACE=argocd
 FIELD_MANAGER=argocd-controller
-ARGO_APP="${GITOPS_REPO_ROOT}/gitops/apps/templates/argocd.yaml"
-VALUES="${GITOPS_REPO_ROOT}/gitops/values/argocd.yaml"
+ARGO_APP="${GITOPS_DIR}/gitops/apps/templates/argocd.yaml"
+VALUES="${GITOPS_DIR}/gitops/values/argocd.yaml"
 # Namespaces that `down` removes at the end; later add-ons append theirs. app goes before kyverno: its Pods are deleted while
 # Kyverno's webhook (which covers only Pod CREATE and UPDATE) is still there to answer.
 NAMESPACES=(argocd longhorn-system monitoring cert-manager gateway-system app cnpg-system velero kyverno)
@@ -113,14 +113,14 @@ fetch_chart() {
   read -r url chart ver < <(chart_ref)
   WORK="$(mktemp -d)"
   cleanup_add "${WORK}"
-  ARCHIVE="$("${here}/addons.sh" --repo-root "${GITOPS_REPO_ROOT}" fetch "${url}" "${chart}" "${ver}" "${WORK}")" || exit 1
+  ARCHIVE="$("${here}/addons.sh" --repo-root "${GITOPS_DIR}" fetch "${url}" "${chart}" "${ver}" "${WORK}")" || exit 1
 }
 
 # argocd_render: the same render Argo CD makes (release argocd, namespace argocd, the values in this repository),
 # from the verified archive.
 argocd_render() {
   helm template argocd "${ARCHIVE}" --namespace "${NAMESPACE}" \
-    --kube-version "$(tr -d '[:space:]' <"${GITOPS_REPO_ROOT}/image/kubernetes-version")" -f "${VALUES}"
+    --kube-version "$(tr -d '[:space:]' <"${GITOPS_DIR}/image/kubernetes-version")" -f "${VALUES}"
 }
 
 # apply_ssa: server-side apply, so no last-applied-configuration annotation is written (the repository Secret holds
@@ -133,7 +133,7 @@ apply_ssa_force() { kc apply --server-side --force-conflicts --field-manager=orr
 # ssh_url: git@github.com:<owner>/<repo>.git from whatever form origin has.
 ssh_url() {
   local u p
-  u="$(git -C "${GITOPS_REPO_ROOT}" remote get-url origin)" || die "no origin remote in ${GITOPS_REPO_ROOT}"
+  u="$(git -C "${GITOPS_DIR}" remote get-url origin)" || die "no origin remote in ${GITOPS_DIR}"
   case "${u}" in
     git@github.com:*) p="${u#git@github.com:}" ;;
     ssh://git@github.com/*) p="${u#ssh://git@github.com/}" ;;
@@ -353,7 +353,7 @@ backup_objectstore() {
 expected_apps() { {
   echo root
   local f
-  for f in "${GITOPS_REPO_ROOT}"/gitops/apps/templates/*.yaml; do yq 'select(.kind == "Application") | .metadata.name' "${f}"; done
+  for f in "${GITOPS_DIR}"/gitops/apps/templates/*.yaml; do yq 'select(.kind == "Application") | .metadata.name' "${f}"; done
 } | grep -v -e '^---$' -e '^$' | sort -u; }
 
 apps() { k -n "${NAMESPACE}" get applications -o jsonpath='{range .items[*]}{.metadata.name} {.status.sync.status} {.status.health.status}{"\n"}{end}'; }
@@ -414,7 +414,7 @@ bootstrap_coredns() {
   have="$(k -n kube-system get deployment coredns --ignore-not-found -o name)" || die "cannot read the CoreDNS Deployment"
   [[ -z "${have}" ]] || return 0
   step "bootstrapping CoreDNS from gitops/coredns: a fresh cluster has none, and Argo CD cannot reach the repository without DNS"
-  kc apply --server-side --field-manager="${FIELD_MANAGER}" -f "${GITOPS_REPO_ROOT}/gitops/coredns/"
+  kc apply --server-side --field-manager="${FIELD_MANAGER}" -f "${GITOPS_DIR}/gitops/coredns/"
   dry && return 0
   deadline=$((SECONDS + wait_s))
   while :; do
@@ -471,11 +471,11 @@ cmd_up() {
   grafana_secret | apply_ssa
   app_secrets
   # The AppProjects first: the root Application is in the platform project, which must exist before it.
-  helm template root "${GITOPS_REPO_ROOT}/gitops/apps" --show-only templates/projects.yaml \
+  helm template root "${GITOPS_DIR}/gitops/apps" --show-only templates/projects.yaml \
     --set-string "repoURL=${url}" --set-string "targetRevision=${REVISION}" | apply_ssa_force
   root="$(U="${url}" R="${REVISION}" E="${ORRERY_ENV}" yq '
     .spec.source.repoURL = strenv(U) | .spec.source.targetRevision = strenv(R) |
-    .spec.source.helm.parameters = [{"name": "repoURL", "value": strenv(U)}, {"name": "targetRevision", "value": strenv(R)}, {"name": "env", "value": strenv(E)}]' "${GITOPS_REPO_ROOT}/gitops/root.yaml")"
+    .spec.source.helm.parameters = [{"name": "repoURL", "value": strenv(U)}, {"name": "targetRevision", "value": strenv(R)}, {"name": "env", "value": strenv(E)}]' "${GITOPS_DIR}/gitops/root.yaml")"
   apply_ssa <<<"${root}"
   backup_objectstore
   local deadline=$((SECONDS + TIMEOUT)) bad

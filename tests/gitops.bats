@@ -7,15 +7,15 @@ setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   stub_path "${BATS_TEST_DIRNAME}/stubs"
   # A fixture repository: the real gitops/ tree, the Kubernetes version, and a fake origin.
-  export GITOPS_ROOT="${BATS_TEST_TMPDIR}/repo"
-  mkdir -p "${GITOPS_ROOT}/image"
-  cp -r "${ROOT}/gitops" "${GITOPS_ROOT}/gitops"
-  cp "${ROOT}/image/kubernetes-version" "${GITOPS_ROOT}/image/"
-  git -C "${GITOPS_ROOT}" init -q
-  git -C "${GITOPS_ROOT}" remote add origin https://github.com/someone/thing.git
-  mkdir -p "${GITOPS_ROOT}/addons"
+  export ORRERY_GITOPS_DIR="${BATS_TEST_TMPDIR}/repo"
+  mkdir -p "${ORRERY_GITOPS_DIR}/image"
+  cp -r "${ROOT}/gitops" "${ORRERY_GITOPS_DIR}/gitops"
+  cp "${ROOT}/image/kubernetes-version" "${ORRERY_GITOPS_DIR}/image/"
+  git -C "${ORRERY_GITOPS_DIR}" init -q
+  git -C "${ORRERY_GITOPS_DIR}" remote add origin https://github.com/someone/thing.git
+  mkdir -p "${ORRERY_GITOPS_DIR}/addons"
   SUM="$(printf '%s' chart-bytes | sha256sum | cut -d' ' -f1)"
-  for v in 10.20.2 9.9.9; do echo "https://argoproj.github.io/argo-helm argo-cd ${v} ${SUM}"; done > "${GITOPS_ROOT}/addons/charts.lock"
+  for v in 10.20.2 9.9.9; do echo "https://argoproj.github.io/argo-helm argo-cd ${v} ${SUM}"; done > "${ORRERY_GITOPS_DIR}/addons/charts.lock"
   export HOME="${BATS_TEST_TMPDIR}/home" # up writes the CA file under it: never the owner's
   mkdir -p "${HOME}"
   export ORRERY_KUBECONFIG="${BATS_TEST_TMPDIR}/kubeconfig"
@@ -72,7 +72,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 }
 
 @test "up installs the chart version written in gitops/apps/templates/argocd.yaml" {
-  sed -i 's/targetRevision: 10\.[0-9.]*$/targetRevision: 9.9.9/' "${GITOPS_ROOT}/gitops/apps/templates/argocd.yaml"
+  sed -i 's/targetRevision: 10\.[0-9.]*$/targetRevision: 9.9.9/' "${ORRERY_GITOPS_DIR}/gitops/apps/templates/argocd.yaml"
   run "${GITOPS}" up
   [ "${status}" -eq 0 ]
   calls | grep -E '^helm pull argo-cd --repo https://argoproj\.github\.io/argo-helm --version 9\.9\.9 '
@@ -92,7 +92,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   STUB_NO_COREDNS=1 run "${GITOPS}" up
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"bootstrapped CoreDNS"* ]]
-  n="$(calls | grep -n -- 'apply --server-side --field-manager=argocd-controller -f '"${GITOPS_ROOT}"'/gitops/coredns' | head -1 | cut -d: -f1)"
+  n="$(calls | grep -n -- 'apply --server-side --field-manager=argocd-controller -f '"${ORRERY_GITOPS_DIR}"'/gitops/coredns' | head -1 | cut -d: -f1)"
   a="$(calls | grep -n -- 'apply --server-side --field-manager=argocd-controller -f -' | head -1 | cut -d: -f1)"
   [ -n "${n}" ] && [ -n "${a}" ] && [ "${n}" -lt "${a}" ]
   calls | grep -q 'get endpointslices'
@@ -178,7 +178,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 }
 
 @test "up converts an SSH origin the same way" {
-  git -C "${GITOPS_ROOT}" remote set-url origin git@github.com:someone/thing.git
+  git -C "${ORRERY_GITOPS_DIR}" remote set-url origin git@github.com:someone/thing.git
   run "${GITOPS}" up
   [ "${status}" -eq 0 ]
   grep -qF 'git@github.com:someone/thing.git' "${BATS_TEST_TMPDIR}/stdin"
