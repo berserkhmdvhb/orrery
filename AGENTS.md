@@ -1,0 +1,31 @@
+# AGENTS.md
+
+Instructions for every coding agent (and person) changing this repository. orrery is a Talos/Kubernetes learning lab: bash scripts under `scripts/` drive libvirt VMs on the laptop (`ORRERY_ENV=laptop`, the default) or OVHcloud (`ORRERY_ENV=ovh`); bats tests under `tests/` check them with stub tools.
+
+## Commands (the ones you can't guess)
+
+Run every check below inside a memory cap (rule 1):
+
+```bash
+cap() { systemd-run --user --scope --quiet -p MemoryMax=6G -p MemorySwapMax=0 "$@"; }
+cap make tools          # the pinned tools into .tools/bin
+cap make scripts        # shellcheck, shfmt, bats, versions
+cap make check          # every gate (some need tofu or the network)
+PATH="$PWD/.tools/bin:$PATH" cap .tools/bin/bats tests/<file>.bats   # one file: the absolute tools path first
+```
+
+## Mandatory rules (each with a why)
+
+1. **Every local check run is memory-capped** (Lodestar shell standard C11). On 2026-12-13 an uncapped `make scripts` grew one shellcheck process to 17.4 GiB and the laptop ran out of memory. A run the cap kills is a finding: find the file with a capped `shellcheck -x` per file. Never rerun it uncapped.
+2. **No file in `scripts/lib/` shares its name with a script in `scripts/` or `scripts/check/`** (standard S92). `.shellcheckrc` has `source-path=SCRIPTDIR`, so a `# shellcheck source=` directive resolves from the top-level script's directory. A clash points it at the script, which sources the library again, an endless cycle (the 2026-12-13 incident). `tests/redact.bats` enforces it ("no file name in scripts/lib/ equals a file name in scripts/ or scripts/check/").
+3. **Per-environment paths come only from `scripts/lib/common.sh`** (`orrery_state_dir`, `orrery_nodes_file`, `orrery_hosts_file`, `orrery_endpoints_file`, `orrery_secrets_bundle`, and the credential files `orrery_ovh_openstack_env_file`, `orrery_ovh_owner_file`, `orrery_backup_s3_file`), and laptop-only scripts call `require_laptop`. Four live stops in step 7 were a missed per-environment input. `tests/env-contract.bats` enforces both.
+4. **Tests make no live calls.** Use the stubs in `tests/stubs/`; a new stub goes in a per-test directory first on `PATH` (with `.tools/bin` after it, because `common.sh` prepends it); a shared stub only gains opt-in variables, off by default. Fixtures with secret-shaped names (`backup-s3.env`, `ovh-openstack.env`, `ovh.env`) live under the test's own `HOME` in `BATS_TEST_TMPDIR`, never in `~/.config`.
+5. **Secrets are never printed and never travel in argv.** Values go by stdin or the environment; a loader registers each secret with `redact_add` (`scripts/lib/redaction.sh`); printing goes through the masked `▶` printer (`_print_cmd`) and `run_redacted`. For a command you run by hand: `… 2>&1 | scripts/redact.sh`.
+6. **A behaviour change carries its docs in the same PR:** `docs/operations/` (the runbook and a `troubleshooting.md` entry for any new message) and a `records/findings.md` entry naming the PR.
+7. **Existing tests change only with a reason in the PR body** (standard C01). `tests/golden/*.calls` change only in a commit of their own.
+
+## Where depth lives
+
+- `docs/operations/scripts.md`: script conventions, environments, the library table.
+- `docs/operations/troubleshooting.md`: every message and what to do.
+- `records/findings.md`: what went wrong, why, and the fix.
