@@ -30,7 +30,7 @@ help:
 	  tools "Install the pinned toolchain into ./.tools" \
 	  secrets "gitleaks over the git history" \
 	  actions "actionlint and zizmor (offline) over .github/" \
-	  scripts "shellcheck and shfmt over scripts/ and the bats files, bats tests/, and check/versions.sh" \
+	  scripts "shellcheck and shfmt over scripts/ and the bats files, bats tests/, check/versions.sh, then the names gate in report-only mode (check/names.sh --report)" \
 	  rules "promtool check rules over every PrometheusRule in gitops/monitors" \
 	  tofu "tofu fmt, validate and test per root" \
 	  check "Run all the gates above" \
@@ -92,6 +92,7 @@ actions:
 
 scripts:
 	@scripts/check/scripts.sh
+	@scripts/check/names.sh --report
 
 rules:
 	@scripts/check/rules.sh

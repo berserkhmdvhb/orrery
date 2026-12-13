@@ -1,0 +1,6 @@
+# Names the gate (scripts/check/names.sh) accepts, one per line: <RULE> <subject-glob>  # <reason>
+# The subject is what the gate prints: a path, or path:name. A line that matches nothing fails the gate (stale), and so does a line without a reason.
+# Only two kinds belong here: upstream names, which are not ours ("upstream name, not ours"), and live names that move at the next rebuild
+# of an environment ("class D, next rebuild"). Everything else stays a reported violation until its rename lands (NAMING.md, "This repository").
+
+K3 gitops/app-db/network-policy.yaml:orrery.io/db-client  # class D, next rebuild: the live label prefix orrery.io/ moves to lodestar-platform.github.io/
