@@ -136,7 +136,7 @@ f'
 }
 
 @test "the argv of a failing run is masked like the printer's" {
-  mk 'redact_add SENTINEL-SECRET-VALUE
+  mk 'redaction::add SENTINEL-SECRET-VALUE
 run false SENTINEL-SECRET-VALUE'
   run --separate-stderr "${T}"
   [ "${status}" -eq 1 ]
@@ -182,7 +182,7 @@ run false SENTINEL-SECRET-VALUE'
   [ -z "$(ls -A "${XDG_RUNTIME_DIR}")" ]
 }
 
-@test "nodes.sh reboot and upgrade.sh talos: TERM after the drain runs left_cordoned and names the node, exit 143" {
+@test "nodes.sh reboot and upgrade.sh talos: TERM after the drain runs rolling::left_cordoned and names the node, exit 143" {
   export ORRERY_YES=1 ORRERY_NODE_POLL=0 ORRERY_NODE_TIMEOUT=2 ORRERY_UPGRADE_POLL=0 ORRERY_UPGRADE_TIMEOUT=2 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh" ORRERY_LOG=0
   export ORRERY_IMAGE_DIR="${BATS_TEST_TMPDIR}/image"
   mkdir -p "${ORRERY_IMAGE_DIR}"

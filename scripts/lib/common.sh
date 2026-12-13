@@ -157,7 +157,7 @@ _mask_api() {
   if [[ "${ORRERY_ENV}" == ovh && -f "${f}" ]]; then
     api=$(jq -r '.api_address // empty' "${f}" 2>/dev/null) || api=""
     [[ -z "${api}" ]] || {
-      _redact_api_set "${api}"
+      _redaction::api_set "${api}"
       printf '%s' "${1//"${api}"/<api>}"
       return 0
     }
@@ -213,7 +213,7 @@ need_cluster() {
   kubectl --kubeconfig "${kc}" --request-timeout=10s get --raw /readyz >/dev/null 2>&1 ||
     _refuse "the Kubernetes API does not answer (kubeconfig $(display_path "${kc}")); run make status"
 }
-# backup_read: the owner's R2 file ${BACKUP_S3} (checked with need_secret_file) into the array BK, read line by line as KEY=value
+# backup_read: the owner's R2 file ${BACKUP_S3} (checked with need_secret_file) into the array BK, read line by line as NAME=value
 # (an optional pair of quotes around the value is dropped), never sourced, so nothing in it runs. Used by gitops.sh and etcd-offsite.sh.
 declare -A BK=()
 # shellcheck disable=SC2154 # BACKUP_S3 is the caller's
@@ -224,14 +224,14 @@ backup_read() {
     n=$((n + 1))
     line="${line%$'\r'}"
     [[ "${line}" =~ ^[[:space:]]*(#.*)?$ ]] && continue
-    [[ "${line}" =~ ^[[:space:]]*([A-Z0-9_]+)=(.*)$ ]] || die "${BACKUP_S3}, line ${n}, is neither a comment nor KEY=value (its content is not shown)"
+    [[ "${line}" =~ ^[[:space:]]*([A-Z0-9_]+)=(.*)$ ]] || die "${BACKUP_S3}, line ${n}, is neither a comment nor NAME=value (its content is not shown)"
     key="${BASH_REMATCH[1]}"
     val="${BASH_REMATCH[2]}"
     [[ "${val}" =~ ^\"(.*)\"$ || "${val}" =~ ^\'(.*)\'$ ]] && val="${BASH_REMATCH[1]}"
     BK["${key}"]="${val}"
   done <"${BACKUP_S3}"
   k="${BK[S3_ENDPOINT]:-}"
-  redact_add "${k}" "${k#https://}" "${BK[S3_BUCKET]:-}" "${BK[S3_ACCESS_KEY_ID]:-}" "${BK[S3_SECRET_ACCESS_KEY]:-}"
+  redaction::add "${k}" "${k#https://}" "${BK[S3_BUCKET]:-}" "${BK[S3_ACCESS_KEY_ID]:-}" "${BK[S3_SECRET_ACCESS_KEY]:-}"
   for k in S3_ENDPOINT S3_BUCKET S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY; do
     [[ -n "${BK[${k}]:-}" ]] || die "${BACKUP_S3} has no value for ${k}"
   done
@@ -344,11 +344,11 @@ data_script() {
 
 # --- the run log ------------------------------------------------------------------------------------------------------------
 # run_log_start TARGET: from here on stdout and stderr also go to a private log, $(orrery_state_dir)/logs/<UTC time>-<run id>-TARGET.log
-# (mode 600, directory 700, the newest 30 kept), each line with a UTC time and masked like redact_stream. Call it right after parse_args
+# (mode 600, directory 700, the newest 30 kept), each line with a UTC time and masked like redaction::stream. Call it right after parse_args
 # in a mutating target, never in a data_script. ORRERY_LOG=0 turns it off; a child script of a logging run writes into the same log.
 # Plumbing, in the run's private directory (mktemp -d, mode 700, removed on exit): each stream goes through tee to a FIFO, a timestamp filter
 # merges them line by line into a third FIFO and the logger (awk) masks and appends. The logger reads the values to mask from the
-# registrations file of that directory (redact_add and _redact_api_set append to it while ORRERY_LOG_REGS is set), so a value
+# registrations file of that directory (redaction::add and _redaction::api_set append to it while ORRERY_LOG_REGS is set), so a value
 # registered after this call, or by a child, is masked too. The EXIT trap closes the streams, waits for the logger and removes the directory.
 _LOG_DIR='' _LOG_FILE='' _LOG_OUT='' _LOG_ERR='' _LOG_LW='' _LOG_TO='' _LOG_TE='' _LOG_FO='' _LOG_FE='' _LOG_LG=''
 run_log_start() {
@@ -458,7 +458,7 @@ _on_err() {
   else
     cmd="$2"
   fi
-  cmd=$(printf '%s' "${cmd}" | redact_stream) || cmd='(not shown)'
+  cmd=$(printf '%s' "${cmd}" | redaction::stream) || cmd='(not shown)'
   printf '%s: %s%s:%s: command failed (exit %s): %s%s\n' "${_ME}" "${C_RED}" "$(display_path "${BASH_SOURCE[i]}")" "${BASH_LINENO[i - 1]}" "$1" "${cmd}" "${C_OFF}" >&2
 }
 # _on_exit: the one EXIT trap. In this order: the exit hooks (each sees the run's status in $?), the closing line and the run log's flush, the
@@ -558,6 +558,23 @@ EOS
 usage_error() {
   err "$1"
   usage >&2
+  _SUMMARIZED=1
+  exit 2
+}
+# library_direct_run USAGE_FUNCTION "$@": what a library does when it is run instead of sourced (its usage function is <library>::usage,
+# which parse_args and usage_error cannot call by name): -h/--help prints it and exits 0; anything else is a usage error, exit 2.
+library_direct_run() {
+  local usage_function=$1
+  shift
+  case "${1:-}" in
+    -h | --help)
+      "${usage_function}"
+      _SUMMARIZED=1
+      exit 0
+      ;;
+  esac
+  err "this is a library: source it from a script"
+  "${usage_function}" >&2
   _SUMMARIZED=1
   exit 2
 }
@@ -662,7 +679,7 @@ talos_endpoint() {
   [[ -n "${name}" ]] || die "${ip} is not a node of ${HOSTS_FILE}"
   api=$(jq -r '.api_address // empty' "${f}")
   port=$(jq -r --arg n "${name}" '.nodes[$n].talos_port // empty' "${f}")
-  _redact_api_set "${api}"
+  _redaction::api_set "${api}"
   [[ -n "${api}" && -n "${port}" ]] || die "${f} has no api_address or no talos_port for ${name}: run ORRERY_ENV=ovh make machines-up first"
   printf '%s:%s\n' "${api}" "${port}"
 }

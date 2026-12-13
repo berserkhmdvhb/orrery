@@ -95,7 +95,7 @@ banner "upgrade ${sub}" "${version}"
 [[ "${version}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || decline "${version} is not a version of the form vX.Y.Z"
 need_cluster
 
-load_cluster
+rolling::load_cluster
 
 # shows_version IP ENDPOINT: the node's `talosctl version` (the Server section) shows the version.
 node_version() {
@@ -119,16 +119,16 @@ step_ok() {
     decline "$1 runs $2$3: ${version} $([[ -n "$2" ]] && echo 'skips a minor' || echo 'is more than one minor ahead')"
 }
 rerun_hint="scripts/upgrade.sh ${sub} ${version}"
-exit_hook_add left_cordoned # sees the run's status in $?; a signal runs it too
+exit_hook_add rolling::left_cordoned # sees the run's status in $?; a signal runs it too
 
-precheck_cluster
+rolling::precheck_cluster
 
 if [[ "${sub}" == talos ]]; then
   schematic=$(tr -d '[:space:]' <"${ORRERY_IMAGE_DIR:-${ORRERY_ROOT}/image}/schematic.id")
   image="factory.talos.dev/installer/${schematic}:${version}"
   todo=""
   for node in ${order}; do
-    cur=$(node_version "$(ip_of "${node}")" "$(ip_of "$(via "${node}")")")
+    cur=$(node_version "$(rolling::ip_of "${node}")" "$(rolling::ip_of "$(rolling::via "${node}")")")
     step_ok "${node}" "" "${cur}"
     if [[ "${cur}" == "${version}" ]]; then ok "${node} is already at ${version}"; else todo+=" ${node}"; fi
   done
@@ -143,11 +143,11 @@ if [[ "${sub}" == talos ]]; then
     run "${TC[@]}" --nodes "$1" --endpoints "${ep}" upgrade --image "${image}" --wait
   }
   for node in ${todo}; do
-    roll_node "${node}" "upgrade to ${version}" " and the node shows Talos ${version}" shows_version upgrade_node
+    rolling::roll_node "${node}" "upgrade to ${version}" " and the node shows Talos ${version}" shows_version upgrade_node
   done
   for node in ${order}; do
-    ip=$(ip_of "${node}")
-    ep=$(ip_of "$(via "${node}")")
+    ip=$(rolling::ip_of "${node}")
+    ep=$(rolling::ip_of "$(rolling::via "${node}")")
     dry || shows_version "${ip}" "${ep:-${ip}}" || decline "${node} does not show Talos ${version}"
   done
   summary "Talos ${version} runs on every node"
@@ -163,13 +163,13 @@ else
   }
   confirm "This upgrades Kubernetes to ${version} on the whole cluster (talosctl upgrade-k8s)."
   stamp_output
-  ip=$(ip_of "$(head -n 1 <<<"${cps}")")
+  ip=$(rolling::ip_of "$(head -n 1 <<<"${cps}")")
   ep=$(talos_endpoint "${ip}")
   step "plan (dry run)"
   run "${TC[@]}" --nodes "${ip}" --endpoints "${ep}" upgrade-k8s --to "${version#v}" --dry-run
   step "upgrade"
   run "${TC[@]}" --nodes "${ip}" --endpoints "${ep}" upgrade-k8s --to "${version#v}"
-  all_new() { ! nodes_table | awk '{print $4}' | grep -qvx "${version}"; }
+  all_new() { ! rolling::nodes_table | awk '{print $4}' | grep -qvx "${version}"; }
   wait_for "every Node reports ${version}" all_new
   summary "Kubernetes ${version} runs on every node"
 fi

@@ -105,19 +105,19 @@ banner "nodes ${sub}" "${node}"
 need_cluster
 
 if [[ "${sub}" == reboot ]]; then
-  load_cluster
-  [[ -n "$(ip_of "${node}")" ]] || decline "${node} is not a node of this cluster"
+  rolling::load_cluster
+  [[ -n "$(rolling::ip_of "${node}")" ]] || decline "${node} is not a node of this cluster"
   rerun_hint="scripts/nodes.sh reboot ${node}"
-  exit_hook_add left_cordoned # sees the run's status in $?; a signal runs it too
-  precheck_cluster
+  exit_hook_add rolling::left_cordoned # sees the run's status in $?; a signal runs it too
+  rolling::precheck_cluster
   confirm "This reboots ${node}: it is drained (the database primary moves off it first), rebooted, and uncordoned when it is back."
-  # shellcheck disable=SC2329 # called by name from roll_node
+  # shellcheck disable=SC2329 # called by name from rolling::roll_node
   reboot_node() {
     local ep
     ep=$(talos_endpoint "$2")
     run "${TC[@]}" --nodes "$1" --endpoints "${ep}" reboot --wait
   }
-  roll_node "${node}" "reboot" "" true reboot_node
+  rolling::roll_node "${node}" "reboot" "" true reboot_node
   summary "${node} is rebooted and back in the cluster"
   exit 0
 fi
@@ -125,7 +125,7 @@ fi
 # The Nodes: "name ip Ready-status" per line, and which of them are control planes.
 table=$("${KC[@]}" get nodes -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.addresses[?(@.type=="InternalIP")].address}{" "}{range .status.conditions[?(@.type=="Ready")]}{.status}{end}{"\n"}{end}')
 cps=$("${KC[@]}" get nodes -l node-role.kubernetes.io/control-plane -o name | sed 's#^node/##')
-[[ -n "$(ip_of "${node}")" ]] || decline "${node} is not a node of this cluster"
+[[ -n "$(rolling::ip_of "${node}")" ]] || decline "${node} is not a node of this cluster"
 while read -r n _ st; do
   [[ "${n}" == "${node}" || "${st}" == True ]] || decline "the node ${n} is NotReady (is ${st:-unknown}); bring it back or remove it first"
 done <<<"${table}"
@@ -134,13 +134,13 @@ grep -qx "${node}" <<<"${cps}" && is_cp=1
 
 # etcd: the members, read through a control plane other than NODE (NODE itself when it is the only one).
 via=$(grep -vx "${node}" <<<"${cps}" | head -n 1 || true)
-via_ip=$(ip_of "${via:-${node}}")
+via_ip=$(rolling::ip_of "${via:-${node}}")
 via_ep=$(talos_endpoint "${via_ip}")
 members=$("${TC[@]}" --nodes "${via_ip}" --endpoints "${via_ep}" etcd members | grep -oE 'orrery-[A-Za-z0-9]+' | sort -u)
 others=$(grep -vx "${node}" <<<"${members}" || true)
 [[ "${is_cp}" -eq 0 || -n "${others}" ]] || decline "${node} is the last etcd member"
 for m in ${others}; do
-  m_ip=$(ip_of "${m}")
+  m_ip=$(rolling::ip_of "${m}")
   m_ep=""
   [[ -z "${m_ip}" ]] || m_ep=$(talos_endpoint "${m_ip}")
   if [[ -z "${m_ip}" ]] || ! "${TC[@]}" --nodes "${m_ip}" --endpoints "${m_ep}" etcd status >/dev/null 2>&1; then
@@ -160,7 +160,7 @@ run "${KC[@]}" cordon "${node}"
 pods=$("${KC[@]}" -n "${db_ns}" get pods -l "cnpg.io/cluster=${db}" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.nodeName}{"\n"}{end}' 2>/dev/null || true)
 inst=$(awk -v n="${node}" '$2 == n {print $1}' <<<"${pods}" | head -n 1)
 if [[ -n "${inst}" ]]; then
-  switch_primary "${node}"
+  rolling::switch_primary "${node}"
   step "destroy the instance ${inst}: CloudNativePG rebuilds it on another node"
   run "${CNPG[@]}" -n "${db_ns}" destroy "${db}" "${inst}"
   db_rebuilt() {
@@ -182,13 +182,13 @@ else
   ok "${node} has no Longhorn node"
 fi
 
-l2_handoff "${node}"
+rolling::l2_handoff "${node}"
 step "drain"
 run "${KC[@]}" drain "${node}" --ignore-daemonsets --delete-emptydir-data --timeout=10m
 
 if [[ "${is_cp}" -eq 1 ]]; then
   step "leave etcd"
-  n_ip=$(ip_of "${node}")
+  n_ip=$(rolling::ip_of "${node}")
   n_ep=$(talos_endpoint "${n_ip}")
   run "${TC[@]}" --nodes "${n_ip}" --endpoints "${n_ep}" reset --graceful
 fi

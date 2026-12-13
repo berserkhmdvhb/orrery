@@ -84,14 +84,14 @@ no_private_dir() { [ -z "$(ls -A "${TMPDIR}")" ]; }
 source "${LIB}"
 parse_args "\$@"
 run_log_start child
-redact_add SENTINEL-child-3
+redaction::add SENTINEL-child-3
 echo "child SENTINEL-child-3"
 EOS
   chmod +x "${C}"
-  mk 'redact_add SENTINEL-before-1
+  mk 'redaction::add SENTINEL-before-1
 run_log_start demo
 echo "one SENTINEL-before-1"
-redact_add SENTINEL-after-2
+redaction::add SENTINEL-after-2
 echo "two SENTINEL-after-2 SENTINEL-before-1" >&2
 "'"${C}"'"
 echo "again SENTINEL-child-3"
@@ -113,7 +113,7 @@ echo "four SENTINEL-after-2" >&2'
 
 @test "the API address set after the log starts is shown as <api> in the log (ovh)" {
   mk 'run_log_start demo
-_redact_api_set 198.51.100.77
+_redaction::api_set 198.51.100.77
 echo "lb 198.51.100.77:6443"'
   ORRERY_ENV=ovh run --separate-stderr "${T}"
   [ "${status}" -eq 0 ]
@@ -124,7 +124,7 @@ echo "lb 198.51.100.77:6443"'
 }
 
 @test "values reach the logger through a file of mode 600 in a mode-700 directory, not through argv or the environment" {
-  mk 'redact_add SENTINEL-argv-9
+  mk 'redaction::add SENTINEL-argv-9
 run_log_start demo
 d=${ORRERY_LOG_REGS%/*}
 echo "mode $(stat -c %a "${d}") $(stat -c %a "${ORRERY_LOG_REGS}")"

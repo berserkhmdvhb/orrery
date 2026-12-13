@@ -41,7 +41,7 @@ curl_flags=(--fail --silent --show-error --proto '=https' --proto-redir '=https'
 
 run_banner "ovh-image"
 banner "ovh-image" "Talos image for OVHcloud"
-ovh_env_load "$(orrery_ovh_openstack_env_file)"
+ovh_env::load "$(orrery_ovh_openstack_env_file)"
 
 version=$(tr -d '[:space:]' <"${dir}/talos-version")
 id=$(tr -d '[:space:]' <"${dir}/schematic.id")

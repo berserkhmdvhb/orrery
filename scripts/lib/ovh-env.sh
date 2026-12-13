@@ -3,18 +3,18 @@
 # Needs lib/common.sh: sourced here when the caller has not.
 # shellcheck source=common.sh
 [[ -n "$(type -t ok)" ]] || source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
-# ovh_env_load FILE: read the OVHcloud OpenStack credentials file and export its eight OS_* keys (docs/operations/scripts.md).
+# ovh_env::load FILE: read the OVHcloud OpenStack credentials file and export its eight OS_* keys (docs/operations/scripts.md).
 # The file is data: it is never sourced or evaluated, a value is taken literally (no quotes stripped, no expansion), and a failure
 # names the key or the line number, never a value. It must have mode 600. Nothing is exported unless the whole file is valid.
 OVH_ENV_KEYS=(OS_AUTH_URL OS_IDENTITY_API_VERSION OS_USER_DOMAIN_NAME OS_PROJECT_DOMAIN_NAME OS_PROJECT_ID OS_USERNAME OS_PASSWORD OS_REGION_NAME)
-ovh_env_load() {
+ovh_env::load() {
   local file="$1" line n=0 key k ok
   local -A seen=()
   need_secret_file "${file}" "ORRERY_OVH_OPENSTACK_ENV names another path"
   while IFS= read -r line || [[ -n "${line}" ]]; do
     n=$((n + 1))
     [[ -z "${line}" || "${line}" == '#'* ]] && continue
-    [[ "${line}" =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]] || die "${file}: line ${n} is not KEY=value"
+    [[ "${line}" =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]] || die "${file}: line ${n} is not NAME=value"
     key="${BASH_REMATCH[1]}"
     ok=0
     for k in "${OVH_ENV_KEYS[@]}"; do [[ "${k}" == "${key}" ]] && ok=1; done
@@ -28,20 +28,20 @@ ovh_env_load() {
   for k in "${OVH_ENV_KEYS[@]}"; do
     export "${k}=${seen[${k}]}"
   done
-  redact_add "${seen[OS_PASSWORD]}" "${seen[OS_USERNAME]}" "${seen[OS_PROJECT_ID]}" "${seen[OS_AUTH_URL]}"
+  redaction::add "${seen[OS_PASSWORD]}" "${seen[OS_USERNAME]}" "${seen[OS_PROJECT_ID]}" "${seen[OS_AUTH_URL]}"
 }
 
-# ovh_owner_cidrs_load FILE: read OWNER_CIDRS (the owner's addresses, comma separated) from the owner file and export it as TF_VAR_owner_cidrs,
+# ovh_env::load_owner_cidrs FILE: read OWNER_CIDRS (the owner's addresses, comma separated) from the owner file and export it as TF_VAR_owner_cidrs,
 # a JSON list. The file is data (mode 600, only that key, once). Each entry is an IPv4 CIDR from /24 to /32 or an IPv6 CIDR from /56 to
 # /128: 0.0.0.0/0, ::/0 and anything broader is refused. A failure names the key, the line or the entry's position, never a value:
 # the value is the owner's address.
-ovh_owner_cidrs_load() {
+ovh_env::load_owner_cidrs() {
   local file="$1" line n=0 value="" found=0 out
   need_secret_file "${file}" "ORRERY_OVH_ENV names another path"
   while IFS= read -r line || [[ -n "${line}" ]]; do
     n=$((n + 1))
     [[ -z "${line}" || "${line}" == '#'* ]] && continue
-    [[ "${line}" =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]] || die "${file}: line ${n} is not KEY=value"
+    [[ "${line}" =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]] || die "${file}: line ${n} is not NAME=value"
     [[ "${BASH_REMATCH[1]}" == OWNER_CIDRS ]] || die "${file}: line ${n}: unknown key ${BASH_REMATCH[1]}"
     [[ "${found}" == 0 ]] || die "${file}: line ${n}: OWNER_CIDRS is set twice"
     found=1
@@ -65,12 +65,12 @@ for i, e in enumerate(sys.stdin.read().split(","), 1):
     cidrs.append(e)
 print(json.dumps(cidrs, separators=(",", ":")))') || die "${file}: OWNER_CIDRS entry ${out:-?} is not an IPv4 CIDR from /24 to /32 or an IPv6 CIDR from /56 to /128 (the world and broad blocks are refused)"
   export TF_VAR_owner_cidrs="${out}"
-  while IFS= read -r line; do redact_add "${line}" "${line%%/*}"; done < <(jq -r '.[]' <<<"${out}")
+  while IFS= read -r line; do redaction::add "${line}" "${line%%/*}"; done < <(jq -r '.[]' <<<"${out}")
 }
 
-# ovh_security_group_load: read OVH_SECURITY_GROUP (on, the default, or off) and export TF_VAR_private_security_group (true or false).
+# ovh_env::load_security_group: read OVH_SECURITY_GROUP (on, the default, or off) and export TF_VAR_private_security_group (true or false).
 # Anything else is a usage error (exit 2). The caller defines usage(). Off: no orrery-private group, the ports get the project's default one.
-ovh_security_group_load() {
+ovh_env::load_security_group() {
   case "${OVH_SECURITY_GROUP-on}" in
     on) export TF_VAR_private_security_group=true ;;
     off) export TF_VAR_private_security_group=false ;;
@@ -78,8 +78,8 @@ ovh_security_group_load() {
   esac
 }
 
-# ovh_plan DIR [TOFU-ARGS...]: `tofu plan -out` of the ovh root into DIR (plan, plan.json). Needs ORRERY_ENV=ovh and the image ID in the environment.
-ovh_plan() {
+# ovh_env::plan DIR [TOFU-ARGS...]: `tofu plan -out` of the ovh root into DIR (plan, plan.json). Needs ORRERY_ENV=ovh and the image ID in the environment.
+ovh_env::plan() {
   local dir="$1" tofu_sh
   shift
   tofu_sh="$(dirname "${BASH_SOURCE[0]}")/../tofu.sh"
@@ -88,20 +88,20 @@ ovh_plan() {
   "${tofu_sh}" ovh show -json "${dir}/plan" >"${dir}/plan.json" || return 1
 }
 
-# ovh_plan_listeners_only DIR [TOFU-ARGS...]: ovh_plan, then the guard: every resource change must be a listener (openstack_lb_listener_v2).
-# It prints the address and actions of each change, never a value. Returns 0 (OVH_PLAN_CHANGES holds the number of changes, 0 for none) or
+# ovh_env::plan_listeners_only DIR [TOFU-ARGS...]: ovh_env::plan, then the guard: every resource change must be a listener (openstack_lb_listener_v2).
+# It prints the address and actions of each change, never a value. Returns 0 (ovh_plan_changes holds the number of changes, 0 for none) or
 # 1 after a ✗ for every other change. The caller confirms and applies exactly DIR/plan.
-ovh_plan_listeners_only() {
+ovh_env::plan_listeners_only() {
   local dir="$1" changes type addr actions
-  ovh_plan "$@" || die "tofu plan failed: nothing was applied"
+  ovh_env::plan "$@" || die "tofu plan failed: nothing was applied"
   # One line per change: address and actions. Never a value.
   changes=$(jq -r '.resource_changes[]? | select(.change.actions != ["no-op"] and .change.actions != ["read"]) | "\(.type)\t\(.address)\t\(.change.actions | join(","))"' "${dir}/plan.json") ||
     die "could not read the plan (tofu show -json)"
-  OVH_PLAN_CHANGES=0
+  ovh_plan_changes=0
   [[ -n "${changes}" ]] || return 0
   local bad=0
   while IFS=$'\t' read -r type addr actions; do
-    OVH_PLAN_CHANGES=$((OVH_PLAN_CHANGES + 1))
+    ovh_plan_changes=$((ovh_plan_changes + 1))
     case "${type}" in
       openstack_lb_listener_v2) info "change: ${addr} (${actions})" ;;
       *)
@@ -115,17 +115,16 @@ ovh_plan_listeners_only() {
 
 # Run directly, this file is only a library.
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
-  usage() {
+  ovh_env::usage() {
     cat <<'EOS'
 Usage: source scripts/lib/ovh-env.sh
-       then: ovh_env_load FILE
-             ovh_owner_cidrs_load FILE
+       then: ovh_env::load FILE
+             ovh_env::load_owner_cidrs FILE
 
-A library: ovh_env_load reads the OVHcloud OpenStack credentials file (mode 600, the eight OS_* keys, each once) as data and exports
+A library: ovh_env::load reads the OVHcloud OpenStack credentials file (mode 600, the eight OS_* keys, each once) as data and exports
 them; a failure names the key or the line, never a value. Source it; it does nothing when run. See docs/operations/scripts.md.
 EOS
     help_common
   }
-  parse_args "$@"
-  usage_error "this is a library: source it from a script"
+  library_direct_run ovh_env::usage "$@"
 fi

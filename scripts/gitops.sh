@@ -19,7 +19,7 @@
 # they are kept; when only one does, `up` stops (it never regenerates half a pair).
 #
 # The database's backups go to Cloudflare R2 through the Barman Cloud plugin. Their credentials live in ~/.config/orrery/backup-s3.env
-# (mode 600; KEY=value lines S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY; read as text, never sourced). When it
+# (mode 600; NAME=value lines S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY; read as text, never sourced). When it
 # exists, `up` makes the Secret app-db-backup-s3 and the ObjectStore app-db-r2 in namespace app from it, after the root Application (the
 # plugin Application brings the ObjectStore CRD), through stdin, never printed. Without it `up` says so: the Cluster archives WAL
 # through that ObjectStore, so archiving fails until the file exists and `up` has run.
@@ -241,7 +241,7 @@ EOS
   ok "created app-db-credentials and app-secrets in namespace app (not printed)"
 }
 
-# backup_objectstore: see the header. The file is read line by line as KEY=value (an optional pair of quotes around the value is
+# backup_objectstore: see the header. The file is read line by line as NAME=value (an optional pair of quotes around the value is
 # dropped), never sourced, so nothing in it runs. The values stay in the associative array BK and in the environment of the one yq
 # command that needs each; they reach kubectl on stdin only, and what kubectl prints back is masked before it is shown.
 BACKUP_CRD=objectstores.barmancloud.cnpg.io

@@ -49,8 +49,8 @@ need_cmd openstack jq
 
 run_banner "ovh-check"
 banner "ovh-check" "what the OVHcloud project still holds"
-ovh_env_load "$(orrery_ovh_openstack_env_file)"
-# shellcheck disable=SC2154 # OS_REGION_NAME comes from ovh_env_load
+ovh_env::load "$(orrery_ovh_openstack_env_file)"
+# shellcheck disable=SC2154 # OS_REGION_NAME comes from ovh_env::load
 regions=()
 for r in ${ORRERY_OVH_CHECK_REGIONS:-${OS_REGION_NAME} GRA11}; do
   [[ " ${regions[*]:-} " == *" ${r} "* ]] || regions+=("${r}")
@@ -103,7 +103,7 @@ for r in "${regions[@]}"; do
   if [[ "${KEEP_IMAGE}" == 1 ]]; then img=no; else img=yes; fi
   check "${r}" images "${img}" lines image list --private
   # Ext-Net is not the project's: only what the project owns
-  # shellcheck disable=SC2154 # OS_PROJECT_ID comes from ovh_env_load
+  # shellcheck disable=SC2154 # OS_PROJECT_ID comes from ovh_env::load
   check "${r}" networks no lines network list --project "${OS_PROJECT_ID}"
   check "${r}" ports no lines port list --project "${OS_PROJECT_ID}"
   check "${r}" subnets no lines subnet list --project "${OS_PROJECT_ID}"

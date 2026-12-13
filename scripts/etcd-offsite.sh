@@ -23,7 +23,7 @@ In this order:
   4. It lists that prefix, keeps the newest 7 copies and deletes older ones by name (only names of the form <UTC time>.db.age).
 It prints object names and sizes only; the bucket is shown as <bucket>. The client is s5cmd (make tools); the credentials and the endpoint reach it
 through its environment (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, S3_ENDPOINT_URL), and its commands, with the bucket in them, on stdin: never
-in argv. The file backup-s3.env is read as KEY=value lines, never sourced, and must have mode 600. DRY_RUN=1 takes no snapshot and calls no client.
+in argv. The file backup-s3.env is read as NAME=value lines, never sourced, and must have mode 600. DRY_RUN=1 takes no snapshot and calls no client.
 
 fetch [NAME] [--build ID] [--to DIR] [--keep]  (make etcd-offsite-fetch NAME= BUILD= DIR= ARGS=--keep)
   Downloads the newest copy under s3://<bucket>/orrery/<build id>/etcd/, or the named one (NAME: <UTC yyyymmddThhmmssZ>.db.age), into DIR
