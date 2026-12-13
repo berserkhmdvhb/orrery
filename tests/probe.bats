@@ -164,7 +164,7 @@ ovh_state() {
   printf '{"api_address": "203.0.113.9", "nodes": {"orrery-cp1": {"talos_port": 50001, "private_mac": "fa:16:3e:00:00:01"}}}\n' > "${HOME}/.local/state/orrery/ovh/endpoints.json"
 }
 
-@test "ovh: the probe targets api_address from endpoints.json on 443 with the laptop's host name, and never prints the address" {
+@test "ovh: the probe targets api_address from endpoints.json on 443 with the local environment's host name, and never prints the address" {
   ovh_state
   run "${ROOT}/scripts/probe.sh" run 1
   [ "${status}" -eq 0 ]

@@ -3,7 +3,7 @@
 bats_require_minimum_version 1.5.0
 
 # The environment contract (docs/operations/scripts.md, Environments): a per-environment value comes from one lib/common.sh function,
-# and a laptop-only script refuses ORRERY_ENV=ovh. Nothing here talks to libvirt, OpenStack or a cluster: a virsh stub records its calls.
+# and a local-only script refuses ORRERY_ENV=ovh. Nothing here talks to libvirt, OpenStack or a cluster: a virsh stub records its calls.
 
 load lib/stub-path
 
@@ -55,13 +55,13 @@ unexcused() {
   }
 }
 
-@test "laptop-only scripts refuse ovh and run no virsh" {
+@test "local-only scripts refuse ovh and run no virsh" {
   for s in virt.sh stop.sh start.sh status.sh; do
     args=()
     [ "${s}" != virt.sh ] || args=(list)
     ORRERY_ENV=ovh run -2 scripts/"${s}" ${args[@]+"${args[@]}"}
     [ "${status}" -eq 2 ]
-    [[ "${output}" == *"${s} works on the laptop environment only"* ]]
+    [[ "${output}" == *"${s} works on the local environment only"* ]]
   done
   ORRERY_ENV=ovh run -2 scripts/status.sh
   [[ "${output}" == *"on ovh, use make ovh-check"* ]]
@@ -71,10 +71,10 @@ unexcused() {
 @test "no libvirt wording in a message ovh can print" {
   # scripts that call need_local refuse before any message; the others must not name libvirt or a VM
   hits=$(scan '/(info|ok|warn|die|confirm|step|banner|fail|pass|err)[ (]/ && (/libvirt/ || / VM/)' | unexcused \
-    'preflight.sh||laptop-only by design: machines.sh and start.sh call it on the laptop branch only, and its virt.sh call refuses ovh' \
-    'machines.sh|under running VMs|inside the laptop branch of machines.sh up (ORRERY_ENV != ovh)' \
-    'machines.sh|stop the VMs first|inside the laptop branch of machines.sh up (ORRERY_ENV != ovh)' \
-    'machines.sh|the libvirt machines: the VMs|the laptop branch of machines.sh down')
+    'preflight.sh||local-only by design: machines.sh and start.sh call it on the local branch only, and its virt.sh call refuses ovh' \
+    'machines.sh|under running VMs|inside the local branch of machines.sh up (ORRERY_ENV != ovh)' \
+    'machines.sh|stop the VMs first|inside the local branch of machines.sh up (ORRERY_ENV != ovh)' \
+    'machines.sh|the libvirt machines: the VMs|the local branch of machines.sh down')
   while read -r f; do hits=$(grep -v "^${f}:" <<<"${hits}" || true); done < <(grep -l '^need_local' scripts/*.sh)
   [ -z "${hits}" ] || {
     echo "${hits}"
@@ -84,7 +84,7 @@ unexcused() {
 
 @test "the four environment functions" {
   run bash -c 'source scripts/lib/common.sh; orrery_env_label; orrery_machines_desc; orrery_endpoints_file'
-  [ "${lines[0]}" = laptop ]
+  [ "${lines[0]}" = local ]
   [ "${lines[1]}" = "the libvirt VMs, their disks and the network" ]
   [ "${lines[2]}" = "${HOME}/.local/state/orrery/endpoints.json" ]
   ORRERY_ENV=ovh run bash -c 'source scripts/lib/common.sh; orrery_env_label; orrery_machines_desc; orrery_endpoints_file; need_local'
@@ -100,7 +100,7 @@ unexcused() {
 @test "environment-aware dry runs never name the other environment's files" {
   export DRY_RUN=1 ORRERY_YES=1
   S="${HOME}/.local/state/orrery"
-  for env in laptop ovh; do
+  for env in local ovh; do
     out=""
     for cmd in "down.sh" "cluster.sh up" "cluster.sh down" "machines.sh down"; do
       ORRERY_ENV="${env}" run -0 bash -c 'scripts/'"${cmd}"' 2>&1'
@@ -118,7 +118,7 @@ unexcused() {
       [[ "${out}" != *libvirt* ]]
     else
       [[ "${out}" != *-ovh* ]] || {
-        echo "laptop output names an -ovh file"
+        echo "local output names an -ovh file"
         false
       }
       [[ "${out}" == *"${S}/talosconfig"* ]]

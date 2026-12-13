@@ -76,7 +76,7 @@ stat -c %a "$(orrery_state_dir)/.lock"'
   [ "${RC}" -eq 2 ]
   [ "$(grep -c 'another orrery run holds' <<<"${ERR}")" -eq 1 ]
   [[ "$(grep 'another orrery run holds' <<<"${ERR}")" == *'✗'* ]]
-  [[ "${ERR}" == *"another orrery run holds the laptop lock"* ]]
+  [[ "${ERR}" == *"another orrery run holds the local lock"* ]]
   [[ "${ERR}" == *"pid=${PID} target=holder-target run=aaa111 started="* ]]
   [[ "${ERR}" != *"${HOME}"* ]]
   [[ "${ERR}" == *"~/.local/state/orrery/.lock"* ]]

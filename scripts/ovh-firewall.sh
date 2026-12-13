@@ -33,7 +33,7 @@ EOS
 parse_args "$@"
 [[ $# -eq 0 ]] || usage_error "no argument expected, got: $*"
 [[ "${ORRERY_ENV}" == ovh ]] || {
-  fail "ovh-firewall needs ORRERY_ENV=ovh (it changes the OVHcloud listeners, not the laptop)"
+  fail "ovh-firewall needs ORRERY_ENV=ovh (it changes the OVHcloud listeners, not the local environment)"
   summary
 }
 need_lab

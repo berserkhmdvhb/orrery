@@ -31,7 +31,7 @@ run "ovh_has_no_interface_names_and_no_vip" {
       join("\n", data.talos_machine_configuration.worker.config_patches),
       join("\n", [for k, n in talos_machine_configuration_apply.node : join("\n", n.config_patches)]),
     ] : !strcontains(replace(p, "/(?m)#.*$/", ""), "ens3") && !strcontains(replace(p, "/(?m)#.*$/", ""), "Layer2VIPConfig") && !strcontains(replace(p, "/(?m)#.*$/", ""), "10.231.0.39")])
-    error_message = "no ovh config may carry ens3, a Layer2VIPConfig or a laptop address"
+    error_message = "no ovh config may carry ens3, a Layer2VIPConfig or a local address"
   }
   assert {
     condition     = strcontains(join("\n", data.talos_machine_configuration.controlplane.config_patches), "kind: KubeNodeConfig")

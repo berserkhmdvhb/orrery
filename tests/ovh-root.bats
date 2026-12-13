@@ -73,10 +73,10 @@ nodes_json() { printf '{"orrery-ovh-cp1":{"private_ip":"10.232.0.11","talos_port
   [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
 }
 
-@test "tofu.sh: the laptop roots never see the security group switch" {
-  ORRERY_ENV=laptop OVH_SECURITY_GROUP=off run "${ROOT}/scripts/tofu.sh" machines plan
+@test "tofu.sh: the local roots never see the security group switch" {
+  ORRERY_ENV=local OVH_SECURITY_GROUP=off run "${ROOT}/scripts/tofu.sh" machines plan
   [ "${status}" -eq 0 ]
-  ORRERY_ENV=laptop OVH_SECURITY_GROUP=nonsense run "${ROOT}/scripts/tofu.sh" machines plan
+  ORRERY_ENV=local OVH_SECURITY_GROUP=nonsense run "${ROOT}/scripts/tofu.sh" machines plan
   [ "${status}" -eq 0 ]
   [ ! -e "${BATS_TEST_TMPDIR}/ovh-tfenv" ]
   OVH_SECURITY_GROUP=off STUB_RECORD_ENV=1 run "${ROOT}/scripts/tofu.sh" talos plan
@@ -109,12 +109,12 @@ nodes_json() { printf '{"orrery-ovh-cp1":{"private_ip":"10.232.0.11","talos_port
   [ ! -e "${BATS_TEST_TMPDIR}/ovh-tfenv" ]
 }
 
-@test "tofu.sh talos under ovh points endpoints_file at the state directory's endpoints.json; the laptop gets none" {
+@test "tofu.sh talos under ovh points endpoints_file at the state directory's endpoints.json; local gets none" {
   STUB_RECORD_ENV=1 run "${ROOT}/scripts/tofu.sh" talos plan
   [ "${status}" -eq 0 ]
   calls | grep -qx "endpoints_file=${HOME}/.local/state/orrery/ovh/endpoints.json"
   : > "${BATS_TEST_TMPDIR}/calls"
-  ORRERY_ENV=laptop STUB_RECORD_ENV=1 run "${ROOT}/scripts/tofu.sh" talos plan
+  ORRERY_ENV=local STUB_RECORD_ENV=1 run "${ROOT}/scripts/tofu.sh" talos plan
   [ "${status}" -eq 0 ]
   absent '^endpoints_file='
 }
@@ -478,7 +478,7 @@ plan_of() { local IFS=,; printf '{"resource_changes":[%s]}' "$*"; }
 }
 
 @test "ovh-firewall: only under ORRERY_ENV=ovh" {
-  ORRERY_ENV=laptop run "${ROOT}/scripts/ovh-firewall.sh"
+  ORRERY_ENV=local run "${ROOT}/scripts/ovh-firewall.sh"
   [ "${status}" -ne 0 ]
   [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
 }

@@ -24,9 +24,9 @@ df -h ~/.local/state/orrery "${TMPDIR:-/tmp}"
 
 **Fix.** Make the directory writable (`chmod 700`), free the space, then rerun. The output of the run that warned is only on the terminal.
 
-## `another orrery run holds the laptop lock`
+## `another orrery run holds the local lock`
 
-**Symptom.** A mutating run (`make up`, `machines-up`, `gitops-up`, `certs-rotate`, `nodes`, `upgrade`, ...) stops at once with `✗ another orrery run holds the laptop lock: pid=N target=T run=ID started=UTC (~/.local/state/orrery/.lock)` (`ovh` for `ORRERY_ENV=ovh`) and exit 2.
+**Symptom.** A mutating run (`make up`, `machines-up`, `gitops-up`, `certs-rotate`, `nodes`, `upgrade`, ...) stops at once with `✗ another orrery run holds the local lock: pid=N target=T run=ID started=UTC (~/.local/state/orrery/.lock)` (`ovh` for `ORRERY_ENV=ovh`) and exit 2.
 
 **Check.** The message names the holder. Is that pid alive, and what runs?
 
@@ -2097,9 +2097,9 @@ talosctl --nodes <ip> --endpoints <node listener> services | grep ext-qemu-guest
 
 **Fix.** Run `ORRERY_ENV=ovh make ovh-image` (it sets the property on the existing image and reads it back), then recreate the servers: `ORRERY_ENV=ovh make down`, then `ORRERY_ENV=ovh make up`. Nova copies image properties when it creates a server, so setting the property on the image does not change servers that exist.
 
-## A script says "works on the laptop environment only"
+## A script says "works on the local environment only"
 
-**Symptom.** `ORRERY_ENV=ovh make stop` (or `start`, `status`, or `scripts/virt.sh`) prints `✗ stop.sh works on the laptop environment only` and exits 2. `status.sh` adds `on ovh, use make ovh-check`.
+**Symptom.** `ORRERY_ENV=ovh make stop` (or `start`, `status`, or `scripts/virt.sh`) prints `✗ stop.sh works on the local environment only` and exits 2. `status.sh` adds `on ovh, use make ovh-check`.
 
 **Cause.** These four scripts talk to libvirt (`virsh` at `qemu:///system`), which the OVHcloud environment does not have. Before this check they would have run virsh against the nodes of the laptop's `nodes.json`.
 

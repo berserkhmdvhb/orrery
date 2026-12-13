@@ -26,12 +26,12 @@ Subcommands:
                  (exit 1 on a missing lock line or a sha256 mismatch); used by gitops.sh
   render-apps    helm template of every chart-backed Application in the rendered gitops/apps chart, on stdout: the locked
                  archive, the Application's release name, namespace and valueFiles (a $values/ prefix means this repository);
-                 for the environment ORRERY_ENV (laptop, or ovh: values/ovh/<app>.yaml is read when it exists);
+                 for the environment ORRERY_ENV (local, or ovh: values/ovh/<app>.yaml is read when it exists);
                  exit 1 on any failure (used by make gitops-lint)
   render-cilium  write talos/manifests/cilium.yaml: the Gateway API CRDs, then helm template of addons/cilium (chart and CRD
                  file checked against the lock first); and talos/manifests/cilium.ovh.yaml, the same with addons/cilium/values.ovh.yaml
                  over values.yaml
-  render-check   exit 1 with a diff summary when a committed render (laptop or ovh) is stale (needs network; CI runs it)
+  render-check   exit 1 with a diff summary when a committed render (local or ovh) is stale (needs network; CI runs it)
 
 An OCI chart is a repo URL starting oci://; an Argo CD OCI source has no scheme (registry/path) and is read as oci://.
 Lock line: <repo-url> <chart> <version> <sha256>, one per line, sorted; '#' comments are kept. fetch and render-apps print data
@@ -249,7 +249,7 @@ cmd_render_apps() {
 # render_to OUT [ENV]: the Gateway API CRDs, then Cilium rendered from the wrapper chart with the pinned helm. With ENV=ovh,
 # addons/cilium/values.ovh.yaml is layered over values.yaml.
 render_to() {
-  local out="$1" env="${2:-laptop}" cu cn cv gv w kv note=''
+  local out="$1" env="${2:-local}" cu cn cv gv w kv note=''
   cv="$(yq '.dependencies[] | select(.name == "cilium") | .version' "${repo_root}/addons/cilium/Chart.yaml")"
   cu="$(yq '.dependencies[] | select(.name == "cilium") | .repository' "${repo_root}/addons/cilium/Chart.yaml")"
   cn=cilium
@@ -262,7 +262,7 @@ render_to() {
   cp "${repo_root}/addons/cilium/Chart.yaml" "${repo_root}/addons/cilium/values.yaml" "${w}/"
   if [[ "${env}" == ovh ]]; then
     # Merged into the wrapper's own values.yaml, not given as -f: helm keeps the chart's null defaults (debug.verbose, ...) as empty strings
-    # when a values file is passed, and the render would differ from the laptop's in more than the overlay.
+    # when a values file is passed, and the render would differ from the local render in more than the overlay.
     # shellcheck disable=SC2016
     yq eval-all '. as $i ireduce ({}; . * $i)' "${repo_root}/addons/cilium/values.yaml" "${repo_root}/addons/cilium/values.ovh.yaml" >"${w}/values.yaml"
     note=", addons/cilium/values.ovh.yaml over values.yaml"
@@ -276,9 +276,9 @@ render_to() {
   } >"${out}"
 }
 
-# The renders: the laptop's always; ovh's when addons/cilium/values.ovh.yaml exists.
+# The renders: the local one always; ovh's when addons/cilium/values.ovh.yaml exists.
 render_files() {
-  echo "talos/manifests/cilium.yaml laptop"
+  echo "talos/manifests/cilium.yaml local"
   if [[ -f "${repo_root}/addons/cilium/values.ovh.yaml" ]]; then echo "talos/manifests/cilium.ovh.yaml ovh"; fi
 }
 

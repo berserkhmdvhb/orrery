@@ -4,8 +4,8 @@ variables {
   state_passphrase = "tftest-only-not-a-secret"
 }
 
-# The laptop render, characterized: with the defaults the patches stay exactly this text (the environment switch must not change it).
-run "laptop_render_is_unchanged" {
+# The local render, characterized: with the defaults the patches stay exactly this text (the environment switch must not change it).
+run "local_render_is_unchanged" {
   command = plan
 
   assert {
@@ -32,7 +32,7 @@ run "laptop_render_is_unchanged" {
       "  type: xfs",
       "",
     ])
-    error_message = "the common patch of the laptop must render as today"
+    error_message = "the common patch of local must render as today"
   }
   assert {
     condition     = data.talos_machine_configuration.worker.config_patches[0] == data.talos_machine_configuration.controlplane.config_patches[0]

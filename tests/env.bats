@@ -24,8 +24,8 @@ state() { bash -c 'source "$1"; orrery_state_dir' _ "${COMMON}"; }
   [ "${output}" = "${HOME}/.local/state/orrery" ]
 }
 
-@test "ORRERY_ENV=laptop gives today's state directory" {
-  ORRERY_ENV=laptop run state
+@test "ORRERY_ENV=local gives today's state directory" {
+  ORRERY_ENV=local run state
   [ "${status}" -eq 0 ]
   [ "${output}" = "${HOME}/.local/state/orrery" ]
 }
@@ -42,8 +42,14 @@ state() { bash -c 'source "$1"; orrery_state_dir' _ "${COMMON}"; }
   [[ "${output}" == *"✗"*"ORRERY_ENV"*prod* ]]
 }
 
-@test "tofu.sh keeps the laptop state path" {
-  ORRERY_ENV=laptop run "${TOFU}" machines plan
+@test "an unknown ORRERY_ENV exits 2 and names the accepted values" {
+  ORRERY_ENV=prod run state
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"ORRERY_ENV must be local or ovh, got: prod"* ]]
+}
+
+@test "tofu.sh keeps the local state path" {
+  ORRERY_ENV=local run "${TOFU}" machines plan
   [ "${status}" -eq 0 ]
   grep -q -- "path=${HOME}/.local/state/orrery/machines.tfstate" "${BATS_TEST_TMPDIR}/calls"
 }
@@ -63,10 +69,10 @@ state() { bash -c 'source "$1"; orrery_state_dir' _ "${COMMON}"; }
   [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
 }
 
-@test "tofu.sh refuses the root ovh under ORRERY_ENV=laptop, before any tofu call" {
+@test "tofu.sh refuses the root ovh under ORRERY_ENV=local, before any tofu call" {
   run "${TOFU}" ovh apply
   [ "${status}" -ne 0 ]
-  [[ "${output}" == *"✗"*ovh*ORRERY_ENV=laptop* ]]
+  [[ "${output}" == *"✗"*ovh*ORRERY_ENV=local* ]]
   [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
 }
 
@@ -74,7 +80,7 @@ state() { bash -c 'source "$1"; orrery_state_dir' _ "${COMMON}"; }
   run "${TOFU}" talos plan
   [ "${status}" -eq 0 ]
   grep -q "path=${HOME}/.local/state/orrery/talos.tfstate" "${BATS_TEST_TMPDIR}/calls"
-  grep -q '^env=laptop$' "${BATS_TEST_TMPDIR}/calls"
+  grep -q '^env=local$' "${BATS_TEST_TMPDIR}/calls"
   grep -q '^hosts_file=../network/hosts.json$' "${BATS_TEST_TMPDIR}/calls"
   grep -q '^nodes_file=../nodes.json$' "${BATS_TEST_TMPDIR}/calls"
   : > "${BATS_TEST_TMPDIR}/calls"
@@ -83,17 +89,17 @@ state() { bash -c 'source "$1"; orrery_state_dir' _ "${COMMON}"; }
   grep -q "init -input=false -backend-config=path=${HOME}/.local/state/orrery/ovh/talos.tfstate" "${BATS_TEST_TMPDIR}/calls"
   grep -q '^env=ovh$' "${BATS_TEST_TMPDIR}/calls"
   grep -q '^hosts_file=../network/hosts.ovh.json$' "${BATS_TEST_TMPDIR}/calls"
-  # the talos root's nodes file follows the environment too (its default is the laptop's nodes.json)
+  # the talos root's nodes file follows the environment too (its default is the local environment's nodes.json)
   grep -q '^nodes_file=../nodes.ovh.json$' "${BATS_TEST_TMPDIR}/calls"
 }
 
-@test "tofu.sh gives ovh its own OpenTofu data directory per root; the laptop keeps the root's .terraform" {
+@test "tofu.sh gives ovh its own OpenTofu data directory per root; local keeps the root's .terraform" {
   # talos is shared by both environments, and one .terraform/ holds one backend path: a second is "Backend configuration changed"
   run "${TOFU}" talos plan
   [ "${status}" -eq 0 ]
   run ! grep -q '^tf_data_dir=' "${BATS_TEST_TMPDIR}/calls"
   : > "${BATS_TEST_TMPDIR}/calls"
-  ORRERY_ENV=laptop run "${TOFU}" machines plan
+  ORRERY_ENV=local run "${TOFU}" machines plan
   [ "${status}" -eq 0 ]
   run ! grep -q '^tf_data_dir=' "${BATS_TEST_TMPDIR}/calls"
   : > "${BATS_TEST_TMPDIR}/calls"

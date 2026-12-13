@@ -633,23 +633,23 @@ env_rename() {
   export "${new}=${!old}"
 }
 
-# --- environments: ORRERY_ENV is laptop (default) or ovh; the differences are named here, not branched on in the scripts -------
-ORRERY_ENV="${ORRERY_ENV:-laptop}"
-# orrery_state_dir: kubeconfig, talosconfig, tfstate and saved plans (laptop: unchanged). orrery_machines_root: the tofu root of the machines.
+# --- environments: ORRERY_ENV is local (default) or ovh; the differences are named here, not branched on in the scripts -------
+ORRERY_ENV="${ORRERY_ENV:-local}"
+# orrery_state_dir: kubeconfig, talosconfig, tfstate and saved plans (local: unchanged). orrery_machines_root: the tofu root of the machines.
 # orrery_hosts_file (the address plan) and orrery_nodes_file (the nodes) are repo-relative paths.
 # orrery_endpoints_file: the API address, Talos ports and private MACs machines.sh writes (ovh; read by talos_endpoint, probe.sh, tofu.sh).
-# orrery_machines_desc: what machines.sh down destroys, for a confirmation. orrery_env_label: laptop or ovh, for a banner.
-# need_local [HINT]: a laptop-only script (it talks to libvirt) refuses ORRERY_ENV=ovh: ✗ and exit 2, before anything runs.
-# orrery_secrets_bundle: the age-encrypted Talos secrets bundle of the environment's cluster (laptop: unchanged); one path per cluster, so one never overwrites another.
+# orrery_machines_desc: what machines.sh down destroys, for a confirmation. orrery_env_label: local or ovh, for a banner.
+# need_local [HINT]: a local-only script (it talks to libvirt) refuses ORRERY_ENV=ovh: ✗ and exit 2, before anything runs.
+# orrery_secrets_bundle: the age-encrypted Talos secrets bundle of the environment's cluster (local: unchanged); one path per cluster, so one never overwrites another.
 case "${ORRERY_ENV}" in
-  laptop)
+  local)
     orrery_state_dir() { printf '%s\n' "${HOME}/.local/state/orrery"; }
     orrery_machines_root() { printf 'machines\n'; }
     orrery_hosts_file() { printf 'network/hosts.json\n'; }
     orrery_nodes_file() { printf 'nodes.json\n'; }
     orrery_secrets_bundle() { printf '%s\n' "${HOME}/.config/orrery/talos-secrets.yaml.age"; }
     orrery_machines_desc() { printf 'the libvirt VMs, their disks and the network\n'; }
-    orrery_env_label() { printf 'laptop\n'; }
+    orrery_env_label() { printf 'local\n'; }
     ;;
   ovh)
     orrery_state_dir() { printf '%s\n' "${HOME}/.local/state/orrery/ovh"; }
@@ -661,7 +661,7 @@ case "${ORRERY_ENV}" in
     orrery_env_label() { printf 'ovh\n'; }
     ;;
   *)
-    fail "ORRERY_ENV must be laptop or ovh, got: ${ORRERY_ENV}"
+    fail "ORRERY_ENV must be local or ovh, got: ${ORRERY_ENV}"
     _SUMMARIZED=1
     exit 2
     ;;
@@ -675,12 +675,12 @@ orrery_backup_s3_file() { printf '%s\n' "${ORRERY_BACKUP_S3_FILE:-${HOME}/.confi
 need_local() {
   local hint="${1:-}"
   [[ "${ORRERY_ENV}" != ovh ]] && return 0
-  fail "${_ME} works on the laptop environment only"
+  fail "${_ME} works on the local environment only"
   [[ -z "${hint}" ]] || info "${hint}"
   _SUMMARIZED=1
   exit 2
 }
-# The nodes file: ORRERY_NODES (make up NODES=<file>) or the environment's (nodes.json on the laptop). NODES_VAR hands a given file to tofu as -var nodes_file=<abs path>.
+# The nodes file: ORRERY_NODES (make up NODES=<file>) or the environment's (nodes.json for local). NODES_VAR hands a given file to tofu as -var nodes_file=<abs path>.
 [[ -z "${ORRERY_NODES:-}" || "${ORRERY_NODES}" == /* ]] || ORRERY_NODES="${PWD}/${ORRERY_NODES}"
 export NODES_FILE="${ORRERY_NODES:-${REPO_ROOT}/$(orrery_nodes_file)}"
 # shellcheck disable=SC2034 # an array cannot be exported; machines.sh and cluster.sh read it
@@ -690,7 +690,7 @@ if [[ -n "${ORRERY_NODES:-}" ]]; then NODES_VAR=(-var "nodes_file=${ORRERY_NODES
 HOSTS_FILE="${REPO_ROOT}/$(orrery_hosts_file)"
 
 # talos_endpoint IP: where talosctl connects for the node at IP: `ep=$(talos_endpoint "${ip}")`, then `--nodes "${ip}" --endpoints "${ep}"`.
-# Laptop: the IP. ovh: the nodes have no public address, so the load balancer's Talos listener of that node, <api_address>:<talos_port>
+# local: the IP. ovh: the nodes have no public address, so the load balancer's Talos listener of that node, <api_address>:<talos_port>
 # (endpoints.json, written by machines.sh). Assign it first (a die inside an argument's $(...) would not stop the command).
 # No message shows endpoints.json or the address.
 talos_endpoint() {

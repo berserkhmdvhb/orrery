@@ -45,7 +45,7 @@ _redaction::log_reg() {
 # _redaction::api_load: read it from endpoints.json when the environment has one (a missing file or address is not an error).
 _redaction::api_load() {
   local f api
-  [[ "${ORRERY_ENV:-laptop}" == ovh ]] || return 0
+  [[ "${ORRERY_ENV:-local}" == ovh ]] || return 0
   f="$(orrery_endpoints_file)"
   [[ -f "${f}" ]] || return 0
   api=$(jq -r '.api_address // empty' "${f}" 2>/dev/null) || api=""
@@ -108,7 +108,7 @@ BEGIN { h = "[0-9a-fA-F]"; uu = rep(h, 8) "-" rep(h, 4) "-" rep(h, 4) "-" rep(h,
 
 redaction::stream() {
   local ovh=0
-  [[ "${ORRERY_ENV:-laptop}" != ovh ]] || ovh=1
+  [[ "${ORRERY_ENV:-local}" != ovh ]] || ovh=1
   REDACT_LIST="$(printf '%s\n' ${_REDACT[@]+"${_REDACT[@]}"})" REDACT_API="${_REDACT_API}" awk -v ovh="${ovh}" "${_REDACT_AWK}"
 }
 

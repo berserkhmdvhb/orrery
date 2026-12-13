@@ -249,7 +249,7 @@ EOS
 }
 
 @test "ovh-allowlist-check: only under ORRERY_ENV=ovh, and not in CI" {
-  ORRERY_ENV=laptop run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  ORRERY_ENV=local run "${ROOT}/scripts/ovh-allowlist-check.sh"
   [ "${status}" -ne 0 ]
   CI=true run "${ROOT}/scripts/ovh-allowlist-check.sh"
   [ "${status}" -eq 2 ]

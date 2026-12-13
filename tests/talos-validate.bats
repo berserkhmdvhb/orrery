@@ -42,7 +42,7 @@
   [ "$(yq 'select(.kind == "KubeCoreDNSConfig") | .enabled' "${d}/controlplane.yaml")" = false ]
 }
 
-# The ovh configs, rendered as talos/main.tf renders them (the laptop's Layer2VIPConfig document left out, the ovh patches added, each node's
+# The ovh configs, rendered as talos/main.tf renders them (the local environment's Layer2VIPConfig document left out, the ovh patches added, each node's
 # network document and hostname applied last), from fake inputs: documentation addresses and fake MACs. Nothing here is a real address.
 @test "the three ovh node configs pass talosctl validate --mode cloud, with KubePrism on, the API address in both certificates, one private link and no ens3" {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"

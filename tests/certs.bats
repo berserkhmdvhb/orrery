@@ -651,11 +651,11 @@ secrets_bundle() { bash -c 'source "$1"; orrery_secrets_bundle' _ "${ROOT}/scrip
 # plain_bundle CA OUT: a decrypted bundle whose certs.os.crt is the CA file (base64), as STUB_AGE_PLAIN.
 plain_bundle() { printf 'certs:\n  os:\n    crt: %s\n    key: SENTINEL-NOT-A-KEY-4b1e\n' "$(base64 -w0 < "$1")" > "$2"; }
 
-@test "orrery_secrets_bundle: the laptop path when unset or laptop, the ovh path under ovh, ✗ for any other value" {
+@test "orrery_secrets_bundle: the local path when unset or local, the ovh path under ovh, ✗ for any other value" {
   run secrets_bundle
   [ "${status}" -eq 0 ]
   [ "${output}" = "${CONF}/talos-secrets.yaml.age" ]
-  ORRERY_ENV=laptop run secrets_bundle
+  ORRERY_ENV=local run secrets_bundle
   [ "${output}" = "${CONF}/talos-secrets.yaml.age" ]
   ORRERY_ENV=ovh run secrets_bundle
   [ "${output}" = "${CONF}/talos-secrets-ovh.yaml.age" ]
@@ -664,20 +664,20 @@ plain_bundle() { printf 'certs:\n  os:\n    crt: %s\n    key: SENTINEL-NOT-A-KEY
   [[ "${output}" == *"✗"*"ORRERY_ENV"*prod* ]]
 }
 
-@test "bundle under ovh writes its own file and leaves the laptop's bundle byte-identical, with no .prev" {
+@test "bundle under ovh writes its own file and leaves the local environment's bundle byte-identical, with no .prev" {
   ovh_env
-  cp -p "${BUNDLE}" "${BATS_TEST_TMPDIR}/laptop.before"
+  cp -p "${BUNDLE}" "${BATS_TEST_TMPDIR}/local.before"
   run "${CERTS}" bundle
   echo "${output}"
   [ "${status}" -eq 0 ]
   [ "$(head -n 1 "${OBUNDLE}")" = "age-encryption.org/v1" ]
   [ "$(stat -c %a "${OBUNDLE}")" = 600 ]
-  cmp "${BUNDLE}" "${BATS_TEST_TMPDIR}/laptop.before"
+  cmp "${BUNDLE}" "${BATS_TEST_TMPDIR}/local.before"
   [ ! -e "${BUNDLE}.prev" ]
   no_plaintext
 }
 
-@test "bundle on the laptop leaves an ovh bundle untouched, with no ovh .prev" {
+@test "bundle on local leaves an ovh bundle untouched, with no ovh .prev" {
   printf 'OVHCIPHERTEXT\n' > "${CONF}/talos-secrets-ovh.yaml.age"
   cp -p "${CONF}/talos-secrets-ovh.yaml.age" "${BATS_TEST_TMPDIR}/ovh.before"
   run "${CERTS}" bundle
@@ -686,7 +686,7 @@ plain_bundle() { printf 'certs:\n  os:\n    crt: %s\n    key: SENTINEL-NOT-A-KEY
   [ ! -e "${CONF}/talos-secrets-ovh.yaml.age.prev" ]
 }
 
-@test "import under ovh decrypts only the ovh bundle; on the laptop only the laptop's" {
+@test "import under ovh decrypts only the ovh bundle; on local only the local environment's" {
   ovh_env
   printf 'age-encryption.org/v1\nOVHCIPHERTEXT\n' > "${OBUNDLE}"
   chmod 600 "${OBUNDLE}"
@@ -698,7 +698,7 @@ plain_bundle() { printf 'certs:\n  os:\n    crt: %s\n    key: SENTINEL-NOT-A-KEY
   no_call "talos-secrets.yaml.age"
 }
 
-@test "regain under ovh sets the talos_endpoint endpoints, never the private IPs; the laptop keeps the private IPs" {
+@test "regain under ovh sets the talos_endpoint endpoints, never the private IPs; local keeps the private IPs" {
   ovh_env
   printf 'age-encryption.org/v1\nOVHCIPHERTEXT\n' > "${OBUNDLE}"
   chmod 600 "${OBUNDLE}"
@@ -718,13 +718,13 @@ plain_bundle() { printf 'certs:\n  os:\n    crt: %s\n    key: SENTINEL-NOT-A-KEY
   STUB_AGE_PLAIN="${BATS_TEST_TMPDIR}/plain.yaml" run "${CERTS}" check-bundle
   echo "${output}"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"✓ the bundle ${BUNDLE} belongs to the laptop cluster (its CA is the talosconfig's)"* ]]
+  [[ "${output}" == *"✓ the bundle ${BUNDLE} belongs to the local cluster (its CA is the talosconfig's)"* ]]
   no_plaintext
   no_sentinel
   [[ "${output}" != *BEGIN* ]]
 }
 
-@test "check-bundle under ovh: ✓ for the ovh bundle, ✗ exit 1 for the laptop's CA in it" {
+@test "check-bundle under ovh: ✓ for the ovh bundle, ✗ exit 1 for the local environment's CA in it" {
   ovh_env
   printf 'age-encryption.org/v1\nOVHCIPHERTEXT\n' > "${OBUNDLE}"
   chmod 600 "${OBUNDLE}"

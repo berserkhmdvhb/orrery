@@ -15,9 +15,9 @@ spec:
   source:
     repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
     targetRevision: "{{ .Values.targetRevision }}"
-    # laptop: gitops/gateway (gateway.yaml: the Gateway has the static address 10.231.0.210 of the L2 pool). ovh: gitops/gateway/ovh, the same
+    # local: gitops/gateway (gateway.yaml: the Gateway has the static address 10.231.0.210 of the L2 pool). ovh: gitops/gateway/ovh, the same
     # documents with no spec.addresses (the Gateway runs on the host network behind the load balancer). A directory source is not recursive,
-    # so the laptop never reads ovh/; tests/ovh-gitops.bats keeps the two Gateway files in step.
+    # so local never reads ovh/; tests/ovh-gitops.bats keeps the two Gateway files in step.
     path: 'gitops/gateway{{ if eq .Values.env "ovh" }}/ovh{{ end }}'
   destination:
     server: https://kubernetes.default.svc

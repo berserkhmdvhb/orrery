@@ -41,7 +41,7 @@ EOS
 parse_args "$@"
 [[ ${#args[@]} -eq 0 ]] || usage_error "no argument expected, got: ${args[*]}"
 [[ "${ORRERY_ENV}" == ovh ]] || {
-  fail "ovh-check needs ORRERY_ENV=ovh (it reads the OVHcloud project, not the laptop)"
+  fail "ovh-check needs ORRERY_ENV=ovh (it reads the OVHcloud project, not the local environment)"
   summary
 }
 need_lab
