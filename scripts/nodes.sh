@@ -101,6 +101,7 @@ wait_for() {
 run_banner "nodes ${sub}"
 banner "nodes ${sub}" "${node}"
 [[ "${node}" == orrery-* ]] || decline "${node} is not an orrery- node"
+need_cluster
 
 if [[ "${sub}" == reboot ]]; then
   load_cluster

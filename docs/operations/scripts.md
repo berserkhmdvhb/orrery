@@ -92,8 +92,21 @@ Every script takes its state directory from `orrery_state_dir`, so all of them (
 |---|---|
 | 0 | success |
 | 1 | the operation or a check failed; also, you typed something other than `yes` at a confirmation |
-| 2 | misuse (unknown option or subcommand); a lab script refused (CI, no libvirt); `confirm` with no terminal and no `ORRERY_YES` |
+| 2 | misuse (unknown option or subcommand); a lab script refused (CI, no libvirt); a guard stopped it (root, a missing variable, an unsafe secret file, an API that does not answer); `confirm` with no terminal and no `ORRERY_YES` |
 | 127 | a required tool is missing (`make tools`) |
+
+## Guards
+
+A guard stops a script early with one `✗` line and exit 2, before it does anything. Sourcing `common.sh` a second time is a no-op (`_ORRERY_COMMON_SOURCED`, not exported, so a child script still loads its own copy).
+
+| Guard | Stops when | Message |
+|---|---|---|
+| `refuse_root` (in `require_lab`) | the uid is 0 | `orrery never needs root; run it as your user` |
+| `need_env` | a variable is unset or empty | `missing or empty variable(s): <names>` |
+| `need_secret_file` | missing, a symlink, not a regular file, owned by another user, or looser than mode 600 | `<file> is missing (<hint>)`, `is a symlink`, `is not a regular file`, `is owned by another user`, `must have mode 600 (run: chmod 600 <file>)` |
+| `need_cluster` | `/readyz` does not answer within 10 s | `the Kubernetes API does not answer (kubeconfig <path>); run make status` |
+
+`tests/guards.bats` holds the tests; each message has a [troubleshooting](troubleshooting.md) entry.
 
 ## Confirmations
 
@@ -130,6 +143,10 @@ With no terminal and no `ORRERY_YES=1` it refuses with exit 2 and changes nothin
 | `run CMD...` | Print `▶ CMD...`, then run it; under `DRY_RUN=1` only print. `dry` is true under `DRY_RUN=1`. |
 | `need_cmd NAME...` | A missing tool exits 127 with `run make tools`. |
 | `need_file PATH [MODE [HINT]]` | The file exists and, if given, has that mode. |
+| `refuse_root` | `✗ orrery never needs root; run it as your user`, exit 2. `require_lab` calls it, so every lab script has it; `scripts/check/*` (CI may run them as root) never does. The uid comes from `_uid`, which a test stubs. |
+| `need_env VAR...` | Exit 2 with one `✗ missing or empty variable(s): A B` naming each variable that is unset or empty. |
+| `need_secret_file PATH [HINT]` | Exit 2 unless PATH exists, is a regular file (not a symlink, not a directory), is owned by you and has mode 600 or stricter; the `✗` names the rule. Never reads the file. Callers: `ovh_env_load`, `ovh_owner_cidrs_load`, `backup_read`, `gitops.sh` (deploy key, Grafana password, R2 file), `etcd-offsite.sh`, `etcd.sh` and `certs.sh` (the age key), `certs.sh` (the bundle), `backup-key.sh` (after it writes the key), `tofu.sh` (the state passphrase, by path only). |
+| `need_cluster [KUBECONFIG]` | `kubectl --kubeconfig <it> --request-timeout=10s get --raw /readyz`; on failure `✗ the Kubernetes API does not answer (kubeconfig ~/...); run make status`, exit 2. The environment's kubeconfig unless one is given. Callers: `gitops.sh down` (after the confirmation) and `status` (`up` waits for the API itself), `nodes.sh`, `upgrade.sh`, `writer.sh` (not under `DRY_RUN=1` for `run`). `probe.sh` does not use the API and `etcd.sh` talks to Talos, so neither calls it. |
 | `confirm PROMPT` | Type `yes`; `ORRERY_YES=1` answers; no terminal and no `ORRERY_YES`: exit 2; any other answer: exit 1. |
 | `require_lab [cluster]` | Refuse (exit 2) under CI or when libvirt is not reachable; `cluster` skips the libvirt check. |
 | `require_laptop [HINT]` | A laptop-only script refuses `ORRERY_ENV=ovh`: `✗ <script> works on the laptop environment only` (and HINT), exit 2. Call it before `require_lab`. |

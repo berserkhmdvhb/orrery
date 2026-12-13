@@ -85,7 +85,7 @@ need_cmd s5cmd
 
 run_banner "etcd off-site"
 banner "etcd off-site" "$([[ "${mode}" == fetch ]] && echo "fetch and check a copy" || echo "snapshot, encrypt, upload, keep ${KEEP}")"
-need_file "${BACKUP_S3}" 600 "the R2 credentials: make backup-keygen and docs/operations/build.md"
+need_secret_file "${BACKUP_S3}" "the R2 credentials: make backup-keygen and docs/operations/build.md"
 backup_read
 
 # mask: stdin to stdout, every value of the file replaced (the bucket by <bucket>), so a client's error shows no bucket, endpoint or key.
@@ -113,7 +113,7 @@ s3() {
 
 if [[ "${mode}" == fetch ]]; then
   AGE_KEY="${HOME}/.config/orrery/backup-age.key"
-  need_file "${AGE_KEY}" "" "make backup-keygen, or your copy from the password manager"
+  need_secret_file "${AGE_KEY}" "make backup-keygen, or your copy from the password manager"
   if dry; then
     step "list etcd/ under the build's prefix, download the newest (or ${want:-the named}) copy, refuse a file without the age header, decrypt, print etcdutl snapshot status"
     summary "dry run: nothing downloaded, no client called"

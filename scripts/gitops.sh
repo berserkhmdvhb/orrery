@@ -141,7 +141,7 @@ ssh_url() {
   echo "git@github.com:${p%.git}.git"
 }
 
-check_key() { need_file "${KEY}" 600 "the deploy key; run: make gitops-keygen"; }
+check_key() { need_secret_file "${KEY}" "the deploy key; run: make gitops-keygen"; }
 
 # check_grafana_pw: the password file must be mode 600; a missing one is created (random 32 bytes, base64, no newline,
 # never printed). Its directory is made mode 700 when it has to be created.
@@ -158,7 +158,7 @@ check_grafana_pw() {
     )
     ok "created ${GRAFANA_PW} (mode 600)"
   fi
-  need_file "${GRAFANA_PW}" 600 "the Grafana admin password file"
+  need_secret_file "${GRAFANA_PW}" "the Grafana admin password file"
 }
 
 # monitoring_namespace and grafana_secret, built on stdout. The password is base64-encoded straight from the file:
@@ -324,7 +324,7 @@ backup_objectstore() {
     info "⚠ ${BACKUP_S3} does not exist: no backup Secret and no ObjectStore are made, so WAL archiving will fail until the file exists and up has run again (docs/operations/build.md)"
     return 0
   fi
-  need_file "${BACKUP_S3}" 600 "the R2 credentials for the database backups"
+  need_secret_file "${BACKUP_S3}" "the R2 credentials for the database backups"
   backup_read
   BUILD_ID="$(k get namespace kube-system -o jsonpath='{.metadata.uid}')" || die "could not read the kube-system namespace UID, the source of the build id in the backup path"
   BUILD_ID="${BUILD_ID:0:8}"
@@ -502,6 +502,7 @@ cmd_down() {
   run_banner "gitops down"
   banner "gitops down" "Argo CD, the add-ons and the Longhorn volumes"
   confirm "This deletes every Application, the Longhorn volumes (their data) and the namespaces ${NAMESPACES[*]}."
+  need_cluster "${KUBECONFIG_FILE}"
   fetch_chart
   # Every read and check comes first; nothing is changed until all of them pass.
   # Empty output means Longhorn was never installed. A failed read (API or network) stops here.
@@ -632,6 +633,7 @@ cmd_status() {
   need_kubeconfig
   run_banner "gitops status"
   banner "gitops status"
+  need_cluster "${KUBECONFIG_FILE}"
   k -n "${NS}" get applications
   summary "listed the Applications"
 }

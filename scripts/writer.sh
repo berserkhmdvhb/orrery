@@ -98,6 +98,7 @@ if [[ "$1" == verify ]]; then
   for n in "${acked[@]}"; do
     [[ "${n}" =~ ^[0-9]+$ ]] || die "${file} is not a writer acks file: a line is not a number" 2
   done
+  need_cluster "${KCFG}"
   cluster_conf
   dir="$(mktemp -d)"
   cleanup_add "${dir}"
@@ -126,6 +127,7 @@ secs=$2
 grace=${WRITER_GRACE:-30}
 need_cmd timeout date od jq
 need_file "${KCFG}"
+dry || need_cluster "${KCFG}"
 run_id="$(date -u +%Y%m%dt%H%M%Sz)-$(od -An -N2 -tx1 /dev/urandom | tr -d ' \n')"
 pod="writer-${run_id}"
 acks="${state_dir}/drills/writer-${run_id}.acks"

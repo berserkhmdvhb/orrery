@@ -3,8 +3,11 @@
 # The one library every orrery script sources (docs/operations/scripts.md). Source it first, then define usage() and call parse_args:
 #   source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"      (scripts/check/ uses ../lib/common.sh)
 # It sets strict mode and an ERR trap, and gives every script the same logging, banner, command printing (run, DRY_RUN),
-# checks (need_cmd, need_file, confirm, require_lab), cleanup and result line (pass, fail, summary).
+# checks (need_cmd, need_file, the guards (refuse_root, need_env, need_secret_file, need_cluster), confirm, require_lab), cleanup and result line (pass, fail, summary).
 # Presentation goes to stderr, so a script's stdout stays data. Colour only on a terminal, never with NO_COLOR or TERM=dumb.
+# Sourced twice (a library sourcing the library) is a no-op; not exported, so a child script still loads its own copy.
+[[ -z "${_ORRERY_COMMON_SOURCED:-}" ]] || return 0
+_ORRERY_COMMON_SOURCED=1
 set -Eeuo pipefail
 
 ORRERY_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -184,12 +187,42 @@ need_file() {
   [[ -f "$1" ]] || die "$1 is missing${3:+ ($3)}"
   [[ -z "${2:-}" || "$(stat -c %a "$1")" == "$2" ]] || die "$1 must have mode $2 (run: chmod $2 $1)"
 }
-# backup_read: the owner's R2 file ${BACKUP_S3} (mode checked by the caller, with need_file) into the array BK, read line by line as KEY=value
+# _refuse MSG: a guard's ✗ line, exit 2 (nothing has run yet).
+_refuse() { die "✗ $1" 2; }
+# _uid: the user id; a function so a test can stub it.
+_uid() { id -u; }
+# refuse_root: orrery never needs root (a root run would also leave root-owned state); require_lab calls it, scripts/check/* never does.
+refuse_root() { [[ "$(_uid)" != 0 ]] || _refuse "orrery never needs root; run it as your user"; }
+# need_env VAR...: every variable is set and not empty; one ✗ names each one that is not.
+need_env() {
+  local v miss=()
+  for v in "$@"; do [[ -n "${!v:-}" ]] || miss+=("${v}"); done
+  [[ ${#miss[@]} -eq 0 ]] || _refuse "missing or empty variable(s): ${miss[*]}"
+}
+# need_secret_file PATH [HINT]: a secret file is a regular file (not a symlink), owned by you, with mode 600 or stricter. Never reads it.
+need_secret_file() {
+  local f="$1" owner mode
+  [[ -e "${f}" || -L "${f}" ]] || _refuse "${f} is missing${2:+ ($2)}"
+  [[ ! -L "${f}" ]] || _refuse "${f} is a symlink; point it at the real file"
+  [[ -f "${f}" ]] || _refuse "${f} is not a regular file"
+  read -r owner mode < <(stat -c '%u %a' -- "${f}")
+  [[ "${owner}" == "${EUID}" ]] || _refuse "${f} is owned by another user (uid ${owner}); it must be yours"
+  (((8#${mode} & 8#077) == 0)) || _refuse "${f} must have mode 600 (run: chmod 600 ${f})"
+}
+# need_cluster [KUBECONFIG]: the API answers /readyz (a read, 10 s at most), with the environment's kubeconfig unless one is given.
+need_cluster() {
+  local kc="${1:-$(orrery_state_dir)/kubeconfig}"
+  need_cmd kubectl
+  kubectl --kubeconfig "${kc}" --request-timeout=10s get --raw /readyz >/dev/null 2>&1 ||
+    _refuse "the Kubernetes API does not answer (kubeconfig $(display_path "${kc}")); run make status"
+}
+# backup_read: the owner's R2 file ${BACKUP_S3} (checked with need_secret_file) into the array BK, read line by line as KEY=value
 # (an optional pair of quotes around the value is dropped), never sourced, so nothing in it runs. Used by gitops.sh and etcd-offsite.sh.
 declare -A BK=()
 # shellcheck disable=SC2154 # BACKUP_S3 is the caller's
 backup_read() {
   local line key val n=0 k
+  need_secret_file "${BACKUP_S3}"
   while IFS= read -r line || [[ -n "${line}" ]]; do
     n=$((n + 1))
     line="${line%$'\r'}"
@@ -248,6 +281,7 @@ require_lab() {
   if [[ (-n "${CI:-}" && "${CI}" != false) || "${GITHUB_ACTIONS:-}" == true ]]; then
     die "${_ME} is a lab script (it needs the VMs); it refuses to run in CI (CI is set)" 2
   fi
+  refuse_root
   [[ "${1:-}" == cluster || "${ORRERY_ENV}" == ovh || -n "${ORRERY_VIRSH:-}" || -S /var/run/libvirt/libvirt-sock || -S /var/run/libvirt/virtqemud-sock ]] ||
     die "${_ME} is a lab script: qemu:///system is not reachable (is libvirt installed and running?)" 2
 }
@@ -439,7 +473,7 @@ Common environment:
 Exit codes:
   0    success
   1    the operation or a check failed (or you did not confirm)
-  2    misuse (unknown option or subcommand), or a lab script refused to run (CI, no libvirt, no terminal to confirm on)
+  2    misuse (unknown option or subcommand), or a guard or lab script refused to run (CI, root, no libvirt, a missing variable, an unsafe secret file, an API that does not answer, no terminal to confirm on)
   127  a required tool is missing (make tools)
 EOS
 }

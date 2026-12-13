@@ -71,7 +71,7 @@ if [[ "${root}" == ovh ]]; then
 fi
 
 pass_file=${HOME}/.config/orrery/state-passphrase
-need_file "${pass_file}" 600 "create it as the README says"
+need_secret_file "${pass_file}" "create it as the README says"
 TF_VAR_state_passphrase=$(<"${pass_file}")
 export TF_VAR_state_passphrase
 [[ -z "${ORRERY_PINS_DIR:-}" ]] || export TF_VAR_pins_dir="${ORRERY_PINS_DIR}"

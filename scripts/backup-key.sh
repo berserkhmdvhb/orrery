@@ -48,5 +48,6 @@ need_cmd age-keygen
   summary
 }
 dry || chmod 600 "${KEY}"
+dry || need_secret_file "${KEY}"
 ok "wrote ${KEY} (mode 600); copy it somewhere off this computer, then run: make etcd-snapshot"
 summary "backup key written"

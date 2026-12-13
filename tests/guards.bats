@@ -1,0 +1,156 @@
+#!/usr/bin/env bats
+# shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
+
+bats_require_minimum_version 1.5.0
+
+# The guards of scripts/lib/common.sh (docs/operations/scripts.md): a second source, root, missing variables, an unsafe secret file and an API
+# that does not answer each stop a script early with one ✗ line and exit 2, before it does anything.
+
+load lib/stub-path
+
+setup() {
+  ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
+  LIB="${ROOT}/scripts/lib/common.sh"
+  stub_path "${BATS_TEST_DIRNAME}/stubs"
+  unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES
+  export HOME="${BATS_TEST_TMPDIR}/home"
+  mkdir -p "${HOME}/.local/state/orrery"
+  T="${BATS_TEST_TMPDIR}/t.sh"
+  F="${BATS_TEST_TMPDIR}/secret"
+}
+
+# mk BODY: a scratch script that sources the library, then runs BODY.
+mk() {
+  printf '#!/bin/bash\nsource "%s"\n%s\n' "${LIB}" "$1" > "${T}"
+  chmod +x "${T}"
+}
+
+# stub_dir NAME BODY: a per-test stub (NAME) in front of the shared ones.
+stub_dir() {
+  mkdir -p "${BATS_TEST_TMPDIR}/s"
+  printf '#!/bin/bash\n%s\n' "$2" > "${BATS_TEST_TMPDIR}/s/$1"
+  chmod +x "${BATS_TEST_TMPDIR}/s/$1"
+  stub_path "${BATS_TEST_TMPDIR}/s"
+}
+
+@test "sourcing the library twice is a no-op, and a child script still loads its own copy" {
+  mk 'info() { echo changed; }
+source "'"${LIB}"'"
+info
+bash -c "source \"'"${LIB}"'\"; type -t ok"'
+  run --separate-stderr "${T}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == $'changed\nfunction' ]]
+}
+
+@test "refuse_root: a root uid is refused with one line and exit 2" {
+  mk '_uid() { echo 0; }
+refuse_root
+echo ran'
+  run --separate-stderr "${T}"
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"✗ orrery never needs root; run it as your user"* ]]
+  [[ "${output}" != *ran* ]]
+}
+
+@test "refuse_root: another uid passes" {
+  mk '_uid() { echo 1000; }
+refuse_root
+echo ran'
+  run --separate-stderr "${T}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == ran ]]
+}
+
+@test "require_lab refuses root, and a script that does not call it (every scripts/check/ script) is not stopped" {
+  mk '_uid() { echo 0; }
+require_lab cluster'
+  run --separate-stderr "${T}"
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"orrery never needs root"* ]]
+  mk '_uid() { echo 0; }
+echo ran'
+  run --separate-stderr "${T}"
+  [ "${status}" -eq 0 ]
+  run grep -rn 'require_lab\|refuse_root' "${ROOT}"/scripts/check/
+  [ "${status}" -eq 1 ]
+}
+
+@test "need_env names each missing or empty variable, and passes when all are set" {
+  mk 'need_env A B C D'
+  A=1 C='' run --separate-stderr "${T}"
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"✗ missing or empty variable(s): B C D"* ]]
+  A=1 B=2 C=3 D=4 run "${T}"
+  [ "${status}" -eq 0 ]
+}
+
+@test "need_secret_file: a missing file is refused, with its hint" {
+  mk 'need_secret_file "$1" "make something"'
+  run --separate-stderr "${T}" "${F}"
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"✗ ${F} is missing (make something)"* ]]
+}
+
+@test "need_secret_file: a symlink is refused, even to a good file" {
+  printf x > "${F}.real"
+  chmod 600 "${F}.real"
+  ln -s "${F}.real" "${F}"
+  mk 'need_secret_file "$1"'
+  run --separate-stderr "${T}" "${F}"
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"✗ ${F} is a symlink"* ]]
+}
+
+@test "need_secret_file: a directory is refused" {
+  mkdir -m 700 "${F}"
+  mk 'need_secret_file "$1"'
+  run --separate-stderr "${T}" "${F}"
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"✗ ${F} is not a regular file"* ]]
+}
+
+@test "need_secret_file: mode 644 is refused; 600 and 400 pass" {
+  printf x > "${F}"
+  mk 'need_secret_file "$1"'
+  chmod 644 "${F}"
+  run --separate-stderr "${T}" "${F}"
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"✗ ${F} must have mode 600 (run: chmod 600 ${F})"* ]]
+  chmod 600 "${F}"
+  run "${T}" "${F}"
+  [ "${status}" -eq 0 ]
+  chmod 400 "${F}"
+  run "${T}" "${F}"
+  [ "${status}" -eq 0 ]
+}
+
+@test "need_secret_file: a file of another owner is refused (stat is stubbed here; no real ownership changes)" {
+  printf x > "${F}"
+  chmod 600 "${F}"
+  stub_dir stat 'echo "$((UID + 1)) 600"'
+  mk 'need_secret_file "$1"'
+  run --separate-stderr "${T}" "${F}"
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"✗ ${F} is owned by another user"* ]]
+}
+
+@test "need_cluster: a kubectl that fails gives one ✗ naming the kubeconfig and make status, exit 2" {
+  stub_dir kubectl 'echo "$*" >> "$BATS_TEST_TMPDIR/kcalls"; exit 1'
+  mk 'need_cluster
+echo ran'
+  run --separate-stderr "${T}"
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"✗ the Kubernetes API does not answer (kubeconfig ~/.local/state/orrery/kubeconfig); run make status"* ]]
+  [[ "${output}" != *ran* ]]
+  [[ "$(cat "${BATS_TEST_TMPDIR}/kcalls")" == "--kubeconfig ${HOME}/.local/state/orrery/kubeconfig --request-timeout=10s get --raw /readyz" ]]
+}
+
+@test "need_cluster: an answering API passes; ORRERY_ENV=ovh and a given path pick their kubeconfig" {
+  stub_dir kubectl 'echo "$*" >> "$BATS_TEST_TMPDIR/kcalls"'
+  mk 'need_cluster; need_cluster "$1"'
+  ORRERY_ENV=ovh run "${T}" /given/kubeconfig
+  [ "${status}" -eq 0 ]
+  [[ "$(sed -n 1p "${BATS_TEST_TMPDIR}/kcalls")" == "--kubeconfig ${HOME}/.local/state/orrery/ovh/kubeconfig "* ]]
+  [[ "$(sed -n 2p "${BATS_TEST_TMPDIR}/kcalls")" == "--kubeconfig /given/kubeconfig "* ]]
+}

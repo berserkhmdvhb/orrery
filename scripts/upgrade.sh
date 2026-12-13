@@ -92,6 +92,7 @@ wait_for() {
 run_banner "upgrade ${sub}"
 banner "upgrade ${sub}" "${version}"
 [[ "${version}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || decline "${version} is not a version of the form vX.Y.Z"
+need_cluster
 
 load_cluster
 
