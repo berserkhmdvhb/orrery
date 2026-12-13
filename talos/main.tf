@@ -81,7 +81,7 @@ data "talos_machine_configuration" "controlplane" {
   config_patches = concat(
     [local.common_patch, local.controlplane_docs],
     local.ovh ? [local.ovh_cluster_patch, local.ovh_cp_patch] : [],
-    var.cilium_inline ? [local.cilium_patch] : [],
+    var.cilium_inline_enabled ? [local.cilium_patch] : [],
     [file("${path.module}/patches/logging.yaml"), file("${path.module}/patches/kubelet.yaml")],
   )
 }
@@ -102,7 +102,7 @@ data "talos_machine_configuration" "worker" {
 }
 
 # By-hand steps 4 and 5: the hostname patch, then talosctl apply-config --insecure on each node.
-resource "talos_machine_configuration_apply" "node" {
+resource "talos_machine_configuration_apply" "this" {
   for_each = local.nodes
 
   client_configuration        = talos_machine_secrets.this.client_configuration
@@ -118,7 +118,7 @@ resource "talos_machine_configuration_apply" "node" {
 
 # By-hand step 7: talosctl bootstrap, once, on the first control plane node.
 resource "talos_machine_bootstrap" "this" {
-  depends_on = [talos_machine_configuration_apply.node]
+  depends_on = [talos_machine_configuration_apply.this]
 
   client_configuration = talos_machine_secrets.this.client_configuration
   node                 = local.bootstrap
@@ -137,14 +137,14 @@ data "talos_client_configuration" "this" {
 # By-hand step 9: talosctl kubeconfig.
 # The kubeconfig's server is the cluster endpoint. The resource keeps its value in the state, so a changed endpoint (the VIP applied to a
 # running cluster) must replace it, or the file written by cluster-up still points at the old address.
-resource "terraform_data" "endpoint" {
+resource "terraform_data" "this" {
   input = local.endpoint
 }
 
 resource "talos_cluster_kubeconfig" "this" {
   depends_on = [talos_machine_bootstrap.this]
   lifecycle {
-    replace_triggered_by = [terraform_data.endpoint]
+    replace_triggered_by = [terraform_data.this]
   }
 
   client_configuration = talos_machine_secrets.this.client_configuration

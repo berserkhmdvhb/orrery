@@ -1,6 +1,6 @@
 output "network" {
   value = {
-    name     = openstack_networking_network_v2.net.name
+    name     = openstack_networking_network_v2.this.name
     cidr     = local.node_subnet
     pod_cidr = local.pod_cidr
   }
@@ -14,13 +14,13 @@ output "nodes" {
     for name, n in local.servers : name => {
       private_ip     = local.host_by[name].ip
       talos_port     = local.talos_port[name]
-      private_mac    = openstack_networking_port_v2.private[name].mac_address
-      data_volume_id = openstack_blockstorage_volume_v3.data[name].id
+      private_mac    = openstack_networking_port_v2.this[name].mac_address
+      data_volume_id = openstack_blockstorage_volume_v3.this[name].id
     }
   }
 }
 
 output "api_address" {
   sensitive = true
-  value     = openstack_networking_floatingip_v2.api.address
+  value     = openstack_networking_floatingip_v2.this.address
 }

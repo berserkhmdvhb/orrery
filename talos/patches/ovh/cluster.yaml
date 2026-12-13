@@ -1,7 +1,7 @@
 # The same on every node. In-cluster traffic uses the private network (10.232.0.0/24); the load balancer listeners are the only way in, for talosctl and the apps.
 # The kubelet's node IP is in the KubeNodeConfig document (a v1alpha1 machine.kubelet.nodeIP would clash with the KubeletConfig document).
 # KubePrism stays enabled (the Talos default, port 7445): the load balancer admits only the owner's addresses, so in-cluster clients cannot use
-# the floating IP, and Cilium and the control plane components reach the API server through localhost:7445. talos/tests/ovh.tftest.hcl and
+# the floating IP, and Cilium and the control plane components reach the API server through localhost:7445. talos/tests/talos-ovh.tftest.hcl and
 # tests/talos-validate.bats check it.
 apiVersion: v1alpha1
 kind: KubeNodeConfig

@@ -9,12 +9,12 @@ locals {
   raw_nodes  = jsondecode(file(var.nodes_file))
   node_names = keys(local.raw_nodes)
 
-  # Servers and what hangs on them: with_servers=false (make ovh-allowlist-check) leaves only the network and the load balancer.
-  servers = var.with_servers ? local.raw_nodes : {}
+  # Servers and what hangs on them: servers_enabled=false (make ovh-allowlist-check) leaves only the network and the load balancer.
+  servers = var.servers_enabled ? local.raw_nodes : {}
 
   # Talos is reached through one load balancer listener per node: 50001 for the first node in sorted name order, then 50002 and 50003.
   talos_port = { for i, n in sort(local.node_names) : n => 50001 + i }
-  members = var.with_servers ? merge(
+  members = var.servers_enabled ? merge(
     {
       for pair in setproduct(local.lb_ports, local.node_names) : "${pair[0]}-${pair[1]}" => { port = pair[0], node = pair[1], target = pair[0] }
     },
@@ -25,7 +25,7 @@ locals {
   listener_ports = concat(local.lb_ports, values(local.talos_port))
 }
 
-resource "terraform_data" "node_checks" {
+resource "terraform_data" "this" {
   lifecycle {
     precondition {
       condition     = alltrue([for n in local.node_names : startswith(n, "orrery-")])
@@ -46,28 +46,28 @@ resource "terraform_data" "node_checks" {
   }
 }
 
-data "openstack_networking_network_v2" "ext" {
+data "openstack_networking_network_v2" "this" {
   name     = "Ext-Net"
   external = true
 }
 
 # Lookups by name: a name the region lacks fails the plan, and scripts/ovh-preflight.sh names it before that.
-data "openstack_networking_qos_policy_v2" "small_router" {
+data "openstack_networking_qos_policy_v2" "this" {
   name = "small_router"
 }
 
-data "openstack_lb_flavor_v2" "small" {
+data "openstack_lb_flavor_v2" "this" {
   name = "small"
 }
 
-resource "openstack_networking_network_v2" "net" {
+resource "openstack_networking_network_v2" "this" {
   name = "orrery-net"
   tags = local.tags
 }
 
-resource "openstack_networking_subnet_v2" "nodes" {
+resource "openstack_networking_subnet_v2" "this" {
   name       = "orrery-nodes"
-  network_id = openstack_networking_network_v2.net.id
+  network_id = openstack_networking_network_v2.this.id
   cidr       = local.node_subnet
   ip_version = 4
   # DHCP hands out only .100-.200: the node addresses (.11-.13) are fixed on their ports.
@@ -84,56 +84,56 @@ resource "openstack_networking_subnet_v2" "nodes" {
 # No external_qos_policy_id: OVHcloud refuses an explicit QoS policy on create (403 PolicyNotAuthorized,
 # https://github.com/ovh/public-cloud-roadmap/issues/1237) and applies small_router (size S) by default.
 # The check below reads it back.
-resource "openstack_networking_router_v2" "gw" {
+resource "openstack_networking_router_v2" "this" {
   name                = "orrery-gw"
-  external_network_id = data.openstack_networking_network_v2.ext.id
+  external_network_id = data.openstack_networking_network_v2.this.id
   tags                = local.tags
 }
 
 # A check warns and never fails an apply: the size is OVHcloud's default, so we verify it, not force it.
 check "gateway_is_small" {
   assert {
-    condition     = openstack_networking_router_v2.gw.external_qos_policy_id == data.openstack_networking_qos_policy_v2.small_router.id
+    condition     = openstack_networking_router_v2.this.external_qos_policy_id == data.openstack_networking_qos_policy_v2.this.id
     error_message = "The gateway orrery-gw did not get OVHcloud's default size S (small_router). Look as in docs/operations/troubleshooting.md, \"OVH: 403 PolicyNotAuthorized when creating the router orrery-gw\"."
   }
 }
 
-resource "openstack_networking_router_interface_v2" "nodes" {
-  router_id = openstack_networking_router_v2.gw.id
-  subnet_id = openstack_networking_subnet_v2.nodes.id
+resource "openstack_networking_router_interface_v2" "this" {
+  router_id = openstack_networking_router_v2.this.id
+  subnet_id = openstack_networking_subnet_v2.this.id
 }
 
-# var.private_security_group=false (ORRERY_OVH_SECURITY_GROUP_ENABLED=0): no group of ours, and the ports get the project's default one.
+# var.security_group_enabled=false (ORRERY_OVH_SECURITY_GROUP_ENABLED=0): no group of ours, and the ports get the project's default one.
 # Neutron's default egress rules stay: the nodes pull images and need DNS and NTP.
-resource "openstack_networking_secgroup_v2" "private" {
-  count       = var.private_security_group ? 1 : 0
+resource "openstack_networking_secgroup_v2" "this" {
+  count       = var.security_group_enabled ? 1 : 0
   name        = "orrery-private"
   description = "All traffic inside the node subnet and from the Pod CIDR"
   tags        = local.tags
 }
 
-resource "openstack_networking_secgroup_rule_v2" "private" {
-  for_each          = var.private_security_group ? toset([local.node_subnet, local.pod_cidr]) : toset([])
-  security_group_id = openstack_networking_secgroup_v2.private[0].id
+resource "openstack_networking_secgroup_rule_v2" "this" {
+  for_each          = var.security_group_enabled ? toset([local.node_subnet, local.pod_cidr]) : toset([])
+  security_group_id = openstack_networking_secgroup_v2.this[0].id
   direction         = "ingress"
   ethertype         = "IPv4"
   remote_ip_prefix  = each.value
 }
 
-resource "openstack_compute_servergroup_v2" "cp" {
-  count    = var.with_servers ? 1 : 0
+resource "openstack_compute_servergroup_v2" "this" {
+  count    = var.servers_enabled ? 1 : 0
   name     = "orrery-cp"
   policies = ["anti-affinity"]
 }
 
-resource "openstack_networking_port_v2" "private" {
+resource "openstack_networking_port_v2" "this" {
   for_each           = local.servers
   name               = "${each.key}-private"
-  network_id         = openstack_networking_network_v2.net.id
-  security_group_ids = var.private_security_group ? [openstack_networking_secgroup_v2.private[0].id] : null
+  network_id         = openstack_networking_network_v2.this.id
+  security_group_ids = var.security_group_enabled ? [openstack_networking_secgroup_v2.this[0].id] : null
   tags               = local.tags
   fixed_ip {
-    subnet_id  = openstack_networking_subnet_v2.nodes.id
+    subnet_id  = openstack_networking_subnet_v2.this.id
     ip_address = local.host_by[each.key].ip
   }
   # Pod traffic leaves a node with the Pod's address: the port must let it.
@@ -142,17 +142,17 @@ resource "openstack_networking_port_v2" "private" {
   }
 }
 
-resource "openstack_compute_instance_v2" "node" {
+resource "openstack_compute_instance_v2" "this" {
   for_each    = local.servers
   name        = each.key
   flavor_name = "b3-16"
   image_id    = var.image_id
   tags        = local.tags
   network {
-    port = openstack_networking_port_v2.private[each.key].id
+    port = openstack_networking_port_v2.this[each.key].id
   }
   scheduler_hints {
-    group = openstack_compute_servergroup_v2.cp[0].id
+    group = openstack_compute_servergroup_v2.this[0].id
   }
   lifecycle {
     # The image is only for the first boot; upgrades go through talosctl (as machines/ ignores the base volume).
@@ -160,7 +160,7 @@ resource "openstack_compute_instance_v2" "node" {
   }
 }
 
-resource "openstack_blockstorage_volume_v3" "data" {
+resource "openstack_blockstorage_volume_v3" "this" {
   for_each = local.servers
   name     = "${each.key}-data"
   size     = each.value.data_disk_gib
@@ -169,46 +169,46 @@ resource "openstack_blockstorage_volume_v3" "data" {
   metadata    = { orrery = "lab" }
 }
 
-resource "openstack_compute_volume_attach_v2" "data" {
+resource "openstack_compute_volume_attach_v2" "this" {
   for_each    = local.servers
-  instance_id = openstack_compute_instance_v2.node[each.key].id
-  volume_id   = openstack_blockstorage_volume_v3.data[each.key].id
+  instance_id = openstack_compute_instance_v2.this[each.key].id
+  volume_id   = openstack_blockstorage_volume_v3.this[each.key].id
 }
 
-resource "openstack_lb_loadbalancer_v2" "api" {
+resource "openstack_lb_loadbalancer_v2" "this" {
   name          = "orrery-api"
-  vip_subnet_id = openstack_networking_subnet_v2.nodes.id
-  flavor_id     = data.openstack_lb_flavor_v2.small.flavor_id
+  vip_subnet_id = openstack_networking_subnet_v2.this.id
+  flavor_id     = data.openstack_lb_flavor_v2.this.flavor_id
   tags          = local.tags
 }
 
-resource "openstack_networking_floatingip_v2" "api" {
+resource "openstack_networking_floatingip_v2" "this" {
   pool    = "Ext-Net"
-  port_id = openstack_lb_loadbalancer_v2.api.vip_port_id
+  port_id = openstack_lb_loadbalancer_v2.this.vip_port_id
   # Neutron refuses a floating IP on a port whose subnet no router connects to Ext-Net.
-  depends_on = [openstack_networking_router_interface_v2.nodes]
+  depends_on = [openstack_networking_router_interface_v2.this]
   tags       = local.tags
 }
 
-resource "openstack_lb_listener_v2" "api" {
+resource "openstack_lb_listener_v2" "this" {
   for_each        = { for p in local.listener_ports : tostring(p) => p }
   name            = "orrery-api-${each.key}"
-  loadbalancer_id = openstack_lb_loadbalancer_v2.api.id
+  loadbalancer_id = openstack_lb_loadbalancer_v2.this.id
   protocol        = "TCP"
   protocol_port   = each.value
   allowed_cidrs   = var.owner_cidrs
 }
 
-resource "openstack_lb_pool_v2" "api" {
-  for_each    = openstack_lb_listener_v2.api
+resource "openstack_lb_pool_v2" "this" {
+  for_each    = openstack_lb_listener_v2.this
   name        = "orrery-api-${each.key}"
   listener_id = each.value.id
   protocol    = "TCP"
   lb_method   = "ROUND_ROBIN"
 }
 
-resource "openstack_lb_monitor_v2" "api" {
-  for_each    = openstack_lb_pool_v2.api
+resource "openstack_lb_monitor_v2" "this" {
+  for_each    = openstack_lb_pool_v2.this
   name        = "orrery-api-${each.key}"
   pool_id     = each.value.id
   type        = "TCP"
@@ -217,11 +217,11 @@ resource "openstack_lb_monitor_v2" "api" {
   max_retries = 3
 }
 
-resource "openstack_lb_member_v2" "api" {
+resource "openstack_lb_member_v2" "this" {
   for_each      = local.members
   name          = "orrery-api-${each.key}"
-  pool_id       = openstack_lb_pool_v2.api[tostring(each.value.port)].id
+  pool_id       = openstack_lb_pool_v2.this[tostring(each.value.port)].id
   address       = local.host_by[each.value.node].ip
   protocol_port = each.value.target
-  subnet_id     = openstack_networking_subnet_v2.nodes.id
+  subnet_id     = openstack_networking_subnet_v2.this.id
 }

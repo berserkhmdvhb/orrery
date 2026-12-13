@@ -77,5 +77,5 @@ vip() { sed -n '/^variable "vip"/,/^}/p' "${ROOT}/talos/variables.tf" | sed -n '
 }
 
 @test "the kubeconfig resource is replaced when the endpoint changes (replace_triggered_by the endpoint)" {
-  grep -q 'replace_triggered_by = \[terraform_data.endpoint\]' "${ROOT}/talos/main.tf"
+  grep -q 'replace_triggered_by = \[terraform_data.this\]' "${ROOT}/talos/main.tf"
 }

@@ -31,7 +31,7 @@ Environment:
   TF_VAR_image_file  the Talos image (machines apply; destroy takes a placeholder)
   ORRERY_OVH_OPENSTACK_ENV_FILE  the OVHcloud credentials file (default ~/.config/orrery/ovh-openstack.env), the ovh root only
   ORRERY_OVH_ENV_FILE     the owner file with OWNER_CIDRS (default ~/.config/orrery/ovh.env), the ovh root only
-  ORRERY_OVH_SECURITY_GROUP_ENABLED  1 (default) or 0, the ovh root only: TF_VAR_private_security_group true or false. 0 makes no orrery-private group; the ports get the project's default group. Anything else is exit 2
+  ORRERY_OVH_SECURITY_GROUP_ENABLED  1 (default) or 0, the ovh root only: TF_VAR_security_group_enabled true or false. 0 makes no orrery-private group; the ports get the project's default group. Anything else is exit 2
   TF_VAR_image_id    the Glance image (the ovh root; machines.sh gets it from scripts/ovh-image.sh)
   ORRERY_PINS_DIR    the directory of the Talos and Kubernetes pins (make up UPGRADE_START=1); tofu gets it as TF_VAR_pins_dir
 Examples:

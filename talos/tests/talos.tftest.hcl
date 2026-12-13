@@ -29,7 +29,7 @@ run "every_node_applied" {
   command = plan
 
   assert {
-    condition     = length(talos_machine_configuration_apply.node) == 3 && alltrue([for k, n in talos_machine_configuration_apply.node : n.node == { for h in jsondecode(file("../network/hosts.json")) : h.name => h.ip }[k]])
+    condition     = length(talos_machine_configuration_apply.this) == 3 && alltrue([for k, n in talos_machine_configuration_apply.this : n.node == { for h in jsondecode(file("../network/hosts.json")) : h.name => h.ip }[k]])
     error_message = "every node must get a config"
   }
   assert {
@@ -102,12 +102,12 @@ run "cilium_inline_off" {
   command = plan
 
   variables {
-    cilium_inline = false
+    cilium_inline_enabled = false
   }
 
   assert {
     condition     = length([for p in data.talos_machine_configuration.controlplane.config_patches : p if strcontains(p, "InlineManifest")]) == 0
-    error_message = "with cilium_inline = false there must be no inline manifests"
+    error_message = "with cilium_inline_enabled = false there must be no inline manifests"
   }
 }
 
@@ -225,7 +225,7 @@ run "kubeconfig_follows_the_endpoint" {
   command = plan
 
   assert {
-    condition     = terraform_data.endpoint.input == "https://${var.vip}:6443" && terraform_data.endpoint.input == output.endpoint
+    condition     = terraform_data.this.input == "https://${var.vip}:6443" && terraform_data.this.input == output.endpoint
     error_message = "the kubeconfig's trigger must be the cluster endpoint, https://<vip>:6443 (talos_cluster_kubeconfig has replace_triggered_by on it)"
   }
 }

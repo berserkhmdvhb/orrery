@@ -62,7 +62,7 @@ run "rejects_ip_outside_cidr" {
   variables {
     hosts_file = "tests/fixtures/hosts-bad-ip.json"
   }
-  expect_failures = [terraform_data.node_checks]
+  expect_failures = [terraform_data.this]
 }
 
 run "rejects_duplicate_mac" {
@@ -70,7 +70,7 @@ run "rejects_duplicate_mac" {
   variables {
     hosts_file = "tests/fixtures/hosts-dup-mac.json"
   }
-  expect_failures = [terraform_data.node_checks]
+  expect_failures = [terraform_data.this]
 }
 
 run "rejects_a_node_missing_from_the_address_plan" {
@@ -78,14 +78,14 @@ run "rejects_a_node_missing_from_the_address_plan" {
   variables {
     nodes_file = "tests/fixtures/nodes-unknown.json"
   }
-  expect_failures = [terraform_data.node_checks]
+  expect_failures = [terraform_data.this]
 }
 
 run "network_hosts_are_the_address_plan_for_the_default_nodes_file" {
   command = plan
 
   assert {
-    condition     = jsonencode([for h in libvirt_network.net.ips[0].dhcp.hosts : { name = h.name, mac = h.mac, ip = h.ip }]) == jsonencode([for h in jsondecode(file("../network/hosts.json")) : { name = h.name, mac = h.mac, ip = h.ip }])
+    condition     = jsonencode([for h in libvirt_network.this.ips[0].dhcp.hosts : { name = h.name, mac = h.mac, ip = h.ip }]) == jsonencode([for h in jsondecode(file("../network/hosts.json")) : { name = h.name, mac = h.mac, ip = h.ip }])
     error_message = "the DHCP reservations must be exactly the entries of network/hosts.json, in order"
   }
 }
@@ -97,7 +97,7 @@ run "network_hosts_do_not_depend_on_the_nodes_file" {
   }
 
   assert {
-    condition     = jsonencode([for h in libvirt_network.net.ips[0].dhcp.hosts : { name = h.name, mac = h.mac, ip = h.ip }]) == jsonencode([for h in jsondecode(file("../network/hosts.json")) : { name = h.name, mac = h.mac, ip = h.ip }])
+    condition     = jsonencode([for h in libvirt_network.this.ips[0].dhcp.hosts : { name = h.name, mac = h.mac, ip = h.ip }]) == jsonencode([for h in jsondecode(file("../network/hosts.json")) : { name = h.name, mac = h.mac, ip = h.ip }])
     error_message = "a different nodes file (three nodes, two of them workers) must give the same DHCP reservations: adding a node must never replace the network"
   }
 }
@@ -119,18 +119,18 @@ run "rejects_unprefixed_name" {
   variables {
     nodes_file = "tests/fixtures/bad-name.json"
   }
-  expect_failures = [terraform_data.node_checks]
+  expect_failures = [terraform_data.this]
 }
 
 run "file_disks" {
   command = plan
 
   assert {
-    condition     = alltrue([for k, d in libvirt_domain.node : d.devices.disks[0].source.volume == null && d.devices.disks[0].source.file != null])
+    condition     = alltrue([for k, d in libvirt_domain.this : d.devices.disks[0].source.volume == null && d.devices.disks[0].source.file != null])
     error_message = "VM disks must be file disks (AppArmor does not cover a volume disk's backing chain)"
   }
   assert {
-    condition     = alltrue([for k, d in libvirt_domain.node : d.devices.disks[0].source.file.file == libvirt_volume.node[k].path])
+    condition     = alltrue([for k, d in libvirt_domain.this : d.devices.disks[0].source.file.file == libvirt_volume.node[k].path])
     error_message = "each disk source must be its node volume's path"
   }
 }
@@ -139,7 +139,7 @@ run "i440fx_machines" {
   command = plan
 
   assert {
-    condition     = alltrue([for k, d in libvirt_domain.node : d.os.type_machine == "pc"])
+    condition     = alltrue([for k, d in libvirt_domain.this : d.os.type_machine == "pc"])
     error_message = "every domain must use the pc (i440fx) machine type"
   }
 }
@@ -148,7 +148,7 @@ run "vnc_local_only" {
   command = plan
 
   assert {
-    condition     = alltrue([for k, d in libvirt_domain.node : d.devices.graphics[0].vnc.listen == "127.0.0.1"])
+    condition     = alltrue([for k, d in libvirt_domain.this : d.devices.graphics[0].vnc.listen == "127.0.0.1"])
     error_message = "every VNC console must listen on 127.0.0.1 only"
   }
 }
@@ -157,7 +157,7 @@ run "acpi_enabled" {
   command = plan
 
   assert {
-    condition     = alltrue([for k, d in libvirt_domain.node : d.features.acpi == true])
+    condition     = alltrue([for k, d in libvirt_domain.this : d.features.acpi == true])
     error_message = "every domain needs ACPI, or a guest cannot power itself off after a graceful shutdown"
   }
 }
@@ -187,7 +187,7 @@ run "each_node_has_a_data_volume" {
     error_message = "every node needs a plain 40 GiB volume named orrery-<node>-data"
   }
   assert {
-    condition     = alltrue([for k, d in libvirt_domain.node : length(d.devices.disks) == 2 && d.devices.disks[1].target.dev == "vdb" && d.devices.disks[1].target.bus == "virtio" && d.devices.disks[1].source.file.file == libvirt_volume.data[k].path])
+    condition     = alltrue([for k, d in libvirt_domain.this : length(d.devices.disks) == 2 && d.devices.disks[1].target.dev == "vdb" && d.devices.disks[1].target.bus == "virtio" && d.devices.disks[1].source.file.file == libvirt_volume.data[k].path])
     error_message = "the data volume must be the second disk, vdb on virtio, as a file disk"
   }
   assert {

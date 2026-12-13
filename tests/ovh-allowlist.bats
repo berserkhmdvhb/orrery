@@ -63,7 +63,7 @@ EOS
   chmod +x "${BATS_TEST_TMPDIR}/preflight" "${BATS_TEST_TMPDIR}/connect"
   export ORRERY_PREFLIGHT_FILE="${BATS_TEST_TMPDIR}/preflight" ORRERY_ALLOWLIST_CONNECT="${BATS_TEST_TMPDIR}/connect"
   export STUB_API_JSON='"198.51.100.9"'
-  export STUB_PLAN_JSON='{"resource_changes":[{"address":"openstack_lb_listener_v2.api[\"80\"]","type":"openstack_lb_listener_v2","change":{"actions":["update"]}}]}'
+  export STUB_PLAN_JSON='{"resource_changes":[{"address":"openstack_lb_listener_v2.this[\"80\"]","type":"openstack_lb_listener_v2","change":{"actions":["update"]}}]}'
   : > "${BATS_TEST_TMPDIR}/calls"
 }
 
@@ -79,10 +79,10 @@ line_of() { grep -nE "$1" "${BATS_TEST_TMPDIR}/calls" | tail -n 1 | cut -d: -f1 
   [ "$(calls | grep -c '^connect ')" = 18 ]
   for p in 6443 80 443 50001 50002 50003; do [ "$(calls | grep -c "^connect ${p}\$")" = 3 ]; done
   [ "$(grep -c '✓' <<<"${output}")" -ge 18 ]
-  # the preflight first, then every plan is listeners-only apart from the first one, all with with_servers=false
+  # the preflight first, then every plan is listeners-only apart from the first one, all with servers_enabled=false
   [ "$(line_of '^preflight')" -lt "$(line_of '/ovh plan ')" ]
   [ "$(calls | grep -c '/ovh plan ')" = 3 ]
-  [ "$(calls | grep '/ovh plan ' | grep -c 'with_servers=false')" = 3 ]
+  [ "$(calls | grep '/ovh plan ' | grep -c 'servers_enabled=false')" = 3 ]
   [ "$(calls | grep -c '/ovh plan .*192.0.2.1/32')" = 1 ]
   [ "$(calls | grep -c '/ovh apply ')" = 3 ]
   # the last plan is the one that restores the real list: it has no TEST-NET variable
@@ -233,10 +233,10 @@ EOS
   [ "${status}" -eq 0 ]
 }
 
-@test "ovh-allowlist-check: phase 1 refuses a plan that deletes anything (with_servers=false would remove the servers)" {
-  STUB_PLAN_JSON='{"resource_changes":[{"address":"openstack_compute_instance_v2.node[\"orrery-ovh-cp1\"]","type":"openstack_compute_instance_v2","change":{"actions":["delete"]}}]}' ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+@test "ovh-allowlist-check: phase 1 refuses a plan that deletes anything (servers_enabled=false would remove the servers)" {
+  STUB_PLAN_JSON='{"resource_changes":[{"address":"openstack_compute_instance_v2.this[\"orrery-ovh-cp1\"]","type":"openstack_compute_instance_v2","change":{"actions":["delete"]}}]}' ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
   [ "${status}" -ne 0 ]
-  [[ "${output}" == *'openstack_compute_instance_v2.node["orrery-ovh-cp1"]'* ]]
+  [[ "${output}" == *'openstack_compute_instance_v2.this["orrery-ovh-cp1"]'* ]]
   absent ' apply'
   absent '^connect '
 }

@@ -16,9 +16,9 @@ Usage: ORRERY_ENV=ovh scripts/ovh-allowlist-check.sh [-q]      (make ovh-allowli
 
 The nodes have no public address: the load balancer's listeners, each limited to your OWNER_CIDRS, are the only way in. This
 proves OVHcloud enforces that limit, with no server behind it. In order:
-  1. the preflight, then one confirmation, then `tofu apply` with with_servers=false (the network, the router, the load balancer, its
+  1. the preflight, then one confirmation, then `tofu apply` with servers_enabled=false (the network, the router, the load balancer, its
      floating IP, the listeners, pools and monitors; no server, port, volume or member). A plan that deletes anything is refused: with
-     servers up, with_servers=false would remove them.
+     servers up, servers_enabled=false would remove them.
   2. from this computer, every listener port (6443, 80, 443, 50001, 50002, 50003) on the floating IP must answer: connect, or be
      refused. Both mean the packet reached the load balancer. A port that is silent or not testable is retried until
      the ORRERY_ALLOWLIST_SETTLE_SECONDS deadline (a just-attached floating IP takes a few seconds to route); still silent then, it fails. A port this computer cannot test
@@ -153,12 +153,12 @@ use_owner_file() {
   fi
 }
 
-# apply_listeners [OWNER-FILE]: plan with with_servers=false through the listeners-only guard, then apply that plan. Plan and apply both read the
+# apply_listeners [OWNER-FILE]: plan with servers_enabled=false through the listeners-only guard, then apply that plan. Plan and apply both read the
 # owner's addresses from OWNER-FILE (the caller's own setting without it): a saved plan's apply refuses an input that differs from the plan's.
 apply_listeners() {
   local rc=0
   use_owner_file "${1:-}"
-  ovh_env::plan_listeners_only "${plan_dir}" -var with_servers=false || rc=1
+  ovh_env::plan_listeners_only "${plan_dir}" -var servers_enabled=false || rc=1
   [[ "${rc}" == 1 || "${ovh_plan_changes}" == 0 ]] || run "${here}/tofu.sh" ovh apply "${plan_dir}/plan" || rc=1
   use_owner_file
   return "${rc}"
@@ -216,8 +216,8 @@ step "preflight"
 run "${ORRERY_PREFLIGHT_FILE:-${here}/ovh-preflight.sh}"
 confirm "apply the OVHcloud network and load balancer without servers, then limit the listeners to a TEST-NET address and back?"
 
-step "phase 1: apply with_servers=false"
-ovh_env::plan "${plan_dir}" -var with_servers=false
+step "phase 1: apply servers_enabled=false"
+ovh_env::plan "${plan_dir}" -var servers_enabled=false
 deletes=$(jq -r '.resource_changes[]? | select(.change.actions | index("delete")) | "\(.address) (\(.change.actions | join(",")))"' "${plan_dir}/plan.json") ||
   die "could not read the plan (tofu show -json)"
 if [[ -n "${deletes}" ]]; then

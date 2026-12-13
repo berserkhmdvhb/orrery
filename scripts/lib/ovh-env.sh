@@ -68,7 +68,7 @@ print(json.dumps(cidrs, separators=(",", ":")))') || die "${file}: OWNER_CIDRS e
   while IFS= read -r line; do redaction::add "${line}" "${line%%/*}"; done < <(jq -r '.[]' <<<"${out}")
 }
 
-# ovh_env::load_security_group: read ORRERY_OVH_SECURITY_GROUP_ENABLED (1, the default, or 0; is_on's values) and export TF_VAR_private_security_group
+# ovh_env::load_security_group: read ORRERY_OVH_SECURITY_GROUP_ENABLED (1, the default, or 0; is_on's values) and export TF_VAR_security_group_enabled
 # (true or false). The old OVH_SECURITY_GROUP=on|off still works as 1|0 until RENAMES_END, with a ⚠. Anything else is exit 2.
 # Off: no orrery-private group, the ports get the project's default one.
 ovh_env::load_security_group() {
@@ -80,7 +80,7 @@ ovh_env::load_security_group() {
     esac
   fi
   env_rename OVH_SECURITY_GROUP ORRERY_OVH_SECURITY_GROUP_ENABLED
-  if is_on ORRERY_OVH_SECURITY_GROUP_ENABLED 1; then export TF_VAR_private_security_group=true; else export TF_VAR_private_security_group=false; fi
+  if is_on ORRERY_OVH_SECURITY_GROUP_ENABLED 1; then export TF_VAR_security_group_enabled=true; else export TF_VAR_security_group_enabled=false; fi
 }
 
 # ovh_env::plan DIR [TOFU-ARGS...]: `tofu plan -out` of the ovh root into DIR (plan, plan.json). Needs ORRERY_ENV=ovh and the image ID in the environment.

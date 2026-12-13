@@ -473,7 +473,7 @@ not_applied() { ! applied; }
 @test "plan gate: a replaced machine configuration apply fails" {
   gate apply-replaced
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"✗"*"talos_machine_configuration_apply.node[\"orrery-cp1\"]"*"delete,create"* ]]
+  [[ "${output}" == *"✗"*"talos_machine_configuration_apply.this[\"orrery-cp1\"]"*"delete,create"* ]]
   not_applied
 }
 
@@ -485,10 +485,10 @@ not_applied() { ! applied; }
 }
 
 @test "plan gate: a second plan that is not clean is ✗, with the resource headers only" {
-  STUB_PLAN2_OUT=$'  # talos_machine_configuration_apply.node["orrery-cp1"] will be updated in-place\n      ~ machine_configuration = "ATTR-VALUE-9f2c"\nPlan: 0 to add, 1 to change, 0 to destroy.' gate allowed
+  STUB_PLAN2_OUT=$'  # talos_machine_configuration_apply.this["orrery-cp1"] will be updated in-place\n      ~ machine_configuration = "ATTR-VALUE-9f2c"\nPlan: 0 to add, 1 to change, 0 to destroy.' gate allowed
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"✗ the talos root still plans changes after the apply"* ]]
-  [[ "${output}" == *'  # talos_machine_configuration_apply.node["orrery-cp1"] will be updated in-place'* ]]
+  [[ "${output}" == *'  # talos_machine_configuration_apply.this["orrery-cp1"] will be updated in-place'* ]]
   [[ "${output}" != *ATTR-VALUE* ]]
   applied
 }
