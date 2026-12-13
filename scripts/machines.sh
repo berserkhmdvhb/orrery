@@ -100,13 +100,13 @@ print("Plan: %d to add, %d to change, %d to destroy." % (n["create"], n["update"
     step "tofu apply (machines): exactly the plan the guard read"
     run "${here}/tofu.sh" "${root}" apply "${plan_dir}/plan"
     if [[ "${ORRERY_ENV}" == ovh ]]; then
-      step "endpoints.json: the API address, the Talos listener ports and the private MACs, for the next step (mode 600, not printed)"
+      step "the endpoints file: the API address, the Talos listener ports and the private MACs, for the next step (mode 600, not printed)"
       need_cmd jq
       _endpoints() {
         { "${here}/tofu.sh" "${root}" output -json api_address && "${here}/tofu.sh" "${root}" output -json nodes; } |
           jq -c -s '{api_address: .[0], nodes: (.[1] | map_values({talos_port, private_mac}))}'
       }
-      write_private "$(orrery_state_dir)/endpoints.json" _endpoints || die "tofu output failed; endpoints.json is unchanged"
+      write_private "$(orrery_endpoints_file)" _endpoints || die "tofu output failed; the endpoints file is unchanged"
     fi
   else
     step "tofu apply (machines)"
@@ -114,12 +114,12 @@ print("Plan: %d to add, %d to change, %d to destroy." % (n["create"], n["update"
   fi
   summary "the machines are up"
 else
-  banner "machines down" "tofu destroy of the libvirt machines"
+  banner "machines down" "tofu destroy of $(orrery_machines_desc)"
   if [[ "${ORRERY_ENV}" == ovh ]]; then
     confirm "This destroys the OVHcloud machines: the servers, their data volumes, the load balancer, the router and the network."
     export TF_VAR_image_id=destroy-placeholder
     run "${here}/tofu.sh" "${root}" destroy "${NODES_VAR[@]}"
-    run rm -f "$(orrery_state_dir)/endpoints.json"
+    run rm -f "$(orrery_endpoints_file)"
   else
     confirm "This destroys the libvirt machines: the VMs, their disks (the Longhorn data disks included), the network and the pool."
     export TF_VAR_image_path=/nonexistent/destroy-placeholder.qcow2

@@ -77,7 +77,7 @@ dry() { [[ "${DRY_RUN:-}" == 1 ]]; }
 # _mask_api TEXT: TEXT with the load balancer's address shown as <api> (ORRERY_ENV=ovh, endpoints.json present); for printing only.
 _mask_api() {
   local f api
-  f="$(orrery_state_dir)/endpoints.json"
+  f="$(orrery_endpoints_file)"
   if [[ "${ORRERY_ENV}" == ovh && -f "${f}" ]]; then
     api=$(jq -r '.api_address // empty' "${f}" 2>/dev/null) || api=""
     [[ -z "${api}" ]] || {
@@ -295,6 +295,9 @@ parse_args() {
 ORRERY_ENV="${ORRERY_ENV:-laptop}"
 # orrery_state_dir: kubeconfig, talosconfig, tfstate and saved plans (laptop: unchanged). orrery_machines_root: the tofu root of the machines.
 # orrery_hosts_file (the address plan) and orrery_nodes_file (the nodes) are repo-relative paths.
+# orrery_endpoints_file: the API address, Talos ports and private MACs machines.sh writes (ovh; read by talos_endpoint, probe.sh, tofu.sh).
+# orrery_machines_desc: what machines.sh down destroys, for a confirmation. orrery_env_label: laptop or ovh, for a banner.
+# require_laptop [HINT]: a laptop-only script (it talks to libvirt) refuses ORRERY_ENV=ovh: ✗ and exit 2, before anything runs.
 # orrery_secrets_bundle: the age-encrypted Talos secrets bundle of the environment's cluster (laptop: unchanged); one path per cluster, so one never overwrites another.
 case "${ORRERY_ENV}" in
   laptop)
@@ -303,6 +306,8 @@ case "${ORRERY_ENV}" in
     orrery_hosts_file() { printf 'network/hosts.json\n'; }
     orrery_nodes_file() { printf 'nodes.json\n'; }
     orrery_secrets_bundle() { printf '%s\n' "${HOME}/.config/orrery/talos-secrets.yaml.age"; }
+    orrery_machines_desc() { printf 'the libvirt VMs, their disks and the network\n'; }
+    orrery_env_label() { printf 'laptop\n'; }
     ;;
   ovh)
     orrery_state_dir() { printf '%s\n' "${HOME}/.local/state/orrery/ovh"; }
@@ -310,6 +315,8 @@ case "${ORRERY_ENV}" in
     orrery_hosts_file() { printf 'network/hosts-ovh.json\n'; }
     orrery_nodes_file() { printf 'nodes-ovh.json\n'; }
     orrery_secrets_bundle() { printf '%s\n' "${HOME}/.config/orrery/talos-secrets-ovh.yaml.age"; }
+    orrery_machines_desc() { printf 'the OVHcloud servers, their data volumes, the load balancer, the router and the network\n'; }
+    orrery_env_label() { printf 'ovh\n'; }
     ;;
   *)
     fail "ORRERY_ENV must be laptop or ovh, got: ${ORRERY_ENV}"
@@ -317,6 +324,15 @@ case "${ORRERY_ENV}" in
     exit 2
     ;;
 esac
+orrery_endpoints_file() { printf '%s/endpoints.json\n' "$(orrery_state_dir)"; }
+require_laptop() {
+  local hint="${1:-}"
+  [[ "${ORRERY_ENV}" != ovh ]] && return 0
+  fail "${_ME} works on the laptop environment only"
+  [[ -z "${hint}" ]] || info "${hint}"
+  _SUMMARIZED=1
+  exit 2
+}
 # The nodes file: ORRERY_NODES (make up NODES=<file>) or the environment's (nodes.json on the laptop). NODES_VAR hands a given file to tofu as -var nodes_file=<abs path>.
 [[ -z "${ORRERY_NODES:-}" || "${ORRERY_NODES}" == /* ]] || ORRERY_NODES="${PWD}/${ORRERY_NODES}"
 export NODES_FILE="${ORRERY_NODES:-${ORRERY_ROOT}/$(orrery_nodes_file)}"
@@ -336,7 +352,7 @@ talos_endpoint() {
     printf '%s\n' "${ip}"
     return 0
   fi
-  f="$(orrery_state_dir)/endpoints.json"
+  f="$(orrery_endpoints_file)"
   [[ -f "${f}" ]] || die "${f} is missing: run ORRERY_ENV=ovh make machines-up first"
   name=$(jq -r --arg ip "${ip}" '.[] | select(.ip == $ip) | .name' "${HOSTS_FILE}" | head -n 1)
   [[ -n "${name}" ]] || die "${ip} is not a node of ${HOSTS_FILE}"
@@ -353,7 +369,7 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
 Usage: source scripts/lib/common.sh
 
 The shared library of every orrery script: strict mode, logging (info ok warn err die), banner and step, run and DRY_RUN,
-need_cmd, need_file, confirm, require_lab, cleanup_add, pass, fail and summary. Source it; it does nothing when run.
+need_cmd, need_file, confirm, require_lab, require_laptop, cleanup_add, pass, fail and summary. Source it; it does nothing when run.
 See docs/operations/scripts.md.
 EOS
     help_common

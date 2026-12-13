@@ -35,6 +35,7 @@ EOS
 }
 parse_args "$@"
 [ ${#ARGS[@]} -eq 0 ] || usage_error "no arguments expected, got: ${ARGS[*]}"
+require_laptop "on ovh, use make ovh-check"
 require_lab
 
 banner "status" "orrery- domains and leftovers in libvirt"

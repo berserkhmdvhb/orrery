@@ -34,6 +34,7 @@ EOS
 }
 parse_args "$@"
 [ ${#ARGS[@]} -eq 0 ] || usage_error "no arguments expected, got: ${ARGS[*]}"
+require_laptop
 require_lab
 need_cmd python3
 

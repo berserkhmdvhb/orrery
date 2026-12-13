@@ -181,7 +181,7 @@ if [[ "${sub}" == up ]]; then
   summary "the cluster is up"
 else
   banner "cluster down" "tofu destroy of the Talos cluster state"
-  confirm "This destroys the Talos cluster state and removes talosconfig and kubeconfig; the VMs stay."
+  confirm "This destroys the Talos cluster state and removes talosconfig and kubeconfig; the machines stay."
   run "${here}/tofu.sh" talos destroy "${NODES_VAR[@]}"
   run rm -f "${state_dir}/talosconfig" "${state_dir}/kubeconfig"
   summary "the cluster state is destroyed"

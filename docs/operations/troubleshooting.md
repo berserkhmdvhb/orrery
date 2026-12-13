@@ -2061,3 +2061,11 @@ talosctl --nodes <ip> --endpoints <node listener> services | grep ext-qemu-guest
 ```
 
 **Fix.** Run `ORRERY_ENV=ovh make ovh-image` (it sets the property on the existing image and reads it back), then recreate the servers: `ORRERY_ENV=ovh make down`, then `ORRERY_ENV=ovh make up`. Nova copies image properties when it creates a server, so setting the property on the image does not change servers that exist.
+
+## A script says "works on the laptop environment only"
+
+**Symptom.** `ORRERY_ENV=ovh make stop` (or `start`, `status`, or `scripts/virt.sh`) prints `✗ stop.sh works on the laptop environment only` and exits 2. `status.sh` adds `on ovh, use make ovh-check`.
+
+**Cause.** These four scripts talk to libvirt (`virsh` at `qemu:///system`), which the OVHcloud environment does not have. Before this check they would have run virsh against the nodes of the laptop's `nodes.json`.
+
+**Fix.** On the laptop run them without `ORRERY_ENV=ovh` (unset it, or `ORRERY_ENV=laptop`). For ovh: `ORRERY_ENV=ovh make ovh-check` lists what the project still holds; `ORRERY_ENV=ovh make down` tears the cluster and servers down.
