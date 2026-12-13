@@ -399,6 +399,24 @@ EOS
   hit N1 Makefile:teardown
 }
 
+@test "N1: the runbook categories of N10.1 are not reported, a teardown make target and a 'Not' word in another doc still are; 'as target names' scopes create, delete and teardown to targets" {
+  put docs/operations/setup.md
+  put docs/operations/teardown.md
+  put docs/operations/deploy.md
+  put docs/setup.md
+  put scripts/h.sh $'delete_it() { :; }\nsetup_it() { :; }'
+  printf '%s\n' 'teardown:' $'\t@true' >"${R}/Makefile"
+  git -C "${R}" add -- Makefile
+  gate --report
+  miss N1 docs/operations/setup.md
+  miss N1 docs/operations/teardown.md
+  miss N1 docs/operations/deploy.md
+  hit N1 docs/setup.md
+  hit N1 Makefile:teardown
+  hit N1 scripts/h.sh:setup_it
+  miss N1 scripts/h.sh:delete_it
+}
+
 @test "N1: a lowercase entry is a whole segment, an UPPER_SNAKE entry a whole variable name, other entries are not machine-checked" {
   put scripts/g.sh $'get_it() { :; }\nbudget() { :; }\nROOT=1\nMY_ROOT=1\nPROJECT_ROOT=1\nPREFIX_ROOT=1\nexempt_fn() { :; }'
   sed -i 's/^| test double |/| a widget | `frob` | `gizmo`, `<X>_zed`, `has space`, `PROJECT_ROOT` (except `exempt`) |\n| test double |/' "${R}/NAMING.md"
@@ -532,7 +550,7 @@ sync() { run --separate-stderr "${R}/scripts/naming-sync.sh" "$@"; }
   cp "${R}/NAMING.md" "${BATS_TEST_TMPDIR}/before.md"
   sync --check --from "${BATS_TEST_TMPDIR}/new.md"
   [ "${status}" -eq 1 ]
-  grep -q '2.0.0' <<<"${stderr}"
+  grep -q '2.0.1' <<<"${stderr}"
   grep -q '2.1.0' <<<"${stderr}"
   cmp "${R}/NAMING.md" "${BATS_TEST_TMPDIR}/before.md"
 }
@@ -568,7 +586,9 @@ sync() { run --separate-stderr "${R}/scripts/naming-sync.sh" "$@"; }
   grep -q '^Common options:' <<<"${output}"
   run make -n -C "${ROOT}" naming-sync FROM=/some/file.md
   [ "${status}" -eq 0 ]
-  grep -q 'scripts/naming-sync.sh --from /some/file.md' <<<"${output}"
+  grep -qF 'scripts/naming-sync.sh --from "/some/file.md"' <<<"${output}"
+  run make -n -C "${ROOT}" naming-sync "FROM=/some dir/file.md"
+  grep -qF 'scripts/naming-sync.sh --from "/some dir/file.md"' <<<"${output}"
   run make -n -C "${ROOT}" naming-sync
   grep -qx '.*scripts/naming-sync.sh ' <<<"${output}" || grep -q 'scripts/naming-sync.sh *$' <<<"${output}"
 }

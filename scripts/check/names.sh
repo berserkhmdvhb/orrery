@@ -156,7 +156,11 @@ check_file_names() {
   for f in "${FILES[@]}"; do
     [[ -f "${f}" ]] || continue
     base="${f##*/}"
-    glossary "${base%.*}" "${f}" all
+    # N10.1 fixes the six runbook category names (setup, deploy, operate, debug, teardown, troubleshooting): the glossary does not apply to them
+    case "${f}" in
+      docs/operations/setup.md | docs/operations/deploy.md | docs/operations/operate.md | docs/operations/debug.md | docs/operations/teardown.md | docs/operations/troubleshooting.md) ;;
+      *) glossary "${base%.*}" "${f}" all ;;
+    esac
     # N2.8 and N2.7: an environment part before the extension (a program puts the environment first; a data file is <name>.<env>.<ext>)
     if [[ "${base}" =~ -(ovh|laptop)\.(sh|py)$ ]]; then
       viol N2.8 "${f}" "a program for one environment puts it first: ${BASH_REMATCH[1]}-<name>.${BASH_REMATCH[2]}"

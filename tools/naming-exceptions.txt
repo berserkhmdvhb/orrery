@@ -12,4 +12,4 @@ N2.4 tests/fixtures/schemas/*_*.json  # kubeconform's schema file form <kind>_<v
 N1 scripts/lib/common.sh:info  # a log-level printer beside warn and fail; the glossary row is about read-only reports
 N1 records/TEMPLATE.md  # a document template (a noun); the glossary row is the "fill templates" verb
 N1 tests/talos-validate.bats  # upstream command name (talosctl validate)
-N1 docs/operations/setup.md  # a runbook category, not the verb: NAMING.md N10.1 names setup as a category of docs/operations/; the glossary row is "one-time foundation a later step needs" (bootstrap)
+N4.1 scripts/redact.sh  # a pipe filter named by its glossary verb (... | scripts/redact.sh, AGENTS.md rule 5); it has no subcommands

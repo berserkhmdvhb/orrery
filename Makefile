@@ -258,4 +258,4 @@ status:
 
 # make naming-sync [FROM=<file or URL>]: refresh the shared part of NAMING.md.
 naming-sync:
-	@scripts/naming-sync.sh $(if $(FROM),--from $(FROM))
+	@scripts/naming-sync.sh $(if $(FROM),--from "$(FROM)")

@@ -215,11 +215,11 @@ not which commands it runs. Change a golden file only in a commit of its own, wi
 
 `scripts/check/names.sh` reports the names that break `NAMING.md`, reading the tracked files (`git ls-files`). `make scripts` runs it after the other checks, as `names.sh --report`: it lists the violations and exits 0. Without `--report` it exits 1 on any violation (the last PR of the naming task makes that the default).
 
-One line per violation on stdout, `names: <RULE> <subject>: <why>`, then `names: N violations, M excepted (mode)`. The subject is a path, `path:name` or `Makefile:target`, never a line number. The rule ids are those of `NAMING.md` (convention 2.0.0). The area words come from its `Area words:` line (a missing line exits 2). The rules:
+One line per violation on stdout, `names: <RULE> <subject>: <why>`, then `names: N violations, M excepted (mode)`. The subject is a path, `path:name` or `Makefile:target`, never a line number. The rule ids are those of `NAMING.md` (convention 2.0.1). The area words come from its `Area words:` line (a missing line exits 2). The rules:
 
 | Rule | What it reports |
 |---|---|
-| N1 | a "Not" word of the glossary (section 1, read from the table). A lowercase entry matches a whole `_`, `-` or `::` segment (or run of segments) of a function name, file stem or make target; an UPPER_SNAKE entry matches a whole variable name; an entry with `<...>` or a space is not machine-checked; text in parentheses is not an entry |
+| N1 | a "Not" word of the glossary (section 1, read from the table). A lowercase entry matches a whole `_`, `-` or `::` segment (or run of segments) of a function name, file stem or make target; an UPPER_SNAKE entry matches a whole variable name; an entry with `<...>` or a space is not machine-checked; text in parentheses is not an entry; the six runbook file names of N10.1 (`docs/operations/{setup,deploy,operate,debug,teardown,troubleshooting}.md`) are skipped; a cell saying "as target names" scopes all its words to make targets |
 | N2.4 | a `.sh`, `.bats`, `.md`, `.yaml`, `.yml`, `.json`, `.tf`, `.tftest.hcl` file name that is not kebab-case, a `.py` that is not snake_case (the ecosystem forms are built in) |
 | N2.6 | a Markdown file under `records/` or `docs/adr/` whose name starts with digits but not exactly four digits and `-` |
 | N2.7, N2.8 | `-ovh` or `-laptop` before the extension: a data file is `<name>.<env>.<ext>` (N2.7); a `.sh` or `.py` program puts the environment first, `ovh-<name>.sh` (N2.8) |
