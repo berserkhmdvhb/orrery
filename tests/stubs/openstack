@@ -5,6 +5,8 @@
 # --property hw_qemu_guest_agent=yes writes it, unless STUB_OS_SET_NOSTICK is set (the set does not stick).
 # `token issue` prints the fake token SENTINEL-TOKEN-0d, or with STUB_OS_AUTH_FAIL=1 (off by default) writes STUB-AUTH-ERR to stderr and exits 1.
 # STUB_OS_CATALOG is the `catalog list` JSON (default: compute in DE1 and GRA11); `image create` records the --file path and a copy of the file, and prints STUB_OS_ID.
+# STUB_SENTINEL=1 (off by default): every call also writes an error naming the project ID and the auth URL to stderr, as the real client can (tests/redact.bats).
+[ -z "${STUB_SENTINEL:-}" ] || echo "openstack: error for project ${OS_PROJECT_ID:-} at ${OS_AUTH_URL:-}" >&2
 printf 'openstack %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
 printf 'region=%s %s\n' "${OS_REGION_NAME:-}" "$*" >> "$BATS_TEST_TMPDIR/region-calls"
 printf 'OS_USERNAME=%s OS_REGION_NAME=%s password_set=%s\n' "${OS_USERNAME:-}" "${OS_REGION_NAME:-}" "${OS_PASSWORD:+yes}" >> "$BATS_TEST_TMPDIR/os-env"

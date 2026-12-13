@@ -28,6 +28,7 @@ ovh_env_load() {
   for k in "${OVH_ENV_KEYS[@]}"; do
     export "${k}=${seen[${k}]}"
   done
+  redact_add "${seen[OS_PASSWORD]}" "${seen[OS_USERNAME]}" "${seen[OS_PROJECT_ID]}" "${seen[OS_AUTH_URL]}"
 }
 
 # ovh_owner_cidrs_load FILE: read OWNER_CIDRS (the owner's addresses, comma separated) from the owner file and export it as TF_VAR_owner_cidrs,
@@ -64,6 +65,7 @@ for i, e in enumerate(sys.stdin.read().split(","), 1):
     cidrs.append(e)
 print(json.dumps(cidrs, separators=(",", ":")))') || die "${file}: OWNER_CIDRS entry ${out:-?} is not an IPv4 CIDR from /24 to /32 or an IPv6 CIDR from /56 to /128 (the world and broad blocks are refused)"
   export TF_VAR_owner_cidrs="${out}"
+  while IFS= read -r line; do redact_add "${line}" "${line%%/*}"; done < <(jq -r '.[]' <<<"${out}")
 }
 
 # ovh_security_group_load: read OVH_SECURITY_GROUP (on, the default, or off) and export TF_VAR_private_security_group (true or false).

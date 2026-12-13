@@ -48,7 +48,7 @@ require_lab
 need_cmd openstack jq
 
 banner "ovh-check" "what the OVHcloud project still holds"
-ovh_env_load "${ORRERY_OVH_OPENSTACK_ENV:-${HOME}/.config/orrery/ovh-openstack.env}"
+ovh_env_load "$(orrery_ovh_openstack_env_file)"
 # shellcheck disable=SC2154 # OS_REGION_NAME comes from ovh_env_load
 regions=()
 for r in ${ORRERY_OVH_CHECK_REGIONS:-${OS_REGION_NAME} GRA11}; do

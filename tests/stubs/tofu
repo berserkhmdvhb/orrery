@@ -55,5 +55,13 @@ case " $* " in *" output -json api_address "*) printf '%s\n' "${STUB_API_JSON:-\
 case " $* " in *" output -json nodes "*) printf '%s\n' "${STUB_NODES_JSON:-"{}"}" ;; esac
 [ -z "${TF_VAR_private_security_group:-}" ] || printf "private_security_group=%s\n" "$TF_VAR_private_security_group" >> "$BATS_TEST_TMPDIR/ovh-tfenv"
 [ -z "${STUB_RECORD_ENV:-}" ] || [ -z "${TF_VAR_private_security_group:-}" ] || printf "private_security_group=%s\n" "$TF_VAR_private_security_group" >> "$BATS_TEST_TMPDIR/calls"
+# STUB_SENTINEL=1 (off by default): the redaction tests. plan, apply, destroy and init print the owner address on stdout and the auth URL
+# and user name from the fixture's credentials on stderr, as a real tofu could (tests/redact.bats).
+if [ -n "${STUB_SENTINEL:-}" ]; then
+  case " $* " in *" plan "* | *" apply "* | *" destroy "* | *" init "*)
+    case " $* " in *" -json "*) ;; *) printf '  + remote_ip_prefix = "203.0.113.77/32"\n' ;; esac
+    printf 'Error: authentication failed at %s as %s (project %s)\n' "${OS_AUTH_URL:-}" "${OS_USERNAME:-}" "${OS_PROJECT_ID:-}" >&2 ;;
+  esac
+fi
 # STUB_FAIL_ARGS: an extended regex; a call whose arguments match it fails (after it was recorded)
 [ -z "${STUB_FAIL_ARGS:-}" ] || ! [[ " $*$mark " =~ ${STUB_FAIL_ARGS} ]] || { echo "tofu: stub failure" >&2; exit 1; }
