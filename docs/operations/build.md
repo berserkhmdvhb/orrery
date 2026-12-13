@@ -52,7 +52,7 @@ The plan is encrypted. Apply exactly what you reviewed.
 cd ~/Documents/projects/k8s/repo/orrery
 scripts/preflight.sh
 mkdir -p ~/.local/state/orrery
-TF_VAR_image_path="$(scripts/image.sh)" scripts/tofu.sh machines plan -out="${HOME}/.local/state/orrery/machines.tfplan"
+TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines plan -out="${HOME}/.local/state/orrery/machines.tfplan"
 ```
 
 *Expected:* `Plan: 13 to add, 0 to change, 0 to destroy.` and `Saved the plan to: ...machines.tfplan`.
@@ -61,7 +61,7 @@ List what the plan will create:
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-TF_VAR_image_path="$(scripts/image.sh)" scripts/tofu.sh machines show -json "${HOME}/.local/state/orrery/machines.tfplan" | tail -1 | python3 -I -c '
+TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines show -json "${HOME}/.local/state/orrery/machines.tfplan" | tail -1 | python3 -I -c '
 import json, sys
 for rc in json.load(sys.stdin)["resource_changes"]:
     print(",".join(rc["change"]["actions"]), rc["address"], (rc["change"]["after"] or {}).get("name", ""))
@@ -77,7 +77,7 @@ Check that every name starts with `orrery-` (this prints nothing when all is wel
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-TF_VAR_image_path="$(scripts/image.sh)" scripts/tofu.sh machines show -json "${HOME}/.local/state/orrery/machines.tfplan" | tail -1 | python3 -I -c '
+TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines show -json "${HOME}/.local/state/orrery/machines.tfplan" | tail -1 | python3 -I -c '
 import json, sys
 for rc in json.load(sys.stdin)["resource_changes"]:
     n = (rc["change"]["after"] or {}).get("name")
@@ -86,11 +86,11 @@ for rc in json.load(sys.stdin)["resource_changes"]:
 '
 ```
 
-Apply the saved plan, with the same `TF_VAR_image_path` as when you planned:
+Apply the saved plan, with the same `TF_VAR_image_file` as when you planned:
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-TF_VAR_image_path="$(scripts/image.sh)" scripts/tofu.sh machines apply "${HOME}/.local/state/orrery/machines.tfplan"
+TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines apply "${HOME}/.local/state/orrery/machines.tfplan"
 ```
 
 *Expected:* `Apply complete! Resources: 13 added, 0 changed, 0 destroyed.` A different image path fails with
@@ -139,7 +139,7 @@ A second plan finds nothing to do:
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-TF_VAR_image_path="$(scripts/image.sh)" scripts/tofu.sh machines plan -detailed-exitcode
+TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines plan -detailed-exitcode
 echo $?
 ```
 
@@ -223,7 +223,7 @@ A second plan finds nothing to do, in both roots:
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-TF_VAR_image_path="$(scripts/image.sh)" scripts/tofu.sh machines plan -detailed-exitcode
+TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines plan -detailed-exitcode
 scripts/tofu.sh talos plan -detailed-exitcode
 ```
 

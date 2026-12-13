@@ -493,7 +493,7 @@ This gives a node a clean disk on the base image. Plan the replacement and read 
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-TF_VAR_image_path="$(scripts/image.sh)" scripts/tofu.sh machines plan -replace='libvirt_volume.node["orrery-cp1"]' -out="${HOME}/.local/state/orrery/machines.tfplan"
+TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines plan -replace='libvirt_volume.node["orrery-cp1"]' -out="${HOME}/.local/state/orrery/machines.tfplan"
 ```
 
 *Expected:* the volume `orrery-cp1-disk` is replaced, and the domain `orrery-cp1` with it (it uses the
@@ -501,7 +501,7 @@ volume's path). Nothing else changes. Then apply with the same image path:
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-TF_VAR_image_path="$(scripts/image.sh)" scripts/tofu.sh machines apply "${HOME}/.local/state/orrery/machines.tfplan"
+TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines apply "${HOME}/.local/state/orrery/machines.tfplan"
 rm -f "${HOME}/.local/state/orrery/machines.tfplan"
 ```
 
@@ -523,13 +523,13 @@ make etcd-recover FILE=~/.local/state/orrery/etcd/<UTC time>.db.age
 - **Recover.** It asks you to type `yes` (`ORRERY_YES=1` answers). It resets etcd on every control plane, bootstraps from the snapshot on the first one only, and waits for three etcd members and every Node Ready. What was created after the snapshot is gone; the data disks and Longhorn's data are not touched. *Expected:* `✓ etcd has 3 members, none a learner, and every one answers`, `✓ every one of the 3 Nodes is Ready` and `✓ the plaintext is removed`, about 4 minutes.
 - **After a recovery,** do not trust a green `make gitops-status` at once: the restored API serves the status stored in the snapshot. Wait until every Application's `status.reconciledAt` is later than the recovery's end (`kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd get applications -o custom-columns=N:.metadata.name,R:.status.reconciledAt,S:.status.sync.status,H:.status.health.status`), then until all are Synced and Healthy. Longhorn volumes (faulted, degraded, detached) and the database ("Waiting for the instances") heal alone in a few minutes.
 
-**Every control plane lost (the system disks).** Replace the root volumes, restart the VMs, re-apply the Talos config, recover. Each tofu run goes through `scripts/tofu.sh`; use `TF_VAR_image_path="$(scripts/image.sh)"` for the machines root, and plan before you apply:
+**Every control plane lost (the system disks).** Replace the root volumes, restart the VMs, re-apply the Talos config, recover. Each tofu run goes through `scripts/tofu.sh`; use `TF_VAR_image_file="$(scripts/image.sh)"` for the machines root, and plan before you apply:
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
 R=(); for n in orrery-cp1 orrery-cp2 orrery-cp3; do R+=(-replace="libvirt_volume.node[\"${n}\"]"); done
-TF_VAR_image_path="$(scripts/image.sh)" scripts/tofu.sh machines plan "${R[@]}"        # 3 to add, 3 to change, 3 to destroy; no data volume
-TF_VAR_image_path="$(scripts/image.sh)" scripts/tofu.sh machines apply "${R[@]}"       # type yes
+TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines plan "${R[@]}"        # 3 to add, 3 to change, 3 to destroy; no data volume
+TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines apply "${R[@]}"       # type yes
 for n in orrery-cp1 orrery-cp2 orrery-cp3; do scripts/virt.sh destroy "${n}"; done     # the VMs keep the old disk until they restart
 for n in orrery-cp1 orrery-cp2 orrery-cp3; do scripts/virt.sh start "${n}"; done
 talosctl --talosconfig ~/.local/state/orrery/talosconfig -n <node IP> -e <node IP> version --insecure   # each node, until it answers (maintenance mode)
@@ -1156,14 +1156,14 @@ kubectl --kubeconfig "$K" -n longhorn-system get volumes.longhorn.io -o custom-c
 **7. Plan the replacement of both volumes** (the system disk and the data disk, both lost), and read the saved plan before applying it:
 
 ```
-TF_VAR_image_path="$(scripts/image.sh)" scripts/tofu.sh machines plan -replace='libvirt_volume.node["<node>"]' -replace='libvirt_volume.data["<node>"]' -out="${HOME}/.local/state/orrery/machines.tfplan"
+TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines plan -replace='libvirt_volume.node["<node>"]' -replace='libvirt_volume.data["<node>"]' -out="${HOME}/.local/state/orrery/machines.tfplan"
 scripts/tofu.sh machines show "${HOME}/.local/state/orrery/machines.tfplan"
 ```
 
 *The plan must contain only* the update of `<node>`'s libvirt domain (it uses the volumes' paths) and the replacement of its two volumes. Any other node, a network, a pool or an image in the plan: stop and read it. Then apply the saved plan:
 
 ```
-TF_VAR_image_path="$(scripts/image.sh)" scripts/tofu.sh machines apply "${HOME}/.local/state/orrery/machines.tfplan"
+TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines apply "${HOME}/.local/state/orrery/machines.tfplan"
 rm -f "${HOME}/.local/state/orrery/machines.tfplan"
 ```
 

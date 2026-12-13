@@ -28,8 +28,8 @@ W() { CLOUDSDK_CONFIG="$(mktemp -d)" GOOGLE_APPLICATION_CREDENTIALS=/dev/null en
 make etcd-snapshot
 # 1. new system disks, same data disks (read the plan first: 3 volumes, 3 domains, nothing else)
 R=(); for n in orrery-cp1 orrery-cp2 orrery-cp3; do R+=(-replace="libvirt_volume.node[\"${n}\"]"); done
-TF_VAR_image_path="$(scripts/image.sh)" W scripts/tofu.sh machines plan "${R[@]}"
-TF_VAR_image_path="$(scripts/image.sh)" ORRERY_YES=1 W bash -c 'yes yes | scripts/tofu.sh machines apply "$@"' _ "${R[@]}"
+TF_VAR_image_file="$(scripts/image.sh)" W scripts/tofu.sh machines plan "${R[@]}"
+TF_VAR_image_file="$(scripts/image.sh)" ORRERY_YES=1 W bash -c 'yes yes | scripts/tofu.sh machines apply "$@"' _ "${R[@]}"
 # 2. the running VMs still hold the old disks: power off hard, then start
 for n in orrery-cp1 orrery-cp2 orrery-cp3; do scripts/virt.sh destroy "${n}"; done
 for n in orrery-cp1 orrery-cp2 orrery-cp3; do scripts/virt.sh start "${n}"; done

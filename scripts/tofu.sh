@@ -28,7 +28,7 @@ there is no -auto-approve here.
 
 Environment:
   ORRERY_ENV         laptop (default) or ovh: the state directory (and, for talos, TF_VAR_env)
-  TF_VAR_image_path  the Talos image (machines apply; destroy takes a placeholder)
+  TF_VAR_image_file  the Talos image (machines apply; destroy takes a placeholder)
   ORRERY_OVH_OPENSTACK_ENV  the OVHcloud credentials file (default ~/.config/orrery/ovh-openstack.env), the ovh root only
   ORRERY_OVH_ENV     the owner file with OWNER_CIDRS (default ~/.config/orrery/ovh.env), the ovh root only
   OVH_SECURITY_GROUP on (default) or off, the ovh root only: TF_VAR_private_security_group true or false. Off makes no orrery-private group; the ports get the project's default group. Anything else is exit 2

@@ -2,7 +2,7 @@ mock_provider "libvirt" {}
 
 variables {
   state_passphrase = "tftest-only-not-a-secret"
-  image_path       = "/nonexistent/test.qcow2"
+  image_file       = "/nonexistent/test.qcow2"
 }
 
 run "three_control_planes" {
@@ -229,7 +229,7 @@ run "built_from_the_start_pins" {
 run "main_pins_change_nothing_in_a_built_lab" {
   command = plan
   variables {
-    image_path = "/nonexistent/another.qcow2"
+    image_file = "/nonexistent/another.qcow2"
   }
 
   assert {

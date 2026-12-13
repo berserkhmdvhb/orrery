@@ -195,13 +195,13 @@ the machine really is smaller.
 
 **Symptom.** `tofu apply <saved plan>` fails with this message.
 
-**Cause.** The plan stores the `image_path` it was made with. A different value now (another cache dir, a
+**Cause.** The plan stores the `image_file` it was made with. A different value now (another cache dir, a
 placeholder) is rejected.
 
 **Fix.** Apply with the same value:
 
 ```
-TF_VAR_image_path="$(scripts/image.sh)" scripts/tofu.sh machines apply "${HOME}/.local/state/orrery/machines.tfplan"
+TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines apply "${HOME}/.local/state/orrery/machines.tfplan"
 ```
 
 If the image or its pin changed since the plan, make a new plan.

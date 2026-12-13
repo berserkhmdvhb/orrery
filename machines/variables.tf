@@ -9,7 +9,7 @@ variable "hosts_file" {
   default = "../network/hosts.json"
 }
 
-variable "image_path" {
+variable "image_file" {
   type        = string
   description = "Local path of the Talos qcow2 (scripts/image.sh prints it)."
 }

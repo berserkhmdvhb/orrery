@@ -65,8 +65,8 @@ placeholder for destroy).
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-TF_VAR_image_path=/nonexistent/destroy-placeholder.qcow2 scripts/tofu.sh machines plan -destroy -out="${HOME}/.local/state/orrery/machines.tfplan"
-TF_VAR_image_path=/nonexistent/destroy-placeholder.qcow2 scripts/tofu.sh machines show -json "${HOME}/.local/state/orrery/machines.tfplan" | tail -1 | python3 -I -c '
+TF_VAR_image_file=/nonexistent/destroy-placeholder.qcow2 scripts/tofu.sh machines plan -destroy -out="${HOME}/.local/state/orrery/machines.tfplan"
+TF_VAR_image_file=/nonexistent/destroy-placeholder.qcow2 scripts/tofu.sh machines show -json "${HOME}/.local/state/orrery/machines.tfplan" | tail -1 | python3 -I -c '
 import json, sys
 for rc in json.load(sys.stdin)["resource_changes"]:
     print(",".join(rc["change"]["actions"]), rc["address"], (rc["change"]["before"] or {}).get("name", ""))
@@ -80,7 +80,7 @@ Apply with the same placeholder:
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-TF_VAR_image_path=/nonexistent/destroy-placeholder.qcow2 scripts/tofu.sh machines apply "${HOME}/.local/state/orrery/machines.tfplan"
+TF_VAR_image_file=/nonexistent/destroy-placeholder.qcow2 scripts/tofu.sh machines apply "${HOME}/.local/state/orrery/machines.tfplan"
 ```
 
 *Expected:* `Destroy complete! Resources: 13 destroyed.`

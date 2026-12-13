@@ -91,7 +91,7 @@ NotReady: [troubleshooting](troubleshooting.md#nodes-stay-notready-no-cni). If `
 A second plan in both roots finds nothing to do (this is also the check after any change of `machines/` or `talos/`):
 
 ```
-TF_VAR_image_path="$(scripts/image.sh)" scripts/tofu.sh machines plan -detailed-exitcode
+TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines plan -detailed-exitcode
 scripts/tofu.sh talos plan -detailed-exitcode
 ```
 

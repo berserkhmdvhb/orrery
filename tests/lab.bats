@@ -38,7 +38,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [[ "${output}" == *"▶"* ]]
   [ "$(calls | grep -n '^preflight' | cut -d: -f1)" -lt "$(calls | grep -n '^image$' | cut -d: -f1)" ]
   calls | grep -q 'machines apply'
-  calls | grep -q '^image_path=/cache/talos.qcow2$'
+  calls | grep -q '^image_file=/cache/talos.qcow2$'
 }
 
 @test "machines.sh up: a failing preflight stops before the image and tofu" {
@@ -63,7 +63,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" down
   [ "${status}" -eq 0 ]
   calls | grep -q 'machines destroy'
-  calls | grep -q '^image_path=/nonexistent/destroy-placeholder.qcow2$'
+  calls | grep -q '^image_file=/nonexistent/destroy-placeholder.qcow2$'
 }
 
 @test "cluster.sh up: apply, then talosconfig and kubeconfig written with mode 600" {

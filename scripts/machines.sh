@@ -17,7 +17,7 @@ Subcommands:
   up     the preflight, then the Talos image (cached, pinned by sha256), then a guard (the plan must not replace or destroy the
          network while an orrery- VM runs: it refuses, naming the resource), the plan's summary line, a confirmation (type yes;
          ORRERY_YES=1 answers), and `tofu apply` of exactly that plan file (a saved plan applies without tofu's own prompt)
-  down   ask to confirm, then `tofu destroy` of machines/ (image_path is only read when creating the base volume, so destroy
+  down   ask to confirm, then `tofu destroy` of machines/ (image_file is only read when creating the base volume, so destroy
          gets a placeholder and downloads nothing)
 
 With ORRERY_ENV=ovh: `up` runs ovh-preflight.sh (the flavors, the QoS policy, Ext-Net and the quota), then ovh-image.sh (an existing
@@ -67,7 +67,7 @@ if [[ "${sub}" == up ]]; then
     step "image"
     img="$(run "${ORRERY_IMAGE:-${here}/image.sh}")"
     : "${img:=<image path>}"
-    export TF_VAR_image_path="${img}"
+    export TF_VAR_image_file="${img}"
   fi
   if ! dry; then
     if [[ "${ORRERY_ENV}" == ovh ]]; then step "plan"; else step "guard: the plan must not replace the network under running VMs"; fi
@@ -127,7 +127,7 @@ else
     run rm -f "$(orrery_endpoints_file)"
   else
     confirm "This destroys the libvirt machines: the VMs, their disks (the Longhorn data disks included), the network and the pool."
-    export TF_VAR_image_path=/nonexistent/destroy-placeholder.qcow2
+    export TF_VAR_image_file=/nonexistent/destroy-placeholder.qcow2
     run "${here}/tofu.sh" "${root}" destroy "${NODES_VAR[@]}"
   fi
   summary "the machines are destroyed"
