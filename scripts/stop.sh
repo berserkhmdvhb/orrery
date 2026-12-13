@@ -42,7 +42,18 @@ poll=${ORRERY_STOP_POLL:-2}
 case ${timeout} in '' | *[!0-9]* | 0) die "ORRERY_STOP_TIMEOUT must be a positive integer, got $(printf '%q' "${timeout}")" ;; esac
 
 banner "stop" "node VMs, workers first"
-state() { "${here}/virt.sh" domstate "$1"; }
+# 0 when the node is running. An undefined domain ("failed to get domain") is off; any other domstate error stops the script.
+is_running() {
+  local out
+  out=$("${here}/virt.sh" domstate "$1" 2>&1) || case ${out} in
+    *"failed to get domain"*) return 1 ;;
+    *)
+      fail "${1}: virsh domstate failed: ${out}"
+      exit 1
+      ;;
+  esac
+  [ "${out}" = running ]
+}
 # One group per line: control plane names are printed last.
 groups=$(python3 -I -c '
 import json, sys
@@ -55,7 +66,7 @@ stopped=0
 stop_group() {
   local n running=() deadline=$((SECONDS + timeout))
   for n in "$@"; do
-    if [ "$(state "${n}")" = running ]; then
+    if is_running "${n}"; then
       run "${here}/virt.sh" shutdown "${n}" || true &
       running+=("${n}")
     else
@@ -64,8 +75,8 @@ stop_group() {
   done
   local stuck=()
   for n in "${running[@]}"; do
-    while [ "$(state "${n}")" = running ] && [ "${SECONDS}" -lt "${deadline}" ]; do sleep "${poll}"; done
-    if [ "$(state "${n}")" = running ]; then
+    while is_running "${n}" && [ "${SECONDS}" -lt "${deadline}" ]; do sleep "${poll}"; done
+    if is_running "${n}"; then
       warn "${n} did not shut down in ${timeout}s; forcing power off (the node did not respond to a graceful shutdown)"
       stuck+=("${n}")
     fi
@@ -75,7 +86,7 @@ stop_group() {
     for n in "${stuck[@]}"; do run "${here}/virt.sh" destroy "${n}"; done
   fi
   for n in "${running[@]}"; do
-    if [ "$(state "${n}")" = running ]; then
+    if is_running "${n}"; then
       rc=1
       err "${n} is still running"
     else

@@ -118,3 +118,35 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "${status}" -eq 1 ]
   [[ "$(calls)" != *" start "* ]]
 }
+
+@test "stop: a domstate 'failed to get domain' reads as off, exit 0" {
+  nodes_are running
+  STUB_DOMSTATE_ERR=notfound run "${STOP}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"orrery-w1 is already off"* ]]
+}
+
+@test "stop: any other domstate error is a failure naming the node, never 'is off'" {
+  nodes_are running
+  STUB_DOMSTATE_ERR=conn run "${STOP}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ orrery-w1: virsh domstate failed"* ]]
+  [[ "${output}" != *"is off"* ]]
+  [[ "${output}" != *"already off"* ]]
+}
+
+@test "start: a domstate 'failed to get domain' reads as not running and goes on to start" {
+  nodes_are "shut off"
+  STUB_DOMSTATE_ERR=notfound run "${START}"
+  [[ "${output}" != *"✗"* ]]
+  [[ "$(calls)" == *"preflight"* ]]
+}
+
+@test "start: any other domstate error is a failure naming the node, exit 1, nothing started" {
+  nodes_are "shut off"
+  STUB_DOMSTATE_ERR=conn run "${START}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ orrery-"*": virsh domstate failed"* ]]
+  [[ "${output}" != *"is off"* ]]
+  [[ "$(calls)" != *" start "* ]]
+}

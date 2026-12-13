@@ -33,7 +33,19 @@ nodes=$(python3 -I -c 'import json,sys; print(*json.load(open(sys.argv[1])))' "$
 
 todo=()
 for n in ${nodes}; do
-  if [ "$("${here}/virt.sh" domstate "${n}")" = running ]; then
+  state=0
+  out=$("${here}/virt.sh" domstate "${n}" 2>&1) || state=$?
+  # An undefined domain ("failed to get domain") is not running; any other domstate error is fatal.
+  if [ "${state}" -ne 0 ]; then
+    case ${out} in
+      *"failed to get domain"*) out=off ;;
+      *)
+        fail "${n}: virsh domstate failed: ${out}"
+        exit 1
+        ;;
+    esac
+  fi
+  if [ "${out}" = running ]; then
     ok "${n} is already running"
   else
     todo+=("${n}")

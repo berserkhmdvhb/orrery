@@ -14,7 +14,13 @@ case " $* " in
   *" net-list "*) printf '%s' "${STUB_NETS:-}" ;;
   *" pool-list "*) printf '%s' "${STUB_POOLS:-}" ;;
   *" vol-list "*) [ -n "${STUB_VOLS+x}" ] || { echo "error: failed to get pool 'orrery-pool'" >&2; exit 1; }; printf '%s' "$STUB_VOLS" ;;
-  *" domstate "*) cat "$st/$last" 2>/dev/null || echo "shut off" ;;
+  *" domstate "*)
+    # STUB_DOMSTATE_ERR=notfound|conn: domstate fails like real virsh (undefined domain / no hypervisor).
+    case "${STUB_DOMSTATE_ERR:-}" in
+      notfound) echo "error: failed to get domain '$last'" >&2; exit 1 ;;
+      conn) echo "error: failed to connect to the hypervisor" >&2; exit 1 ;;
+    esac
+    cat "$st/$last" 2>/dev/null || echo "shut off" ;;
   *" shutdown "*) [ -z "${STUB_SHUTDOWN_SLEEP:-}" ] || sleep "$STUB_SHUTDOWN_SLEEP"; [ -z "${STUB_SHUTDOWN_WORKS:-}" ] || echo "shut off" > "$st/$last" ;;
   *" destroy "*) echo "shut off" > "$st/$last" ;;
   *" start "*) echo running > "$st/$last" ;;
