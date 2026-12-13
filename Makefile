@@ -21,7 +21,7 @@ ifdef UPGRADE_START
 export ORRERY_PINS_DIR := $(CURDIR)/image/upgrade-start
 endif
 
-.PHONY: help tools secrets actions scripts rules tofu check addons-verify addons-lock render-cilium render-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status backup-keygen etcd-snapshot etcd-offsite etcd-offsite-fetch etcd-recover certs talos-bundle talos-secrets-check talos-secrets-import certs-rotate certs-restart talosconfig-regain ca-cert probe writer writer-verify admission-check upgrade-talos upgrade-k8s reboot capacity host-watch host-report image ovh-image ovh-firewall ovh-allowlist-check ovh-check machines-up machines-down cluster-up cluster-down up down stop start status
+.PHONY: help tools secrets actions scripts rules tofu check addons-verify addons-lock render-cilium render-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status backup-keygen etcd-snapshot etcd-offsite etcd-offsite-fetch etcd-recover certs talos-bundle talos-secrets-check talos-secrets-import certs-rotate certs-restart talosconfig-regain ca-cert probe writer writer-verify admission-check upgrade-talos upgrade-k8s reboot capacity host-watch host-report image ovh-image ovh-firewall ovh-allowlist-check ovh-check machines-up machines-down cluster-up cluster-down up down stop start status naming-sync
 
 help:
 	@printf 'Available Makefile commands:\n'
@@ -79,7 +79,8 @@ help:
 	  down "Ask once to confirm, then cluster-down and machines-down" \
 	  stop "Shut the node VMs down (forced power-off after a timeout)" \
 	  start "Start the node VMs that are not running (preflight first)" \
-	  status "List the orrery- domains and any leftover networks, pools and volumes"
+	  status "List the orrery- domains and any leftover networks, pools and volumes" \
+	  naming-sync "Copy the shared naming convention from lodestar-platform/.github (FROM=<file or URL> for another source)"
 
 tools:
 	@scripts/check/tools.sh install
@@ -254,3 +255,7 @@ start:
 
 status:
 	@scripts/status.sh
+
+# make naming-sync [FROM=<file or URL>]: refresh the shared part of NAMING.md.
+naming-sync:
+	@scripts/naming-sync.sh $(if $(FROM),--from $(FROM))
