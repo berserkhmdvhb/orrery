@@ -350,7 +350,7 @@ reason:NetworkPluginNotReady message:Network plugin returns error: cni plugin no
 network is missing.
 
 **Cause.** The cluster has no CNI: Flannel is deleted and kube-proxy is off, and Cilium is not installed. Either
-you built with `TF_VAR_cilium_inline=false` (the by-hand lesson), or the control plane config lost its
+you built with `TF_VAR_cilium_inline_enabled=false` (the by-hand lesson), or the control plane config lost its
 `KubeInlineManifestConfig` `cilium` document.
 
 **Fix.** On a by-hand cluster: install Cilium as the [record](../../records/addons-cilium.md) says. Otherwise
@@ -1225,9 +1225,9 @@ make probe-run DURATION_SECONDS=10
 
 **Fix.** `down` now deletes, after the namespaces and before its final check, every validating and mutating webhook configuration whose webhook Service namespace is one of the namespaces it just deleted, and prints `⚠ deleting the orphaned ... (created <timestamp>; ...)` for each: the timestamp shows the race. One whose Service namespace still exists is never touched. If a delete fails, the final check still fails. By hand, only on a cluster you are about to destroy: `kubectl get validatingwebhookconfigurations -l webhook.kyverno.io/managed-by=kyverno`, then `kubectl delete validatingwebhookconfiguration <name>`. `DRY_RUN=1` lists them without deleting.
 
-## `make up NODES_FILE=` is refused: the plan replaces `libvirt_network.net`
+## `make up NODES_FILE=` is refused: the plan replaces `libvirt_network.this`
 
-**Symptom.** `machines.sh` prints `✗ the plan replaces or destroys libvirt_network.net while orrery-... run: stop the VMs first (make down)` and exits 1 before any apply.
+**Symptom.** `machines.sh` prints `✗ the plan replaces or destroys libvirt_network.this while orrery-... run: stop the VMs first (make down)` and exits 1 before any apply.
 
 **Cause.** Something changed the network's DHCP reservations (the address plan `network/hosts.json`, the subnet, the bridge). libvirt replaces the network for any such change and the running VMs lose their bridge: the first grow attempt did this and the cluster went dark (`no route to host`, 329 failed seconds, [records/0002-three-control-planes.md](../../records/0002-three-control-planes.md)).
 
@@ -1935,7 +1935,7 @@ The preflight also reads the Octavia quota (`openstack loadbalancer quota show <
 
 ## OVH: 403 PolicyNotAuthorized when creating the router orrery-gw
 
-**Symptom.** `tofu apply` of the `ovh/` root fails on `openstack_networking_router_v2.gw` with HTTP 403: `{"NeutronError": {"type": "PolicyNotAuthorized", "message": "(rule:create_router and (rule:create_router:external_gateway_info and (rule:create_router:external_gateway_info:network_id and rule:create_router:external_gateway_info:qos_policy_id))) is disallowed by policy"}}`.
+**Symptom.** `tofu apply` of the `ovh/` root fails on `openstack_networking_router_v2.this` with HTTP 403: `{"NeutronError": {"type": "PolicyNotAuthorized", "message": "(rule:create_router and (rule:create_router:external_gateway_info and (rule:create_router:external_gateway_info:network_id and rule:create_router:external_gateway_info:qos_policy_id))) is disallowed by policy"}}`.
 
 **Check.** Credentials loaded as in [teardown.md](teardown.md#a-teardown-that-failed-half-way). Both calls only read:
 

@@ -73,7 +73,7 @@ for rc in json.load(sys.stdin)["resource_changes"]:
 '
 ```
 
-*Expected:* exactly thirteen lines, all `delete`: `terraform_data.node_checks`, the network `orrery-net`, the pool
+*Expected:* exactly thirteen lines, all `delete`: `terraform_data.this`, the network `orrery-net`, the pool
 `orrery-pool`, the base volume, the three node volumes, the three data volumes (`orrery-<node>-data`) and the three domains. Anything else: stop.
 
 Apply with the same placeholder:

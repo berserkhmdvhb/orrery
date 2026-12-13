@@ -27,13 +27,13 @@ export PATH="${PWD}/.tools/bin:${PATH}"
 export KUBECONFIG="${HOME}/.local/state/orrery/kubeconfig"
 ```
 
-**1. The cluster, without a network.** `cilium_inline=false` leaves the Cilium manifest out of the control
+**1. The cluster, without a network.** `cilium_inline_enabled=false` leaves the Cilium manifest out of the control
 plane config. The same config still deletes Talos's Flannel document and turns kube-proxy off, so nothing
 provides a Pod network.
 
 ```
 make status
-TF_VAR_cilium_inline=false make up
+TF_VAR_cilium_inline_enabled=false make up
 ```
 
 **2. See why every node is `NotReady`.** The nodes register and the kubelets run, but the container runtime
