@@ -97,7 +97,7 @@ mapfile -t cps < <(yq -r 'to_entries[] | select(.value.role == "controlplane") |
 [[ ${#cps[@]} -gt 0 ]] || decline "${NODES_FILE} has no control plane"
 ips=()
 for n in "${cps[@]}"; do
-  ip=$(yq -r '.[] | select(.name == "'"${n}"'") | .ip' "${HOSTS_FILE}")
+  ip=$(N="${n}" yq -r '.[] | select(.name == strenv(N)) | .ip' "${HOSTS_FILE}")
   [[ -n "${ip}" ]] || decline "${n} is not in ${HOSTS_FILE}"
   ips+=("${ip}")
 done

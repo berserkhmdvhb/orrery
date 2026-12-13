@@ -213,7 +213,7 @@ state_files() { find "$1" -mindepth 1 -maxdepth 1 ! -name tf-data -printf '%f\n'
 @test "preflight-ovh: everything present and the quota free passes, with read-only calls only" {
   run "${ROOT}/scripts/preflight-ovh.sh"
   [ "${status}" -eq 0 ]
-  [ -z "$(calls | grep '^openstack' | grep -Ev '^openstack (flavor show|loadbalancer flavor show|network qos policy show|network show|limits show|server list|quota show|loadbalancer quota show) ' || true)" ]
+  [ -z "$(calls | grep '^openstack' | grep -Ev '^openstack (token issue|flavor show|loadbalancer flavor show|network qos policy show|network show|limits show|server list|quota show|loadbalancer quota show) ' || true)" ]
   calls | grep -q '^openstack flavor show b3-16 '
   calls | grep -q '^openstack loadbalancer flavor show small '
   calls | grep -q '^openstack network qos policy show small_router '
@@ -527,4 +527,20 @@ plan_of() { local IFS=,; printf '{"resource_changes":[%s]}' "$*"; }
   if grep -qE '^[[:space:]]*external_qos_policy_id[[:space:]]*=' "${ROOT}/ovh/main.tf"; then return 1; fi
   grep -q 'check "gateway_is_small"' "${ROOT}/ovh/main.tf"
   grep -q 'openstack_networking_router_v2.gw.external_qos_policy_id == data.openstack_networking_qos_policy_v2.small_router.id' "${ROOT}/ovh/main.tf"
+}
+
+@test "preflight-ovh: a failing token issue is one x line, exit 1, no openstack stderr, no other check" {
+  STUB_OS_AUTH_FAIL=1 run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -eq 1 ]
+  [ "$(grep '✗' <<<"${output}" | grep -vc ' of [0-9]* ')" -eq 1 ]
+  [[ "${output}" == *"✗ OpenStack authentication failed (check the credentials file)"* ]]
+  [[ "${output}" != *"STUB-AUTH-ERR"* ]]
+  [ -z "$(grep -v 'token issue' "${BATS_TEST_TMPDIR}/calls" | grep '^openstack' || true)" ]
+}
+
+@test "preflight-ovh: the token is checked first and never printed" {
+  run "${ROOT}/scripts/preflight-ovh.sh"
+  [ "${status}" -eq 0 ]
+  [ "$(grep '^openstack' "${BATS_TEST_TMPDIR}/calls" | head -n 1)" = "openstack token issue -f value -c id" ]
+  [[ "${output}" != *"SENTINEL-TOKEN-0d"* ]]
 }

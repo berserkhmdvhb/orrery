@@ -348,3 +348,10 @@ no_secret() {
   run make -C "${ROOT}" -n backup-keygen etcd-snapshot
   [[ "${output}" == *"scripts/backup-key.sh keygen"* && "${output}" == *"scripts/etcd.sh snapshot"* ]]
 }
+
+@test "etcd: a node name with a quote reaches yq intact (strenv), not as yq syntax" {
+  printf '{"a\\"b": {"role": "controlplane"}}\n' > "${BATS_TEST_TMPDIR}/nodes-quote.json"
+  ORRERY_NODES="${BATS_TEST_TMPDIR}/nodes-quote.json" run "${ETCD}" snapshot
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *'a"b is not in '* ]]
+}

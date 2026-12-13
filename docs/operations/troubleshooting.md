@@ -1804,6 +1804,21 @@ openstack --os-region-name UK1 limits show --absolute
 
 **Fix.** Another region: change `OS_REGION_NAME` in the credentials file, or choose the flavor, which is a change of the `ovh/` root's variables and a new decision. A role: add the missing operator role to the user in the control panel. Quota: request an increase in the project's quota page, or free a resource (`make ovh-check` shows what the project holds). Run the preflight again: `ORRERY_ENV=ovh scripts/preflight-ovh.sh`.
 
+## OVH: the preflight says "OpenStack authentication failed"
+
+**Symptom.** `preflight-ovh.sh` (also run by `make up` with `ORRERY_ENV=ovh`) prints one `✗ OpenStack authentication failed (check the credentials file)` and stops; no other check runs. The credentials file itself was accepted (the line before it is a `✓`).
+
+**Check.** Names and mode only; the token and openstack's error are never printed:
+
+```
+cut -d= -f1 ~/.config/orrery/ovh-openstack.env
+ls -l ~/.config/orrery/ovh-openstack.env
+```
+
+**Cause.** The file is valid but openstack cannot get a token with it: a wrong or expired password, a user without access to the project, or a wrong `OS_AUTH_URL` or domain.
+
+**Fix.** Recreate the OpenStack user's password in the OVHcloud control panel and rewrite the credentials file with the command of [setup.md, section 7](setup.md#7-ovhcloud-the-account-the-project-and-the-two-files-owner-once-step-7); keep `chmod 600`. Run the preflight again.
+
 ## OVH: the credentials or the owner file is refused
 
 **Symptom.** A `✗` or an error naming a file and a key or a line number, never a value: `line N is not KEY=value`, `unknown key`, `KEY is set twice`, `KEY is missing or empty`, a mode other than 600, or `OWNER_CIDRS entry N is not an IPv4 CIDR from /24 to /32 ...` (the world and broad blocks are refused).

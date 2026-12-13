@@ -44,6 +44,11 @@ banner "preflight (OVHcloud)" "credentials, flavors, QoS policy, Ext-Net, quotas
 ovh_env_load "${ORRERY_OVH_OPENSTACK_ENV:-${HOME}/.config/orrery/ovh-openstack.env}"
 ovh_owner_cidrs_load "${ORRERY_OVH_ENV:-${HOME}/.config/orrery/ovh.env}"
 pass "the credentials file and the owner file are valid"
+# One token request first: bad credentials are one ✗ here, not a ✗ per check. The token and openstack's stderr are never shown.
+if ! openstack token issue -f value -c id >/dev/null 2>&1; then
+  fail "OpenStack authentication failed (check the credentials file)"
+  summary
+fi
 
 # shellcheck disable=SC2154 # OS_REGION_NAME comes from ovh_env_load
 # exists WHAT NAME CMD...: one read-only `show`.
