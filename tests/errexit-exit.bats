@@ -3,7 +3,7 @@
 
 bats_require_minimum_version 1.5.0
 
-# What etcd.sh snapshot, certs.sh check, nodes.sh remove, upgrade.sh talos and writer.sh verify print and exit with when talosctl or kubectl
+# What etcd.sh snapshot, certs.sh bundle, nodes.sh remove, upgrade.sh talos and writer.sh verify print and exit with when talosctl or kubectl
 # exits 7 (characterisation tests, rule C01: they pin today's behaviour before T4 changes it). The stubs live in this test's own bin
 # directory, first on PATH, with the repo's pinned tools after it (common.sh would otherwise put them first). Nothing talks to a cluster.
 # The line a script closes with after an errexit death is `✗ NAME failed (exit N, Ns)` (common.sh _on_exit). Where a test says "T4 changes
@@ -13,7 +13,7 @@ setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   BIN="${BATS_TEST_TMPDIR}/bin"
   mkdir -p "${BIN}"
-  export PATH="${BIN}:${BATS_TEST_DIRNAME}/stubs/etcd:${ROOT}/.tools/bin:${PATH}"
+  export PATH="${BIN}:${BATS_TEST_DIRNAME}/stubs/etcd:${BATS_TEST_DIRNAME}/stubs/certs:${ROOT}/.tools/bin:${PATH}"
   unset CI GITHUB_ACTIONS DRY_RUN
   export NO_COLOR=1 ORRERY_YES=1 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
   export HOME="${BATS_TEST_TMPDIR}/home"
@@ -45,17 +45,20 @@ closing() { grep -E '^(.*Z )?✗ .* failed \(exit [0-9]+' <<<"${stderr}" || true
   [ -z "$(ls -A "${XDG_RUNTIME_DIR}")" ]
 }
 
-# check reads only the config files and openssl: it never calls talosctl, so an exit-7 talosctl changes nothing, and `check` has no
-# errexit death to pin (its `certs.sh` EXIT trap has the same `scrub_all; _on_exit` shape as etcd.sh's). Revisit in T4 (C03).
-@test "certs.sh check, talosctl exits 7: talosctl is never called; verdict lines and exit 1 as without it, no closing line" {
-  stub talosctl 'echo called >> "'"${BATS_TEST_TMPDIR}"'/talosctl-calls"; exit 7'
+# T4 changes this assertion to the closing line (C03). certs.sh has the same `scrub_all; _on_exit` EXIT trap as etcd.sh (and so the same
+# gap): exit status 7 is kept, the command-failed line is printed, but no closing line. `bundle` is the subcommand that dies by errexit on
+# talosctl: the `get machineconfig` pipeline runs in a subshell under `if ! dry`, with no `||`.
+@test "certs.sh bundle, talosctl get machineconfig exits 7: exit 7, the command-failed line, and NO closing line" {
+  printf '# c\nAGE-SECRET-KEY-STUBSECRET\n' > "${HOME}/.config/orrery/backup-age.key"
+  chmod 600 "${HOME}/.config/orrery/backup-age.key"
   : > "${STATE}/talosconfig"
-  : > "${STATE}/kubeconfig"
-  run --separate-stderr "${ROOT}/scripts/certs.sh" check
-  [ "${status}" -eq 1 ]
-  [ ! -e "${BATS_TEST_TMPDIR}/talosctl-calls" ]
-  [[ "${stderr}" == *"✗ 5 of 5 checks failed ("* ]]
+  # version answers (the first control plane is chosen), the machine config read fails
+  stub talosctl 'case "$*" in *"get machineconfig"*) exit 7 ;; esac; exec "'"${ROOT}"'/tests/stubs/certs/talosctl" "$@"'
+  ORRERY_NODES="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json" run --separate-stderr "${ROOT}/scripts/certs.sh" bundle
+  [ "${status}" -eq 7 ]
+  [[ "${stderr}" == *"command failed (exit 7): "* ]]
   [ -z "$(closing)" ]
+  [ -z "$(ls -A "${XDG_RUNTIME_DIR}")" ]
 }
 
 # Unlike etcd.sh, nodes.sh, upgrade.sh and writer.sh print the closing line today (their EXIT traps hand _on_exit the failing status), so
