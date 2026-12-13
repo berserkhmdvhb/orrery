@@ -339,6 +339,15 @@ EOS
   miss N5.5 scripts/b.sh:KEEP
 }
 
+@test "N5.5: KEY=value inside a quoted message is not an assignment, a bare KEY=1 twice still is" {
+  put scripts/c.sh $'echo "KEY=value is wrong"\ndie "KC=x is not a name"'
+  put scripts/d.sh $'KEY=1\nKEY=2'
+  gate --report
+  miss N5.5 scripts/c.sh:KEY
+  miss N5.5 scripts/c.sh:KC
+  hit N5.5 scripts/d.sh:KEY
+}
+
 @test "N5.3: a library function is <lib>::<name> or _<lib>::<name>, the lib being the stem with - as _; common.sh stays flat" {
   put scripts/lib/my-lib.sh $'my_lib::public() { :; }\n_my_lib::private() { :; }\nbad_name() { :; }\n_hidden() { :; }\nother_lib::x() { :; }'
   printf 'flat_fn() { :; }\n' >>"${R}/scripts/lib/common.sh"
