@@ -13,7 +13,7 @@ setup() {
   NODES="${ROOT}/scripts/nodes.sh"
   stub_path "${BATS_TEST_DIRNAME}/stubs/upgrade"
   unset CI GITHUB_ACTIONS DRY_RUN NO_COLOR
-  export ORRERY_YES=1 ORRERY_NODE_POLL=0 ORRERY_NODE_TIMEOUT=2 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
+  export ORRERY_YES=1 ORRERY_NODE_POLL_SECONDS=0 ORRERY_NODE_TIMEOUT_SECONDS=2 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
   export HOME="${BATS_TEST_TMPDIR}/home"
   mkdir -p "${HOME}/.local/state/orrery/local"
   : > "${BATS_TEST_TMPDIR}/calls"

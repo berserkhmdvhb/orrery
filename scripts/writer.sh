@@ -30,7 +30,7 @@ Usage: scripts/writer.sh run SECONDS [--avoid NODE]...
                --avoid NODE (repeatable) keeps the Pod off that node (required nodeAffinity, hostname NotIn): the node a drill
                powers off must not hold the writer. The node it landed on is reported once it runs.
                If the log stream ends before the window does (an API outage), it is resumed with --since-time every 2 s, up to
-               30 s after the window; lines already seen are skipped. WRITER_GRACE (default 30) is that extra time in seconds.
+               30 s after the window; lines already seen are skipped. ORRERY_WRITER_GRACE_SECONDS (default 30) is that extra time in seconds.
   verify FILE  read the run id and the numbers from a .acks file, count how many are missing from the table writer_drill
                (a read-only query on the primary, through kubectl exec), and name the first 10. Exit 0 when none is missing, else 1.
 
@@ -124,7 +124,7 @@ if [[ "$1" == verify ]]; then
 fi
 
 secs=$2
-grace=${WRITER_GRACE:-30}
+grace=${ORRERY_WRITER_GRACE_SECONDS:-30}
 need_cmd timeout date od jq
 need_file "${KUBECONFIG_FILE}"
 dry || need_cluster "${KUBECONFIG_FILE}"

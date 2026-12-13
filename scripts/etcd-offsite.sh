@@ -76,8 +76,8 @@ fi
 need_lab cluster
 
 KEEP=7
-BACKUP_S3_FILE="$(orrery_backup_s3_file)"
-readonly BACKUP_S3_FILE
+backup_s3_file="$(orrery_backup_s3_file)"
+readonly backup_s3_file
 state_dir=$(orrery_state_dir)
 readonly -a KUBECTL=(kubectl --kubeconfig "${state_dir}/kubeconfig")
 need_cmd s5cmd
@@ -86,7 +86,7 @@ need_cmd s5cmd
 
 run_banner "etcd off-site"
 banner "etcd off-site" "$([[ "${mode}" == fetch ]] && echo "fetch and check a copy" || echo "snapshot, encrypt, upload, keep ${KEEP}")"
-need_secret_file "${BACKUP_S3_FILE}" "the R2 credentials: make backup-keygen and docs/operations/build.md"
+need_secret_file "${backup_s3_file}" "the R2 credentials: make backup-keygen and docs/operations/build.md"
 backup_read
 
 # redact_output: stdin to stdout, every value of the file replaced (the bucket by <bucket>), so a client's error shows no bucket, endpoint or key.

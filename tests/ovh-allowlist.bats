@@ -12,14 +12,14 @@ setup() {
   stub_path "${BATS_TEST_DIRNAME}/stubs"
   unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES
   # no waiting between tries, and no retry window unless a test sets one
-  export ORRERY_ALLOWLIST_PAUSE=0 ORRERY_ALLOWLIST_SETTLE=0 ORRERY_ALLOWLIST_RESTORE_PAUSE=0
+  export ORRERY_ALLOWLIST_PAUSE_SECONDS=0 ORRERY_ALLOWLIST_SETTLE_SECONDS=0 ORRERY_ALLOWLIST_RESTORE_PAUSE_SECONDS=0
   export ORRERY_ENV=ovh
   export HOME="${BATS_TEST_TMPDIR}/home"
   mkdir -p "${HOME}/.config/orrery" "${HOME}/.local/state/orrery/local"
   printf 'fixture-pass\n' > "${HOME}/.config/orrery/state-passphrase"
   chmod 600 "${HOME}/.config/orrery/state-passphrase"
-  export ORRERY_OVH_OPENSTACK_ENV="${BATS_TEST_TMPDIR}/ovh-openstack.env" ORRERY_OVH_ENV="${BATS_TEST_TMPDIR}/ovh.env"
-  cat > "${ORRERY_OVH_OPENSTACK_ENV}" <<'EOS'
+  export ORRERY_OVH_OPENSTACK_ENV_FILE="${BATS_TEST_TMPDIR}/ovh-openstack.env" ORRERY_OVH_ENV_FILE="${BATS_TEST_TMPDIR}/ovh.env"
+  cat > "${ORRERY_OVH_OPENSTACK_ENV_FILE}" <<'EOS'
 OS_AUTH_URL=https://auth.example.invalid/v3
 OS_IDENTITY_API_VERSION=3
 OS_USER_DOMAIN_NAME=Default
@@ -29,8 +29,8 @@ OS_USERNAME=user-1
 OS_PASSWORD=s3cr3t-pw-VALUE
 OS_REGION_NAME=GRA11
 EOS
-  printf 'OWNER_CIDRS=192.0.2.7/32,198.51.100.0/24\n' > "${ORRERY_OVH_ENV}"
-  chmod 600 "${ORRERY_OVH_OPENSTACK_ENV}" "${ORRERY_OVH_ENV}"
+  printf 'OWNER_CIDRS=192.0.2.7/32,198.51.100.0/24\n' > "${ORRERY_OVH_ENV_FILE}"
+  chmod 600 "${ORRERY_OVH_OPENSTACK_ENV_FILE}" "${ORRERY_OVH_ENV_FILE}"
   printf '#!/bin/bash\necho preflight >> "$BATS_TEST_TMPDIR/calls"\n' > "${BATS_TEST_TMPDIR}/preflight"
   # the connect stub: argv is HOST PORT; it records the port only
   cat > "${BATS_TEST_TMPDIR}/connect" <<'EOS'
@@ -61,7 +61,7 @@ echo "bash: /dev/tcp/$1/$2: Connection refused" >&2
 exit "${STUB_ANSWER_CODE:-1}"
 EOS
   chmod +x "${BATS_TEST_TMPDIR}/preflight" "${BATS_TEST_TMPDIR}/connect"
-  export ORRERY_PREFLIGHT="${BATS_TEST_TMPDIR}/preflight" ORRERY_ALLOWLIST_CONNECT="${BATS_TEST_TMPDIR}/connect"
+  export ORRERY_PREFLIGHT_FILE="${BATS_TEST_TMPDIR}/preflight" ORRERY_ALLOWLIST_CONNECT="${BATS_TEST_TMPDIR}/connect"
   export STUB_API_JSON='"198.51.100.9"'
   export STUB_PLAN_JSON='{"resource_changes":[{"address":"openstack_lb_listener_v2.api[\"80\"]","type":"openstack_lb_listener_v2","change":{"actions":["update"]}}]}'
   : > "${BATS_TEST_TMPDIR}/calls"
@@ -113,20 +113,20 @@ line_of() { grep -nE "$1" "${BATS_TEST_TMPDIR}/calls" | tail -n 1 | cut -d: -f1 
 }
 
 @test "ovh-allowlist-check: a port silent for its first connects is retried in phase 2 until it answers" {
-  STUB_SILENT_FIRST=6443:2 ORRERY_ALLOWLIST_SETTLE=30 ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  STUB_SILENT_FIRST=6443:2 ORRERY_ALLOWLIST_SETTLE_SECONDS=30 ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"port 6443 answers (after"* ]]
 }
 
 @test "ovh-allowlist-check: a port that never answers fails phase 2 at the deadline, and never starts phase 3" {
-  STUB_SILENT_PORT=443 ORRERY_ALLOWLIST_SETTLE=1 ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  STUB_SILENT_PORT=443 ORRERY_ALLOWLIST_SETTLE_SECONDS=1 ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"port 443 stayed silent until the 1 s deadline"* ]]
   absent '192.0.2.1'
 }
 
 @test "ovh-allowlist-check: phase 3 is single-shot: one connect per port, even with a long settle time" {
-  STUB_OPEN_PORT=50002 ORRERY_ALLOWLIST_SETTLE=30 ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  STUB_OPEN_PORT=50002 ORRERY_ALLOWLIST_SETTLE_SECONDS=30 ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"does not enforce"* ]]
   # phase 2 and phase 3: one connect each
@@ -134,10 +134,10 @@ line_of() { grep -nE "$1" "${BATS_TEST_TMPDIR}/calls" | tail -n 1 | cut -d: -f1 
   [ "$(calls | grep -c '^connect ')" = 12 ]
 }
 
-@test "ovh-allowlist-check: a non-integer ORRERY_ALLOWLIST_SETTLE or PAUSE is a usage error, with no tofu call" {
-  ORRERY_ALLOWLIST_SETTLE=abc ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+@test "ovh-allowlist-check: a non-integer ORRERY_ALLOWLIST_SETTLE_SECONDS or PAUSE is a usage error, with no tofu call" {
+  ORRERY_ALLOWLIST_SETTLE_SECONDS=abc ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
   [ "${status}" -eq 2 ]
-  ORRERY_ALLOWLIST_PAUSE=-1 ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  ORRERY_ALLOWLIST_PAUSE_SECONDS=-1 ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
   [ "${status}" -eq 2 ]
   absent '/ovh '
 }
@@ -324,7 +324,31 @@ EOS
   [ "${status}" -eq 2 ]
   ORRERY_ALLOWLIST_RESTORE_TRIES=abc ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
   [ "${status}" -eq 2 ]
-  ORRERY_ALLOWLIST_RESTORE_PAUSE=-1 ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  ORRERY_ALLOWLIST_RESTORE_PAUSE_SECONDS=-1 ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
   [ "${status}" -eq 2 ]
   absent '/ovh '
+}
+
+@test "ovh-allowlist-check: the old ORRERY_ALLOWLIST_SETTLE still works as ORRERY_ALLOWLIST_SETTLE_SECONDS, with the ⚠ once" {
+  unset ORRERY_ALLOWLIST_SETTLE_SECONDS
+  ORRERY_ALLOWLIST_SETTLE=abc ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"ORRERY_ALLOWLIST_SETTLE_SECONDS must be a non-negative integer"* ]]
+  [ "$(grep -cF '⚠ ORRERY_ALLOWLIST_SETTLE is now ORRERY_ALLOWLIST_SETTLE_SECONDS; ORRERY_ALLOWLIST_SETTLE stops working on 2027-01-15' <<<"${output}")" -eq 1 ]
+}
+
+@test "ovh-allowlist-check: the old ORRERY_ALLOWLIST_PAUSE still works as ORRERY_ALLOWLIST_PAUSE_SECONDS, with the ⚠ once" {
+  unset ORRERY_ALLOWLIST_PAUSE_SECONDS
+  ORRERY_ALLOWLIST_PAUSE=-1 ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"ORRERY_ALLOWLIST_PAUSE_SECONDS must be a non-negative integer"* ]]
+  [ "$(grep -cF '⚠ ORRERY_ALLOWLIST_PAUSE is now ORRERY_ALLOWLIST_PAUSE_SECONDS; ORRERY_ALLOWLIST_PAUSE stops working on 2027-01-15' <<<"${output}")" -eq 1 ]
+}
+
+@test "ovh-allowlist-check: the old ORRERY_ALLOWLIST_RESTORE_PAUSE still works as ORRERY_ALLOWLIST_RESTORE_PAUSE_SECONDS, with the ⚠ once" {
+  unset ORRERY_ALLOWLIST_RESTORE_PAUSE_SECONDS
+  ORRERY_ALLOWLIST_RESTORE_PAUSE=-1 ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"ORRERY_ALLOWLIST_RESTORE_PAUSE_SECONDS must be a non-negative integer"* ]]
+  [ "$(grep -cF '⚠ ORRERY_ALLOWLIST_RESTORE_PAUSE is now ORRERY_ALLOWLIST_RESTORE_PAUSE_SECONDS; ORRERY_ALLOWLIST_RESTORE_PAUSE stops working on 2027-01-15' <<<"${output}")" -eq 1 ]
 }

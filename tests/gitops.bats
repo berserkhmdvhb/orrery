@@ -18,19 +18,19 @@ setup() {
   for v in 10.20.2 9.9.9; do echo "https://argoproj.github.io/argo-helm argo-cd ${v} ${SUM}"; done > "${ORRERY_GITOPS_DIR}/addons/charts.lock"
   export HOME="${BATS_TEST_TMPDIR}/home" # up writes the CA file under it: never the owner's
   mkdir -p "${HOME}"
-  export ORRERY_KUBECONFIG="${BATS_TEST_TMPDIR}/kubeconfig"
-  : > "${ORRERY_KUBECONFIG}"
-  export ORRERY_DEPLOY_KEY="${BATS_TEST_TMPDIR}/keys/argocd-deploy-key"
+  export ORRERY_KUBECONFIG_FILE="${BATS_TEST_TMPDIR}/kubeconfig"
+  : > "${ORRERY_KUBECONFIG_FILE}"
+  export ORRERY_DEPLOY_KEY_FILE="${BATS_TEST_TMPDIR}/keys/argocd-deploy-key"
   mkdir -p "${BATS_TEST_TMPDIR}/keys"
-  printf 'FAKE-PRIVATE-KEY-%s\n' "$(printf 'k%.0s' {1..40})" > "${ORRERY_DEPLOY_KEY}"
-  chmod 600 "${ORRERY_DEPLOY_KEY}"
+  printf 'FAKE-PRIVATE-KEY-%s\n' "$(printf 'k%.0s' {1..40})" > "${ORRERY_DEPLOY_KEY_FILE}"
+  chmod 600 "${ORRERY_DEPLOY_KEY_FILE}"
   export ORRERY_GRAFANA_PASSWORD_FILE="${BATS_TEST_TMPDIR}/grafana/grafana-admin-password"
   mkdir -m 700 "${BATS_TEST_TMPDIR}/grafana"
   printf 'FAKE-GRAFANA-PASSWORD-%s' "$(printf 'g%.0s' {1..20})" > "${ORRERY_GRAFANA_PASSWORD_FILE}"
   chmod 600 "${ORRERY_GRAFANA_PASSWORD_FILE}"
   # Never the owner's real file: the tests that need one write a fixture here (backup_file below).
   export ORRERY_BACKUP_S3_FILE="${BATS_TEST_TMPDIR}/backup/backup-s3.env"
-  export GITOPS_TIMEOUT=1 GITOPS_POLL=0
+  export ORRERY_GITOPS_TIMEOUT_SECONDS=1 ORRERY_GITOPS_POLL_SECONDS=0
   unset CI GITHUB_ACTIONS
   export ORRERY_YES=1
   : > "${BATS_TEST_TMPDIR}/calls"
@@ -40,18 +40,18 @@ setup() {
 calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 
 @test "up refuses a missing key file and names it" {
-  rm "${ORRERY_DEPLOY_KEY}"
+  rm "${ORRERY_DEPLOY_KEY_FILE}"
   run "${GITOPS}" up
   [ "${status}" -ne 0 ]
-  [[ "${output}" == *"${ORRERY_DEPLOY_KEY}"* ]]
+  [[ "${output}" == *"${ORRERY_DEPLOY_KEY_FILE}"* ]]
   [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
 }
 
 @test "up refuses a key file with mode 644" {
-  chmod 644 "${ORRERY_DEPLOY_KEY}"
+  chmod 644 "${ORRERY_DEPLOY_KEY_FILE}"
   run "${GITOPS}" up
   [ "${status}" -ne 0 ]
-  [[ "${output}" == *"${ORRERY_DEPLOY_KEY}"* ]]
+  [[ "${output}" == *"${ORRERY_DEPLOY_KEY_FILE}"* ]]
   [[ "${output}" == *600* ]]
   [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
 }
@@ -59,8 +59,8 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 @test "up never passes the key on a command line" {
   run "${GITOPS}" up
   [ "${status}" -eq 0 ]
-  key="$(cat "${ORRERY_DEPLOY_KEY}")"
-  b64="$(base64 -w0 < "${ORRERY_DEPLOY_KEY}")"
+  key="$(cat "${ORRERY_DEPLOY_KEY_FILE}")"
+  b64="$(base64 -w0 < "${ORRERY_DEPLOY_KEY_FILE}")"
   [[ "$(calls)" != *"${key}"* ]]
   [[ "$(calls)" != *"${b64}"* ]]
   [[ "${output}" != *"${key}"* ]]
@@ -107,7 +107,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 }
 
 @test "up fails with ✗ and exit 1 when no kube-dns endpoint is ready within the bound" {
-  STUB_NO_COREDNS=1 STUB_DNS_NOT_READY=1 GITOPS_DNS_TIMEOUT=1 run "${GITOPS}" up
+  STUB_NO_COREDNS=1 STUB_DNS_NOT_READY=1 ORRERY_GITOPS_DNS_TIMEOUT_SECONDS=1 run "${GITOPS}" up
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"✗"*"kube-dns"* ]]
   [[ "$(calls)" != *"field-manager=argocd-controller -f -"* ]]
@@ -239,21 +239,21 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 }
 
 @test "keygen refuses to overwrite" {
-  before="$(sha256sum "${ORRERY_DEPLOY_KEY}")"
+  before="$(sha256sum "${ORRERY_DEPLOY_KEY_FILE}")"
   run "${GITOPS}" keygen
   [ "${status}" -ne 0 ]
-  [[ "${output}" == *"${ORRERY_DEPLOY_KEY}"* ]]
-  [ "$(sha256sum "${ORRERY_DEPLOY_KEY}")" = "${before}" ]
+  [[ "${output}" == *"${ORRERY_DEPLOY_KEY_FILE}"* ]]
+  [ "$(sha256sum "${ORRERY_DEPLOY_KEY_FILE}")" = "${before}" ]
 }
 
 @test "keygen writes an ed25519 pair, mode 600, and prints no private key" {
-  export ORRERY_DEPLOY_KEY="${BATS_TEST_TMPDIR}/new/argocd-deploy-key"
+  export ORRERY_DEPLOY_KEY_FILE="${BATS_TEST_TMPDIR}/new/argocd-deploy-key"
   run "${GITOPS}" keygen
   [ "${status}" -eq 0 ]
-  [ "$(stat -c %a "${ORRERY_DEPLOY_KEY}")" = 600 ]
-  [ -f "${ORRERY_DEPLOY_KEY}.pub" ]
+  [ "$(stat -c %a "${ORRERY_DEPLOY_KEY_FILE}")" = 600 ]
+  [ -f "${ORRERY_DEPLOY_KEY_FILE}.pub" ]
   [[ "${output}" != *"PRIVATE KEY"* ]]
-  grep -q '^ssh-ed25519 ' "${ORRERY_DEPLOY_KEY}.pub"
+  grep -q '^ssh-ed25519 ' "${ORRERY_DEPLOY_KEY_FILE}.pub"
 }
 
 @test "no tracked file holds this repository's URL, in any form" {
@@ -336,8 +336,8 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 
 @test "the wait defaults to 20 minutes, in the help and in use" {
   run "${GITOPS}" -h
-  [[ "${output}" == *"GITOPS_TIMEOUT"*"(default 1200)"* ]]
-  unset GITOPS_TIMEOUT
+  [[ "${output}" == *"ORRERY_GITOPS_TIMEOUT_SECONDS"*"(default 1200)"* ]]
+  unset ORRERY_GITOPS_TIMEOUT_SECONDS
   run "${GITOPS}" up
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"(up to 1200s)"* ]]
@@ -1916,4 +1916,19 @@ banner_first() {
   banner_first "${output}"
   run "${GITOPS}" down
   banner_first "${output}"
+}
+
+@test "the old GITOPS_TIMEOUT still works as ORRERY_GITOPS_TIMEOUT_SECONDS, with the ⚠ once" {
+  unset ORRERY_GITOPS_TIMEOUT_SECONDS
+  GITOPS_TIMEOUT=77 run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"(up to 77s)"* ]]
+  [ "$(grep -cF '⚠ GITOPS_TIMEOUT is now ORRERY_GITOPS_TIMEOUT_SECONDS; GITOPS_TIMEOUT stops working on 2027-01-15' <<<"${output}")" -eq 1 ]
+}
+
+@test "the old GITOPS_DNS_TIMEOUT still works as ORRERY_GITOPS_DNS_TIMEOUT_SECONDS, with the ⚠ once" {
+  STUB_NO_COREDNS=1 STUB_DNS_NOT_READY=1 GITOPS_DNS_TIMEOUT=1 run "${GITOPS}" up
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗"*"kube-dns"* ]]
+  [ "$(grep -cF '⚠ GITOPS_DNS_TIMEOUT is now ORRERY_GITOPS_DNS_TIMEOUT_SECONDS; GITOPS_DNS_TIMEOUT stops working on 2027-01-15' <<<"${output}")" -eq 1 ]
 }

@@ -13,7 +13,7 @@ setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   LIB="${ROOT}/scripts/lib/common.sh"
   stub_path "${BATS_TEST_DIRNAME}/stubs"
-  unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES ORRERY_BANNER_SHOWN ORRERY_RUN_ID ORRERY_MAKE_TARGET ORRERY_LOG ORRERY_LOG_ACTIVE ORRERY_LOG_REGS ORRERY_TTY2 ORRERY_ENV
+  unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES ORRERY_BANNER_SHOWN ORRERY_RUN_ID ORRERY_MAKE_TARGET ORRERY_LOG_ENABLED ORRERY_LOG_ACTIVE ORRERY_LOG_REGS ORRERY_TTY2 ORRERY_ENV
   export HOME="${BATS_TEST_TMPDIR}/home" TMPDIR="${BATS_TEST_TMPDIR}/tmp" XDG_RUNTIME_DIR="${BATS_TEST_TMPDIR}/run" ORRERY_BANNER=off
   mkdir -p "${HOME}/.local/state/orrery/local" "${TMPDIR}" "${XDG_RUNTIME_DIR}"
   chmod 700 "${XDG_RUNTIME_DIR}"
@@ -157,7 +157,7 @@ run false SENTINEL-SECRET-VALUE'
   : >"${HOME}/.local/state/orrery/local/talosconfig"
   stub talosctl 'case "$*" in *"etcd snapshot"*) touch "'"${M}"'"; sleep 1; exit 0 ;; esac; exec "'"${ROOT}"'/tests/stubs/etcd/talosctl" "$@"'
   stub_path "${BATS_TEST_TMPDIR}/bin" "${BATS_TEST_DIRNAME}/stubs/etcd"
-  export ORRERY_YES=1 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh" ORRERY_NODES_FILE="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json" ORRERY_LOG=0
+  export ORRERY_YES=1 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh" ORRERY_NODES_FILE="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json" ORRERY_LOG_ENABLED=0
   bg "${ROOT}/scripts/etcd.sh" snapshot
   until_marker
   stop TERM
@@ -173,7 +173,7 @@ run false SENTINEL-SECRET-VALUE'
   : >"${HOME}/.local/state/orrery/local/talosconfig"
   stub talosctl 'case "$*" in *"get machineconfig"*) touch "'"${M}"'"; sleep 1; exit 0 ;; esac; exec "'"${ROOT}"'/tests/stubs/certs/talosctl" "$@"'
   stub_path "${BATS_TEST_TMPDIR}/bin" "${BATS_TEST_DIRNAME}/stubs/certs"
-  export ORRERY_YES=1 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh" ORRERY_NODES_FILE="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json" ORRERY_LOG=0
+  export ORRERY_YES=1 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh" ORRERY_NODES_FILE="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json" ORRERY_LOG_ENABLED=0
   bg "${ROOT}/scripts/certs.sh" bundle
   until_marker
   stop TERM
@@ -183,7 +183,7 @@ run false SENTINEL-SECRET-VALUE'
 }
 
 @test "nodes.sh reboot and upgrade.sh talos: TERM after the drain runs rolling::left_cordoned and names the node, exit 143" {
-  export ORRERY_YES=1 ORRERY_NODE_POLL=0 ORRERY_NODE_TIMEOUT=2 ORRERY_UPGRADE_POLL=0 ORRERY_UPGRADE_TIMEOUT=2 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh" ORRERY_LOG=0
+  export ORRERY_YES=1 ORRERY_NODE_POLL_SECONDS=0 ORRERY_NODE_TIMEOUT_SECONDS=2 ORRERY_UPGRADE_POLL_SECONDS=0 ORRERY_UPGRADE_TIMEOUT_SECONDS=2 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh" ORRERY_LOG_ENABLED=0
   export ORRERY_IMAGE_DIR="${BATS_TEST_TMPDIR}/image"
   mkdir -p "${ORRERY_IMAGE_DIR}"
   printf 'aaaa\n' >"${ORRERY_IMAGE_DIR}/schematic.id"
@@ -205,18 +205,18 @@ run false SENTINEL-SECRET-VALUE'
 }
 
 @test "ovh-allowlist-check.sh: TERM during the TEST-NET phase restores the real addresses, exit 143" {
-  export ORRERY_ENV=ovh ORRERY_ALLOWLIST_PAUSE=0 ORRERY_ALLOWLIST_SETTLE=0 ORRERY_ALLOWLIST_RESTORE_PAUSE=0 ORRERY_YES=1 ORRERY_LOG=0
+  export ORRERY_ENV=ovh ORRERY_ALLOWLIST_PAUSE_SECONDS=0 ORRERY_ALLOWLIST_SETTLE_SECONDS=0 ORRERY_ALLOWLIST_RESTORE_PAUSE_SECONDS=0 ORRERY_YES=1 ORRERY_LOG_ENABLED=0
   mkdir -p "${HOME}/.config/orrery" "${HOME}/.local/state/orrery/ovh"
   printf 'fixture-pass\n' >"${HOME}/.config/orrery/state-passphrase"
   chmod 600 "${HOME}/.config/orrery/state-passphrase"
-  export ORRERY_OVH_OPENSTACK_ENV="${BATS_TEST_TMPDIR}/ovh-openstack.env" ORRERY_OVH_ENV="${BATS_TEST_TMPDIR}/ovh.env"
-  printf 'OS_AUTH_URL=https://auth.example.invalid/v3\nOS_IDENTITY_API_VERSION=3\nOS_USER_DOMAIN_NAME=Default\nOS_PROJECT_DOMAIN_NAME=Default\nOS_PROJECT_ID=abc123\nOS_USERNAME=user-1\nOS_PASSWORD=s3cr3t-pw-VALUE\nOS_REGION_NAME=GRA11\n' >"${ORRERY_OVH_OPENSTACK_ENV}"
-  printf 'OWNER_CIDRS=192.0.2.7/32,198.51.100.0/24\n' >"${ORRERY_OVH_ENV}"
-  chmod 600 "${ORRERY_OVH_OPENSTACK_ENV}" "${ORRERY_OVH_ENV}"
+  export ORRERY_OVH_OPENSTACK_ENV_FILE="${BATS_TEST_TMPDIR}/ovh-openstack.env" ORRERY_OVH_ENV_FILE="${BATS_TEST_TMPDIR}/ovh.env"
+  printf 'OS_AUTH_URL=https://auth.example.invalid/v3\nOS_IDENTITY_API_VERSION=3\nOS_USER_DOMAIN_NAME=Default\nOS_PROJECT_DOMAIN_NAME=Default\nOS_PROJECT_ID=abc123\nOS_USERNAME=user-1\nOS_PASSWORD=s3cr3t-pw-VALUE\nOS_REGION_NAME=GRA11\n' >"${ORRERY_OVH_OPENSTACK_ENV_FILE}"
+  printf 'OWNER_CIDRS=192.0.2.7/32,198.51.100.0/24\n' >"${ORRERY_OVH_ENV_FILE}"
+  chmod 600 "${ORRERY_OVH_OPENSTACK_ENV_FILE}" "${ORRERY_OVH_ENV_FILE}"
   printf '#!/bin/bash\nexit 0\n' >"${BATS_TEST_TMPDIR}/preflight"
   printf '#!/bin/bash\nlast=$(cat "%s/applied-owner" 2>/dev/null || true)\ncase "$last" in *192.0.2.1/32*) touch "%s"; sleep 1; exit 124 ;; esac\necho "bash: /dev/tcp/$1/$2: Connection refused" >&2\nexit 1\n' "${BATS_TEST_TMPDIR}" "${M}" >"${BATS_TEST_TMPDIR}/connect"
   chmod +x "${BATS_TEST_TMPDIR}/preflight" "${BATS_TEST_TMPDIR}/connect"
-  export ORRERY_PREFLIGHT="${BATS_TEST_TMPDIR}/preflight" ORRERY_ALLOWLIST_CONNECT="${BATS_TEST_TMPDIR}/connect"
+  export ORRERY_PREFLIGHT_FILE="${BATS_TEST_TMPDIR}/preflight" ORRERY_ALLOWLIST_CONNECT="${BATS_TEST_TMPDIR}/connect"
   export STUB_API_JSON='"198.51.100.9"'
   export STUB_PLAN_JSON='{"resource_changes":[{"address":"openstack_lb_listener_v2.api[\"80\"]","type":"openstack_lb_listener_v2","change":{"actions":["update"]}}]}'
   bg "${ROOT}/scripts/ovh-allowlist-check.sh"

@@ -13,7 +13,7 @@ setup() {
   UPGRADE="${ROOT}/scripts/upgrade.sh"
   stub_path "${BATS_TEST_DIRNAME}/stubs/upgrade"
   unset CI GITHUB_ACTIONS DRY_RUN NO_COLOR
-  export ORRERY_YES=1 ORRERY_UPGRADE_POLL=0 ORRERY_UPGRADE_TIMEOUT=2 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
+  export ORRERY_YES=1 ORRERY_UPGRADE_POLL_SECONDS=0 ORRERY_UPGRADE_TIMEOUT_SECONDS=2 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
   export ORRERY_IMAGE_DIR="${BATS_TEST_TMPDIR}/image"
   mkdir -p "${ORRERY_IMAGE_DIR}"
   printf 'aaaa\n' > "${ORRERY_IMAGE_DIR}/schematic.id"
@@ -144,38 +144,38 @@ writes() { calls | grep -E ' (drain|uncordon|upgrade|upgrade-k8s|promote|label) 
 }
 
 @test "talos waits after each node until app-db is healthy again (a replica still rejoining would leave no takeover for the next primary node)" {
-  STUB_DB_UNHEALTHY_READS=3 ORRERY_UPGRADE_POLL=0 run "${UPGRADE}" talos v1.14.7
+  STUB_DB_UNHEALTHY_READS=3 ORRERY_UPGRADE_POLL_SECONDS=0 run "${UPGRADE}" talos v1.14.7
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"app-db is healthy and no Longhorn volume is degraded or faulted"* ]]
 }
 
 @test "talos waits after each node while a Longhorn volume is degraded, and a detached volume does not block" {
-  STUB_LH_DEGRADED_READS=2 ORRERY_UPGRADE_POLL=0 run "${UPGRADE}" talos v1.14.7
+  STUB_LH_DEGRADED_READS=2 ORRERY_UPGRADE_POLL_SECONDS=0 run "${UPGRADE}" talos v1.14.7
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"app-db is healthy and no Longhorn volume is degraded or faulted"* ]]
 }
 
 @test "talos stops when a Longhorn volume stays degraded after a node (no next node without a full replica set)" {
-  STUB_LH_DEGRADED_READS=100000 ORRERY_UPGRADE_TIMEOUT=1 ORRERY_UPGRADE_POLL=0 run "${UPGRADE}" talos v1.14.7
+  STUB_LH_DEGRADED_READS=100000 ORRERY_UPGRADE_TIMEOUT_SECONDS=1 ORRERY_UPGRADE_POLL_SECONDS=0 run "${UPGRADE}" talos v1.14.7
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"timed out"* ]]
   [[ "${output}" == *"no Longhorn volume is degraded or faulted"* ]]
 }
 
 @test "a volume read that fails is not taken as settled" {
-  STUB_LH_FAIL_READS=100000 ORRERY_UPGRADE_TIMEOUT=1 ORRERY_UPGRADE_POLL=0 run "${UPGRADE}" talos v1.14.7
+  STUB_LH_FAIL_READS=100000 ORRERY_UPGRADE_TIMEOUT_SECONDS=1 ORRERY_UPGRADE_POLL_SECONDS=0 run "${UPGRADE}" talos v1.14.7
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"timed out"* ]]
 }
 
 @test "talos waits only on the L2 leases the node held: a second lease nobody holds does not time the handoff out" {
-  STUB_L2_EXTRA=1 ORRERY_L2_TIMEOUT=10 run "${UPGRADE}" talos v1.14.7
+  STUB_L2_EXTRA=1 ORRERY_L2_TIMEOUT_SECONDS=10 run "${UPGRADE}" talos v1.14.7
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"another node holds"* ]]
 }
 
 @test "talos stops before the drain, naming the cause, when the L2 lease does not move; the label is named as left" {
-  STUB_L2_STUCK=1 ORRERY_L2_TIMEOUT=1 run "${UPGRADE}" talos v1.14.7
+  STUB_L2_STUCK=1 ORRERY_L2_TIMEOUT_SECONDS=1 run "${UPGRADE}" talos v1.14.7
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"still held by orrery-cp1"* && "${output}" == *"orrery.lab/maintenance"* && "${output}" == *"l2-policy.yaml"* ]]
   [[ "${output}" == *"label node orrery-cp1 orrery.lab/maintenance-"* ]]
@@ -326,4 +326,11 @@ writes() { calls | grep -E ' (drain|uncordon|upgrade|upgrade-k8s|promote|label) 
   run "${UPGRADE}" talos v1.14.7
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"✓"* && "${output}" != *"✗"* ]]
+}
+
+@test "the old ORRERY_L2_TIMEOUT still works as ORRERY_L2_TIMEOUT_SECONDS, with the ⚠ once" {
+  STUB_L2_STUCK=1 ORRERY_L2_TIMEOUT=1 run "${UPGRADE}" talos v1.14.7
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"still held by orrery-cp1"* ]]
+  [ "$(grep -cF '⚠ ORRERY_L2_TIMEOUT is now ORRERY_L2_TIMEOUT_SECONDS; ORRERY_L2_TIMEOUT stops working on 2027-01-15' <<<"${output}")" -eq 1 ]
 }

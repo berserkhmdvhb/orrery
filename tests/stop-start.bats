@@ -4,13 +4,13 @@ load lib/stub-path
 setup() {
   stub_path "${BATS_TEST_DIRNAME}/stubs"
   export ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
-  export ORRERY_STOP_TIMEOUT=1 ORRERY_STOP_POLL=0.2
+  export ORRERY_STOP_TIMEOUT_SECONDS=1 ORRERY_STOP_POLL_SECONDS=0.2
   STOP="${BATS_TEST_DIRNAME}/../scripts/stop.sh"
   START="${BATS_TEST_DIRNAME}/../scripts/start.sh"
   mkdir -p "${BATS_TEST_TMPDIR}/state"
   printf '#!/bin/bash\necho preflight "$*" >> "$BATS_TEST_TMPDIR/calls"\nexit "${STUB_PREFLIGHT_RC:-0}"\n' > "${BATS_TEST_TMPDIR}/preflight"
   chmod +x "${BATS_TEST_TMPDIR}/preflight"
-  export ORRERY_PREFLIGHT="${BATS_TEST_TMPDIR}/preflight"
+  export ORRERY_PREFLIGHT_FILE="${BATS_TEST_TMPDIR}/preflight"
   unset CI GITHUB_ACTIONS ORRERY_YES
   export ORRERY_NODES_FILE="${BATS_TEST_DIRNAME}/fixtures/nodes-main.json" # the old topology: workers first, then the control plane
   : > "${BATS_TEST_TMPDIR}/calls"
@@ -91,9 +91,9 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 }
 
 @test "stop: a non-integer timeout exits 1 naming the variable" {
-  ORRERY_STOP_TIMEOUT=abc run "${STOP}"
+  ORRERY_STOP_TIMEOUT_SECONDS=abc run "${STOP}"
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *ORRERY_STOP_TIMEOUT* ]]
+  [[ "${output}" == *ORRERY_STOP_TIMEOUT_SECONDS* ]]
 }
 
 @test "start: all running means no preflight and no start" {
@@ -166,4 +166,12 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   STUB_DOMSTATE_WARN=1 run "${START}"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"orrery-w1 is already running"* ]]
+}
+
+@test "stop: the old ORRERY_STOP_TIMEOUT still works as ORRERY_STOP_TIMEOUT_SECONDS, with the ⚠ once" {
+  unset ORRERY_STOP_TIMEOUT_SECONDS
+  ORRERY_STOP_TIMEOUT=abc run "${STOP}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"ORRERY_STOP_TIMEOUT_SECONDS must be a positive integer"* ]]
+  [ "$(grep -cF '⚠ ORRERY_STOP_TIMEOUT is now ORRERY_STOP_TIMEOUT_SECONDS; ORRERY_STOP_TIMEOUT stops working on 2027-01-15' <<<"${output}")" -eq 1 ]
 }

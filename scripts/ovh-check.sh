@@ -30,7 +30,7 @@ A list call that fails is a ✗ naming the type and region (never a 0), so an ou
 
 Environment:
   ORRERY_ENV                 must be ovh
-  ORRERY_OVH_OPENSTACK_ENV   the credentials file, mode 600 (default ~/.config/orrery/ovh-openstack.env)
+  ORRERY_OVH_OPENSTACK_ENV_FILE   the credentials file, mode 600 (default ~/.config/orrery/ovh-openstack.env)
   ORRERY_OVH_CHECK_REGIONS   the regions to check, space separated (default: the file's OS_REGION_NAME and GRA11)
 Examples:
   ORRERY_ENV=ovh make ovh-check

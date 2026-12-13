@@ -49,10 +49,10 @@ DRY_RUN=1 prints each command that changes the cluster (the ▶ lines) and runs 
 
 Environment:
   GITOPS_REVISION   git revision Argo CD follows (default main)
-  GITOPS_TIMEOUT    seconds to wait (default 1200)
-  GITOPS_POLL       seconds between checks (default 5)
+  ORRERY_GITOPS_TIMEOUT_SECONDS    seconds to wait (default 1200)
+  ORRERY_GITOPS_POLL_SECONDS       seconds between checks (default 5)
   ORRERY_YES=1      answer the confirmation of `down`
-  For the tests: ORRERY_GITOPS_DIR, ORRERY_KUBECONFIG, ORRERY_DEPLOY_KEY, ORRERY_GRAFANA_PASSWORD_FILE, ORRERY_BACKUP_S3_FILE
+  For the tests: ORRERY_GITOPS_DIR, ORRERY_KUBECONFIG_FILE, ORRERY_DEPLOY_KEY_FILE, ORRERY_GRAFANA_PASSWORD_FILE, ORRERY_BACKUP_S3_FILE
 Examples:
   make gitops-keygen
   GITOPS_REVISION=my-branch make gitops-up
@@ -61,17 +61,20 @@ EOS
   help_common
 }
 parse_args "$@"
+# renamed in task 10c: the old name works until RENAMES_END, with a ⚠
+env_rename GITOPS_TIMEOUT ORRERY_GITOPS_TIMEOUT_SECONDS
+env_rename GITOPS_DNS_TIMEOUT ORRERY_GITOPS_DNS_TIMEOUT_SECONDS
 
 GITOPS_DIR="${ORRERY_GITOPS_DIR:-${REPO_ROOT}}"
 readonly GITOPS_DIR
-readonly DEPLOY_KEY_FILE="${ORRERY_DEPLOY_KEY:-${HOME}/.config/orrery/argocd-deploy-key}"
+readonly DEPLOY_KEY_FILE="${ORRERY_DEPLOY_KEY_FILE:-${HOME}/.config/orrery/argocd-deploy-key}"
 GRAFANA_PW="${ORRERY_GRAFANA_PASSWORD_FILE:-${HOME}/.config/orrery/grafana-admin-password}"
-BACKUP_S3_FILE="$(orrery_backup_s3_file)"
-readonly BACKUP_S3_FILE
-KUBECONFIG_FILE="${ORRERY_KUBECONFIG:-$(orrery_state_dir)/kubeconfig}"
+backup_s3_file="$(orrery_backup_s3_file)"
+readonly backup_s3_file
+KUBECONFIG_FILE="${ORRERY_KUBECONFIG_FILE:-$(orrery_state_dir)/kubeconfig}"
 REVISION="${GITOPS_REVISION:-main}"
-TIMEOUT="${GITOPS_TIMEOUT:-1200}"
-POLL="${GITOPS_POLL:-5}"
+TIMEOUT="${ORRERY_GITOPS_TIMEOUT_SECONDS:-1200}"
+POLL="${ORRERY_GITOPS_POLL_SECONDS:-5}"
 readonly NAMESPACE=argocd
 FIELD_MANAGER=argocd-controller
 ARGO_APP="${GITOPS_DIR}/gitops/apps/templates/argocd.yaml"
@@ -316,23 +319,23 @@ backup_velero() {
     done
     kc wait --for=condition=Established --timeout="${TIMEOUT}s" "crd/${VELERO_CRD}"
   fi
-  step "making the Secret velero-r2-credentials and the BackupStorageLocation r2 in namespace velero from ${BACKUP_S3_FILE} (not printed)"
+  step "making the Secret velero-r2-credentials and the BackupStorageLocation r2 in namespace velero from ${backup_s3_file} (not printed)"
   velero_secret | apply_masked
   velero_location_yaml | apply_masked
   ok "made the Secret velero-r2-credentials and the BackupStorageLocation r2 (<bucket>/orrery/${build_id}/velero) in namespace velero (not printed)"
 }
 backup_objectstore() {
-  if [[ ! -e "${BACKUP_S3_FILE}" ]]; then
-    info "⚠ ${BACKUP_S3_FILE} does not exist: no backup Secret and no ObjectStore are made, so WAL archiving will fail until the file exists and up has run again (docs/operations/build.md)"
+  if [[ ! -e "${backup_s3_file}" ]]; then
+    info "⚠ ${backup_s3_file} does not exist: no backup Secret and no ObjectStore are made, so WAL archiving will fail until the file exists and up has run again (docs/operations/build.md)"
     return 0
   fi
-  need_secret_file "${BACKUP_S3_FILE}" "the R2 credentials for the database backups"
+  need_secret_file "${backup_s3_file}" "the R2 credentials for the database backups"
   backup_read
   build_id="$(k get namespace kube-system -o jsonpath='{.metadata.uid}')" || die "could not read the kube-system namespace UID, the source of the build id in the backup path"
   build_id="${build_id:0:8}"
   [[ -n "${build_id}" ]] || die "the kube-system namespace UID is empty, so there is no build id for the backup path (s3://<bucket>/orrery/<build id>)"
   info "backup build id ${build_id}: WAL and base backups go to <bucket>/orrery/${build_id}"
-  step "making the Secret app-db-backup-s3 and the ObjectStore app-db-r2 from ${BACKUP_S3_FILE} (not printed)"
+  step "making the Secret app-db-backup-s3 and the ObjectStore app-db-r2 from ${backup_s3_file} (not printed)"
   app_namespace | apply_ssa
   backup_secret | apply_masked
   if ! dry; then
@@ -410,7 +413,7 @@ EOS
 # server-side apply field manager (argocd-controller: argo-cd v3.6.3 common/common.go ArgoCDSSAManager, used by controller/sync.go), so the
 # Application coredns adopts the objects without a conflict. When it exists nothing is changed and nothing is printed.
 bootstrap_coredns() {
-  local have wait_s="${GITOPS_DNS_TIMEOUT:-120}" deadline ready
+  local have wait_s="${ORRERY_GITOPS_DNS_TIMEOUT_SECONDS:-120}" deadline ready
   have="$(k -n kube-system get deployment coredns --ignore-not-found -o name)" || die "cannot read the CoreDNS Deployment"
   [[ -z "${have}" ]] || return 0
   step "bootstrapping CoreDNS from gitops/coredns: a fresh cluster has none, and Argo CD cannot reach the repository without DNS"
@@ -440,7 +443,7 @@ export_ca() {
     info "DRY_RUN: would write the lab CA certificate (scripts/ca.sh export)"
     return 0
   fi
-  ORRERY_ENV="${ORRERY_ENV}" ORRERY_KUBECONFIG="${KUBECONFIG_FILE}" "${here}/ca.sh" export || warn "the CA file was not refreshed: run make ca-cert"
+  ORRERY_ENV="${ORRERY_ENV}" ORRERY_KUBECONFIG_FILE="${KUBECONFIG_FILE}" "${here}/ca.sh" export || warn "the CA file was not refreshed: run make ca-cert"
 }
 
 cmd_up() {

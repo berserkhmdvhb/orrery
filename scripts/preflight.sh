@@ -18,7 +18,7 @@ one node to a running cluster: that node). Each check prints a ✓ or ✗ line; 
 
 Environment:
   ORRERY_MIN_FREE_GIB  overrides the memory floor (a positive integer)
-  ORRERY_MEMINFO       the meminfo file to read (tests; default /proc/meminfo)
+  ORRERY_MEMINFO_FILE       the meminfo file to read (tests; default /proc/meminfo)
   ORRERY_NODES_FILE    the nodes file (make up NODES_FILE=<file>; default nodes.json)
 Examples:
   scripts/preflight.sh
@@ -53,7 +53,7 @@ case ${min} in '' | *[!0-9]* | 0)
   ;;
 esac
 
-kb=$(awk '/^MemAvailable:/ {print $2}' "${ORRERY_MEMINFO:-/proc/meminfo}") || kb=''
+kb=$(awk '/^MemAvailable:/ {print $2}' "${ORRERY_MEMINFO_FILE:-/proc/meminfo}") || kb=''
 if [ -z "${kb}" ] || [ $((kb / 1048576)) -lt "${min}" ]; then
   fail "MemAvailable is $((${kb:-0} / 1048576)) GiB, need at least ${min} GiB (ORRERY_MIN_FREE_GIB)"
 else

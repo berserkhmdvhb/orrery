@@ -28,7 +28,7 @@ Usage: scripts/host.sh watch [--interval S] [--count N] [--out FILE]
            and the scratch reserve is the tmp peak (0 when the scratch is not a tmpfs). --scratch-gib N sets the reserve instead.
            A file shorter than a window is judged over its whole span. Fewer than 2 samples is an error.
 
-Environment: ORRERY_PROC (default /proc), ORRERY_HOST_TMP (the scratch filesystem, default /tmp).
+Environment: ORRERY_PROC_DIR (default /proc), ORRERY_HOST_TMP_DIR (the scratch filesystem, default /tmp).
 Examples:
   scripts/host.sh watch --interval 5 &  echo $!
   scripts/host.sh report ~/.local/state/orrery/local/host/watch-20261209-101500.tsv --margin-gib 8
@@ -36,8 +36,10 @@ EOS
   help_common
 }
 
-PROC="${ORRERY_PROC:-/proc}"
-SCRATCH="${ORRERY_HOST_TMP:-/tmp}"
+# renamed in task 10c: the old name works until RENAMES_END, with a ⚠
+env_rename ORRERY_HOST_TMP ORRERY_HOST_TMP_DIR
+PROC="${ORRERY_PROC_DIR:-/proc}"
+SCRATCH="${ORRERY_HOST_TMP_DIR:-/tmp}"
 HEADER=$'epoch\tmem_total_kib\tmem_available_kib\tswap_total_kib\tswap_free_kib\tpswpin\tpswpout\tmem_some_us\tmem_full_us\tcpu_some_us\tload1\ttmp_used_kib\tvm_rss_kib_sum\tvms\tshmem_kib\ttmp_fstype'
 
 # psi FILE KIND: the total= of the some or full line, 0 when absent.

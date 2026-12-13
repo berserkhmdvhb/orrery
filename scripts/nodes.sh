@@ -48,8 +48,8 @@ and does not wait. Reads still run. It uses ~/.local/state/orrery/<env>/kubeconf
 
 Environment:
   ORRERY_YES=1        answer the confirmation
-  ORRERY_NODE_TIMEOUT seconds each wait (database, Longhorn) may take before it fails (default 600)
-  ORRERY_NODE_POLL    seconds between polls (default 5)
+  ORRERY_NODE_TIMEOUT_SECONDS seconds each wait (database, Longhorn) may take before it fails (default 600)
+  ORRERY_NODE_POLL_SECONDS    seconds between polls (default 5)
 Examples:
   scripts/nodes.sh remove orrery-cp2
   scripts/nodes.sh reboot orrery-cp1
@@ -75,8 +75,8 @@ export KUBECONFIG="${state_dir}/kubeconfig" TALOSCONFIG="${state_dir}/talosconfi
 readonly -a KUBECTL=(kubectl --kubeconfig "${state_dir}/kubeconfig")
 CNPG=(kubectl-cnpg --kubeconfig "${state_dir}/kubeconfig")
 readonly -a TALOSCTL=(talosctl --talosconfig "${state_dir}/talosconfig")
-timeout="${ORRERY_NODE_TIMEOUT:-600}"
-poll="${ORRERY_NODE_POLL:-5}"
+timeout="${ORRERY_NODE_TIMEOUT_SECONDS:-600}"
+poll="${ORRERY_NODE_POLL_SECONDS:-5}"
 db="app-db"
 db_ns=app
 lh=longhorn-system
@@ -86,7 +86,7 @@ decline() {
   fail "$1"
   summary
 }
-# wait_for DESCRIPTION CMD...: poll CMD until it succeeds, for at most ORRERY_NODE_TIMEOUT seconds.
+# wait_for DESCRIPTION CMD...: poll CMD until it succeeds, for at most ORRERY_NODE_TIMEOUT_SECONDS seconds.
 wait_for() {
   local what="$1" deadline=$((SECONDS + timeout))
   shift

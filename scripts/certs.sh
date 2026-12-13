@@ -58,7 +58,7 @@ and runs none; reads still run.
 
 Environment:
   CERT_MIN_DAYS  days left below which check says ✗ (default 30)
-  CERT_TIMEOUT   seconds the API server may take to answer check (default 10)
+  ORRERY_CERT_TIMEOUT_SECONDS   seconds the API server may take to answer check (default 10)
   ORRERY_YES=1   answer the confirmation
 Examples:
   make certs
@@ -70,6 +70,8 @@ EOS
   help_common
 }
 parse_args "$@"
+# renamed in task 10c: the old name works until RENAMES_END, with a ⚠
+env_rename CERT_TIMEOUT ORRERY_CERT_TIMEOUT_SECONDS
 set -- "${args[@]}"
 sub="${1:-}"
 case "${sub}" in
@@ -167,7 +169,7 @@ cmd_check() {
   local hostport host
   hostport=$(kube_hostport)
   host="${hostport%%:*}"
-  report "API server serving certificate" < <(timeout "${CERT_TIMEOUT:-10}" openssl s_client -connect "${hostport}" -servername "${host}" </dev/null 2>/dev/null || true)
+  report "API server serving certificate" < <(timeout "${ORRERY_CERT_TIMEOUT_SECONDS:-10}" openssl s_client -connect "${hostport}" -servername "${host}" </dev/null 2>/dev/null || true)
   summary
 }
 
@@ -427,7 +429,7 @@ cmd_rotate() {
 serving_since() {
   local hostport nb
   hostport=$(kube_hostport)
-  nb=$(timeout "${CERT_TIMEOUT:-10}" openssl s_client -connect "${hostport}" -servername "${hostport%%:*}" </dev/null 2>/dev/null | openssl x509 -noout -startdate 2>/dev/null | sed -n 's/^notBefore=//p' || true)
+  nb=$(timeout "${ORRERY_CERT_TIMEOUT_SECONDS:-10}" openssl s_client -connect "${hostport}" -servername "${hostport%%:*}" </dev/null 2>/dev/null | openssl x509 -noout -startdate 2>/dev/null | sed -n 's/^notBefore=//p' || true)
   [[ -n "${nb}" ]] || decline "the API server's serving certificate cannot be read: give --since TIME"
   date -u -d "${nb}" +%Y-%m-%dT%H:%M:%SZ
 }
@@ -534,7 +536,7 @@ cmd_restart() {
               fail "Cluster ${name} in ${ns} is not healthy with every instance restarted and ready after 10 minutes"
               break
             fi
-            sleep "${CERT_RESTART_POLL:-5}"
+            sleep "${ORRERY_CERT_RESTART_POLL_SECONDS:-5}"
           done
         fi
         ;;

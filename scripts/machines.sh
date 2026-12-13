@@ -30,8 +30,8 @@ Environment:
   ORRERY_ENV         local (default) or ovh: ovh uses the ovh/ root and its own state directory
   ORRERY_YES=1       answer the confirmation of `down`
   ORRERY_NODES_FILE  the nodes file (make up NODES_FILE=<file>; default nodes.json): tofu gets -var nodes_file=<file>
-  ORRERY_PREFLIGHT   the preflight script (tests; default scripts/preflight.sh, scripts/ovh-preflight.sh with ovh)
-  ORRERY_IMAGE       the image script (tests; default scripts/image.sh, scripts/ovh-image.sh with ovh: it prints "<name> <id>")
+  ORRERY_PREFLIGHT_FILE   the preflight script (tests; default scripts/preflight.sh, scripts/ovh-preflight.sh with ovh)
+  ORRERY_IMAGE_FILE       the image script (tests; default scripts/image.sh, scripts/ovh-image.sh with ovh: it prints "<name> <id>")
 Examples:
   make machines-up
   ORRERY_YES=1 make machines-down
@@ -57,15 +57,15 @@ if [[ "${sub}" == up ]]; then
   banner "machines up" "preflight, image, tofu apply"
   step "preflight"
   if [[ "${ORRERY_ENV}" == ovh ]]; then
-    run "${ORRERY_PREFLIGHT:-${here}/ovh-preflight.sh}"
+    run "${ORRERY_PREFLIGHT_FILE:-${here}/ovh-preflight.sh}"
     step "image"
-    img="$(run "${ORRERY_IMAGE:-${here}/ovh-image.sh}")"
+    img="$(run "${ORRERY_IMAGE_FILE:-${here}/ovh-image.sh}")"
     : "${img:=<name> <image id>}"
     export TF_VAR_image_id="${img##* }"
   else
-    run "${ORRERY_PREFLIGHT:-${here}/preflight.sh}"
+    run "${ORRERY_PREFLIGHT_FILE:-${here}/preflight.sh}"
     step "image"
-    img="$(run "${ORRERY_IMAGE:-${here}/image.sh}")"
+    img="$(run "${ORRERY_IMAGE_FILE:-${here}/image.sh}")"
     : "${img:=<image path>}"
     export TF_VAR_image_file="${img}"
   fi

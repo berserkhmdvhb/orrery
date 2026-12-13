@@ -2,7 +2,7 @@
 # shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
 
 # scripts/host.sh (make host-watch, make host-report): measures the laptop's budget for the VMs. Fixtures in tests/fixtures/host:
-# proc/ is a fake /proc (ORRERY_PROC) with two qemu processes named guest=orrery-cp1 and -cp2, a qemu of another guest and a bash;
+# proc/ is a fake /proc (ORRERY_PROC_DIR) with two qemu processes named guest=orrery-cp1 and -cp2, a qemu of another guest and a bash;
 # report/ holds hand-made watch files (13 samples, 10 s apart, 64 GiB of RAM).
 
 bats_require_minimum_version 1.5.0
@@ -12,7 +12,7 @@ setup() {
   HOST="${ROOT}/scripts/host.sh"
   FX="${BATS_TEST_DIRNAME}/fixtures/host"
   unset CI GITHUB_ACTIONS DRY_RUN NO_COLOR
-  export TZ=UTC HOME="${BATS_TEST_TMPDIR}/home" ORRERY_PROC="${FX}/proc" ORRERY_HOST_TMP="${BATS_TEST_TMPDIR}"
+  export TZ=UTC HOME="${BATS_TEST_TMPDIR}/home" ORRERY_PROC_DIR="${FX}/proc" ORRERY_HOST_TMP_DIR="${BATS_TEST_TMPDIR}"
   mkdir -p "${HOME}"
 }
 
@@ -151,4 +151,11 @@ report() { run --separate-stderr "${HOST}" report "${FX}/report/$1.tsv" "${@:2}"
   run --separate-stderr "${HOST}" -h
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"host.sh watch"* ]]
+}
+
+@test "the old ORRERY_HOST_TMP still works as ORRERY_HOST_TMP_DIR, with the ⚠ once" {
+  unset ORRERY_HOST_TMP_DIR
+  ORRERY_HOST_TMP="${BATS_TEST_TMPDIR}" run --separate-stderr "${HOST}" watch --count 1 --interval 0 --out "${BATS_TEST_TMPDIR}/w.tsv"
+  [ "${status}" -eq 0 ]
+  [ "$(grep -cF '⚠ ORRERY_HOST_TMP is now ORRERY_HOST_TMP_DIR; ORRERY_HOST_TMP stops working on 2027-01-15' <<<"${stderr}")" -eq 1 ]
 }

@@ -136,7 +136,7 @@ cap() { STUB_CAPACITY_DIR="${BATS_TEST_DIRNAME}/fixtures/capacity/$1" run --sepa
 
 @test "without the allowance file the same cluster fits (15400) but the instance manager is a ✗ in the use check" {
   : > "${BATS_TEST_TMPDIR}/none.tsv"
-  ORRERY_CAPACITY_UNREQUESTED="${BATS_TEST_TMPDIR}/none.tsv" cap fail-allowance
+  ORRERY_CAPACITY_UNREQUESTED_FILE="${BATS_TEST_TMPDIR}/none.tsv" cap fail-allowance
   [ "${status}" -eq 1 ]
   [[ "${stderr}" == *"✓ all requests fit with orrery-n1 down: 15400 MiB of requests"* ]]
   [[ "${stderr}" == *"✗ requests cover the p95 of use: longhorn-system/instance-manager-1 instance-manager asks 0 MiB and its p95 is 271 MiB"* ]]
@@ -213,7 +213,7 @@ cpu() { jq --arg p "$1" --arg v "$2" '{status, data: {resultType: .data.resultTy
   [ "${status}" -eq 0 ]
   [[ "${stderr}" == *"warning: app/heavy-1 heavy uses a CPU p95 of 50 m, above its request of 0 m"* ]]
   printf 'namespace\tcontainer\tMiB per node\tmeasured MiB\treason\napp\theavy\t0\t100\ttest\n' > "${BATS_TEST_TMPDIR}/allow.tsv"
-  ORRERY_CAPACITY_UNREQUESTED="${BATS_TEST_TMPDIR}/allow.tsv" STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
+  ORRERY_CAPACITY_UNREQUESTED_FILE="${BATS_TEST_TMPDIR}/allow.tsv" STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
   [ "${status}" -eq 0 ]
   [[ "${stderr}" != *"CPU p95"* ]]
 }

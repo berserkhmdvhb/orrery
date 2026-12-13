@@ -103,7 +103,7 @@ resource "openstack_networking_router_interface_v2" "nodes" {
   subnet_id = openstack_networking_subnet_v2.nodes.id
 }
 
-# var.private_security_group=false (OVH_SECURITY_GROUP=off): no group of ours, and the ports get the project's default one.
+# var.private_security_group=false (ORRERY_OVH_SECURITY_GROUP_ENABLED=0): no group of ours, and the ports get the project's default one.
 # Neutron's default egress rules stay: the nodes pull images and need DNS and NTP.
 resource "openstack_networking_secgroup_v2" "private" {
   count       = var.private_security_group ? 1 : 0

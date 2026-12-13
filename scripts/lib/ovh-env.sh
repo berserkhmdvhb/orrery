@@ -10,7 +10,7 @@ OVH_ENV_KEYS=(OS_AUTH_URL OS_IDENTITY_API_VERSION OS_USER_DOMAIN_NAME OS_PROJECT
 ovh_env::load() {
   local file="$1" line n=0 key k ok
   local -A seen=()
-  need_secret_file "${file}" "ORRERY_OVH_OPENSTACK_ENV names another path"
+  need_secret_file "${file}" "ORRERY_OVH_OPENSTACK_ENV_FILE names another path"
   while IFS= read -r line || [[ -n "${line}" ]]; do
     n=$((n + 1))
     [[ -z "${line}" || "${line}" == '#'* ]] && continue
@@ -37,7 +37,7 @@ ovh_env::load() {
 # the value is the owner's address.
 ovh_env::load_owner_cidrs() {
   local file="$1" line n=0 value="" found=0 out
-  need_secret_file "${file}" "ORRERY_OVH_ENV names another path"
+  need_secret_file "${file}" "ORRERY_OVH_ENV_FILE names another path"
   while IFS= read -r line || [[ -n "${line}" ]]; do
     n=$((n + 1))
     [[ -z "${line}" || "${line}" == '#'* ]] && continue
@@ -68,14 +68,19 @@ print(json.dumps(cidrs, separators=(",", ":")))') || die "${file}: OWNER_CIDRS e
   while IFS= read -r line; do redaction::add "${line}" "${line%%/*}"; done < <(jq -r '.[]' <<<"${out}")
 }
 
-# ovh_env::load_security_group: read OVH_SECURITY_GROUP (on, the default, or off) and export TF_VAR_private_security_group (true or false).
-# Anything else is a usage error (exit 2). The caller defines usage(). Off: no orrery-private group, the ports get the project's default one.
+# ovh_env::load_security_group: read ORRERY_OVH_SECURITY_GROUP_ENABLED (1, the default, or 0; is_on's values) and export TF_VAR_private_security_group
+# (true or false). The old OVH_SECURITY_GROUP=on|off still works as 1|0 until RENAMES_END, with a ⚠. Anything else is exit 2.
+# Off: no orrery-private group, the ports get the project's default one.
 ovh_env::load_security_group() {
-  case "${OVH_SECURITY_GROUP-on}" in
-    on) export TF_VAR_private_security_group=true ;;
-    off) export TF_VAR_private_security_group=false ;;
-    *) usage_error "OVH_SECURITY_GROUP must be on or off (make ... OVH_SECURITY_GROUP=off)" ;;
-  esac
+  if [[ -n "${OVH_SECURITY_GROUP+x}" ]]; then
+    case "${OVH_SECURITY_GROUP}" in
+      on) OVH_SECURITY_GROUP=1 ;;
+      off) OVH_SECURITY_GROUP=0 ;;
+      *) usage_error "OVH_SECURITY_GROUP must be on or off; it is now ORRERY_OVH_SECURITY_GROUP_ENABLED=1 or 0" ;;
+    esac
+  fi
+  env_rename OVH_SECURITY_GROUP ORRERY_OVH_SECURITY_GROUP_ENABLED
+  if is_on ORRERY_OVH_SECURITY_GROUP_ENABLED 1; then export TF_VAR_private_security_group=true; else export TF_VAR_private_security_group=false; fi
 }
 
 # ovh_env::plan DIR [TOFU-ARGS...]: `tofu plan -out` of the ovh root into DIR (plan, plan.json). Needs ORRERY_ENV=ovh and the image ID in the environment.

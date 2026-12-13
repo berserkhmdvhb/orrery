@@ -18,7 +18,7 @@ setup() {
   printf '#!/bin/bash\necho preflight "$*" >> "$BATS_TEST_TMPDIR/calls"\n' > "${BATS_TEST_TMPDIR}/preflight"
   printf '#!/bin/bash\necho image >> "$BATS_TEST_TMPDIR/calls"\necho /cache/talos.qcow2\n' > "${BATS_TEST_TMPDIR}/image"
   chmod +x "${BATS_TEST_TMPDIR}/preflight" "${BATS_TEST_TMPDIR}/image"
-  export ORRERY_PREFLIGHT="${BATS_TEST_TMPDIR}/preflight" ORRERY_IMAGE="${BATS_TEST_TMPDIR}/image"
+  export ORRERY_PREFLIGHT_FILE="${BATS_TEST_TMPDIR}/preflight" ORRERY_IMAGE_FILE="${BATS_TEST_TMPDIR}/image"
   # cluster up ends with `certs.sh bundle`: the talosctl, age and age-keygen stubs of tests/stubs/certs, the backup key, a runtime directory
   mkdir -p "${BATS_TEST_TMPDIR}/certs-stubs" "${BATS_TEST_TMPDIR}/run"
   ln -s "${BATS_TEST_DIRNAME}/stubs/certs/talosctl" "${BATS_TEST_DIRNAME}/stubs/certs/age" "${BATS_TEST_DIRNAME}/stubs/certs/age-keygen" "${BATS_TEST_TMPDIR}/certs-stubs/"
@@ -125,8 +125,8 @@ no_temp() { if compgen -G "${HOME}/.local/state/orrery/local/*.??????" >/dev/nul
   [[ "${output}" == *"✓ the cluster is up ("*"s)"* ]]
 }
 
-@test "cluster.sh up: the kubectl wait timeout is whole seconds, at least 1 and at most ORRERY_READY_TIMEOUT" {
-  ORRERY_READY_TIMEOUT=7 STUB_NODES_SLEEP=2 run "${ROOT}/scripts/cluster.sh" up
+@test "cluster.sh up: the kubectl wait timeout is whole seconds, at least 1 and at most ORRERY_READY_TIMEOUT_SECONDS" {
+  ORRERY_READY_TIMEOUT_SECONDS=7 STUB_NODES_SLEEP=2 run "${ROOT}/scripts/cluster.sh" up
   [ "${status}" -eq 0 ]
   t=$(calls | sed -n 's/.* wait --for=condition=Ready node --all --timeout=\([0-9]*\)s$/\1/p')
   [[ "${t}" =~ ^[0-9]+$ ]]
@@ -152,8 +152,8 @@ no_temp() { if compgen -G "${HOME}/.local/state/orrery/local/*.??????" >/dev/nul
   [[ "${output}" == *"✗"*"Talos version"* ]]
 }
 
-@test "cluster.sh up: an API that never answers dies at ORRERY_READY_TIMEOUT, with no check mark" {
-  ORRERY_READY_TIMEOUT=1 ORRERY_READY_POLL=0 STUB_API_DOWN=1 STUB_HEALTH_FAILS=1 run "${ROOT}/scripts/cluster.sh" up
+@test "cluster.sh up: an API that never answers dies at ORRERY_READY_TIMEOUT_SECONDS, with no check mark" {
+  ORRERY_READY_TIMEOUT_SECONDS=1 ORRERY_READY_POLL_SECONDS=0 STUB_API_DOWN=1 STUB_HEALTH_FAILS=1 run "${ROOT}/scripts/cluster.sh" up
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"/readyz"*"within 1s"* ]]
   [[ "${output}" != *"the cluster is up"* ]]
@@ -162,7 +162,7 @@ no_temp() { if compgen -G "${HOME}/.local/state/orrery/local/*.??????" >/dev/nul
 }
 
 @test "cluster.sh up: a node that never turns Ready dies with the node list and the health summary" {
-  ORRERY_READY_TIMEOUT=1 ORRERY_READY_POLL=0 STUB_NODES_NOT_READY=1 STUB_HEALTH_FAILS=1 run "${ROOT}/scripts/cluster.sh" up
+  ORRERY_READY_TIMEOUT_SECONDS=1 ORRERY_READY_POLL_SECONDS=0 STUB_NODES_NOT_READY=1 STUB_HEALTH_FAILS=1 run "${ROOT}/scripts/cluster.sh" up
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"not Ready"*"within 1s"* ]]
   [[ "${output}" == *"orrery-cp1 NotReady"* ]]
@@ -171,7 +171,7 @@ no_temp() { if compgen -G "${HOME}/.local/state/orrery/local/*.??????" >/dev/nul
 }
 
 @test "cluster.sh up: fewer nodes registered than nodes.json lists is a timeout, not a pass" {
-  ORRERY_READY_TIMEOUT=1 ORRERY_READY_POLL=0 STUB_NODE_COUNT=2 run "${ROOT}/scripts/cluster.sh" up
+  ORRERY_READY_TIMEOUT_SECONDS=1 ORRERY_READY_POLL_SECONDS=0 STUB_NODE_COUNT=2 run "${ROOT}/scripts/cluster.sh" up
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"2 of 3 nodes"* ]]
   [[ "${output}" != *"the cluster is up"* ]]
@@ -226,7 +226,7 @@ no_temp() { if compgen -G "${HOME}/.local/state/orrery/local/*.??????" >/dev/nul
 }
 
 @test "ORRERY_NODES_FILE: cluster.sh up waits for the node count of that file (4), not of nodes.json (3)" {
-  ORRERY_NODES_FILE="${ROOT}/tests/fixtures/nodes-grow.json" ORRERY_READY_TIMEOUT=3 ORRERY_READY_POLL=1 STUB_NODE_COUNT=3 run "${ROOT}/scripts/cluster.sh" up
+  ORRERY_NODES_FILE="${ROOT}/tests/fixtures/nodes-grow.json" ORRERY_READY_TIMEOUT_SECONDS=3 ORRERY_READY_POLL_SECONDS=1 STUB_NODE_COUNT=3 run "${ROOT}/scripts/cluster.sh" up
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"only 3 of 4 nodes registered"* ]]
 }
@@ -297,8 +297,8 @@ ADD='{"resource_changes":[{"address":"libvirt_domain.node[\"orrery-cp2\"]","type
   calls | grep -q 'talosctl .*--nodes 10.231.0.12 --endpoints 10.231.0.11 get services -o json'
 }
 
-@test "cluster.sh up: a service that does not run past ORRERY_SERVICES_TIMEOUT ends the run with the node, the service and the hint" {
-  ORRERY_SERVICES_TIMEOUT=1 ORRERY_SERVICES_POLL=0 STUB_SVC_BAD="10.231.0.12=ext-qemu-guest-agent=down" run "${ROOT}/scripts/cluster.sh" up
+@test "cluster.sh up: a service that does not run past ORRERY_SERVICES_TIMEOUT_SECONDS ends the run with the node, the service and the hint" {
+  ORRERY_SERVICES_TIMEOUT_SECONDS=1 ORRERY_SERVICES_POLL_SECONDS=0 STUB_SVC_BAD="10.231.0.12=ext-qemu-guest-agent=down" run "${ROOT}/scripts/cluster.sh" up
   echo "${output}"
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"✗ orrery-cp2: ext-qemu-guest-agent"*"not running"* ]]
@@ -309,20 +309,20 @@ ADD='{"resource_changes":[{"address":"libvirt_domain.node[\"orrery-cp2\"]","type
 }
 
 @test "cluster.sh up: a service that becomes running on the second poll passes" {
-  ORRERY_SERVICES_TIMEOUT=30 ORRERY_SERVICES_POLL=0 STUB_SVC_BAD_POLLS=1 STUB_SVC_BAD="10.231.0.12=ext-qemu-guest-agent=down" run "${ROOT}/scripts/cluster.sh" up
+  ORRERY_SERVICES_TIMEOUT_SECONDS=30 ORRERY_SERVICES_POLL_SECONDS=0 STUB_SVC_BAD_POLLS=1 STUB_SVC_BAD="10.231.0.12=ext-qemu-guest-agent=down" run "${ROOT}/scripts/cluster.sh" up
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"✓ every Talos service runs on 3 nodes"* ]]
   [ "$(cat "${BATS_TEST_TMPDIR}/svc-polls-10.231.0.12")" -eq 2 ]
 }
 
 @test "cluster.sh up: a running service that stays unhealthy fails too" {
-  ORRERY_SERVICES_TIMEOUT=1 ORRERY_SERVICES_POLL=0 STUB_SVC_BAD="10.231.0.13=apid=unhealthy" run "${ROOT}/scripts/cluster.sh" up
+  ORRERY_SERVICES_TIMEOUT_SECONDS=1 ORRERY_SERVICES_POLL_SECONDS=0 STUB_SVC_BAD="10.231.0.13=apid=unhealthy" run "${ROOT}/scripts/cluster.sh" up
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"✗ orrery-cp3: apid"*"unhealthy"* ]]
 }
 
 @test "cluster.sh up: services that cannot be read fail the check" {
-  ORRERY_SERVICES_TIMEOUT=1 ORRERY_SERVICES_POLL=0 STUB_SVC_FAILS=1 run "${ROOT}/scripts/cluster.sh" up
+  ORRERY_SERVICES_TIMEOUT_SECONDS=1 ORRERY_SERVICES_POLL_SECONDS=0 STUB_SVC_FAILS=1 run "${ROOT}/scripts/cluster.sh" up
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"✗ orrery-cp1"*"services cannot be read"* ]]
 }
@@ -331,7 +331,7 @@ ADD='{"resource_changes":[{"address":"libvirt_domain.node[\"orrery-cp2\"]","type
   state="${HOME}/.local/state/orrery/ovh"
   mkdir -p "${state}"
   printf '{"api_address": "203.0.113.9", "nodes": {"orrery-ovh-cp1": {"talos_port": 50001, "private_mac": "fa:16:3e:00:00:01"}, "orrery-ovh-cp2": {"talos_port": 50002, "private_mac": "fa:16:3e:00:00:02"}, "orrery-ovh-cp3": {"talos_port": 50003, "private_mac": "fa:16:3e:00:00:03"}}}\n' > "${state}/endpoints.json"
-  ORRERY_ENV=ovh ORRERY_SERVICES_TIMEOUT=1 ORRERY_SERVICES_POLL=0 STUB_SVC_BAD="$(jq -r '.[1].ip' "${ROOT}/network/hosts.ovh.json")=ext-qemu-guest-agent=down" run "${ROOT}/scripts/cluster.sh" up
+  ORRERY_ENV=ovh ORRERY_SERVICES_TIMEOUT_SECONDS=1 ORRERY_SERVICES_POLL_SECONDS=0 STUB_SVC_BAD="$(jq -r '.[1].ip' "${ROOT}/network/hosts.ovh.json")=ext-qemu-guest-agent=down" run "${ROOT}/scripts/cluster.sh" up
   echo "${output}"
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"✗"*"-e <api>:50001 services"* ]]
@@ -355,4 +355,18 @@ banner_first() {
   banner_first "${output}"
   ORRERY_YES=1 run "${ROOT}/scripts/down.sh"
   banner_first "${output}"
+}
+
+@test "the old ORRERY_READY_TIMEOUT still works as ORRERY_READY_TIMEOUT_SECONDS, with the ⚠ once" {
+  ORRERY_READY_TIMEOUT=1 ORRERY_READY_POLL_SECONDS=0 STUB_API_DOWN=1 STUB_HEALTH_FAILS=1 run "${ROOT}/scripts/cluster.sh" up
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"/readyz"*"within 1s"* ]]
+  [ "$(grep -cF '⚠ ORRERY_READY_TIMEOUT is now ORRERY_READY_TIMEOUT_SECONDS; ORRERY_READY_TIMEOUT stops working on 2027-01-15' <<<"${output}")" -eq 1 ]
+}
+
+@test "the old ORRERY_SERVICES_TIMEOUT still works as ORRERY_SERVICES_TIMEOUT_SECONDS, with the ⚠ once" {
+  ORRERY_SERVICES_TIMEOUT=1 ORRERY_SERVICES_POLL_SECONDS=0 STUB_SVC_BAD="10.231.0.12=ext-qemu-guest-agent=down" run "${ROOT}/scripts/cluster.sh" up
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"✗ orrery-cp2: ext-qemu-guest-agent"*"not running"* ]]
+  [ "$(grep -cF '⚠ ORRERY_SERVICES_TIMEOUT is now ORRERY_SERVICES_TIMEOUT_SECONDS; ORRERY_SERVICES_TIMEOUT stops working on 2027-01-15' <<<"${output}")" -eq 1 ]
 }

@@ -16,8 +16,8 @@ setup() {
   unset CI GITHUB_ACTIONS ORRERY_OVH_CHECK_REGIONS
   export HOME="${BATS_TEST_TMPDIR}/home"
   mkdir -p "${HOME}"
-  export ORRERY_OVH_OPENSTACK_ENV="${BATS_TEST_TMPDIR}/ovh.env"
-  cat > "${ORRERY_OVH_OPENSTACK_ENV}" <<EOS
+  export ORRERY_OVH_OPENSTACK_ENV_FILE="${BATS_TEST_TMPDIR}/ovh.env"
+  cat > "${ORRERY_OVH_OPENSTACK_ENV_FILE}" <<EOS
 OS_AUTH_URL=https://auth.example.invalid/v3
 OS_IDENTITY_API_VERSION=3
 OS_USER_DOMAIN_NAME=Default
@@ -27,7 +27,7 @@ OS_USERNAME=user-fixture-1
 OS_PASSWORD=s3cr3t-pw-VALUE
 OS_REGION_NAME=DE1
 EOS
-  chmod 600 "${ORRERY_OVH_OPENSTACK_ENV}"
+  chmod 600 "${ORRERY_OVH_OPENSTACK_ENV_FILE}"
   : > "${BATS_TEST_TMPDIR}/calls"
 }
 
@@ -129,7 +129,7 @@ EOS
 }
 
 @test "GRA11 as the credentials' region is checked once" {
-  sed -i 's/^OS_REGION_NAME=.*/OS_REGION_NAME=GRA11/' "${ORRERY_OVH_OPENSTACK_ENV}"
+  sed -i 's/^OS_REGION_NAME=.*/OS_REGION_NAME=GRA11/' "${ORRERY_OVH_OPENSTACK_ENV_FILE}"
   run --separate-stderr "${SCRIPT}"
   [ "${status}" -eq 0 ]
   [ "$(grep -c -- "server list" "${BATS_TEST_TMPDIR}/calls")" -eq 1 ]

@@ -32,7 +32,7 @@ set its containers use now. Then two checks:
      skipped. A request equal to the limit is not warned about (it is the out-of-memory line, not an estimate of use).
 
 A component whose Pods cannot carry a memory request (Longhorn's instance manager) is listed in capacity/unrequested.tsv (namespace,
-container, MiB per node, measured, reason; ORRERY_CAPACITY_UNREQUESTED names another file): its allowance counts for each node that
+container, MiB per node, measured, reason; ORRERY_CAPACITY_UNREQUESTED_FILE names another file): its allowance counts for each node that
 keeps its Pod in check 1, and in check 2 it is a known ✓ with the reason, unless it uses more than the allowance. The allowance is compared
 with the RSS p95, like a request, or with the working set when there is no RSS series.
 
@@ -90,7 +90,7 @@ jq -r "${JQLIB}"'
   | .spec.containers[]
   | [$m.namespace, $m.name, .name, mib(.resources.requests.memory), mib(.resources.limits.memory), $node, $w, mcpu(.resources.requests.cpu)] | @tsv' "${work}/pods.json" >"${work}/containers.tsv"
 # The allowance file: components whose Pods cannot carry a memory request. namespace, container, MiB per node, reason (no header, no comments).
-allow_file="${ORRERY_CAPACITY_UNREQUESTED:-${REPO_ROOT}/capacity/unrequested.tsv}"
+allow_file="${ORRERY_CAPACITY_UNREQUESTED_FILE:-${REPO_ROOT}/capacity/unrequested.tsv}"
 tail -n +2 "${allow_file}" | awk -F'\t' 'NF >= 5 {print $1 "\t" $2 "\t" $3 "\t" $5}' >"${work}/allow.tsv"
 # namespace, pod, container, working set MiB, the node: what each node uses now (the table).
 : >"${work}/use.tsv"

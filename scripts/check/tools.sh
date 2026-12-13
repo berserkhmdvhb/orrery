@@ -10,7 +10,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 
 script_opt() {
   case $1 in
-    --dry-run) DRY_RUN=1 ;;
+    --dry-run) export DRY_RUN=1 ;; # read by is_on
     *) return 1 ;;
   esac
 }
@@ -27,9 +27,9 @@ before anything lands in .tools. Python tools install from hash-pinned requireme
 venv. --dry-run (the same as DRY_RUN=1) prints each step with ▶ and installs nothing.
 
 Environment (the tests set these):
-  PINS         the pins file (default tools/pins.tsv)
-  TOOLS_DIR    where to install (default ./.tools)
-  TOOLS_PROTO  curl --proto for the download (default =https)
+  ORRERY_TOOL_PINS_FILE  the pins file (default tools/pins.tsv)
+  ORRERY_TOOLS_DIR       where to install (default ./.tools)
+  ORRERY_TOOLS_PROTO     curl --proto for the download (default =https)
 Examples:
   make tools
   scripts/check/tools.sh install shfmt
@@ -40,9 +40,9 @@ EOS
 parse_args "$@"
 set -- "${args[@]}"
 
-PINS="${PINS:-${REPO_ROOT}/tools/pins.tsv}"
-REQS="${REQS:-${REPO_ROOT}/tools/requirements}"
-TOOLS_DIR="${TOOLS_DIR:-${REPO_ROOT}/.tools}"
+ORRERY_TOOL_PINS_FILE="${ORRERY_TOOL_PINS_FILE:-${REPO_ROOT}/tools/pins.tsv}"
+ORRERY_TOOL_REQUIREMENTS_FILE="${ORRERY_TOOL_REQUIREMENTS_FILE:-${REPO_ROOT}/tools/requirements}"
+ORRERY_TOOLS_DIR="${ORRERY_TOOLS_DIR:-${REPO_ROOT}/.tools}"
 tmp_dir="" part_dir=""
 silent=0 # 1: the call is housekeeping on a tool that is already installed, so no ▶ line
 
@@ -107,22 +107,22 @@ link_exes() { # dir of the unpacked artifact
     name="${pair##*:}"
     { dry || [[ -f "$1/${rel}" ]]; } || die "${NAME}: '${rel}' not found in the artifact"
     hk chmod +x "$1/${rel}"
-    hk ln -sfn "../opt/${NAME}-${VER}/${rel}" "${TOOLS_DIR}/bin/${name}"
+    hk ln -sfn "../opt/${NAME}-${VER}/${rel}" "${ORRERY_TOOLS_DIR}/bin/${name}"
   done
 }
 
 pin_version() { # name -> version of that pin (platform "any")
-  awk -F'\t' -v n="$1" '!/^#/ && $1==n && $3=="any" {print $2; exit}' "${PINS}"
+  awk -F'\t' -v n="$1" '!/^#/ && $1==n && $3=="any" {print $2; exit}' "${ORRERY_TOOL_PINS_FILE}"
 }
 
 install_uv() { # pkg
   local pkg="$1" req venv py exe pybin
-  req="${REQS}/${NAME}.txt"
+  req="${ORRERY_TOOL_REQUIREMENTS_FILE}/${NAME}.txt"
   [[ -f "${req}" ]] || die "${NAME}: missing hash-pinned requirements ${req}; refusing to install"
   grep -qiE "^${pkg//./\\.}==${VER//./\\.}([[:space:]\\]|\$)" "${req}" || die "${NAME}: ${req} does not pin ${pkg}==${VER}; refusing to install"
   grep -q -- '--hash=sha256:' "${req}" || die "${NAME}: ${req} has no hashes; refusing to install"
   py="$(pin_version python)"
-  venv="${TOOLS_DIR}/uv-tools/${NAME}"
+  venv="${ORRERY_TOOLS_DIR}/uv-tools/${NAME}"
   step "${NAME} ${VER} (uv, --require-hashes, python ${py:-default})"
   # The uv-managed interpreter by path, never a system python that happens to match 3.13.
   if dry; then
@@ -130,16 +130,16 @@ install_uv() { # pkg
   else
     pybin="$(uv python find --managed-python "${py:-3.13}" 2>/dev/null || true)"
     if [[ -z "${pybin}" ]]; then
-      UV_PYTHON_BIN_DIR="${TOOLS_DIR}/bin" uv python install "${py:-3.13}"
+      UV_PYTHON_BIN_DIR="${ORRERY_TOOLS_DIR}/bin" uv python install "${py:-3.13}"
       pybin="$(uv python find --managed-python "${py:-3.13}")" || die "${NAME}: no uv-managed python ${py:-3.13}"
     fi
   fi
   run rm -rf "${venv}"
   run uv venv --quiet --python "${pybin}" "${venv}"
   run uv pip install --quiet --python "${venv}/bin/python" --require-hashes --no-deps -r "${req}"
-  run mkdir -p "${TOOLS_DIR}/bin"
+  run mkdir -p "${ORRERY_TOOLS_DIR}/bin"
   for exe in $(uv_exes_for "${NAME}"); do
-    run ln -sfn "../uv-tools/${NAME}/bin/${exe}" "${TOOLS_DIR}/bin/${exe}"
+    run ln -sfn "../uv-tools/${NAME}/bin/${exe}" "${ORRERY_TOOLS_DIR}/bin/${exe}"
   done
   dry || pass "${NAME} ${VER} installed (uv)"
 }
@@ -148,7 +148,7 @@ install_pin() { # uses NAME VER URL SHA
   local dest file
   case "${URL}" in
     uv:python)
-      run env UV_PYTHON_BIN_DIR="${TOOLS_DIR}/bin" uv python install "${VER}"
+      run env UV_PYTHON_BIN_DIR="${ORRERY_TOOLS_DIR}/bin" uv python install "${VER}"
       dry || pass "${NAME} ${VER} installed (uv)"
       return
       ;;
@@ -157,7 +157,7 @@ install_pin() { # uses NAME VER URL SHA
       return
       ;;
   esac
-  dest="${TOOLS_DIR}/opt/${NAME}-${VER}"
+  dest="${ORRERY_TOOLS_DIR}/opt/${NAME}-${VER}"
   if [[ -d "${dest}" ]] && ! dry; then
     pass "${NAME} ${VER} already installed"
     silent=1
@@ -169,7 +169,7 @@ install_pin() { # uses NAME VER URL SHA
       tmp_dir="$(mktemp -d)"
       cleanup_add "${tmp_dir}"
       file="${tmp_dir}/${URL##*/}"
-      curl -fsSL --proto "${TOOLS_PROTO:-=https}" --proto-redir =https -o "${file}" "${URL}"
+      curl -fsSL --proto "${ORRERY_TOOLS_PROTO:-=https}" --proto-redir =https -o "${file}" "${URL}"
       verify "${file}" "${SHA}"
       part_dir="${dest}.part"
       cleanup_add "${part_dir}"
@@ -186,7 +186,7 @@ install_pin() { # uses NAME VER URL SHA
       tmp_dir=""
     fi
   fi
-  hk mkdir -p "${TOOLS_DIR}/bin"
+  hk mkdir -p "${ORRERY_TOOLS_DIR}/bin"
   link_exes "${dest}"
   [[ "${silent}" == 1 ]] || dry || pass "${NAME} ${VER} installed"
   silent=0
@@ -210,7 +210,7 @@ split_row() {
 
 cmd_install() {
   local wanted=" $* " found=" " line n NAME VER PLAT URL SHA
-  [[ -r "${PINS}" ]] || die "cannot read ${PINS}"
+  [[ -r "${ORRERY_TOOL_PINS_FILE}" ]] || die "cannot read ${ORRERY_TOOL_PINS_FILE}"
   while IFS= read -r line || [[ -n "${line}" ]]; do
     [[ -z "${line}" || "${line}" == \#* ]] && continue
     split_row "${line}"
@@ -219,18 +219,18 @@ cmd_install() {
     found+="${NAME} "
     [[ "${URL}" == uv:* || "${SHA}" =~ ^[0-9a-f]{64}$ ]] || die "${NAME}: pin has no sha256"
     install_pin
-  done <"${PINS}"
+  done <"${ORRERY_TOOL_PINS_FILE}"
   for n in "$@"; do [[ "${found}" == *" ${n} "* ]] || die "no pin named '${n}' for ${PLATFORM}"; done
   if dry; then summary "dry-run: nothing was installed"; else summary; fi
 }
 
 cmd_list() {
-  awk -F'\t' -v p="${PLATFORM}" '!/^#/ && NF && ($3=="any" || $3==p) {print $1, $2}' "${PINS}"
+  awk -F'\t' -v p="${PLATFORM}" '!/^#/ && NF && ($3=="any" || $3==p) {print $1, $2}' "${ORRERY_TOOL_PINS_FILE}"
   summary "listed the pins for ${PLATFORM}"
 }
 
 run_banner "tools"
-banner "tools" "the pinned toolchain in ${TOOLS_DIR}"
+banner "tools" "the pinned toolchain in ${ORRERY_TOOLS_DIR}"
 case "${1:-}" in
   install)
     shift

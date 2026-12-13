@@ -18,7 +18,7 @@ Subcommands:
          Talos version with the pin: an older node (one added after an upgrade) ends the run with ✗, naming it and the exact
          `make upgrade-talos VERSION=<pin>`;
          then wait until every Talos service of every node runs and is healthy (or has no health check), or end with ✗ naming
-         each node and service (ORRERY_SERVICES_TIMEOUT)
+         each node and service (ORRERY_SERVICES_TIMEOUT_SECONDS)
   down   ask to confirm, then `tofu destroy` of talos/ and remove those two files
 
 DRY_RUN=1 prints the commands (the ▶ lines) and runs none of them; no file is written. `down` asks you to type yes
@@ -27,8 +27,8 @@ DRY_RUN=1 prints the commands (the ▶ lines) and runs none of them; no file is 
 Environment:
   ORRERY_YES=1  answer the confirmation of `down`
   ORRERY_NODES_FILE  the nodes file (make up NODES_FILE=<file>; default nodes.json): tofu gets -var nodes_file=<file>
-  ORRERY_READY_TIMEOUT  seconds `up` waits for the API and the nodes (default 300)
-  ORRERY_SERVICES_TIMEOUT  seconds `up` waits for every Talos service to run (default 300)
+  ORRERY_READY_TIMEOUT_SECONDS  seconds `up` waits for the API and the nodes (default 300)
+  ORRERY_SERVICES_TIMEOUT_SECONDS  seconds `up` waits for every Talos service to run (default 300)
 Examples:
   make cluster-up
   ORRERY_YES=1 make cluster-down
@@ -36,6 +36,9 @@ EOS
   help_common
 }
 parse_args "$@"
+# renamed in task 10c: the old name works until RENAMES_END, with a ⚠
+env_rename ORRERY_READY_TIMEOUT ORRERY_READY_TIMEOUT_SECONDS
+env_rename ORRERY_SERVICES_TIMEOUT ORRERY_SERVICES_TIMEOUT_SECONDS
 set -- "${args[@]}"
 sub="${1:-}"
 [[ $# -le 1 ]] || usage_error "one subcommand expected, got: $*"
@@ -49,10 +52,10 @@ run_log_start "cluster-${sub}"
 
 state_dir=$(orrery_state_dir)
 
-# wait_ready: the API answers /readyz and every node in nodes.json is registered and Ready, all within ORRERY_READY_TIMEOUT.
+# wait_ready: the API answers /readyz and every node in nodes.json is registered and Ready, all within ORRERY_READY_TIMEOUT_SECONDS.
 # On a timeout: the node list and a short talosctl health summary, then die.
 wait_ready() {
-  local timeout="${ORRERY_READY_TIMEOUT:-300}" poll="${ORRERY_READY_POLL:-5}" want cp have=0 left
+  local timeout="${ORRERY_READY_TIMEOUT_SECONDS:-300}" poll="${ORRERY_READY_POLL_SECONDS:-5}" want cp have=0 left
   local deadline=$((SECONDS + timeout))
   local kc=(kubectl --kubeconfig "${state_dir}/kubeconfig")
   want=$(python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))))' "${NODES_FILE}")
@@ -102,9 +105,9 @@ check_talos_versions() {
 }
 # check_talos_services: every Talos service of every node runs and is healthy or has no health check (ServiceStatus: running, healthy,
 # unknown). Kubernetes can report Ready while a service (say ext-qemu-guest-agent, waiting for its virtio channel) never starts and the
-# boot sequence times out, so poll until all pass or ORRERY_SERVICES_TIMEOUT, then name each bad service.
+# boot sequence times out, so poll until all pass or ORRERY_SERVICES_TIMEOUT_SECONDS, then name each bad service.
 check_talos_services() {
-  local timeout="${ORRERY_SERVICES_TIMEOUT:-300}" poll="${ORRERY_SERVICES_POLL:-5}" n ip cp ep out bad nodes=0
+  local timeout="${ORRERY_SERVICES_TIMEOUT_SECONDS:-300}" poll="${ORRERY_SERVICES_POLL_SECONDS:-5}" n ip cp ep out bad nodes=0
   local deadline=$((SECONDS + timeout))
   local -a hosts=()
   cp=$(python3 -I -c 'import json,sys; h = {x["name"]: x["ip"] for x in json.load(open(sys.argv[2]))}; print(next(h[k] for k, n in json.load(open(sys.argv[1])).items() if n["role"] == "controlplane"))' "${NODES_FILE}" "${HOSTS_FILE}")

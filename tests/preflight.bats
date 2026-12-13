@@ -4,13 +4,13 @@ load lib/stub-path
 setup() {
   stub_path "${BATS_TEST_DIRNAME}/stubs"
   export ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
-  export ORRERY_MEMINFO="${BATS_TEST_TMPDIR}/meminfo"
+  export ORRERY_MEMINFO_FILE="${BATS_TEST_TMPDIR}/meminfo"
   PRE="${BATS_TEST_DIRNAME}/../scripts/preflight.sh"
   : > "${BATS_TEST_TMPDIR}/calls"
   meminfo 37
 }
 
-meminfo() { printf 'MemTotal: 65000000 kB\nMemAvailable: %d kB\n' $(($1 * 1048576)) > "${ORRERY_MEMINFO}"; }
+meminfo() { printf 'MemTotal: 65000000 kB\nMemAvailable: %d kB\n' $(($1 * 1048576)) > "${ORRERY_MEMINFO_FILE}"; }
 
 @test "passes with 37 GiB available and no route in 10.231.0.0/16" {
   STUB_ROUTES='default via 192.168.1.1 dev wlan0\n192.168.1.0/24 dev wlan0' run "${PRE}"

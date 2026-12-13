@@ -15,8 +15,8 @@ setup() {
   mkdir -p "${HOME}/.config/orrery" "${HOME}/.local/state/orrery/local"
   printf 'fixture-pass\n' > "${HOME}/.config/orrery/state-passphrase"
   chmod 600 "${HOME}/.config/orrery/state-passphrase"
-  export ORRERY_OVH_OPENSTACK_ENV="${BATS_TEST_TMPDIR}/ovh-openstack.env" ORRERY_OVH_ENV="${BATS_TEST_TMPDIR}/ovh.env"
-  cat > "${ORRERY_OVH_OPENSTACK_ENV}" <<'EOS'
+  export ORRERY_OVH_OPENSTACK_ENV_FILE="${BATS_TEST_TMPDIR}/ovh-openstack.env" ORRERY_OVH_ENV_FILE="${BATS_TEST_TMPDIR}/ovh.env"
+  cat > "${ORRERY_OVH_OPENSTACK_ENV_FILE}" <<'EOS'
 OS_AUTH_URL=https://auth.example.invalid/v3
 OS_IDENTITY_API_VERSION=3
 OS_USER_DOMAIN_NAME=Default
@@ -26,12 +26,12 @@ OS_USERNAME=user-1
 OS_PASSWORD=s3cr3t-pw-VALUE
 OS_REGION_NAME=GRA11
 EOS
-  printf 'OWNER_CIDRS=192.0.2.7/32,198.51.100.0/24\n' > "${ORRERY_OVH_ENV}"
-  chmod 600 "${ORRERY_OVH_OPENSTACK_ENV}" "${ORRERY_OVH_ENV}"
+  printf 'OWNER_CIDRS=192.0.2.7/32,198.51.100.0/24\n' > "${ORRERY_OVH_ENV_FILE}"
+  chmod 600 "${ORRERY_OVH_OPENSTACK_ENV_FILE}" "${ORRERY_OVH_ENV_FILE}"
   printf '#!/bin/bash\necho preflight "$*" >> "$BATS_TEST_TMPDIR/calls"\n' > "${BATS_TEST_TMPDIR}/preflight"
   printf '#!/bin/bash\necho image >> "$BATS_TEST_TMPDIR/calls"\necho "orrery-talos-v1-abc 11111111-2222-3333-4444-555555555555"\n' > "${BATS_TEST_TMPDIR}/image"
   chmod +x "${BATS_TEST_TMPDIR}/preflight" "${BATS_TEST_TMPDIR}/image"
-  export ORRERY_PREFLIGHT="${BATS_TEST_TMPDIR}/preflight" ORRERY_IMAGE="${BATS_TEST_TMPDIR}/image"
+  export ORRERY_PREFLIGHT_FILE="${BATS_TEST_TMPDIR}/preflight" ORRERY_IMAGE_FILE="${BATS_TEST_TMPDIR}/image"
   : > "${BATS_TEST_TMPDIR}/calls"
 }
 
@@ -51,51 +51,73 @@ nodes_json() { printf '{"orrery-ovh-cp1":{"private_ip":"10.232.0.11","talos_port
   [[ "${output}" != *"192.0.2.7"* && "${output}" != *"s3cr3t"* ]]
 }
 
-@test "tofu.sh ovh: OVH_SECURITY_GROUP on (the default) and off become TF_VAR_private_security_group true and false" {
+@test "tofu.sh ovh: ORRERY_OVH_SECURITY_GROUP_ENABLED 1 (the default) and 0 become TF_VAR_private_security_group true and false" {
   run "${ROOT}/scripts/tofu.sh" ovh plan
   [ "${status}" -eq 0 ]
   grep -qx 'private_security_group=true' "${BATS_TEST_TMPDIR}/ovh-tfenv"
   : > "${BATS_TEST_TMPDIR}/ovh-tfenv"
-  OVH_SECURITY_GROUP=off run "${ROOT}/scripts/tofu.sh" ovh plan
+  ORRERY_OVH_SECURITY_GROUP_ENABLED=0 run "${ROOT}/scripts/tofu.sh" ovh plan
   [ "${status}" -eq 0 ]
   grep -qx 'private_security_group=false' "${BATS_TEST_TMPDIR}/ovh-tfenv"
   : > "${BATS_TEST_TMPDIR}/ovh-tfenv"
-  OVH_SECURITY_GROUP=on run "${ROOT}/scripts/tofu.sh" ovh plan
+  ORRERY_OVH_SECURITY_GROUP_ENABLED=1 run "${ROOT}/scripts/tofu.sh" ovh plan
   grep -qx 'private_security_group=true' "${BATS_TEST_TMPDIR}/ovh-tfenv"
 }
 
-@test "tofu.sh ovh: any other OVH_SECURITY_GROUP value exits 2 with a usage message, before tofu runs" {
-  for v in yes true 1 ON Off ""; do
-    OVH_SECURITY_GROUP="${v}" run "${ROOT}/scripts/tofu.sh" ovh plan
+@test "tofu.sh ovh: any other ORRERY_OVH_SECURITY_GROUP_ENABLED value exits 2 with is_on's message, before tofu runs" {
+  for v in maybe 2 ON Off; do
+    ORRERY_OVH_SECURITY_GROUP_ENABLED="${v}" run "${ROOT}/scripts/tofu.sh" ovh plan
     [ "${status}" -eq 2 ] || { echo "value '${v}' gave ${status}"; false; }
-    [[ "${output}" == *"OVH_SECURITY_GROUP"* && "${output}" == *"on or off"* && "${output}" == *"Usage"* ]]
+    [[ "${output}" == *"✗ ORRERY_OVH_SECURITY_GROUP_ENABLED=${v}: use 1 or 0"* ]]
   done
   [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
 }
 
-@test "tofu.sh: the local roots never see the security group switch" {
-  ORRERY_ENV=local OVH_SECURITY_GROUP=off run "${ROOT}/scripts/tofu.sh" machines plan
+@test "tofu.sh ovh: the old OVH_SECURITY_GROUP=on|off still works as 1|0, with the ⚠ once; another old value exits 2 before tofu runs" {
+  OVH_SECURITY_GROUP=off run --separate-stderr "${ROOT}/scripts/tofu.sh" ovh plan
   [ "${status}" -eq 0 ]
-  ORRERY_ENV=local OVH_SECURITY_GROUP=nonsense run "${ROOT}/scripts/tofu.sh" machines plan
+  grep -qx 'private_security_group=false' "${BATS_TEST_TMPDIR}/ovh-tfenv"
+  [ "$(grep -cF '⚠ OVH_SECURITY_GROUP is now ORRERY_OVH_SECURITY_GROUP_ENABLED; OVH_SECURITY_GROUP stops working on 2027-01-15' <<<"${stderr}")" -eq 1 ]
+  : > "${BATS_TEST_TMPDIR}/ovh-tfenv"
+  OVH_SECURITY_GROUP=on run --separate-stderr "${ROOT}/scripts/tofu.sh" ovh plan
+  [ "${status}" -eq 0 ]
+  grep -qx 'private_security_group=true' "${BATS_TEST_TMPDIR}/ovh-tfenv"
+  : > "${BATS_TEST_TMPDIR}/calls"
+  OVH_SECURITY_GROUP=1 run "${ROOT}/scripts/tofu.sh" ovh plan
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"OVH_SECURITY_GROUP must be on or off"* ]]
+  [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
+}
+
+@test "tofu.sh ovh: the old and the new security group switch set to different values exit 2 naming both" {
+  OVH_SECURITY_GROUP=off ORRERY_OVH_SECURITY_GROUP_ENABLED=1 run "${ROOT}/scripts/tofu.sh" ovh plan
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"✗ OVH_SECURITY_GROUP and ORRERY_OVH_SECURITY_GROUP_ENABLED are both set, to different values; set only ORRERY_OVH_SECURITY_GROUP_ENABLED"* ]]
+}
+
+@test "tofu.sh: the local roots never see the security group switch" {
+  ORRERY_ENV=local ORRERY_OVH_SECURITY_GROUP_ENABLED=0 run "${ROOT}/scripts/tofu.sh" machines plan
+  [ "${status}" -eq 0 ]
+  ORRERY_ENV=local ORRERY_OVH_SECURITY_GROUP_ENABLED=nonsense run "${ROOT}/scripts/tofu.sh" machines plan
   [ "${status}" -eq 0 ]
   [ ! -e "${BATS_TEST_TMPDIR}/ovh-tfenv" ]
-  OVH_SECURITY_GROUP=off STUB_RECORD_ENV=1 run "${ROOT}/scripts/tofu.sh" talos plan
+  ORRERY_OVH_SECURITY_GROUP_ENABLED=0 STUB_RECORD_ENV=1 run "${ROOT}/scripts/tofu.sh" talos plan
   [ "${status}" -eq 0 ]
   absent 'private_security_group'
 }
 
 @test "tofu.sh ovh: a missing or malformed owner file or credentials file stops before tofu, without a value" {
-  rm "${ORRERY_OVH_ENV}"
+  rm "${ORRERY_OVH_ENV_FILE}"
   run "${ROOT}/scripts/tofu.sh" ovh plan
   [ "${status}" -ne 0 ]
-  printf 'OWNER_CIDRS=0.0.0.0/0\n' > "${ORRERY_OVH_ENV}"
-  chmod 600 "${ORRERY_OVH_ENV}"
+  printf 'OWNER_CIDRS=0.0.0.0/0\n' > "${ORRERY_OVH_ENV_FILE}"
+  chmod 600 "${ORRERY_OVH_ENV_FILE}"
   run "${ROOT}/scripts/tofu.sh" ovh plan
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"OWNER_CIDRS"* ]]
-  printf 'OWNER_CIDRS=192.0.2.7/32\n' > "${ORRERY_OVH_ENV}"
-  chmod 600 "${ORRERY_OVH_ENV}"
-  chmod 644 "${ORRERY_OVH_OPENSTACK_ENV}"
+  printf 'OWNER_CIDRS=192.0.2.7/32\n' > "${ORRERY_OVH_ENV_FILE}"
+  chmod 600 "${ORRERY_OVH_ENV_FILE}"
+  chmod 644 "${ORRERY_OVH_OPENSTACK_ENV_FILE}"
   run "${ROOT}/scripts/tofu.sh" ovh plan
   [ "${status}" -ne 0 ]
   [[ "${output}" != *"s3cr3t"* && "${output}" != *"192.0.2.7"* ]]
@@ -103,7 +125,7 @@ nodes_json() { printf '{"orrery-ovh-cp1":{"private_ip":"10.232.0.11","talos_port
 }
 
 @test "tofu.sh talos under ovh does not need the ovh files" {
-  rm "${ORRERY_OVH_ENV}" "${ORRERY_OVH_OPENSTACK_ENV}"
+  rm "${ORRERY_OVH_ENV_FILE}" "${ORRERY_OVH_OPENSTACK_ENV_FILE}"
   run "${ROOT}/scripts/tofu.sh" talos plan
   [ "${status}" -eq 0 ]
   [ ! -e "${BATS_TEST_TMPDIR}/ovh-tfenv" ]
@@ -185,7 +207,7 @@ state_files() { find "$1" -mindepth 1 -maxdepth 1 ! -name tf-data ! -name logs !
 }
 
 @test "machines.sh up ovh runs scripts/ovh-preflight.sh by default" {
-  unset ORRERY_PREFLIGHT
+  unset ORRERY_PREFLIGHT_FILE
   STUB_OS_MISSING="b3-16" run "${ROOT}/scripts/machines.sh" up
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"b3-16"* ]]
@@ -323,12 +345,12 @@ limits_free() { printf '[{"Name":"max_total_instances","Value":%s},{"Name":"tota
   [[ "${output}" == *"security groups"* && "${output}" == *"security group rules"* ]]
 }
 
-@test "ovh-preflight: a security group quota with no room is a failure naming OVH_SECURITY_GROUP=off and the quota request" {
+@test "ovh-preflight: a security group quota with no room is a failure naming ORRERY_OVH_SECURITY_GROUP_ENABLED=0 and the quota request" {
   # the live answer of the project: limits 0 with 1 group and 20 rules in use
   export STUB_OS_NETQUOTA='[{"Resource":"security_group_rules","Limit":0,"In Use":20,"Reserved":0},{"Resource":"security_groups","Limit":0,"In Use":1,"Reserved":0}]'
   run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -ne 0 ]
-  [[ "${output}" == *"OVH_SECURITY_GROUP=off"* && "${output}" == *"quota request"* ]]
+  [[ "${output}" == *"ORRERY_OVH_SECURITY_GROUP_ENABLED=0"* && "${output}" == *"quota request"* ]]
 }
 
 @test "ovh-preflight: one group too few, or three rules too few, is not room; -1 is unlimited" {
@@ -346,18 +368,18 @@ limits_free() { printf '[{"Name":"max_total_instances","Value":%s},{"Name":"tota
   [ "${status}" -eq 0 ]
 }
 
-@test "ovh-preflight: OVH_SECURITY_GROUP=off skips the quota with a warning that the project's default group is used" {
+@test "ovh-preflight: ORRERY_OVH_SECURITY_GROUP_ENABLED=0 skips the quota with a warning that the project's default group is used" {
   export STUB_OS_NETQUOTA='[{"Resource":"security_group_rules","Limit":0,"In Use":20,"Reserved":0},{"Resource":"security_groups","Limit":0,"In Use":1,"Reserved":0}]'
-  OVH_SECURITY_GROUP=off run "${ROOT}/scripts/ovh-preflight.sh"
+  ORRERY_OVH_SECURITY_GROUP_ENABLED=0 run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"⚠"* && "${output}" == *"default group"* ]]
   absent '^openstack quota show'
 }
 
-@test "ovh-preflight: a bad OVH_SECURITY_GROUP value exits 2 before any openstack call" {
-  OVH_SECURITY_GROUP=maybe run "${ROOT}/scripts/ovh-preflight.sh"
+@test "ovh-preflight: a bad ORRERY_OVH_SECURITY_GROUP_ENABLED value exits 2 before any openstack call" {
+  ORRERY_OVH_SECURITY_GROUP_ENABLED=maybe run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -eq 2 ]
-  [[ "${output}" == *"on or off"* ]]
+  [[ "${output}" == *"use 1 or 0"* ]]
   [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
 }
 
@@ -392,17 +414,17 @@ limits_free() { printf '[{"Name":"max_total_instances","Value":%s},{"Name":"tota
 }
 
 @test "ovh-preflight: a missing or malformed credentials file fails before any openstack call" {
-  chmod 644 "${ORRERY_OVH_OPENSTACK_ENV}"
+  chmod 644 "${ORRERY_OVH_OPENSTACK_ENV_FILE}"
   run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -ne 0 ]
-  rm "${ORRERY_OVH_OPENSTACK_ENV}"
+  rm "${ORRERY_OVH_OPENSTACK_ENV_FILE}"
   run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -ne 0 ]
   [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
 }
 
 @test "ovh-preflight: a missing OWNER_CIDRS fails before any openstack call" {
-  printf '# nothing\n' > "${ORRERY_OVH_ENV}"
+  printf '# nothing\n' > "${ORRERY_OVH_ENV_FILE}"
   run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"OWNER_CIDRS"* ]]

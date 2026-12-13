@@ -24,22 +24,22 @@ setup() {
   git -C "${ORRERY_GITOPS_DIR}" remote add origin https://github.com/someone/thing.git
   SUM="$(printf '%s' chart-bytes | sha256sum | cut -d' ' -f1)"
   for v in 10.20.2 9.9.9; do echo "https://argoproj.github.io/argo-helm argo-cd ${v} ${SUM}"; done > "${ORRERY_GITOPS_DIR}/addons/charts.lock"
-  export ORRERY_KUBECONFIG="${BATS_TEST_TMPDIR}/kubeconfig"
-  : > "${ORRERY_KUBECONFIG}"
-  export ORRERY_DEPLOY_KEY="${BATS_TEST_TMPDIR}/keys/argocd-deploy-key"
+  export ORRERY_KUBECONFIG_FILE="${BATS_TEST_TMPDIR}/kubeconfig"
+  : > "${ORRERY_KUBECONFIG_FILE}"
+  export ORRERY_DEPLOY_KEY_FILE="${BATS_TEST_TMPDIR}/keys/argocd-deploy-key"
   mkdir -p "${BATS_TEST_TMPDIR}/keys"
-  printf 'FAKE-PRIVATE-KEY-%s\n' "$(printf 'k%.0s' {1..40})" > "${ORRERY_DEPLOY_KEY}"
-  chmod 600 "${ORRERY_DEPLOY_KEY}"
+  printf 'FAKE-PRIVATE-KEY-%s\n' "$(printf 'k%.0s' {1..40})" > "${ORRERY_DEPLOY_KEY_FILE}"
+  chmod 600 "${ORRERY_DEPLOY_KEY_FILE}"
   export ORRERY_GRAFANA_PASSWORD_FILE="${BATS_TEST_TMPDIR}/grafana/grafana-admin-password"
   mkdir -m 700 "${BATS_TEST_TMPDIR}/grafana"
   printf 'FAKE-GRAFANA-PASSWORD-%s' "$(printf 'g%.0s' {1..20})" > "${ORRERY_GRAFANA_PASSWORD_FILE}"
   chmod 600 "${ORRERY_GRAFANA_PASSWORD_FILE}"
-  export GITOPS_TIMEOUT=1 GITOPS_POLL=0
+  export ORRERY_GITOPS_TIMEOUT_SECONDS=1 ORRERY_GITOPS_POLL_SECONDS=0
   export ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
-  export ORRERY_STOP_TIMEOUT=1 ORRERY_STOP_POLL=0.2
+  export ORRERY_STOP_TIMEOUT_SECONDS=1 ORRERY_STOP_POLL_SECONDS=0.2
   printf '#!/bin/bash\necho preflight "$*" >> "$BATS_TEST_TMPDIR/calls"\n' > "${BATS_TEST_TMPDIR}/preflight"
   chmod +x "${BATS_TEST_TMPDIR}/preflight"
-  export ORRERY_PREFLIGHT="${BATS_TEST_TMPDIR}/preflight"
+  export ORRERY_PREFLIGHT_FILE="${BATS_TEST_TMPDIR}/preflight"
   printf 'fixture-pass\n' > "${HOME}/.config/orrery/state-passphrase"
   chmod 600 "${HOME}/.config/orrery/state-passphrase"
   : > "${BATS_TEST_TMPDIR}/calls"

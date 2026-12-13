@@ -12,8 +12,8 @@ setup() {
   stub_path "${BATS_TEST_DIRNAME}/stubs"
   export HOME="${BATS_TEST_TMPDIR}/home"
   mkdir -p "${HOME}"
-  export ORRERY_KUBECONFIG="${BATS_TEST_TMPDIR}/kubeconfig"
-  : > "${ORRERY_KUBECONFIG}"
+  export ORRERY_KUBECONFIG_FILE="${BATS_TEST_TMPDIR}/kubeconfig"
+  : > "${ORRERY_KUBECONFIG_FILE}"
   unset CI GITHUB_ACTIONS
   : > "${BATS_TEST_TMPDIR}/calls"
   OUT="${HOME}/.local/state/orrery/local/orrery-ca.crt"
@@ -32,7 +32,7 @@ setup() {
 @test "export reads through the explicit kubeconfig and never asks for tls.key" {
   run "${ROOT}/scripts/ca.sh" export
   [ "${status}" -eq 0 ]
-  grep -qF -- "--kubeconfig ${ORRERY_KUBECONFIG}" "${BATS_TEST_TMPDIR}/calls"
+  grep -qF -- "--kubeconfig ${ORRERY_KUBECONFIG_FILE}" "${BATS_TEST_TMPDIR}/calls"
   run ! grep -q 'tls\.key' "${BATS_TEST_TMPDIR}/calls"
 }
 

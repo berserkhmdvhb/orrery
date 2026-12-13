@@ -22,7 +22,7 @@ The download is checked against image/openstack.sha256 (written on the first run
 The decompressed raw disk (about 4 GiB) is deleted after the upload. Nothing here prints a credential.
 
 Environment:
-  ORRERY_OVH_OPENSTACK_ENV  the credentials file, mode 600 (default: ~/.config/orrery/ovh-openstack.env)
+  ORRERY_OVH_OPENSTACK_ENV_FILE  the credentials file, mode 600 (default: ~/.config/orrery/ovh-openstack.env)
   ORRERY_IMAGE_DIR          the image/ directory (default: <repo>/image)
   ORRERY_CACHE_DIR          where downloads are cached (default: ${XDG_CACHE_HOME:-~/.cache}/orrery)
 Examples:

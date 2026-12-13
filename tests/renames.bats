@@ -107,3 +107,22 @@ EOS
   [ "${output}" = new-ran ]
   [ "$(count "${stderr}" '⚠ make old-t is now make new-t; make old-t stops working on 2027-01-15')" -eq 1 ]
 }
+
+@test "the old ORRERY_OVH_OPENSTACK_ENV and ORRERY_OVH_ENV work as the _FILE names, each with the ⚠ once, also across a child script" {
+  unset ORRERY_OVH_OPENSTACK_ENV_FILE ORRERY_OVH_ENV_FILE
+  mk "${C}" 'orrery_ovh_openstack_env_file; orrery_ovh_owner_file'
+  mk "${T}" 'orrery_ovh_openstack_env_file; orrery_ovh_owner_file; "$1"'
+  ORRERY_OVH_OPENSTACK_ENV=/a ORRERY_OVH_ENV=/b run --separate-stderr "${T}" "${C}"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = $'/a\n/b\n/a\n/b' ]
+  [ "$(count "${stderr}" '⚠ ORRERY_OVH_OPENSTACK_ENV is now ORRERY_OVH_OPENSTACK_ENV_FILE; ORRERY_OVH_OPENSTACK_ENV stops working on 2027-01-15')" -eq 1 ]
+  [ "$(count "${stderr}" '⚠ ORRERY_OVH_ENV is now ORRERY_OVH_ENV_FILE; ORRERY_OVH_ENV stops working on 2027-01-15')" -eq 1 ]
+}
+
+@test "env_rename: the old name is gone after the rename, so a child that gets another value under the new name sees no conflict" {
+  mk "${C}" 'env_rename OLD_X NEW_X; echo "child sees ${NEW_X}"'
+  mk "${T}" 'env_rename OLD_X NEW_X; export NEW_X=other; "$1"'
+  OLD_X=value run --separate-stderr "${T}" "${C}"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "child sees other" ]
+}
