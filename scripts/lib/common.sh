@@ -17,6 +17,8 @@ _PASS=0 _FAIL=0
 _SUMMARIZED=0 # 1 once the result line is printed (or the script's output is data and has none)
 _GROUP=0
 _CLEAN=()
+# shellcheck source=redaction.sh
+source "$(dirname "${BASH_SOURCE[0]}")/redaction.sh"
 
 if [[ -t 2 && -z "${NO_COLOR:-}" && "${TERM:-dumb}" != dumb ]]; then
   C_RED=$'\033[31m' C_GRN=$'\033[32m' C_YEL=$'\033[33m' C_DIM=$'\033[2m' C_BOLD=$'\033[1m' C_OFF=$'\033[0m'
@@ -81,6 +83,7 @@ _mask_api() {
   if [[ "${ORRERY_ENV}" == ovh && -f "${f}" ]]; then
     api=$(jq -r '.api_address // empty' "${f}" 2>/dev/null) || api=""
     [[ -z "${api}" ]] || {
+      _redact_api_set "${api}"
       printf '%s' "${1//"${api}"/<api>}"
       return 0
     }
@@ -128,6 +131,8 @@ backup_read() {
     [[ "${val}" =~ ^\"(.*)\"$ || "${val}" =~ ^\'(.*)\'$ ]] && val="${BASH_REMATCH[1]}"
     BK["${key}"]="${val}"
   done <"${BACKUP_S3}"
+  k="${BK[S3_ENDPOINT]:-}"
+  redact_add "${k}" "${k#https://}" "${BK[S3_BUCKET]:-}" "${BK[S3_ACCESS_KEY_ID]:-}" "${BK[S3_SECRET_ACCESS_KEY]:-}"
   for k in S3_ENDPOINT S3_BUCKET S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY; do
     [[ -n "${BK[${k}]:-}" ]] || die "${BACKUP_S3} has no value for ${k}"
   done
@@ -222,7 +227,9 @@ data_script() {
 
 _on_err() {                     # EXIT-CODE LINE COMMAND FILE
   [[ "$1" != 141 ]] || return 0 # SIGPIPE: the reader (head) went away; not a failure to report
-  printf '%s: %s%s:%s: command failed (exit %s): %s%s\n' "${_ME}" "${C_RED}" "$4" "$2" "$1" "$3" "${C_OFF}" >&2
+  local cmd
+  cmd=$(printf '%s' "$3" | redact_stream) || cmd='(not shown)'
+  printf '%s: %s%s:%s: command failed (exit %s): %s%s\n' "${_ME}" "${C_RED}" "$4" "$2" "$1" "${cmd}" "${C_OFF}" >&2
 }
 _on_exit() {
   local rc=$? p
@@ -358,6 +365,7 @@ talos_endpoint() {
   [[ -n "${name}" ]] || die "${ip} is not a node of ${HOSTS_FILE}"
   api=$(jq -r '.api_address // empty' "${f}")
   port=$(jq -r --arg n "${name}" '.nodes[$n].talos_port // empty' "${f}")
+  _redact_api_set "${api}"
   [[ -n "${api}" && -n "${port}" ]] || die "${f} has no api_address or no talos_port for ${name}: run ORRERY_ENV=ovh make machines-up first"
   printf '%s:%s\n' "${api}" "${port}"
 }

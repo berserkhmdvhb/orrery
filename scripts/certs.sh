@@ -317,9 +317,9 @@ do_import() {
 }
 
 # --- rotate -----------------------------------------------------------------------------------------------------------------
-# redact FILE: what is safe to show of a command's output: no key or certificate lines, no PEM markers, no run of 40 or more base64
+# scrub_cert_output FILE: what is safe to show of a command's output: no key or certificate lines, no PEM markers, no run of 40 or more base64
 # characters; at most the last 20 lines.
-redact() {
+scrub_cert_output() {
   { grep -vE '^[[:space:]]*(crt|key|ca|cert|client-key|client-certificate|certificate-authority-data|client-key-data|client-certificate-data):|-----(BEGIN|END)' "$1" || true; } |
     sed -E 's/[A-Za-z0-9+\/=]{40,}/<redacted>/g' | tail -n 20
 }
@@ -367,7 +367,7 @@ do_rotate() {
   fi
   if [[ "${rc}" -ne 0 ]]; then
     fail "talosctl rotate-ca failed; nothing after it ran. ${TCFG}.pre-rotate and ${KCFG}.pre-rotate are the configs from before. If ${state_dir}/talosconfig.new exists, the cluster may accept only it now: try talosctl --talosconfig ${state_dir}/talosconfig.new version before running rotate again. Its last output lines, without keys and certificates:"
-    redact "${RDIR}/rotate-ca.out" | sed 's/^/  /' >&2
+    scrub_cert_output "${RDIR}/rotate-ca.out" | sed 's/^/  /' >&2
     summary
   fi
   ok "talosctl rotate-ca finished (its output, which holds CA keys, was not printed)"

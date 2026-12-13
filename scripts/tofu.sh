@@ -22,7 +22,8 @@ It runs `tofu init` first (the init output goes to stderr, so `output -raw` can 
 (~/.local/state/orrery/ovh/ROOT.tfstate with ORRERY_ENV=ovh). It runs
 through the libvirt group, because the libvirt provider needs the socket (the ovh root does not). The ovh root also reads the
 credentials file (the OS_* keys; TF_VAR_region is OS_REGION_NAME) and the owner file (OWNER_CIDRS, as TF_VAR_owner_cidrs): as data,
-and a failure names the key or the line, never a value. apply and destroy ask tofu's own confirmation:
+and a failure names the key or the line, never a value. On ovh the output of init, validate, plan, apply and destroy is masked
+(docs/operations/scripts.md, Redaction); output, show and anything with -json keep stdout as it is. apply and destroy ask tofu's own confirmation:
 there is no -auto-approve here.
 
 Environment:
@@ -103,6 +104,24 @@ fi
 tofu=$(command -v tofu)
 # The libvirt provider needs the socket; the openstack one does not.
 if [[ "${root}" == ovh ]]; then tf=("${tofu}"); else tf=(with_libvirt_group "${tofu}"); fi
-"${tf[@]}" -chdir="${here}/../${root}" init -input=false \
+# The ovh root's plans and errors carry the owner's addresses, the project and URLs: its init and the commands people read run through
+# run_redacted (lib/redaction.sh). Data keeps stdout byte for byte (output, show, state, anything with -json) and only stderr is masked.
+# The laptop roots run as they did.
+_run_tf() { # STDOUT-FILTERED CMD...: 1 masks stdout too (the laptop: nothing is masked)
+  # shellcheck disable=SC2034 # read by run_redacted
+  local REDACT_STDOUT="$1"
+  shift
+  if [[ "${root}" == ovh ]]; then
+    local rc=0
+    run_redacted "$@" || rc=$?
+    [[ "${rc}" == 0 ]] || die "tofu failed (exit ${rc})" "${rc}"
+  else
+    "$@"
+  fi
+}
+[[ "${root}" != ovh ]] || _redact_api_load
+_run_tf 1 "${tf[@]}" -chdir="${here}/../${root}" init -input=false \
   -backend-config="path=${state_dir}/${root}.tfstate" >&2
-"${tf[@]}" -chdir="${here}/../${root}" "$@"
+text=0
+case "$1" in init | validate | plan | apply | destroy) [[ " $* " == *" -json "* ]] || text=1 ;; esac
+_run_tf "${text}" "${tf[@]}" -chdir="${here}/../${root}" "$@"

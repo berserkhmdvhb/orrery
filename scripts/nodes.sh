@@ -121,7 +121,6 @@ fi
 # The Nodes: "name ip Ready-status" per line, and which of them are control planes.
 table=$("${KC[@]}" get nodes -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.addresses[?(@.type=="InternalIP")].address}{" "}{range .status.conditions[?(@.type=="Ready")]}{.status}{end}{"\n"}{end}')
 cps=$("${KC[@]}" get nodes -l node-role.kubernetes.io/control-plane -o name | sed 's#^node/##')
-ip_of() { awk -v n="$1" '$1 == n {print $2}' <<<"${table}"; }
 [[ -n "$(ip_of "${node}")" ]] || decline "${node} is not a node of this cluster"
 while read -r n _ st; do
   [[ "${n}" == "${node}" || "${st}" == True ]] || decline "the node ${n} is NotReady (is ${st:-unknown}); bring it back or remove it first"
