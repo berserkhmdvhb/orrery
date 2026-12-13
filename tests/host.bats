@@ -65,7 +65,7 @@ report() { run --separate-stderr "${HOST}" report "${FX}/report/$1.tsv" "${@:2}"
 }
 
 @test "report: the exact numbers of the fixture" {
-  report ok
+  report pass-ok
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"samples:            13 over 02m00s"* ]]
   [[ "${output}" == *"RAM:                64.0 GiB"* ]]
@@ -87,10 +87,10 @@ report() { run --separate-stderr "${HOST}" report "${FX}/report/$1.tsv" "${@:2}"
 
 @test "report: the tmpfs scratch is counted once: the host peak leaves it out (min of tmp and Shmem), the reserve is its peak" {
   # used 40 - VMs 24 - tmp 1 = 15 at the peak (the tmp peak of 3 is in another sample); reserve 3; margin ceil(6.4) = 7
-  report ok
+  report pass-ok
   [[ "${output}" == *"VM budget = RAM - host peak - scratch reserve - margin = 39.0 GiB, 13.0 GiB per node for 3 nodes"* ]]
   [[ "${output}" == *"(64.0 - 15.0 - 3.0 - 7)"* ]]
-  report ok --margin-gib 4
+  report pass-ok --margin-gib 4
   [[ "${output}" == *"= 42.0 GiB, 14.0 GiB per node for 3 nodes"* ]]
 }
 
@@ -102,7 +102,7 @@ report() { run --separate-stderr "${HOST}" report "${FX}/report/$1.tsv" "${@:2}"
 }
 
 @test "report: --scratch-gib replaces the reserve and says so" {
-  report ok --scratch-gib 5
+  report pass-ok --scratch-gib 5
   [[ "${output}" == *"scratch reserve:    5.0 GiB (set by --scratch-gib; the tmp peak was 3.0 GiB, tmpfs)"* ]]
   [[ "${output}" == *"= 37.0 GiB, 12.3 GiB per node for 3 nodes"* ]]
 }
@@ -115,7 +115,7 @@ report() { run --separate-stderr "${HOST}" report "${FX}/report/$1.tsv" "${@:2}"
 }
 
 @test "report: a spike of swap-in under 60 s does not fail (1000 pages in one 10 s step)" {
-  report ok
+  report pass-ok
   [ "${status}" -eq 0 ]
   [[ "${stderr}" != *"✗"* ]]
 }
@@ -128,7 +128,7 @@ report() { run --separate-stderr "${HOST}" report "${FX}/report/$1.tsv" "${@:2}"
 }
 
 @test "report: a quiet file has no warning" {
-  report ok
+  report pass-ok
   [[ "${stderr}" != *"warning"* ]]
 }
 
