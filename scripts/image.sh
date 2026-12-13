@@ -29,7 +29,7 @@ EOS
 parse_args "$@"
 need_cmd curl python3 sha256sum
 
-repo="${ORRERY_ROOT}"
+repo="${REPO_ROOT}"
 dir=${ORRERY_IMAGE_DIR:-${repo}/image}
 pins=${ORRERY_PINS_DIR:-${dir}}
 cache=${ORRERY_CACHE_DIR:-${XDG_CACHE_HOME:-${HOME}/.cache}/orrery}

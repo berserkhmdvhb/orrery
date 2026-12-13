@@ -25,7 +25,7 @@ EOS
   help_common
 }
 parse_args "$@"
-set -- "${ARGS[@]}"
+set -- "${args[@]}"
 [[ "${1:-}" == export ]] || usage_error "a subcommand is required: export"
 [[ $# -eq 1 ]] || usage_error "no arguments expected after export"
 need_lab cluster

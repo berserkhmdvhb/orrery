@@ -42,7 +42,7 @@ EOS
 }
 # Only a leading option is read here: everything after ROOT belongs to tofu.
 parse_args "$@"
-set -- "${ARGS[@]}"
+set -- "${args[@]}"
 [ $# -ge 2 ] || usage_error "ROOT and TOFU-ARGS are required"
 root=$1
 shift

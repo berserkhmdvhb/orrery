@@ -70,15 +70,15 @@ EOS
   help_common
 }
 parse_args "$@"
-set -- "${ARGS[@]}"
+set -- "${args[@]}"
 sub="${1:-}"
 case "${sub}" in
   check | bundle | check-bundle | import | rotate | regain) [[ $# -eq 1 ]] || usage_error "${sub} takes no argument" ;;
   restart)
-    SINCE=""
+    since=""
     if [[ $# -eq 3 && "$2" == --since ]]; then
-      SINCE="$3"
-      [[ "${SINCE}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || usage_error "--since takes an RFC3339 UTC time like 2026-12-10T09:30:00Z"
+      since="$3"
+      [[ "${since}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || usage_error "--since takes an RFC3339 UTC time like 2026-12-10T09:30:00Z"
     elif [[ $# -ne 1 ]]; then
       usage_error "restart takes only --since TIME"
     fi
@@ -91,32 +91,33 @@ need_lab cluster
 
 state_dir=$(orrery_state_dir)
 conf_dir="${HOME}/.config/orrery"
-TCFG="${state_dir}/talosconfig"
-KCFG="${state_dir}/kubeconfig"
+readonly TALOSCONFIG_FILE="${state_dir}/talosconfig"
+readonly KUBECONFIG_FILE="${state_dir}/kubeconfig"
 # kubectl plugins (kubectl-cnpg) shell out to a plain kubectl, which ignores --kubeconfig: no tool may fall back to the default cluster.
-export KUBECONFIG="${KCFG}" TALOSCONFIG="${TCFG}"
+export KUBECONFIG="${KUBECONFIG_FILE}" TALOSCONFIG="${TALOSCONFIG_FILE}"
 STATE_FILE="${state_dir}/talos.tfstate"
-KEY="${conf_dir}/backup-age.key"
+readonly BACKUP_KEY_FILE="${conf_dir}/backup-age.key"
 BUNDLE=$(orrery_secrets_bundle)
-TC=(talosctl --talosconfig "${TCFG}")
+readonly -a TALOSCTL=(talosctl --talosconfig "${TALOSCONFIG_FILE}")
+readonly -a KUBECTL=(kubectl --kubeconfig "${KUBECONFIG_FILE}")
 
 # The plaintext (a private directory under $XDG_RUNTIME_DIR) and the temporary names next to their targets are removed on EXIT, INT and TERM.
-PLAIN="" PART="" RDIR=""
-scrub() { rm -rf -- "${PLAIN:-}" "${PART:-}"; }
-# scrub_all: also the directory of rotate (the rotate-ca output and the saved plan), which lives across bundle and import.
-scrub_all() {
-  scrub
-  rm -rf -- "${RDIR:-}"
+plaintext_dir="" part_file="" rotate_dir=""
+remove_plaintext() { rm -rf -- "${plaintext_dir:-}" "${part_file:-}"; }
+# remove_all_plaintext: also the directory of rotate (the rotate-ca output and the saved plan), which lives across bundle and import.
+remove_all_plaintext() {
+  remove_plaintext
+  rm -rf -- "${rotate_dir:-}"
 }
-exit_hook_add scrub_all
+exit_hook_add remove_all_plaintext
 
 # decline TEXT: one ✗ line, the result line, exit 1: nothing has changed yet.
 decline() {
   fail "$1"
   summary
 }
-# show CMD...: print "▶ CMD..." for a command whose redirection run cannot carry.
-show() { _print_cmd "$@"; }
+# print_command CMD...: print "▶ CMD..." for a command whose redirection run cannot carry.
+print_command() { _print_cmd "$@"; }
 
 # --- check ------------------------------------------------------------------------------------------------------------------
 # report NAME: a certificate (PEM) on stdin: one ✓ or ✗ line with its subject, issue date, expiry date and days left. Nothing else of it is printed.
@@ -148,21 +149,21 @@ b64_report() {
 # kube_hostport: host:port of the API server in the kubeconfig.
 kube_hostport() {
   local server
-  server=$(yq -r '.clusters[0].cluster.server' "${KCFG}")
+  server=$(yq -r '.clusters[0].cluster.server' "${KUBECONFIG_FILE}")
   server="${server#*://}"
   printf '%s' "${server%%/*}"
 }
 cmd_check() {
   need_cmd yq openssl base64 timeout
-  need_file "${TCFG}"
-  need_file "${KCFG}"
+  need_file "${TALOSCONFIG_FILE}"
+  need_file "${KUBECONFIG_FILE}"
   # Only the certificate fields are read: never key or client-key-data.
   # shellcheck disable=SC2016 # a yq variable, not a shell one
   local q='.context as $c | .contexts[$c].'
-  b64_report "Talos CA" "$(yq -r "${q}ca" "${TCFG}")"
-  b64_report "Talos client certificate" "$(yq -r "${q}crt" "${TCFG}")"
-  b64_report "Kubernetes CA" "$(yq -r '.clusters[0].cluster."certificate-authority-data"' "${KCFG}")"
-  b64_report "Kubernetes client certificate" "$(yq -r '.users[0].user."client-certificate-data"' "${KCFG}")"
+  b64_report "Talos CA" "$(yq -r "${q}ca" "${TALOSCONFIG_FILE}")"
+  b64_report "Talos client certificate" "$(yq -r "${q}crt" "${TALOSCONFIG_FILE}")"
+  b64_report "Kubernetes CA" "$(yq -r '.clusters[0].cluster."certificate-authority-data"' "${KUBECONFIG_FILE}")"
+  b64_report "Kubernetes client certificate" "$(yq -r '.users[0].user."client-certificate-data"' "${KUBECONFIG_FILE}")"
   local hostport host
   hostport=$(kube_hostport)
   host="${hostport%%:*}"
@@ -193,17 +194,17 @@ first_cp() {
   local i ep
   for i in "${!ips[@]}"; do
     ep=$(talos_endpoint "${ips[i]}")
-    if "${TC[@]}" --nodes "${ips[i]}" --endpoints "${ep}" version >/dev/null 2>&1; then
+    if "${TALOSCTL[@]}" --nodes "${ips[i]}" --endpoints "${ep}" version >/dev/null 2>&1; then
       FIRST_NAME="${cps[i]}" FIRST_IP="${ips[i]}"
       ok "the talosconfig is accepted by ${FIRST_NAME}"
       return 0
     fi
   done
-  decline "no control plane answers talosctl version with ${TCFG} (${cps[*]}): nothing was changed"
+  decline "no control plane answers talosctl version with ${TALOSCONFIG_FILE} (${cps[*]}): nothing was changed"
 }
 need_key() {
-  [[ -f "${KEY}" ]] || decline "${KEY} is missing: run make backup-keygen"
-  need_secret_file "${KEY}"
+  [[ -f "${BACKUP_KEY_FILE}" ]] || decline "${BACKUP_KEY_FILE} is missing: run make backup-keygen"
+  need_secret_file "${BACKUP_KEY_FILE}"
 }
 need_runtime() {
   [[ -n "${XDG_RUNTIME_DIR:-}" && -d "${XDG_RUNTIME_DIR}" ]] || decline "XDG_RUNTIME_DIR is unset or not a directory: the bundle is plaintext, and it never goes anywhere but a per-user tmpfs"
@@ -216,12 +217,12 @@ need_bundle() {
 # --- bundle -----------------------------------------------------------------------------------------------------------------
 # fingerprint B64: the sha256 fingerprint of the certificate a config file holds as base64 (public; empty when it is not one).
 fingerprint() { base64 -d <<<"$1" 2>/dev/null | openssl x509 -noout -fingerprint -sha256 2>/dev/null | cut -d= -f2 || true; }
-# bundle_ca_matches: certs.os.crt of ${PLAIN}/secrets.yaml has the fingerprint of the talosconfig's CA.
+# bundle_ca_matches: certs.os.crt of ${plaintext_dir}/secrets.yaml has the fingerprint of the talosconfig's CA.
 bundle_ca_matches() {
   local a b
-  a=$(fingerprint "$(yq -r '.certs.os.crt' "${PLAIN}/secrets.yaml")")
+  a=$(fingerprint "$(yq -r '.certs.os.crt' "${plaintext_dir}/secrets.yaml")")
   # shellcheck disable=SC2016 # a yq variable
-  b=$(fingerprint "$(yq -r '.context as $c | .contexts[$c].ca' "${TCFG}")")
+  b=$(fingerprint "$(yq -r '.context as $c | .contexts[$c].ca' "${TALOSCONFIG_FILE}")")
   [[ -n "${a}" && "${a}" == "${b}" ]]
 }
 # check_bundle: the plaintext bundle holds the 14 fields, each a non-empty string, and its certs.os.crt is the talosconfig's CA. Names a field,
@@ -230,46 +231,46 @@ check_bundle() {
   local f bad=""
   for f in cluster.id cluster.secret secrets.bootstraptoken secrets.secretboxencryptionsecret trustdinfo.token certs.etcd.crt certs.etcd.key \
     certs.k8s.crt certs.k8s.key certs.k8saggregator.crt certs.k8saggregator.key certs.k8sserviceaccount.key certs.os.crt certs.os.key; do
-    [[ "$(yq -r ".${f} | (tag == \"!!str\") and (length > 0)" "${PLAIN}/secrets.yaml" 2>/dev/null)" == true ]] || bad="${bad:+${bad}, }${f} is missing or empty"
+    [[ "$(yq -r ".${f} | (tag == \"!!str\") and (length > 0)" "${plaintext_dir}/secrets.yaml" 2>/dev/null)" == true ]] || bad="${bad:+${bad}, }${f} is missing or empty"
   done
   if [[ -z "${bad}" ]]; then
     bundle_ca_matches || bad="certs.os.crt is not the talosconfig's CA"
   fi
   [[ -z "${bad}" ]] && return 0
-  scrub
-  PLAIN=""
+  remove_plaintext
+  plaintext_dir=""
   decline "the bundle made from ${FIRST_NAME} is incomplete or does not match the talosconfig's CA: nothing was written (${bad})"
 }
 cmd_bundle() {
   need_cmd talosctl age age-keygen yq
   need_key
   need_runtime
-  need_file "${TCFG}"
+  need_file "${TALOSCONFIG_FILE}"
   load_nodes
   first_cp
   local recipient
-  recipient=$(age-keygen -y "${KEY}")
-  PLAIN=$(mktemp -d "${XDG_RUNTIME_DIR}/orrery-certs.XXXXXX")
+  recipient=$(age-keygen -y "${BACKUP_KEY_FILE}")
+  plaintext_dir=$(mktemp -d "${XDG_RUNTIME_DIR}/orrery-certs.XXXXXX")
   step "the machine config of ${FIRST_NAME}, then the secrets bundle from it"
   local ep
   ep=$(talos_endpoint "${FIRST_IP}")
-  show "${TC[@]}" --nodes "${FIRST_IP}" --endpoints "${ep}" get machineconfig v1alpha1 -o yaml "|" yq -r .spec ">" "${PLAIN}/machine.yaml"
-  if ! dry; then (umask 077 && "${TC[@]}" --nodes "${FIRST_IP}" --endpoints "${ep}" get machineconfig v1alpha1 -o yaml | yq -r '.spec' >"${PLAIN}/machine.yaml"); fi
-  run talosctl gen secrets --from-controlplane-config "${PLAIN}/machine.yaml" -o "${PLAIN}/secrets.yaml"
+  print_command "${TALOSCTL[@]}" --nodes "${FIRST_IP}" --endpoints "${ep}" get machineconfig v1alpha1 -o yaml "|" yq -r .spec ">" "${plaintext_dir}/machine.yaml"
+  if ! dry; then (umask 077 && "${TALOSCTL[@]}" --nodes "${FIRST_IP}" --endpoints "${ep}" get machineconfig v1alpha1 -o yaml | yq -r '.spec' >"${plaintext_dir}/machine.yaml"); fi
+  run talosctl gen secrets --from-controlplane-config "${plaintext_dir}/machine.yaml" -o "${plaintext_dir}/secrets.yaml"
   dry || check_bundle
   step "encrypt"
   (umask 077 && mkdir -p "${conf_dir}")
-  if dry; then PART="${BUNDLE}.part"; else PART=$(mktemp "${conf_dir}/.${BUNDLE##*/}.XXXXXX"); fi
-  run age -r "${recipient}" -o "${PART}" "${PLAIN}/secrets.yaml"
-  run chmod 600 "${PART}"
+  if dry; then part_file="${BUNDLE}.part"; else part_file=$(mktemp "${conf_dir}/.${BUNDLE##*/}.XXXXXX"); fi
+  run age -r "${recipient}" -o "${part_file}" "${plaintext_dir}/secrets.yaml"
+  run chmod 600 "${part_file}"
   if [[ -f "${BUNDLE}" ]]; then
     run cp -p -- "${BUNDLE}" "${BUNDLE}.prev"
     run chmod 600 "${BUNDLE}.prev"
   fi
-  run mv -- "${PART}" "${BUNDLE}"
-  PART=""
-  scrub
-  PLAIN=""
+  run mv -- "${part_file}" "${BUNDLE}"
+  part_file=""
+  remove_plaintext
+  plaintext_dir=""
   ok "${BUNDLE} written (mode 600), the plaintext removed"
 }
 
@@ -279,20 +280,20 @@ cmd_check_bundle() {
   need_cmd age yq openssl base64
   [[ -f "${BUNDLE}" ]] || decline "${BUNDLE} is missing: ORRERY_ENV=${ORRERY_ENV} make talos-bundle writes it from the running cluster"
   need_secret_file "${BUNDLE}"
-  [[ -f "${TCFG}" ]] || decline "${TCFG} is missing: there is no CA to compare the bundle with"
-  [[ -f "${KEY}" ]] || decline "${KEY} is missing: run make backup-keygen"
+  [[ -f "${TALOSCONFIG_FILE}" ]] || decline "${TALOSCONFIG_FILE} is missing: there is no CA to compare the bundle with"
+  [[ -f "${BACKUP_KEY_FILE}" ]] || decline "${BACKUP_KEY_FILE} is missing: run make backup-keygen"
   need_runtime
-  PLAIN=$(mktemp -d "${XDG_RUNTIME_DIR}/orrery-certs.XXXXXX")
-  if ! (umask 077 && age -d -i "${KEY}" -o "${PLAIN}/secrets.yaml" "${BUNDLE}" >/dev/null 2>&1); then
-    decline "${BUNDLE} cannot be decrypted with ${KEY}"
+  plaintext_dir=$(mktemp -d "${XDG_RUNTIME_DIR}/orrery-certs.XXXXXX")
+  if ! (umask 077 && age -d -i "${BACKUP_KEY_FILE}" -o "${plaintext_dir}/secrets.yaml" "${BUNDLE}" >/dev/null 2>&1); then
+    decline "${BUNDLE} cannot be decrypted with ${BACKUP_KEY_FILE}"
   fi
   if bundle_ca_matches; then
     pass "the bundle ${BUNDLE} belongs to the ${ORRERY_ENV} cluster (its CA is the talosconfig's)"
   else
     fail "the bundle ${BUNDLE} does not belong to the ${ORRERY_ENV} cluster (its CA is not the talosconfig's)"
   fi
-  scrub
-  PLAIN=""
+  remove_plaintext
+  plaintext_dir=""
   summary
 }
 
@@ -306,23 +307,23 @@ cmd_import() {
   step "a copy of the encrypted state, then the bundle into the talos root"
   run cp -p -- "${STATE_FILE}" "${STATE_FILE}.pre-import"
   run chmod 600 "${STATE_FILE}.pre-import"
-  PLAIN=$(mktemp -d "${XDG_RUNTIME_DIR}/orrery-certs.XXXXXX")
-  run age -d -i "${KEY}" -o "${PLAIN}/secrets.yaml" "${BUNDLE}"
+  plaintext_dir=$(mktemp -d "${XDG_RUNTIME_DIR}/orrery-certs.XXXXXX")
+  run age -d -i "${BACKUP_KEY_FILE}" -o "${plaintext_dir}/secrets.yaml" "${BUNDLE}"
   run "${here}/tofu.sh" talos state rm talos_machine_secrets.this
-  if ! run "${here}/tofu.sh" talos import "${NODES_VAR[@]}" talos_machine_secrets.this "${PLAIN}/secrets.yaml"; then
-    scrub
-    PLAIN=""
+  if ! run "${here}/tofu.sh" talos import "${NODES_VAR[@]}" talos_machine_secrets.this "${plaintext_dir}/secrets.yaml"; then
+    remove_plaintext
+    plaintext_dir=""
     decline "the state has no machine secrets now: do not plan or apply the talos root; run make talos-secrets-import again, or restore ${STATE_FILE}.pre-import"
   fi
-  scrub
-  PLAIN=""
+  remove_plaintext
+  plaintext_dir=""
   ok "the bundle is imported into the talos root's state, the plaintext removed"
 }
 
 # --- rotate -----------------------------------------------------------------------------------------------------------------
-# scrub_cert_output FILE: what is safe to show of a command's output: no key or certificate lines, no PEM markers, no run of 40 or more base64
+# redact_cert_output FILE: what is safe to show of a command's output: no key or certificate lines, no PEM markers, no run of 40 or more base64
 # characters; at most the last 20 lines.
-scrub_cert_output() {
+redact_cert_output() {
   { grep -vE '^[[:space:]]*(crt|key|ca|cert|client-key|client-certificate|certificate-authority-data|client-key-data|client-certificate-data):|-----(BEGIN|END)' "$1" || true; } |
     sed -E 's/[A-Za-z0-9+\/=]{40,}/<redacted>/g' | tail -n 20
 }
@@ -349,46 +350,46 @@ cmd_rotate() {
   # Everything the steps after rotate-ca need is checked first: a rotated cluster with the old CAs in the bundle and the state is the failure to avoid.
   need_key
   need_runtime
-  need_file "${TCFG}"
-  need_file "${KCFG}"
+  need_file "${TALOSCONFIG_FILE}"
+  need_file "${KUBECONFIG_FILE}"
   [[ -f "${STATE_FILE}" ]] || decline "${STATE_FILE} is missing: there is no talos state to put the new secrets into; nothing was changed"
   load_nodes
   first_cp
   local rotate_start rc=0 ep
   ep=$(talos_endpoint "${FIRST_IP}")
-  RDIR=$(mktemp -d "${XDG_RUNTIME_DIR}/orrery-certs.XXXXXX")
+  rotate_dir=$(mktemp -d "${XDG_RUNTIME_DIR}/orrery-certs.XXXXXX")
   step "keep the old configs (the drill proves they are refused, then deletes them)"
-  run cp -p -- "${TCFG}" "${TCFG}.pre-rotate"
-  run cp -p -- "${KCFG}" "${KCFG}.pre-rotate"
-  run chmod 600 "${TCFG}.pre-rotate" "${KCFG}.pre-rotate"
+  run cp -p -- "${TALOSCONFIG_FILE}" "${TALOSCONFIG_FILE}.pre-rotate"
+  run cp -p -- "${KUBECONFIG_FILE}" "${KUBECONFIG_FILE}.pre-rotate"
+  run chmod 600 "${TALOSCONFIG_FILE}.pre-rotate" "${KUBECONFIG_FILE}.pre-rotate"
   step "rotate the Talos and Kubernetes CAs (rotate-ca prints CA keys: its output goes to a private file and is never shown)"
-  show "${TC[@]}" --nodes "${FIRST_IP}" --endpoints "${ep}" rotate-ca --dry-run=false --talos=true --kubernetes=true \
-    --with-docs=false --with-examples=false --control-plane-nodes "${csv}" --output "${state_dir}/talosconfig.new" ">" "${RDIR}/rotate-ca.out" "2>&1"
+  print_command "${TALOSCTL[@]}" --nodes "${FIRST_IP}" --endpoints "${ep}" rotate-ca --dry-run=false --talos=true --kubernetes=true \
+    --with-docs=false --with-examples=false --control-plane-nodes "${csv}" --output "${state_dir}/talosconfig.new" ">" "${rotate_dir}/rotate-ca.out" "2>&1"
   if ! dry; then
-    (umask 077 && "${TC[@]}" --nodes "${FIRST_IP}" --endpoints "${ep}" rotate-ca --dry-run=false --talos=true --kubernetes=true \
-      --with-docs=false --with-examples=false --control-plane-nodes "${csv}" --output "${state_dir}/talosconfig.new" >"${RDIR}/rotate-ca.out" 2>&1) || rc=$?
+    (umask 077 && "${TALOSCTL[@]}" --nodes "${FIRST_IP}" --endpoints "${ep}" rotate-ca --dry-run=false --talos=true --kubernetes=true \
+      --with-docs=false --with-examples=false --control-plane-nodes "${csv}" --output "${state_dir}/talosconfig.new" >"${rotate_dir}/rotate-ca.out" 2>&1) || rc=$?
   fi
   if [[ "${rc}" -ne 0 ]]; then
-    fail "talosctl rotate-ca failed; nothing after it ran. ${TCFG}.pre-rotate and ${KCFG}.pre-rotate are the configs from before. If ${state_dir}/talosconfig.new exists, the cluster may accept only it now: try talosctl --talosconfig ${state_dir}/talosconfig.new version before running rotate again. Its last output lines, without keys and certificates:"
-    scrub_cert_output "${RDIR}/rotate-ca.out" | sed 's/^/  /' >&2
+    fail "talosctl rotate-ca failed; nothing after it ran. ${TALOSCONFIG_FILE}.pre-rotate and ${KUBECONFIG_FILE}.pre-rotate are the configs from before. If ${state_dir}/talosconfig.new exists, the cluster may accept only it now: try talosctl --talosconfig ${state_dir}/talosconfig.new version before running rotate again. Its last output lines, without keys and certificates:"
+    redact_cert_output "${rotate_dir}/rotate-ca.out" | sed 's/^/  /' >&2
     summary
   fi
   ok "talosctl rotate-ca finished (its output, which holds CA keys, was not printed)"
   # After rotate-ca: a Pod that restarted during the rotation, before kube-root-ca.crt held the final CA, must be restarted too.
   rotate_start=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  run mv -- "${state_dir}/talosconfig.new" "${TCFG}"
-  run chmod 600 "${TCFG}"
+  run mv -- "${state_dir}/talosconfig.new" "${TALOSCONFIG_FILE}"
+  run chmod 600 "${TALOSCONFIG_FILE}"
   step "fetch the kubeconfig again (the Kubernetes CA changed)"
-  (umask 077 && run "${TC[@]}" --nodes "${FIRST_IP}" --endpoints "${ep}" kubeconfig --force --merge=false "${KCFG}")
-  run chmod 600 "${KCFG}"
+  (umask 077 && run "${TALOSCTL[@]}" --nodes "${FIRST_IP}" --endpoints "${ep}" kubeconfig --force --merge=false "${KUBECONFIG_FILE}")
+  run chmod 600 "${KUBECONFIG_FILE}"
   ok "the CAs are rotated; the new talosconfig and kubeconfig are in place"
   # The in-cluster clients first: Pods started before the rotation keep the old CA in memory. A later step that stops leaves a healed cluster.
   cmd_restart "${rotate_start}"
   cmd_bundle
   cmd_import
   step "plan of the talos root, saved in the runtime directory; it applies only if it passes the gate"
-  local plan="${RDIR}/talos.plan"
-  show "${here}/tofu.sh" talos plan -input=false -no-color "-out=${plan}" "${NODES_VAR[@]}"
+  local plan="${rotate_dir}/talos.plan"
+  print_command "${here}/tofu.sh" talos plan -input=false -no-color "-out=${plan}" "${NODES_VAR[@]}"
   if dry; then
     summary "dry run: nothing was changed"
     exit 0
@@ -469,16 +470,16 @@ def hasowner($k; $ns; $n): (($w["\($k)/\($ns)/\($n)"].metadata.ownerReferences /
 '
 restart_plan() { # SINCE
   local pods wl
-  pods=$("${KC[@]}" get pods -A -o json) || return 1
-  wl=$("${KC[@]}" get deployments,replicasets,daemonsets,statefulsets -A -o json) || return 1
+  pods=$("${KUBECTL[@]}" get pods -A -o json) || return 1
+  wl=$("${KUBECTL[@]}" get deployments,replicasets,daemonsets,statefulsets -A -o json) || return 1
   jq -r --arg since "$1" --slurpfile wl <(printf '%s' "${wl}") "${RESTART_JQ}" <<<"${pods}"
 }
 # cnpg_healthy NS NAME SINCE: every instance Pod restarted, Ready, and the Cluster reports healthy with all its instances ready.
 cnpg_healthy() {
   # read in order (process substitutions would race, and the call log would follow)
   local pods cluster
-  pods=$("${KC[@]}" -n "$1" get pods -l "cnpg.io/cluster=$2" -o json) || return 1
-  cluster=$("${KC[@]}" -n "$1" get cluster.postgresql.cnpg.io "$2" -o json) || return 1
+  pods=$("${KUBECTL[@]}" -n "$1" get pods -l "cnpg.io/cluster=$2" -o json) || return 1
+  cluster=$("${KUBECTL[@]}" -n "$1" get cluster.postgresql.cnpg.io "$2" -o json) || return 1
   jq -e -s --arg since "$3" '
     .[0] as $p | .[1] as $c
     | ($c.status.phase == "Cluster in healthy state") and ($c.status.readyInstances == $c.spec.instances)
@@ -491,11 +492,10 @@ cnpg_healthy() {
 cmd_restart() {
   local since="$1" plan line kind lk ns name mode pods pod deadline after
   need_cmd kubectl kubectl-cnpg jq
-  need_file "${KCFG}"
-  KC=(kubectl --kubeconfig "${KCFG}")
+  need_file "${KUBECONFIG_FILE}"
   step "restart the Pods that started before ${since} and use the API's service-account token"
   plan=$(restart_plan "${since}") || {
-    fail "the Pods and workloads of the cluster cannot be read with ${KCFG}: nothing was restarted"
+    fail "the Pods and workloads of the cluster cannot be read with ${KUBECONFIG_FILE}: nothing was restarted"
     return 0
   }
   while IFS=$'\t' read -r kind ns name mode pods; do
@@ -508,25 +508,25 @@ cmd_restart() {
     lk="${kind,,}"
     case "${mode}" in
       rollout)
-        run "${KC[@]}" -n "${ns}" rollout restart "${lk}/${name}"
-        run "${KC[@]}" -n "${ns}" rollout status "${lk}/${name}" --timeout=5m || fail "${lk}/${name} in ${ns}: the rollout did not finish"
+        run "${KUBECTL[@]}" -n "${ns}" rollout restart "${lk}/${name}"
+        run "${KUBECTL[@]}" -n "${ns}" rollout status "${lk}/${name}" --timeout=5m || fail "${lk}/${name} in ${ns}: the rollout did not finish"
         ;;
       delete)
         # Owned by an operator (Prometheus, Alertmanager): a rollout restart would fight it. One Pod at a time, each replacement Ready first.
         for pod in ${pods//,/ }; do
-          run "${KC[@]}" -n "${ns}" delete pod "${pod}" --wait=true
+          run "${KUBECTL[@]}" -n "${ns}" delete pod "${pod}" --wait=true
           if [[ "${lk}" == statefulset ]]; then
-            run "${KC[@]}" -n "${ns}" wait --for=create "pod/${pod}" --timeout=5m || fail "${pod} in ${ns}: no replacement appeared"
-            run "${KC[@]}" -n "${ns}" wait --for=condition=Ready "pod/${pod}" --timeout=5m || fail "${pod} in ${ns}: the replacement is not Ready"
+            run "${KUBECTL[@]}" -n "${ns}" wait --for=create "pod/${pod}" --timeout=5m || fail "${pod} in ${ns}: no replacement appeared"
+            run "${KUBECTL[@]}" -n "${ns}" wait --for=condition=Ready "pod/${pod}" --timeout=5m || fail "${pod} in ${ns}: the replacement is not Ready"
           else
-            run "${KC[@]}" -n "${ns}" rollout status "${lk}/${name}" --timeout=5m || fail "${lk}/${name} in ${ns}: the rollout did not finish"
+            run "${KUBECTL[@]}" -n "${ns}" rollout status "${lk}/${name}" --timeout=5m || fail "${lk}/${name} in ${ns}: the rollout did not finish"
           fi
         done
         ;;
       cnpg)
         # CloudNativePG 1.30.2 (gitops/values/cnpg.yaml): `kubectl cnpg restart CLUSTER` is a rolling restart, replicas first, then the primary
         # by switchover. https://cloudnative-pg.io/documentation/1.30/kubectl-plugin/#restart (rolling updates: .../rolling_update/)
-        run kubectl-cnpg --kubeconfig "${KCFG}" restart "${name}" -n "${ns}"
+        run kubectl-cnpg --kubeconfig "${KUBECONFIG_FILE}" restart "${name}" -n "${ns}"
         if ! dry; then
           deadline=$((SECONDS + 600))
           until cnpg_healthy "${ns}" "${name}" "${since}"; do
@@ -557,39 +557,39 @@ cmd_regain() {
   need_bundle
   load_nodes
   local vip
-  vip=$(sed -n '/^variable "vip"/,/^}/p' "${ORRERY_ROOT}/talos/variables.tf" | sed -n 's/^ *default *= *"\([^"]*\)".*/\1/p')
+  vip=$(sed -n '/^variable "vip"/,/^}/p' "${REPO_ROOT}/talos/variables.tf" | sed -n 's/^ *default *= *"\([^"]*\)".*/\1/p')
   [[ -n "${vip}" ]] || decline "no default for the vip variable in talos/variables.tf"
-  PLAIN=$(mktemp -d "${XDG_RUNTIME_DIR}/orrery-certs.XXXXXX")
+  plaintext_dir=$(mktemp -d "${XDG_RUNTIME_DIR}/orrery-certs.XXXXXX")
   step "decrypt the bundle, make a talosconfig from it"
-  run age -d -i "${KEY}" -o "${PLAIN}/secrets.yaml" "${BUNDLE}"
-  run talosctl gen config orrery "https://${vip}:6443" --with-secrets "${PLAIN}/secrets.yaml" -t talosconfig -o "${PLAIN}/talosconfig"
+  run age -d -i "${BACKUP_KEY_FILE}" -o "${plaintext_dir}/secrets.yaml" "${BUNDLE}"
+  run talosctl gen config orrery "https://${vip}:6443" --with-secrets "${plaintext_dir}/secrets.yaml" -t talosconfig -o "${plaintext_dir}/talosconfig"
   local eps=() ip
   for ip in "${ips[@]}"; do eps+=("$(talos_endpoint "${ip}")"); done
-  run talosctl --talosconfig "${PLAIN}/talosconfig" config endpoint "${eps[@]}"
-  run talosctl --talosconfig "${PLAIN}/talosconfig" config node "${ips[0]}"
+  run talosctl --talosconfig "${plaintext_dir}/talosconfig" config endpoint "${eps[@]}"
+  run talosctl --talosconfig "${plaintext_dir}/talosconfig" config node "${ips[0]}"
   step "the new talosconfig must be accepted by a control plane before it is installed (a node may be down: they are tried in order)"
   local i ep answered=""
   for i in "${!ips[@]}"; do
     ep=$(talos_endpoint "${ips[i]}")
-    if run talosctl --talosconfig "${PLAIN}/talosconfig" --nodes "${ips[i]}" --endpoints "${ep}" version >/dev/null 2>&1; then
+    if run talosctl --talosconfig "${plaintext_dir}/talosconfig" --nodes "${ips[i]}" --endpoints "${ep}" version >/dev/null 2>&1; then
       answered="${cps[i]}"
       break
     fi
   done
   if [[ -z "${answered}" ]]; then
-    scrub
-    PLAIN=""
+    remove_plaintext
+    plaintext_dir=""
     decline "the talosconfig made from the bundle is refused by every control plane (${cps[*]}): nothing was installed"
   fi
   ok "${answered} accepts the new talosconfig"
-  PART="${TCFG}.part"
-  (umask 077 && run cp -- "${PLAIN}/talosconfig" "${PART}")
-  run mv -- "${PART}" "${TCFG}"
-  PART=""
-  run chmod 600 "${TCFG}"
-  scrub
-  PLAIN=""
-  ok "${TCFG} is installed (mode 600), the plaintext removed"
+  part_file="${TALOSCONFIG_FILE}.part"
+  (umask 077 && run cp -- "${plaintext_dir}/talosconfig" "${part_file}")
+  run mv -- "${part_file}" "${TALOSCONFIG_FILE}"
+  part_file=""
+  run chmod 600 "${TALOSCONFIG_FILE}"
+  remove_plaintext
+  plaintext_dir=""
+  ok "${TALOSCONFIG_FILE} is installed (mode 600), the plaintext removed"
 }
 
 # --- main -------------------------------------------------------------------------------------------------------------------
@@ -611,9 +611,9 @@ case "${sub}" in
     summary "the bundle is imported"
     ;;
   restart)
-    [[ -n "${SINCE}" ]] || SINCE=$(serving_since)
-    confirm "This restarts every workload whose Pods started before ${SINCE} and use the API's service-account token (Cilium, CoreDNS, Argo CD, the monitoring stack, the database operator and others, one owner at a time)."
-    cmd_restart "${SINCE}"
+    [[ -n "${since}" ]] || since=$(serving_since)
+    confirm "This restarts every workload whose Pods started before ${since} and use the API's service-account token (Cilium, CoreDNS, Argo CD, the monitoring stack, the database operator and others, one owner at a time)."
+    cmd_restart "${since}"
     summary "the API clients are restarted"
     ;;
   rotate)
@@ -621,8 +621,8 @@ case "${sub}" in
     cmd_rotate
     ;;
   regain)
-    [[ ! -e "${TCFG}" ]] || decline "${TCFG} exists: move it away first"
-    confirm "This makes a new talosconfig from the encrypted bundle and installs it at ${TCFG}."
+    [[ ! -e "${TALOSCONFIG_FILE}" ]] || decline "${TALOSCONFIG_FILE} exists: move it away first"
+    confirm "This makes a new talosconfig from the encrypted bundle and installs it at ${TALOSCONFIG_FILE}."
     cmd_regain
     summary "a new talosconfig is installed"
     ;;

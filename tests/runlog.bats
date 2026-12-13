@@ -201,7 +201,7 @@ for p in /proc/[0-9]*; do ! tr "\0" "\n" <"${p}/environ" 2>/dev/null | grep -q S
 }
 
 @test "display_path: ~/ under HOME, repo-relative under the repo, else unchanged" {
-  mk 'display_path "${HOME}/.config/x"; display_path "${ORRERY_ROOT}/scripts/up.sh"; display_path /etc/hosts; display_path "${HOME}x/y"'
+  mk 'display_path "${HOME}/.config/x"; display_path "${REPO_ROOT}/scripts/up.sh"; display_path /etc/hosts; display_path "${HOME}x/y"'
   run "${T}"
   [ "${lines[0]}" = "$(printf '%s/.config/x' '~')" ]
   [ "${lines[1]}" = scripts/up.sh ]

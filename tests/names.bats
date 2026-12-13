@@ -5,7 +5,7 @@ bats_require_minimum_version 1.5.0
 load lib/stub-path
 
 # scripts/check/names.sh, the names gate (NAMING.md section 17, convention 2.0.0), and scripts/naming-sync.sh. Each test builds a scratch git repository in BATS_TEST_TMPDIR, copies scripts/ and
-# NAMING.md into it (so ORRERY_ROOT is the scratch repository) and tracks only the files the test names: the gate reads git ls-files.
+# NAMING.md into it (so REPO_ROOT is the scratch repository) and tracks only the files the test names: the gate reads git ls-files.
 # One violating tree is reported and one conforming tree is not, per rule; then the exceptions file and the two modes.
 
 setup() {

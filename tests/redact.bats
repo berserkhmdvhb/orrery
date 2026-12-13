@@ -133,7 +133,7 @@ lib() { bash -c 'source scripts/lib/common.sh; '"$1" _ "${@:2}"; }
   script_fns=$(grep -hoE '^[A-Za-z_][A-Za-z0-9_]*\(\)' scripts/*.sh scripts/check/*.sh | LC_ALL=C sort -u)
   dup=$(LC_ALL=C comm -12 <(printf '%s\n' "${lib_fns}") <(printf '%s\n' "${script_fns}") | grep -v '^usage()$' || true)
   [ -z "${dup}" ] || { echo "${dup}"; false; }
-  grep -q '^scrub_cert_output()' scripts/certs.sh
+  grep -q '^redact_cert_output()' scripts/certs.sh
 }
 
 # --- the registrations and the call sites, with fixtures under this test's HOME -----------------------------------------------
@@ -217,7 +217,7 @@ no_sentinel() { if grep -qE 'SENTINEL|203\.0\.113\.77' <<<"$1"; then echo "a reg
   s="${BATS_TEST_TMPDIR}/s.sh"
   printf '#!/bin/bash\nsource "%s/scripts/lib/common.sh"\nbackup_read\nfalse SENTINEL-S3-KEY-ID\n' "${ROOT}" > "${s}"
   chmod +x "${s}"
-  ORRERY_ENV=laptop BACKUP_S3="${HOME}/.config/orrery/backup-s3.env" run --separate-stderr -1 "${s}"
+  ORRERY_ENV=laptop BACKUP_S3_FILE="${HOME}/.config/orrery/backup-s3.env" run --separate-stderr -1 "${s}"
   [[ "${stderr}" == *"command failed (exit 1): false ***"* ]]
   no_sentinel "${stderr}"
 }

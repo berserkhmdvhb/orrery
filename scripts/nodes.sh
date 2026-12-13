@@ -58,7 +58,7 @@ EOS
   help_common
 }
 parse_args "$@"
-set -- "${ARGS[@]}"
+set -- "${args[@]}"
 sub="${1:-}"
 case "${sub}" in
   remove | reboot) [[ $# -eq 2 ]] || usage_error "${sub} takes one NODE" ;;
@@ -72,9 +72,9 @@ run_log_start "nodes-${sub}"
 state_dir=$(orrery_state_dir)
 # kubectl plugins (kubectl-cnpg) shell out to a plain kubectl, which ignores --kubeconfig: no tool may fall back to the default cluster.
 export KUBECONFIG="${state_dir}/kubeconfig" TALOSCONFIG="${state_dir}/talosconfig"
-KC=(kubectl --kubeconfig "${state_dir}/kubeconfig")
+readonly -a KUBECTL=(kubectl --kubeconfig "${state_dir}/kubeconfig")
 CNPG=(kubectl-cnpg --kubeconfig "${state_dir}/kubeconfig")
-TC=(talosctl --talosconfig "${state_dir}/talosconfig")
+readonly -a TALOSCTL=(talosctl --talosconfig "${state_dir}/talosconfig")
 timeout="${ORRERY_NODE_TIMEOUT:-600}"
 poll="${ORRERY_NODE_POLL:-5}"
 db="app-db"
@@ -115,7 +115,7 @@ if [[ "${sub}" == reboot ]]; then
   reboot_node() {
     local ep
     ep=$(talos_endpoint "$2")
-    run "${TC[@]}" --nodes "$1" --endpoints "${ep}" reboot --wait
+    run "${TALOSCTL[@]}" --nodes "$1" --endpoints "${ep}" reboot --wait
   }
   rolling::roll_node "${node}" "reboot" "" true reboot_node
   summary "${node} is rebooted and back in the cluster"
@@ -123,8 +123,8 @@ if [[ "${sub}" == reboot ]]; then
 fi
 
 # The Nodes: "name ip Ready-status" per line, and which of them are control planes.
-table=$("${KC[@]}" get nodes -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.addresses[?(@.type=="InternalIP")].address}{" "}{range .status.conditions[?(@.type=="Ready")]}{.status}{end}{"\n"}{end}')
-cps=$("${KC[@]}" get nodes -l node-role.kubernetes.io/control-plane -o name | sed 's#^node/##')
+table=$("${KUBECTL[@]}" get nodes -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.addresses[?(@.type=="InternalIP")].address}{" "}{range .status.conditions[?(@.type=="Ready")]}{.status}{end}{"\n"}{end}')
+cps=$("${KUBECTL[@]}" get nodes -l node-role.kubernetes.io/control-plane -o name | sed 's#^node/##')
 [[ -n "$(rolling::ip_of "${node}")" ]] || decline "${node} is not a node of this cluster"
 while read -r n _ st; do
   [[ "${n}" == "${node}" || "${st}" == True ]] || decline "the node ${n} is NotReady (is ${st:-unknown}); bring it back or remove it first"
@@ -136,14 +136,14 @@ grep -qx "${node}" <<<"${cps}" && is_cp=1
 via=$(grep -vx "${node}" <<<"${cps}" | head -n 1 || true)
 via_ip=$(rolling::ip_of "${via:-${node}}")
 via_ep=$(talos_endpoint "${via_ip}")
-members=$("${TC[@]}" --nodes "${via_ip}" --endpoints "${via_ep}" etcd members | grep -oE 'orrery-[A-Za-z0-9]+' | sort -u)
+members=$("${TALOSCTL[@]}" --nodes "${via_ip}" --endpoints "${via_ep}" etcd members | grep -oE 'orrery-[A-Za-z0-9]+' | sort -u)
 others=$(grep -vx "${node}" <<<"${members}" || true)
 [[ "${is_cp}" -eq 0 || -n "${others}" ]] || decline "${node} is the last etcd member"
 for m in ${others}; do
   m_ip=$(rolling::ip_of "${m}")
   m_ep=""
   [[ -z "${m_ip}" ]] || m_ep=$(talos_endpoint "${m_ip}")
-  if [[ -z "${m_ip}" ]] || ! "${TC[@]}" --nodes "${m_ip}" --endpoints "${m_ep}" etcd status >/dev/null 2>&1; then
+  if [[ -z "${m_ip}" ]] || ! "${TALOSCTL[@]}" --nodes "${m_ip}" --endpoints "${m_ep}" etcd status >/dev/null 2>&1; then
     decline "the etcd member ${m} is unhealthy"
   fi
 done
@@ -154,18 +154,18 @@ leaves=""
 confirm "This removes ${node} from the cluster: it is cordoned, its data moved off, drained, ${leaves}and deleted."
 
 step "cordon"
-run "${KC[@]}" cordon "${node}"
+run "${KUBECTL[@]}" cordon "${node}"
 
 # The database: app-db's instances and the primary (no Cluster: skip).
-pods=$("${KC[@]}" -n "${db_ns}" get pods -l "cnpg.io/cluster=${db}" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.nodeName}{"\n"}{end}' 2>/dev/null || true)
+pods=$("${KUBECTL[@]}" -n "${db_ns}" get pods -l "cnpg.io/cluster=${db}" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.nodeName}{"\n"}{end}' 2>/dev/null || true)
 inst=$(awk -v n="${node}" '$2 == n {print $1}' <<<"${pods}" | head -n 1)
 if [[ -n "${inst}" ]]; then
   rolling::switch_primary "${node}"
   step "destroy the instance ${inst}: CloudNativePG rebuilds it on another node"
   run "${CNPG[@]}" -n "${db_ns}" destroy "${db}" "${inst}"
   db_rebuilt() {
-    "${KC[@]}" -n "${db_ns}" get pods -l "cnpg.io/cluster=${db}" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.nodeName}{"\n"}{end}' | awk -v n="${node}" '$2 == n {f = 1} END {exit f}' &&
-      [[ "$("${KC[@]}" -n "${db_ns}" get cluster.postgresql.cnpg.io "${db}" -o jsonpath='{.status.readyInstances}')" == 2 ]]
+    "${KUBECTL[@]}" -n "${db_ns}" get pods -l "cnpg.io/cluster=${db}" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.nodeName}{"\n"}{end}' | awk -v n="${node}" '$2 == n {f = 1} END {exit f}' &&
+      [[ "$("${KUBECTL[@]}" -n "${db_ns}" get cluster.postgresql.cnpg.io "${db}" -o jsonpath='{.status.readyInstances}')" == 2 ]]
   }
   wait_for "${db} holds no instance on ${node} and has 2 ready instances" db_rebuilt
 else
@@ -173,10 +173,10 @@ else
 fi
 
 # Longhorn: no new replicas on the node, and the ones it has rebuilt elsewhere.
-if "${KC[@]}" -n "${lh}" get nodes.longhorn.io "${node}" -o name >/dev/null 2>&1; then
+if "${KUBECTL[@]}" -n "${lh}" get nodes.longhorn.io "${node}" -o name >/dev/null 2>&1; then
   step "Longhorn: evict the replicas of ${node}"
-  run "${KC[@]}" -n "${lh}" patch nodes.longhorn.io "${node}" --type merge -p '{"spec":{"allowScheduling":false,"evictionRequested":true}}'
-  lh_empty() { [[ -z "$("${KC[@]}" -n "${lh}" get replicas.longhorn.io -o jsonpath='{range .items[?(@.spec.nodeID=="'"${node}"'")]}{.metadata.name}{"\n"}{end}')" ]]; }
+  run "${KUBECTL[@]}" -n "${lh}" patch nodes.longhorn.io "${node}" --type merge -p '{"spec":{"allowScheduling":false,"evictionRequested":true}}'
+  lh_empty() { [[ -z "$("${KUBECTL[@]}" -n "${lh}" get replicas.longhorn.io -o jsonpath='{range .items[?(@.spec.nodeID=="'"${node}"'")]}{.metadata.name}{"\n"}{end}')" ]]; }
   wait_for "Longhorn holds no replica on ${node}" lh_empty
 else
   ok "${node} has no Longhorn node"
@@ -184,16 +184,16 @@ fi
 
 rolling::l2_handoff "${node}"
 step "drain"
-run "${KC[@]}" drain "${node}" --ignore-daemonsets --delete-emptydir-data --timeout=10m
+run "${KUBECTL[@]}" drain "${node}" --ignore-daemonsets --delete-emptydir-data --timeout=10m
 
 if [[ "${is_cp}" -eq 1 ]]; then
   step "leave etcd"
   n_ip=$(rolling::ip_of "${node}")
   n_ep=$(talos_endpoint "${n_ip}")
-  run "${TC[@]}" --nodes "${n_ip}" --endpoints "${n_ep}" reset --graceful
+  run "${TALOSCTL[@]}" --nodes "${n_ip}" --endpoints "${n_ep}" reset --graceful
 fi
 
 step "delete the Node"
-run "${KC[@]}" delete node "${node}"
-run "${KC[@]}" -n "${lh}" delete nodes.longhorn.io "${node}" --ignore-not-found
+run "${KUBECTL[@]}" delete node "${node}"
+run "${KUBECTL[@]}" -n "${lh}" delete nodes.longhorn.io "${node}" --ignore-not-found
 summary "${node} is removed from the cluster (its VM stays: make up NODES=<a file without it>)"

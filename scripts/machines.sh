@@ -39,7 +39,7 @@ EOS
   help_common
 }
 parse_args "$@"
-set -- "${ARGS[@]}"
+set -- "${args[@]}"
 sub="${1:-}"
 [[ $# -le 1 ]] || usage_error "one subcommand expected, got: $*"
 case "${sub}" in

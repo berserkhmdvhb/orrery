@@ -51,10 +51,10 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 parse_args ${rest[@]+"${rest[@]}"}
-[[ ${#ARGS[@]} -eq 0 ]] || usage_error "unexpected argument: ${ARGS[0]}"
+[[ ${#args[@]} -eq 0 ]] || usage_error "unexpected argument: ${args[0]}"
 need_cmd awk sha256sum
 
-NAMING="${ORRERY_ROOT}/NAMING.md"
+NAMING="${REPO_ROOT}/NAMING.md"
 [[ -f "${NAMING}" ]] || die "NAMING.md is missing" 2
 run_banner "naming-sync"
 

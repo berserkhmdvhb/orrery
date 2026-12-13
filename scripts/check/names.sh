@@ -35,11 +35,11 @@ script_opt() {
   esac
 }
 parse_args "$@"
-[[ ${#ARGS[@]} -eq 0 ]] || usage_error "unexpected argument: ${ARGS[0]}"
+[[ ${#args[@]} -eq 0 ]] || usage_error "unexpected argument: ${args[0]}"
 need_cmd git awk
 data_script
 
-cd "${ORRERY_ROOT}"
+cd "${REPO_ROOT}"
 EXC_FILE="tools/naming-exceptions.txt"
 NAMING="NAMING.md"
 [[ -f "${NAMING}" ]] || die "${NAMING} is missing: the gate reads the convention from it" 2
@@ -362,7 +362,7 @@ env_names() {
       }
       if (n > 0 && s ~ /^[ \t]+[^ \t;&|)#]/) {
         # a command of ours (a script in scripts/ or ${here}/) makes the prefix an interface between scripts; a tool makes it plumbing for that call
-        k = (s ~ /^[ \t]+"?\$\{(here|ROOT|ORRERY_ROOT)\}\// || s ~ /^[ \t]+"?([^ \t]*\/)?scripts\//) ? "inline-ours" : "inline-tool"
+        k = (s ~ /^[ \t]+"?\$\{(here|ROOT|REPO_ROOT|ORRERY_ROOT)\}\// || s ~ /^[ \t]+"?([^ \t]*\/)?scripts\//) ? "inline-ours" : "inline-tool"
         for (i = 1; i <= n; i++) print names[i] "\t" k
       }
     }

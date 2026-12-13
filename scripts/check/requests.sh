@@ -29,7 +29,7 @@ EOS
 STRICT=0
 script_opt() { [[ "$1" == --strict ]] && STRICT=1; }
 parse_args "$@"
-set -- "${ARGS[@]}"
+set -- "${args[@]}"
 need_cmd yq jq
 [[ "$#" -gt 0 ]] || die "no manifest given (usage: scripts/check/requests.sh FILE...)"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

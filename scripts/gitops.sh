@@ -62,18 +62,20 @@ EOS
 }
 parse_args "$@"
 
-ROOT="${GITOPS_ROOT:-${ORRERY_ROOT}}"
-KEY="${ORRERY_DEPLOY_KEY:-${HOME}/.config/orrery/argocd-deploy-key}"
+GITOPS_REPO_ROOT="${GITOPS_ROOT:-${REPO_ROOT}}"
+readonly GITOPS_REPO_ROOT
+readonly DEPLOY_KEY_FILE="${ORRERY_DEPLOY_KEY:-${HOME}/.config/orrery/argocd-deploy-key}"
 GRAFANA_PW="${ORRERY_GRAFANA_PASSWORD_FILE:-${HOME}/.config/orrery/grafana-admin-password}"
-BACKUP_S3="$(orrery_backup_s3_file)"
+BACKUP_S3_FILE="$(orrery_backup_s3_file)"
+readonly BACKUP_S3_FILE
 KUBECONFIG_FILE="${ORRERY_KUBECONFIG:-$(orrery_state_dir)/kubeconfig}"
 REVISION="${GITOPS_REVISION:-main}"
 TIMEOUT="${GITOPS_TIMEOUT:-1200}"
 POLL="${GITOPS_POLL:-5}"
-NS=argocd
+readonly NAMESPACE=argocd
 FIELD_MANAGER=argocd-controller
-ARGO_APP="${ROOT}/gitops/apps/templates/argocd.yaml"
-VALUES="${ROOT}/gitops/values/argocd.yaml"
+ARGO_APP="${GITOPS_REPO_ROOT}/gitops/apps/templates/argocd.yaml"
+VALUES="${GITOPS_REPO_ROOT}/gitops/values/argocd.yaml"
 # Namespaces that `down` removes at the end; later add-ons append theirs. app goes before kyverno: its Pods are deleted while
 # Kyverno's webhook (which covers only Pod CREATE and UPDATE) is still there to answer.
 NAMESPACES=(argocd longhorn-system monitoring cert-manager gateway-system app cnpg-system velero kyverno)
@@ -91,11 +93,11 @@ CHECK_RE='\.(longhorn\.io|monitoring\.coreos\.com|cert-manager\.io|kyverno\.io|w
 # cnpg-mutating-webhook-configuration (from its chart's templates; to be confirmed on the live cluster). Later add-ons extend it.
 WEBHOOK_RE='cert-manager|longhorn-webhook|kyverno|cnpg'
 
-KC=(kubectl --kubeconfig "${KUBECONFIG_FILE}")
+readonly -a KUBECTL=(kubectl --kubeconfig "${KUBECONFIG_FILE}")
 # k: a read. kc: a call that changes something: printed (▶) and run; under DRY_RUN a piped manifest is drained and nothing runs.
-k() { "${KC[@]}" "$@"; }
+k() { "${KUBECTL[@]}" "$@"; }
 kc() {
-  run "${KC[@]}" "$@" || return $?
+  run "${KUBECTL[@]}" "$@" || return $?
   if dry && [[ " $* " == *" -f - "* ]]; then cat >/dev/null; fi
 }
 
@@ -111,14 +113,14 @@ fetch_chart() {
   read -r url chart ver < <(chart_ref)
   WORK="$(mktemp -d)"
   cleanup_add "${WORK}"
-  ARCHIVE="$(ADDONS_ROOT="${ROOT}" "${here}/addons.sh" fetch "${url}" "${chart}" "${ver}" "${WORK}")" || exit 1
+  ARCHIVE="$("${here}/addons.sh" --repo-root "${GITOPS_REPO_ROOT}" fetch "${url}" "${chart}" "${ver}" "${WORK}")" || exit 1
 }
 
 # argocd_render: the same render Argo CD makes (release argocd, namespace argocd, the values in this repository),
 # from the verified archive.
 argocd_render() {
-  helm template argocd "${ARCHIVE}" --namespace "${NS}" \
-    --kube-version "$(tr -d '[:space:]' <"${ROOT}/image/kubernetes-version")" -f "${VALUES}"
+  helm template argocd "${ARCHIVE}" --namespace "${NAMESPACE}" \
+    --kube-version "$(tr -d '[:space:]' <"${GITOPS_REPO_ROOT}/image/kubernetes-version")" -f "${VALUES}"
 }
 
 # apply_ssa: server-side apply, so no last-applied-configuration annotation is written (the repository Secret holds
@@ -131,7 +133,7 @@ apply_ssa_force() { kc apply --server-side --force-conflicts --field-manager=orr
 # ssh_url: git@github.com:<owner>/<repo>.git from whatever form origin has.
 ssh_url() {
   local u p
-  u="$(git -C "${ROOT}" remote get-url origin)" || die "no origin remote in ${ROOT}"
+  u="$(git -C "${GITOPS_REPO_ROOT}" remote get-url origin)" || die "no origin remote in ${GITOPS_REPO_ROOT}"
   case "${u}" in
     git@github.com:*) p="${u#git@github.com:}" ;;
     ssh://git@github.com/*) p="${u#ssh://git@github.com/}" ;;
@@ -141,7 +143,7 @@ ssh_url() {
   echo "git@github.com:${p%.git}.git"
 }
 
-check_key() { need_secret_file "${KEY}" "the deploy key; run: make gitops-keygen"; }
+check_key() { need_secret_file "${DEPLOY_KEY_FILE}" "the deploy key; run: make gitops-keygen"; }
 
 # check_grafana_pw: the password file must be mode 600; a missing one is created (random 32 bytes, base64, no newline,
 # never printed). Its directory is made mode 700 when it has to be created.
@@ -271,7 +273,7 @@ backup_secret() {
 # plugin refuse a first WAL into a non-empty archive ("Expected empty archive"). Never skip that check
 # (cnpg.io/skipEmptyWalArchiveCheck) and never delete in the bucket: older builds' paths stay, for restores.
 backup_objectstore_yaml() {
-  S3_ENDPOINT="${BK[S3_ENDPOINT]}" S3_BUCKET="${BK[S3_BUCKET]}" BUILD_ID="${BUILD_ID}" yq -n '
+  S3_ENDPOINT="${BK[S3_ENDPOINT]}" S3_BUCKET="${BK[S3_BUCKET]}" BUILD_ID="${build_id}" yq -n '
     .apiVersion = "barmancloud.cnpg.io/v1" | .kind = "ObjectStore" | .metadata.name = "app-db-r2" | .metadata.namespace = "app" |
     .spec.retentionPolicy = "7d" |
     .spec.configuration.destinationPath = "s3://" + strenv(S3_BUCKET) + "/orrery/" + strenv(BUILD_ID) |
@@ -289,7 +291,7 @@ backup_objectstore_yaml() {
 # BackupStorageLocation r2 in namespace velero, at <bucket>/orrery/<build id>/velero. Not in git (the endpoint holds the account ID, the path the
 # build id). The Application velero brings the namespace and the CRD, so this waits for the CRD, as backup_objectstore does for its own.
 # checksumAlgorithm "": the AWS plugin (v1.14.5, object_store.go: validChecksumAlg accepts "") defaults to CRC32 and attaches it to every upload,
-# which R2 refuses; an empty value attaches none. Needs BK and BUILD_ID.
+# which R2 refuses; an empty value attaches none. Needs BK and build_id.
 VELERO_CRD=backupstoragelocations.velero.io
 velero_secret() {
   S3_ACCESS_KEY_ID="${BK[S3_ACCESS_KEY_ID]}" S3_SECRET_ACCESS_KEY="${BK[S3_SECRET_ACCESS_KEY]}" yq -n '
@@ -297,7 +299,7 @@ velero_secret() {
     .stringData.cloud = "[default]\naws_access_key_id=" + strenv(S3_ACCESS_KEY_ID) + "\naws_secret_access_key=" + strenv(S3_SECRET_ACCESS_KEY)'
 }
 velero_location_yaml() {
-  S3_ENDPOINT="${BK[S3_ENDPOINT]}" S3_BUCKET="${BK[S3_BUCKET]}" BUILD_ID="${BUILD_ID}" yq -n '
+  S3_ENDPOINT="${BK[S3_ENDPOINT]}" S3_BUCKET="${BK[S3_BUCKET]}" BUILD_ID="${build_id}" yq -n '
     .apiVersion = "velero.io/v1" | .kind = "BackupStorageLocation" | .metadata.name = "r2" | .metadata.namespace = "velero" |
     .spec.provider = "aws" | .spec.default = true | .spec.accessMode = "ReadWrite" |
     .spec.objectStorage.bucket = strenv(S3_BUCKET) | .spec.objectStorage.prefix = "orrery/" + strenv(BUILD_ID) + "/velero" |
@@ -314,23 +316,23 @@ backup_velero() {
     done
     kc wait --for=condition=Established --timeout="${TIMEOUT}s" "crd/${VELERO_CRD}"
   fi
-  step "making the Secret velero-r2-credentials and the BackupStorageLocation r2 in namespace velero from ${BACKUP_S3} (not printed)"
+  step "making the Secret velero-r2-credentials and the BackupStorageLocation r2 in namespace velero from ${BACKUP_S3_FILE} (not printed)"
   velero_secret | apply_masked
   velero_location_yaml | apply_masked
-  ok "made the Secret velero-r2-credentials and the BackupStorageLocation r2 (<bucket>/orrery/${BUILD_ID}/velero) in namespace velero (not printed)"
+  ok "made the Secret velero-r2-credentials and the BackupStorageLocation r2 (<bucket>/orrery/${build_id}/velero) in namespace velero (not printed)"
 }
 backup_objectstore() {
-  if [[ ! -e "${BACKUP_S3}" ]]; then
-    info "⚠ ${BACKUP_S3} does not exist: no backup Secret and no ObjectStore are made, so WAL archiving will fail until the file exists and up has run again (docs/operations/build.md)"
+  if [[ ! -e "${BACKUP_S3_FILE}" ]]; then
+    info "⚠ ${BACKUP_S3_FILE} does not exist: no backup Secret and no ObjectStore are made, so WAL archiving will fail until the file exists and up has run again (docs/operations/build.md)"
     return 0
   fi
-  need_secret_file "${BACKUP_S3}" "the R2 credentials for the database backups"
+  need_secret_file "${BACKUP_S3_FILE}" "the R2 credentials for the database backups"
   backup_read
-  BUILD_ID="$(k get namespace kube-system -o jsonpath='{.metadata.uid}')" || die "could not read the kube-system namespace UID, the source of the build id in the backup path"
-  BUILD_ID="${BUILD_ID:0:8}"
-  [[ -n "${BUILD_ID}" ]] || die "the kube-system namespace UID is empty, so there is no build id for the backup path (s3://<bucket>/orrery/<build id>)"
-  info "backup build id ${BUILD_ID}: WAL and base backups go to <bucket>/orrery/${BUILD_ID}"
-  step "making the Secret app-db-backup-s3 and the ObjectStore app-db-r2 from ${BACKUP_S3} (not printed)"
+  build_id="$(k get namespace kube-system -o jsonpath='{.metadata.uid}')" || die "could not read the kube-system namespace UID, the source of the build id in the backup path"
+  build_id="${build_id:0:8}"
+  [[ -n "${build_id}" ]] || die "the kube-system namespace UID is empty, so there is no build id for the backup path (s3://<bucket>/orrery/<build id>)"
+  info "backup build id ${build_id}: WAL and base backups go to <bucket>/orrery/${build_id}"
+  step "making the Secret app-db-backup-s3 and the ObjectStore app-db-r2 from ${BACKUP_S3_FILE} (not printed)"
   app_namespace | apply_ssa
   backup_secret | apply_masked
   if ! dry; then
@@ -351,10 +353,10 @@ backup_objectstore() {
 expected_apps() { {
   echo root
   local f
-  for f in "${ROOT}"/gitops/apps/templates/*.yaml; do yq 'select(.kind == "Application") | .metadata.name' "${f}"; done
+  for f in "${GITOPS_REPO_ROOT}"/gitops/apps/templates/*.yaml; do yq 'select(.kind == "Application") | .metadata.name' "${f}"; done
 } | grep -v -e '^---$' -e '^$' | sort -u; }
 
-apps() { k -n "${NS}" get applications -o jsonpath='{range .items[*]}{.metadata.name} {.status.sync.status} {.status.health.status}{"\n"}{end}'; }
+apps() { k -n "${NAMESPACE}" get applications -o jsonpath='{range .items[*]}{.metadata.name} {.status.sync.status} {.status.health.status}{"\n"}{end}'; }
 
 # not_ready: print each expected Application that is missing or is not Synced and Healthy, as "name (sync/health)".
 not_ready() {
@@ -367,17 +369,17 @@ not_ready() {
 }
 
 cmd_keygen() {
-  [[ ! -e "${KEY}" && ! -e "${KEY}.pub" ]] || die "${KEY} already exists; not overwriting it"
+  [[ ! -e "${DEPLOY_KEY_FILE}" && ! -e "${DEPLOY_KEY_FILE}.pub" ]] || die "${DEPLOY_KEY_FILE} already exists; not overwriting it"
   run_banner "gitops keygen"
   banner "gitops keygen" "the read-only deploy key"
   need_cmd ssh-keygen
   (
     umask 077
-    dry || mkdir -p "$(dirname "${KEY}")"
-    run ssh-keygen -q -t ed25519 -N '' -C orrery-argocd -f "${KEY}"
+    dry || mkdir -p "$(dirname "${DEPLOY_KEY_FILE}")"
+    run ssh-keygen -q -t ed25519 -N '' -C orrery-argocd -f "${DEPLOY_KEY_FILE}"
   )
-  dry || chmod 600 "${KEY}"
-  ok "wrote ${KEY} (mode 600) and ${KEY}.pub; add the public key to the repository as a read-only deploy key (docs/operations/setup.md)"
+  dry || chmod 600 "${DEPLOY_KEY_FILE}"
+  ok "wrote ${DEPLOY_KEY_FILE} (mode 600) and ${DEPLOY_KEY_FILE}.pub; add the public key to the repository as a read-only deploy key (docs/operations/setup.md)"
   summary "deploy key written"
 }
 
@@ -389,7 +391,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: repo-orrery
-  namespace: ${NS}
+  namespace: ${NAMESPACE}
   labels:
     argocd.argoproj.io/secret-type: repository
 type: Opaque
@@ -399,7 +401,7 @@ stringData:
 data:
 EOS
   printf '  sshPrivateKey: '
-  base64 -w0 <"${KEY}"
+  base64 -w0 <"${DEPLOY_KEY_FILE}"
   echo
 }
 
@@ -412,7 +414,7 @@ bootstrap_coredns() {
   have="$(k -n kube-system get deployment coredns --ignore-not-found -o name)" || die "cannot read the CoreDNS Deployment"
   [[ -z "${have}" ]] || return 0
   step "bootstrapping CoreDNS from gitops/coredns: a fresh cluster has none, and Argo CD cannot reach the repository without DNS"
-  kc apply --server-side --field-manager="${FIELD_MANAGER}" -f "${ROOT}/gitops/coredns/"
+  kc apply --server-side --field-manager="${FIELD_MANAGER}" -f "${GITOPS_REPO_ROOT}/gitops/coredns/"
   dry && return 0
   deadline=$((SECONDS + wait_s))
   while :; do
@@ -459,21 +461,21 @@ cmd_up() {
   bootstrap_coredns
   fetch_chart
   step "installing Argo CD $(chart_ref | cut -d' ' -f3), following revision ${REVISION}"
-  printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: %s\n' "${NS}" | apply_ssa
+  printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: %s\n' "${NAMESPACE}" | apply_ssa
   argocd_render | kc apply --server-side --field-manager="${FIELD_MANAGER}" -f -
   kc wait --for=condition=Established --timeout="${TIMEOUT}s" crd/applications.argoproj.io
-  kc -n "${NS}" rollout status statefulset/argocd-application-controller --timeout="${TIMEOUT}s"
-  kc -n "${NS}" rollout status deployment --timeout="${TIMEOUT}s" argocd-server argocd-repo-server
+  kc -n "${NAMESPACE}" rollout status statefulset/argocd-application-controller --timeout="${TIMEOUT}s"
+  kc -n "${NAMESPACE}" rollout status deployment --timeout="${TIMEOUT}s" argocd-server argocd-repo-server
   repo_secret "${url}" | apply_ssa
   monitoring_namespace | apply_ssa
   grafana_secret | apply_ssa
   app_secrets
   # The AppProjects first: the root Application is in the platform project, which must exist before it.
-  helm template root "${ROOT}/gitops/apps" --show-only templates/projects.yaml \
+  helm template root "${GITOPS_REPO_ROOT}/gitops/apps" --show-only templates/projects.yaml \
     --set-string "repoURL=${url}" --set-string "targetRevision=${REVISION}" | apply_ssa_force
   root="$(U="${url}" R="${REVISION}" E="${ORRERY_ENV}" yq '
     .spec.source.repoURL = strenv(U) | .spec.source.targetRevision = strenv(R) |
-    .spec.source.helm.parameters = [{"name": "repoURL", "value": strenv(U)}, {"name": "targetRevision", "value": strenv(R)}, {"name": "env", "value": strenv(E)}]' "${ROOT}/gitops/root.yaml")"
+    .spec.source.helm.parameters = [{"name": "repoURL", "value": strenv(U)}, {"name": "targetRevision", "value": strenv(R)}, {"name": "env", "value": strenv(E)}]' "${GITOPS_REPO_ROOT}/gitops/root.yaml")"
   apply_ssa <<<"${root}"
   backup_objectstore
   local deadline=$((SECONDS + TIMEOUT)) bad
@@ -516,7 +518,7 @@ cmd_down() {
   fi
   if [[ -n "${flag}" ]]; then
     # Argo CD runs Longhorn's PreDelete uninstall Job only if the Application carries its pre-delete finalizer.
-    fin="$(k -n "${NS}" get application longhorn --ignore-not-found -o jsonpath='{.metadata.finalizers}')" ||
+    fin="$(k -n "${NAMESPACE}" get application longhorn --ignore-not-found -o jsonpath='{.metadata.finalizers}')" ||
       die "cannot read the longhorn Application; not deleting anything"
     [[ -z "${fin}" || "${fin}" == *'"pre-delete-finalizer.argocd.argoproj.io"'* ]] ||
       die "Longhorn's uninstall hook is not armed: the longhorn Application lacks pre-delete-finalizer.argocd.argoproj.io; not changing or deleting anything (docs/operations/troubleshooting.md, 'root OutOfSync right after an app gains a pre-delete finalizer')"
@@ -527,7 +529,7 @@ cmd_down() {
   else
     info "longhorn is not installed (no deleting-confirmation-flag setting); skipping the flag"
   fi
-  kc -n "${NS}" delete application root --ignore-not-found --cascade=foreground --timeout="${TIMEOUT}s"
+  kc -n "${NAMESPACE}" delete application root --ignore-not-found --cascade=foreground --timeout="${TIMEOUT}s"
   # The children go with the root; argocd has no finalizer, so its resources stay.
   local deadline=$((SECONDS + TIMEOUT)) left=""
   step "waiting for the child Applications to be deleted (up to ${TIMEOUT}s)"
@@ -552,13 +554,13 @@ cmd_down() {
     echo "  ${pvs//$'\n'/$'\n  '}" >&2
     die "stopping before the namespaces; see docs/operations/troubleshooting.md, 'a longhorn PV remains after root is deleted'"
   fi
-  kc -n "${NS}" delete application argocd --ignore-not-found
+  kc -n "${NAMESPACE}" delete application argocd --ignore-not-found
   # The projects outlive the Applications (Delete=false): root is in platform, and needs it to finish deleting.
-  kc -n "${NS}" delete appproject platform default apps --ignore-not-found
+  kc -n "${NAMESPACE}" delete appproject platform default apps --ignore-not-found
   argocd_render | kc delete --ignore-not-found -f -
   local n
   for n in "${NAMESPACES[@]}"; do
-    kc delete namespace "${n}" --ignore-not-found --timeout="${TIMEOUT}s" || ns_stuck "${n}"
+    kc delete namespace "${n}" --ignore-not-found --timeout="${TIMEOUT}s" || namespace_stuck "${n}"
   done
   orphan_webhooks
   # The charts keep their CRDs (helm.sh/resource-policy: keep, which Argo CD maps to Delete=false) and Longhorn's uninstall Job
@@ -619,8 +621,8 @@ orphan_webhooks() {
   done
 }
 
-# ns_stuck NAMESPACE: print why a namespace does not finish deleting (names only, never Secret data), then die.
-ns_stuck() {
+# namespace_stuck NAMESPACE: print why a namespace does not finish deleting (names only, never Secret data), then die.
+namespace_stuck() {
   local n="$1" r
   err "namespace ${n} did not finish deleting within ${TIMEOUT}s. Conditions:"
   k get namespace "${n}" -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.message}{"\n"}{end}' >&2 || true
@@ -636,11 +638,11 @@ cmd_status() {
   run_banner "gitops status"
   banner "gitops status"
   need_cluster "${KUBECONFIG_FILE}"
-  k -n "${NS}" get applications
+  k -n "${NAMESPACE}" get applications
   summary "listed the Applications"
 }
 
-set -- "${ARGS[@]}"
+set -- "${args[@]}"
 sub="${1:-}"
 case "${sub}" in
   keygen) cmd_keygen ;;

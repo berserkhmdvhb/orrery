@@ -48,7 +48,7 @@ EOS
   help_common
 }
 parse_args "$@"
-set -- "${ARGS[@]}"
+set -- "${args[@]}"
 sub="${1:-}"
 case "${sub}" in
   talos | kubernetes) [[ $# -eq 2 ]] || usage_error "${sub} takes one VERSION (vX.Y.Z)" ;;
@@ -62,9 +62,9 @@ run_log_start "upgrade-${sub}"
 state_dir=$(orrery_state_dir)
 # kubectl plugins (kubectl-cnpg) shell out to a plain kubectl, which ignores --kubeconfig: no tool may fall back to the default cluster.
 export KUBECONFIG="${state_dir}/kubeconfig" TALOSCONFIG="${state_dir}/talosconfig"
-KC=(kubectl --kubeconfig "${state_dir}/kubeconfig")
+readonly -a KUBECTL=(kubectl --kubeconfig "${state_dir}/kubeconfig")
 CNPG=(kubectl-cnpg --kubeconfig "${state_dir}/kubeconfig")
-TC=(talosctl --talosconfig "${state_dir}/talosconfig")
+readonly -a TALOSCTL=(talosctl --talosconfig "${state_dir}/talosconfig")
 timeout="${ORRERY_UPGRADE_TIMEOUT:-900}"
 poll="${ORRERY_UPGRADE_POLL:-5}"
 db="app-db"
@@ -101,7 +101,7 @@ rolling::load_cluster
 node_version() {
   local ep
   ep=$(talos_endpoint "$2")
-  "${TC[@]}" --nodes "$1" --endpoints "${ep}" version | awk '/^Server:/ {s = 1} s && $1 == "Tag:" {print $2}'
+  "${TALOSCTL[@]}" --nodes "$1" --endpoints "${ep}" version | awk '/^Server:/ {s = 1} s && $1 == "Tag:" {print $2}'
 }
 shows_version() { [[ "$(node_version "$1" "$2")" == "${version}" ]]; }
 # minor_of vX.Y.Z: Y.
@@ -124,7 +124,7 @@ exit_hook_add rolling::left_cordoned # sees the run's status in $?; a signal run
 rolling::precheck_cluster
 
 if [[ "${sub}" == talos ]]; then
-  schematic=$(tr -d '[:space:]' <"${ORRERY_IMAGE_DIR:-${ORRERY_ROOT}/image}/schematic.id")
+  schematic=$(tr -d '[:space:]' <"${ORRERY_IMAGE_DIR:-${REPO_ROOT}/image}/schematic.id")
   image="factory.talos.dev/installer/${schematic}:${version}"
   todo=""
   for node in ${order}; do
@@ -140,7 +140,7 @@ if [[ "${sub}" == talos ]]; then
   upgrade_node() {
     local ep
     ep=$(talos_endpoint "$2")
-    run "${TC[@]}" --nodes "$1" --endpoints "${ep}" upgrade --image "${image}" --wait
+    run "${TALOSCTL[@]}" --nodes "$1" --endpoints "${ep}" upgrade --image "${image}" --wait
   }
   for node in ${todo}; do
     rolling::roll_node "${node}" "upgrade to ${version}" " and the node shows Talos ${version}" shows_version upgrade_node
@@ -166,9 +166,9 @@ else
   ip=$(rolling::ip_of "$(head -n 1 <<<"${cps}")")
   ep=$(talos_endpoint "${ip}")
   step "plan (dry run)"
-  run "${TC[@]}" --nodes "${ip}" --endpoints "${ep}" upgrade-k8s --to "${version#v}" --dry-run
+  run "${TALOSCTL[@]}" --nodes "${ip}" --endpoints "${ep}" upgrade-k8s --to "${version#v}" --dry-run
   step "upgrade"
-  run "${TC[@]}" --nodes "${ip}" --endpoints "${ep}" upgrade-k8s --to "${version#v}"
+  run "${TALOSCTL[@]}" --nodes "${ip}" --endpoints "${ep}" upgrade-k8s --to "${version#v}"
   all_new() { ! rolling::nodes_table | awk '{print $4}' | grep -qvx "${version}"; }
   wait_for "every Node reports ${version}" all_new
   summary "Kubernetes ${version} runs on every node"

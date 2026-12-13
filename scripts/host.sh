@@ -216,10 +216,10 @@ END {
 EOA
 
 parse_args "$@"
-[ ${#ARGS[@]} -ge 1 ] || usage_error "a subcommand is needed: watch or report"
-sub="${ARGS[0]}"
+[ ${#args[@]} -ge 1 ] || usage_error "a subcommand is needed: watch or report"
+sub="${args[0]}"
 case ${sub} in
-  watch) cmd_watch "${ARGS[@]:1}" ;;
-  report) cmd_report "${ARGS[@]:1}" ;;
+  watch) cmd_watch "${args[@]:1}" ;;
+  report) cmd_report "${args[@]:1}" ;;
   *) usage_error "unknown subcommand: ${sub}" ;;
 esac

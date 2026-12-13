@@ -27,7 +27,7 @@ EOS
   help_common
 }
 parse_args "$@"
-set -- "${ARGS[@]}"
+set -- "${args[@]}"
 need_cmd python3 awk
 
 banner "preflight" "memory, network range, libvirt access"

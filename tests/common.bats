@@ -218,7 +218,7 @@ false'
 }
 
 @test "-q keeps the failures and the result line only" {
-  mk 'QUIET=1; pass a; fail "b is wrong"; summary'
+  mk 'quiet=1; pass a; fail "b is wrong"; summary'
   run "${T}"
   [ "${status}" -eq 1 ]
   [[ "${output}" != *"✓ a"* ]]

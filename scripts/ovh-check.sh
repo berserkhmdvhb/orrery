@@ -6,10 +6,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 # shellcheck source=lib/ovh-env.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/ovh-env.sh"
 
-KEEP_IMAGE=0
+keep_image=0
 script_opt() {
   [[ "$1" == --keep-image ]] || return 1
-  KEEP_IMAGE=1
+  keep_image=1
 }
 usage() {
   cat <<'EOS'
@@ -39,7 +39,7 @@ EOS
   help_common
 }
 parse_args "$@"
-[[ ${#ARGS[@]} -eq 0 ]] || usage_error "no argument expected, got: ${ARGS[*]}"
+[[ ${#args[@]} -eq 0 ]] || usage_error "no argument expected, got: ${args[*]}"
 [[ "${ORRERY_ENV}" == ovh ]] || {
   fail "ovh-check needs ORRERY_ENV=ovh (it reads the OVHcloud project, not the laptop)"
   summary
@@ -100,7 +100,7 @@ for r in "${regions[@]}"; do
   check "${r}" "floating IPs" yes lines floating ip list
   check "${r}" "load balancers" yes lines loadbalancer list
   check "${r}" routers yes lines router list
-  if [[ "${KEEP_IMAGE}" == 1 ]]; then img=no; else img=yes; fi
+  if [[ "${keep_image}" == 1 ]]; then img=no; else img=yes; fi
   check "${r}" images "${img}" lines image list --private
   # Ext-Net is not the project's: only what the project owns
   # shellcheck disable=SC2154 # OS_PROJECT_ID comes from ovh_env::load

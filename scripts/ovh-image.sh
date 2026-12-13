@@ -34,7 +34,7 @@ EOS
 parse_args "$@"
 need_cmd curl sha256sum xz openstack jq
 
-dir=${ORRERY_IMAGE_DIR:-${ORRERY_ROOT}/image}
+dir=${ORRERY_IMAGE_DIR:-${REPO_ROOT}/image}
 cache=${ORRERY_CACHE_DIR:-${XDG_CACHE_HOME:-${HOME}/.cache}/orrery}
 base=https://factory.talos.dev
 curl_flags=(--fail --silent --show-error --proto '=https' --proto-redir '=https')
