@@ -14,7 +14,7 @@ setup() {
 cmv() { yq -N 'select(.kind == "ConfigMap" and .metadata.name == "cilium-config") | .data["'"$2"'"]' "$1"; }
 apps() { helm template apps "${ROOT}/gitops/apps" --set repoURL=https://example.invalid/repo.git "$@"; }
 
-@test "the ovh Cilium render has no L2 announcements and a host-network Gateway; the laptop's keeps L2 and has none" {
+@test "the ovh Cilium render has no L2 announcements and a host-network Gateway; the local environment's keeps L2 and has none" {
   [ -s "${O}" ]
   # with L2 off the chart leaves the key (and the lease settings) out of the ConfigMap
   [[ "$(cmv "${O}" enable-l2-announcements)" == null || "$(cmv "${O}" enable-l2-announcements)" == false ]]
@@ -29,7 +29,7 @@ apps() { helm template apps "${ROOT}/gitops/apps" --set repoURL=https://example.
   [ "$(yq -N 'select(.kind == "DaemonSet" and .metadata.name == "cilium-envoy") | .spec.template.spec.containers[0].securityContext.capabilities.add | contains(["NET_BIND_SERVICE"])' "${O}")" = true ]
 }
 
-@test "ovh: native routing and WireGuard exactly as on the laptop, and nothing else of the Cilium config differs but L2, the Gateway and Envoy's capability" {
+@test "ovh: native routing and WireGuard exactly as on local, and nothing else of the Cilium config differs but L2, the Gateway and Envoy's capability" {
   for k in routing-mode enable-wireguard ipv4-native-routing-cidr auto-direct-node-routes kube-proxy-replacement datapath-mode; do
     [ "$(cmv "${O}" "${k}")" = "$(cmv "${L}" "${k}")" ]
   done
@@ -40,13 +40,13 @@ apps() { helm template apps "${ROOT}/gitops/apps" --set repoURL=https://example.
   [ "${d}" = "< enable-l2-announcements < l2-announcements-lease-duration < l2-announcements-renew-deadline < l2-announcements-retry-period " ]
 }
 
-@test "talos/main.tf takes the ovh Cilium render on ovh and the laptop's otherwise" {
+@test "talos/main.tf takes the ovh Cilium render on ovh and the local environment's otherwise" {
   grep -qF 'manifests/${local.ovh ? "cilium.ovh" : "cilium"}.yaml' "${ROOT}/talos/main.tf"
 }
 
-@test "the apps chart passes env on: default laptop, and every valueFiles list ends with values/<env>/<app>.yaml, ignoring a missing one" {
-  [ "$(yq '.env' "${ROOT}/gitops/apps/values.yaml")" = laptop ]
-  for e in laptop ovh; do
+@test "the apps chart passes env on: default local, and every valueFiles list ends with values/<env>/<app>.yaml, ignoring a missing one" {
+  [ "$(yq '.env' "${ROOT}/gitops/apps/values.yaml")" = local ]
+  for e in local ovh; do
     out="$(apps --set env="${e}")"
     n=0
     for f in "${ROOT}"/gitops/apps/templates/*.yaml; do
@@ -68,13 +68,13 @@ apps() { helm template apps "${ROOT}/gitops/apps" --set repoURL=https://example.
   [ -z "$(ls "${ROOT}"/gitops/values/ovh/*.yaml 2>/dev/null)" ]
 }
 
-@test "root.yaml carries the env parameter (laptop), and gitops.sh up overwrites it from ORRERY_ENV" {
-  [ "$(yq '.spec.source.helm.parameters[] | select(.name == "env") | .value' "${ROOT}/gitops/root.yaml")" = laptop ]
+@test "root.yaml carries the env parameter (local), and gitops.sh up overwrites it from ORRERY_ENV" {
+  [ "$(yq '.spec.source.helm.parameters[] | select(.name == "env") | .value' "${ROOT}/gitops/root.yaml")" = local ]
   grep -q 'strenv(E)' "${ROOT}/scripts/gitops.sh"
   grep -qE 'ORRERY_ENV' "${ROOT}/scripts/gitops.sh"
 }
 
-@test "ovh: cilium-config's Application points at a directory with no manifest; the laptop's at the pool and the policy" {
+@test "ovh: cilium-config's Application points at a directory with no manifest; the local environment's at the pool and the policy" {
   [ "$(apps | yq 'select(.metadata.name == "cilium-config") | .spec.source.path')" = gitops/cilium-config ]
   p="$(apps --set env=ovh | yq 'select(.metadata.name == "cilium-config") | .spec.source.path')"
   [ "${p}" = gitops/cilium-config/ovh ]
@@ -88,7 +88,7 @@ apps() { helm template apps "${ROOT}/gitops/apps" --set repoURL=https://example.
   [ "${status}" -eq 1 ]
 }
 
-@test "the gateway Application: the laptop's source is unchanged (path gitops/gateway, no directory block); ovh's path ends in /ovh" {
+@test "the gateway Application: the local environment's source is unchanged (path gitops/gateway, no directory block); ovh's path ends in /ovh" {
   [ "$(apps | yq 'select(.metadata.name == "gateway") | .spec.source.path')" = gitops/gateway ]
   [ "$(apps | yq 'select(.metadata.name == "gateway") | .spec.source | has("directory")')" = false ]
   [ "$(apps --set env=ovh | yq 'select(.metadata.name == "gateway") | .spec.source.path')" = gitops/gateway/ovh ]
@@ -100,7 +100,7 @@ apps() { helm template apps "${ROOT}/gitops/apps" --set repoURL=https://example.
   cmp "${ROOT}/gitops/gateway/ca.yaml" "${ROOT}/gitops/gateway/ovh/ca.yaml"
 }
 
-@test "the ovh Gateway has no static address, and is the laptop's Gateway file otherwise (same documents, minus spec.addresses)" {
+@test "the ovh Gateway has no static address, and is the local environment's Gateway file otherwise (same documents, minus spec.addresses)" {
   [ "$(yq 'select(.kind == "Gateway") | .spec.addresses' "${ROOT}/gitops/gateway/ovh/gateway.yaml")" = null ]
   [ "$(yq 'select(.kind == "Gateway") | .spec.addresses[0].value' "${ROOT}/gitops/gateway/gateway.yaml")" = 10.231.0.210 ]
   [ "$(yq -o=json -I0 'del(select(.kind == "Gateway") | .spec.addresses)' "${ROOT}/gitops/gateway/gateway.yaml")" = "$(yq -o=json -I0 '.' "${ROOT}/gitops/gateway/ovh/gateway.yaml")" ]

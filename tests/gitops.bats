@@ -161,10 +161,10 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   grep -qE 'value: main$' "${BATS_TEST_TMPDIR}/stdin"
 }
 
-@test "up passes the environment to the root Application as the helm parameter env (laptop by default, ORRERY_ENV=ovh on ovh)" {
+@test "up passes the environment to the root Application as the helm parameter env (local by default, ORRERY_ENV=ovh on ovh)" {
   run "${GITOPS}" up
   [ "${status}" -eq 0 ]
-  [ "$(grep -A1 -x '        - name: env' "${BATS_TEST_TMPDIR}/stdin")" = $'        - name: env\n          value: laptop' ]
+  [ "$(grep -A1 -x '        - name: env' "${BATS_TEST_TMPDIR}/stdin")" = $'        - name: env\n          value: local' ]
   ORRERY_ENV=ovh run "${GITOPS}" up
   [ "${status}" -eq 0 ]
   [ "$(grep -A1 -x '        - name: env' "${BATS_TEST_TMPDIR}/stdin" | tail -n 1)" = '          value: ovh' ]
