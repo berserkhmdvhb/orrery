@@ -316,6 +316,82 @@ EOS
   miss N3.6 scripts/e.sh:NO_COLOR
 }
 
+@test "N3.4 (4): a read written with a default or test form of an UPPER name nobody assigns is reported; assigned, tool and platform names are not" {
+  put scripts/a.sh "$(
+    cat <<'EOS'
+a="${READ_DEFAULT:-x}"
+b="${READ_UNSET-x}"
+c="${READ_REQUIRED:?set it}"
+d="${READ_ALT:+x}"
+e="${READ_ASSIGN:=x}"
+[[ -n "${READ_TEST}" ]] && echo yes
+[[ -z "${READ_ZTEST:-}" ]] && echo no
+f="${ORRERY_FINE:-x}"
+g="${KUBECONFIG:-x}${HOME:-x}${XDG_STATE_HOME:-x}${GITHUB_SHA:-x}${TF_VAR_a:-x}${BATS_TMPDIR:-x}${OS_AUTH_URL:-x}${CI:-}${LC_ALL:-}${NO_COLOR:-}"
+OWN_ASSIGNED=1
+h="${OWN_ASSIGNED:-x}${COMMON_ASSIGNED:-x}"
+SELF_DEFAULT="${SELF_DEFAULT:-x}"
+cat <<'EOT'
+${IN_HEREDOC:-x}
+EOT
+# ${IN_COMMENT:-x}
+EOS
+  )"
+  printf 'COMMON_ASSIGNED=1\n' >>"${R}/scripts/lib/common.sh"
+  git -C "${R}" add -- scripts/lib/common.sh
+  gate --report
+  hit N3.4 scripts/a.sh:READ_DEFAULT
+  hit N3.4 scripts/a.sh:READ_UNSET
+  hit N3.4 scripts/a.sh:READ_REQUIRED
+  hit N3.4 scripts/a.sh:READ_ALT
+  hit N3.4 scripts/a.sh:READ_ASSIGN
+  hit N3.4 scripts/a.sh:READ_TEST
+  hit N3.4 scripts/a.sh:READ_ZTEST
+  hit N3.4 scripts/a.sh:SELF_DEFAULT
+  miss N3.4 scripts/a.sh:ORRERY_FINE
+  miss N3.4 scripts/a.sh:KUBECONFIG
+  miss N3.4 scripts/a.sh:HOME
+  miss N3.4 scripts/a.sh:XDG_STATE_HOME
+  miss N3.4 scripts/a.sh:GITHUB_SHA
+  miss N3.4 scripts/a.sh:TF_VAR_a
+  miss N3.4 scripts/a.sh:BATS_TMPDIR
+  miss N3.4 scripts/a.sh:OS_AUTH_URL
+  miss N3.4 scripts/a.sh:CI
+  miss N3.4 scripts/a.sh:LC_ALL
+  miss N3.4 scripts/a.sh:NO_COLOR
+  miss N3.4 scripts/a.sh:OWN_ASSIGNED
+  miss N3.4 scripts/a.sh:COMMON_ASSIGNED
+  miss N3.4 scripts/a.sh:IN_HEREDOC
+  miss N3.4 scripts/a.sh:IN_COMMENT
+}
+
+@test "N3.8: an environment read whose default is a whole number ends in a unit; other defaults and the units are not reported" {
+  put scripts/n.sh "$(
+    cat <<'EOS'
+a="${ORRERY_WAIT:-30}"
+b="${ORRERY_WAIT_SECONDS:-30}"
+c="${ORRERY_AGE_DAYS:-3}${ORRERY_FREE_GIB:-4}${ORRERY_RAM_MIB:-5}${ORRERY_FILL_PERCENT:-6}${ORRERY_RESTORE_TRIES:-7}${ORRERY_ROW_COUNT:-8}"
+d="${ORRERY_NAME:-abc}${ORRERY_PATH:-${HOME}/x}${ORRERY_EMPTY:-}"
+e="${ORRERY_SWITCH_ENABLED:-1}"
+f="${ORRERY_NUM-12}"
+EOS
+  )"
+  gate --report
+  hit N3.8 scripts/n.sh:ORRERY_WAIT
+  hit N3.8 scripts/n.sh:ORRERY_NUM
+  miss N3.8 scripts/n.sh:ORRERY_WAIT_SECONDS
+  miss N3.8 scripts/n.sh:ORRERY_AGE_DAYS
+  miss N3.8 scripts/n.sh:ORRERY_FREE_GIB
+  miss N3.8 scripts/n.sh:ORRERY_RAM_MIB
+  miss N3.8 scripts/n.sh:ORRERY_FILL_PERCENT
+  miss N3.8 scripts/n.sh:ORRERY_RESTORE_TRIES
+  miss N3.8 scripts/n.sh:ORRERY_ROW_COUNT
+  miss N3.8 scripts/n.sh:ORRERY_NAME
+  miss N3.8 scripts/n.sh:ORRERY_PATH
+  miss N3.8 scripts/n.sh:ORRERY_EMPTY
+  miss N3.8 scripts/n.sh:ORRERY_SWITCH_ENABLED
+}
+
 # --- N5.3, N5.4, N5.5 and N1 ---------------------------------------------------------------------------------------------------------
 @test "N5.4 and N5.5 (old names): do_ and require_ functions, KC and KCFG" {
   put scripts/b.sh "$(

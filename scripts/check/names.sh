@@ -15,7 +15,7 @@ Usage: scripts/check/names.sh [--report] [-q]
 
 One line per violation on stdout, `names: <RULE> <subject>: <why>`, then a count line. The subject is a path or `path:name`, never a line number.
 Rules are the ids of NAMING.md (convention 2.0.0): N1 (the glossary's "Not" words), N2.4 (file-name case), N2.6 (sequenced docs), N2.7 and N2.8
-(environment variants), N3.3, N3.4, N3.6 and N3.8 (environment variables we assign), N4.1 and N4.3 (make targets and script names against the
+(environment variants), N3.3, N3.4, N3.6 and N3.8 (environment variables we assign or read, and a number's unit), N4.1 and N4.3 (make targets and script names against the
 area words), N5.3, N5.4 and N5.5 (shell libraries, handlers, variables), N6.1, N6.3 and N6.6 (OpenTofu), N7.3 (label prefix), N8.2 (workflows),
 N11.4 (fixtures), N17 (the shared part's checksum).
 tools/naming-exceptions.txt holds one `<RULE> <subject-glob>  # <reason>` per line; blank lines and lines starting with # are allowed.
@@ -325,16 +325,84 @@ check_env() {
       # N3.4's scope: a name of ours. A one-command prefix on a tool (plumbing for that call) and a workflow env name no script reads are out of it
       [[ "${kind}" != inline-tool ]] || continue
       if [[ "${kind}" == env ]] && ! git grep -q -E -e "\\\$\{?${name}([^A-Za-z0-9_]|\$)" -- scripts; then continue; fi
-      glossary_var "${name}" "${f}:${name}"
-      [[ "${name}" != *_TIMEOUT ]] || viol N3.8 "${f}:${name}" "a duration names its unit: ${name}_SECONDS"
-      if [[ "${name#ORRERY_}" =~ ^(ENABLE|DISABLE)_ || "${name}" =~ _(ENABLE|ON)$ ]]; then
-        viol N3.6 "${f}:${name}" "a boolean name is positive: <FEATURE>_ENABLED, not ENABLE_, DISABLE_, _ENABLE or _ON"
-      fi
-      if [[ "${name}" != ORRERY_* && "${name}" != STUB_* ]]; then
-        viol N3.4 "${f}:${name}" "an environment variable of ours starts ORRERY_ (or is DRY_RUN, NO_COLOR or STUB_*)"
-      fi
+      env_name_rules "${f}" "${name}" "${kind}"
     done < <(env_names "${f}" | sort -u)
   done
+}
+# env_name_rules FILE NAME KIND: the rules for one environment name of ours (N1 "Not" names, N3.8, N3.6, N3.4). KIND num: a read whose default is a whole number.
+env_name_rules() {
+  local f="$1" name="$2" kind="$3"
+  glossary_var "${name}" "${f}:${name}"
+  [[ "${name}" != *_TIMEOUT ]] || viol N3.8 "${f}:${name}" "a duration names its unit: ${name}_SECONDS"
+  if [[ "${kind}" == num && ! "${name}" =~ _(SECONDS|DAYS|GIB|MIB|PERCENT|TRIES|COUNT|ENABLED)$ ]]; then
+    viol N3.8 "${f}:${name}" "a number names its unit: ${name} ends in _SECONDS, _DAYS, _GIB, _MIB, _PERCENT, _TRIES or _COUNT"
+  fi
+  if [[ "${name#ORRERY_}" =~ ^(ENABLE|DISABLE)_ || "${name}" =~ _(ENABLE|ON)$ ]]; then
+    viol N3.6 "${f}:${name}" "a boolean name is positive: <FEATURE>_ENABLED, not ENABLE_, DISABLE_, _ENABLE or _ON"
+  fi
+  if [[ "${name}" != ORRERY_* && "${name}" != STUB_* ]]; then
+    viol N3.4 "${f}:${name}" "an environment variable of ours starts ORRERY_ (or is DRY_RUN, NO_COLOR or STUB_*)"
+  fi
+}
+# check_reads: N3.4 and N3.8 on the names a script READS from the environment: ${NAME:-x}, ${NAME-x}, ${NAME:?x}, ${NAME:+x}, ${NAME:=x} and
+# [[ -n|-z "${NAME}" ]], of an UPPER name that neither the file nor common.sh assigns (a name that is only defaulted from itself is a read).
+# The names a tool or platform defines (N3.2) are skipped.
+check_reads() {
+  local f name kind
+  declare -A common=() mine=()
+  while IFS= read -r name; do common["${name}"]=1; done < <(env_assigned scripts/lib/common.sh)
+  for f in "${SH_FILES[@]}"; do
+    mine=()
+    while IFS= read -r name; do mine["${name}"]=1; done < <(env_assigned "${f}")
+    while IFS=$'\t' read -r name kind; do
+      [[ -n "${name}" && -z "${mine["${name}"]:-}" && -z "${common["${name}"]:-}" ]] || continue
+      tool_name "${name}" && continue
+      case "${name}" in GITHUB_* | TF_* | BATS_* | XDG_* | LC_* | OS_*) continue ;; esac
+      env_name_rules "${f}" "${name}" "${kind}"
+    done < <(env_reads "${f}" | sort -u)
+  done
+}
+# env_reads FILE: `NAME<TAB>read` for each UPPER_SNAKE name the file reads with a default or test form, `NAME<TAB>num` when the default is a whole number.
+env_reads() {
+  awk "${AWKLIB}"'
+    skiphd() { next }
+    /^[ \t]*#/ { next }
+    {
+      t = $0
+      while (match(t, /\$\{[A-Z][A-Z0-9_]*(:-|-|:\?|:\+|:=)/)) {
+        u = substr(t, RSTART + 2, RLENGTH - 2); t = substr(t, RSTART + RLENGTH)
+        nm = u; sub(/(:-|-|:\?|:\+|:=)$/, "", nm)
+        k = (u ~ /[-=]$/ && t ~ /^[0-9]+\}/) ? "num" : "read"
+        print nm "\t" k
+      }
+      t = $0
+      while (match(t, /\[\[[ \t]+-[nz][ \t]+"\$\{[A-Z][A-Z0-9_]*\}"/)) {
+        u = substr(t, RSTART, RLENGTH); t = substr(t, RSTART + RLENGTH)
+        sub(/^[^$]*\$\{/, "", u); sub(/\}".*$/, "", u)
+        print u "\tread"
+      }
+    }
+  ' "$1"
+}
+# env_assigned FILE: the UPPER_SNAKE names the file assigns (NAME=, NAME+=, local, declare, readonly, for, read), not counting NAME="${NAME:-x}" (a read).
+env_assigned() {
+  awk "${AWKLIB}"'
+    skiphd() { next }
+    /^[ \t]*#/ { next }
+    {
+      s = blank($0); t = s
+      while (match(t, /(^|[^A-Za-z0-9_$\/.-])[A-Z][A-Z0-9_]*\+?=/)) {
+        nm = substr(t, RSTART, RLENGTH); sub(/^[^A-Z]*/, "", nm); sub(/\+?=$/, "", nm)
+        t = substr(t, RSTART + RLENGTH)
+        if (index(t, "${" nm ":") == 0 && index(t, "${" nm "-") == 0 && index(t, "${" nm "}") == 0) print nm
+      }
+      if (s ~ /(^|[ \t;&|(])(local|declare|typeset|readonly|read)[ \t]/) {
+        n = split(s, w, /[ \t;]+/)
+        for (i = 1; i <= n; i++) { nm = w[i]; sub(/=.*/, "", nm); if (nm ~ /^[A-Z][A-Z0-9_]*$/) print nm }
+      }
+      if (match(s, /(^|[ \t;&|(])for[ \t]+[A-Z][A-Z0-9_]*[ \t]+in/)) { nm = substr(s, RSTART, RLENGTH); sub(/^[^A-Z]*/, "", nm); sub(/[ \t].*$/, "", nm); print nm }
+    }
+  ' "$1" | sort -u
 }
 # env_names FILE: the UPPER_SNAKE names the file exports, sets in front of a command, defaults with : "${NAME:=...}", or (a workflow) sets under env:.
 env_names() {
@@ -555,6 +623,7 @@ check_make
 check_workflows
 check_script_names
 check_env
+check_reads
 check_shell
 check_tofu
 check_labels
