@@ -7,10 +7,10 @@ runbooks then show only what is specific to a step.
 
 | Directory | What | Runs in CI |
 |---|---|---|
-| `scripts/lib/` | `common.sh`, the library. Source it; run directly it only says so. | n/a |
+| `scripts/lib/` | `common.sh`, the library (it sources `redaction.sh`, the redaction library). Source it; run directly it only says so. | n/a |
 | `scripts/check/` | The check scripts: `tools`, `versions`, `rules`, `render`, `actions`, `scripts`, `tofu`, `gitops-lint`. CI calls them only through the same `make` targets you run locally, so the two cannot drift. They never call `require_lab`. | yes |
 | `scripts/` (lab) | `machines`, `cluster`, `down`, `stop`, `start`, `status`, `gitops`, `nodes`, `upgrade`, `capacity`, `etcd`, `etcd-offsite` (also `fetch`: `make etcd-offsite-fetch NAME= BUILD= DIR= ARGS=`), `certs`, `writer`. They need libvirt and the VMs (gitops and writer: the cluster). They call `require_lab`, which exits 2 under `CI` or `GITHUB_ACTIONS=true`, and when `qemu:///system` is not reachable (not with `ORRERY_ENV=ovh`: there is no libvirt, so only the CI refusal stays). | never |
-| `scripts/` (helpers) | `host` (read-only: reads /proc), `addons` (verify and render-check run in CI), `image`, `ovh-image`, `ovh-firewall`, `ovh-allowlist-check`, `ovh-check`, `preflight`, `preflight-ovh`, `tofu`, `virt`. Called by the others. | partly |
+| `scripts/` (helpers) | `host` (read-only: reads /proc), `addons` (verify and render-check run in CI), `image`, `ovh-image`, `ovh-firewall`, `ovh-allowlist-check`, `ovh-check`, `preflight`, `preflight-ovh`, `tofu`, `virt`, `redact` (a filter for people: see Redaction). Called by the others. | partly |
 
 `make` targets are one line each: `make help` lists them.
 
@@ -109,6 +109,9 @@ With no terminal and no `ORRERY_YES=1` it refuses with exit 2 and changes nothin
 | `orrery_endpoints_file` | The path of `endpoints.json` in the environment's state directory (written by `machines.sh up` on ovh). |
 | `orrery_machines_desc` | What `machines down` destroys, for a confirmation: the libvirt VMs, their disks and the network; on ovh the OVHcloud servers, volumes, load balancer, router and network. |
 | `orrery_env_label` | `laptop` or `ovh`. |
+| `redact_add VALUE...` | Register literal values to hide (`lib/redaction.sh`). Empty values and values shorter than 4 characters are ignored; a value with newlines is registered line by line. |
+| `redact_stream` | stdin to stdout with every registered value replaced by `***`, longest first (see Redaction). |
+| `run_redacted CMD...` | Run CMD with stderr, and stdout too unless `REDACT_STDOUT=0`, through `redact_stream`. Returns CMD's exit status, and only after both filters have flushed. |
 | `cleanup_add PATH...` | An EXIT trap removes each path, whatever the exit. |
 | `write_private FILE CMD...` | CMD's stdout becomes FILE (mode 600), atomically: a temp file in the same directory, renamed only when CMD (every stage of a pipeline) succeeded; on failure the old FILE stays, or none. Returns 1 on failure. |
 | `pass TEXT`, `fail TEXT`, `summary [TEXT]` | The `✓`/`✗` lines, and the result line with the time taken (exit 1 if any `fail`). |
@@ -118,6 +121,18 @@ With no terminal and no `ORRERY_YES=1` it refuses with exit 2 and changes nothin
 | `data_script` | For scripts whose stdout is data or that run in loops (`virt.sh`): no banner, no result line. |
 
 `talos_endpoint` exists because the OVHcloud nodes have only a private address (decision 10): from your computer the only way to a node is the load balancer, one Talos listener port per node (`50001` for the first, and so on). On `ovh` it finds the node by its private IP in `network/hosts-ovh.json` and reads `api_address` and that node's `talos_port` from `endpoints.json` in the state directory, so every `talosctl` call is `-e <api_address>:<port> -n <private IP>` (the form proved in Task 4b; `-n` may name another node, as apid proxies). A missing `endpoints.json` stops with "run ORRERY_ENV=ovh make machines-up first"; no message shows its content. `run` (and `show` in `certs.sh`) print the address as `<api>` on `ovh`, while the command runs with the real value. `tests/talos-endpoint.bats` fails any `--endpoints` that does not come from `talos_endpoint`.
+
+## Redaction
+
+What a person reads (a terminal, a pasted log) must not hold the owner's addresses, the OVHcloud project, the account or the R2 keys. `lib/redaction.sh` keeps a list of registered values and masks them; it is modelled on Lodestar's `lib-redact.sh`.
+
+- **What is registered.** `ovh_env_load`: the password, user name, project ID and auth URL. `ovh_owner_cidrs_load`: each owner CIDR and its bare address. `backup_read`: the endpoint (and its host), bucket and both keys. `talos_endpoint` and `_mask_api`: the load balancer's address, shown as `<api>`. The list lives in an unexported shell array and reaches awk only as an environment assignment on the awk command itself, so no child process (tofu, openstack, kubectl) inherits it and no command line shows it.
+- **What is masked.** Every registered value becomes `***`, longest first, by literal match (no regular expressions). A value that starts or ends with a digit is not matched inside a longer number: `10.0.0.1` leaves `10.0.0.11` and `110.0.0.1` alone. Under `ORRERY_ENV=ovh` a UUID becomes `<id>`. Versions (`v1.36.7`), ports and durations pass.
+- **Where it runs.** `tofu.sh` under ovh: `init`, `validate`, `plan`, `apply` and `destroy` run through `run_redacted`, stdout and stderr; with `-json` anywhere, and for `output`, `show` and every other subcommand, only stderr is masked, because stdout is data (`output -raw kubeconfig` must stay byte for byte). `_on_err` masks the failing command's text. `preflight-ovh.sh`, `ovh-check.sh` and `ovh-image.sh` print only counts, names and data and do not change. The laptop roots are not masked.
+- **The data-channel rule.** Never put a stdout that another command or a file reads through a masking filter. Use `REDACT_STDOUT=0`.
+- **By hand.** `scripts/redact.sh` reads stdin and writes it masked, loading what the current environment's scripts register (the R2 file; under ovh also the credentials file, the owner file and the API address): `kubectl ... 2>&1 | scripts/redact.sh`. A file it cannot find is named on stderr (`not loaded`); its values are then not masked.
+- **A limit.** Output with no newline (tofu's `Enter a value:` prompt) appears only when the line ends, because the filter works by lines.
+- **Tests.** `tests/redact.bats` registers `SENTINEL-...` values from fixtures under the test's own `HOME` and fails when one reaches stdout or stderr of `tofu.sh ovh plan|apply`, `_on_err` or `scripts/redact.sh`; it also checks that a child of `run_redacted` cannot see the list and that no script redefines a library function.
 
 ## Tests
 

@@ -2069,3 +2069,19 @@ talosctl --nodes <ip> --endpoints <node listener> services | grep ext-qemu-guest
 **Cause.** These four scripts talk to libvirt (`virsh` at `qemu:///system`), which the OVHcloud environment does not have. Before this check they would have run virsh against the nodes of the laptop's `nodes.json`.
 
 **Fix.** On the laptop run them without `ORRERY_ENV=ovh` (unset it, or `ORRERY_ENV=laptop`). For ovh: `ORRERY_ENV=ovh make ovh-check` lists what the project still holds; `ORRERY_ENV=ovh make down` tears the cluster and servers down.
+
+## OVH: the output shows `***`, `<id>` or `<api>` where I need the value
+
+**Symptom.** A plan, an error or a pasted command output shows `***`, `<id>` or `<api>`. Or `scripts/redact.sh` prints `not loaded: <file> is missing`.
+
+**Cause.** On purpose: the scripts mask the registered values (your addresses, the project, the account, the R2 keys) in what a person reads. See [Redaction](scripts.md#redaction). `not loaded` means that file was not found, so its values are not masked in that run.
+
+**Fix.** Read the real value from the file it came from (`~/.config/orrery/ovh.env`, `ovh-openstack.env`, `backup-s3.env`; never paste it). If you need data, use a command whose stdout is data (`scripts/tofu.sh ovh output -raw NAME`, `show -json`): those are not masked. Create the missing file ([setup.md](setup.md)) and run the filter again.
+
+## `make scripts` runs for minutes and memory climbs (shellcheck)
+
+**Symptom.** `make scripts` (or `shellcheck -x` on one file) does not finish, and shellcheck's memory grows by gigabytes until the kernel kills processes.
+
+**Cause.** A source cycle. `.shellcheckrc` has `source-path=SCRIPTDIR`, which resolves a `# shellcheck source=NAME` directive from the directory of the top-level script. If a library in `scripts/lib/` has the same file name as a script in `scripts/` or `scripts/check/`, the directive names that script, which sources the library again, and `shellcheck -x` follows the loop without end.
+
+**Fix.** Find the file under a memory cap, one file at a time: `for f in scripts/*.sh scripts/lib/*.sh scripts/check/*.sh; do systemd-run --user --scope --quiet -p MemoryMax=2G -p MemorySwapMax=0 .tools/bin/shellcheck -x "$f" || echo "$f"; done` (a killed run prints the file). Rename the library so no file name in `scripts/lib/` equals one in `scripts/` or `scripts/check/` (`tests/redact.bats` checks this). Always run lint suites under such a cap.
