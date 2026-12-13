@@ -32,9 +32,8 @@ stub() { printf '#!/bin/bash\n%s\n' "$2" > "${BIN}/$1"; chmod +x "${BIN}/$1"; }
 # closing: the stderr line the script closes with after an errexit death; empty when there is none.
 closing() { grep -E '^(.*Z )?✗ .* failed \(exit [0-9]+' <<<"${stderr}" || true; }
 
-# T4 changes this assertion to the closing line (C03). Today the EXIT trap `scrub; _on_exit` runs _on_exit with scrub's status (0), so the
-# script keeps its exit status 7 but prints no closing line.
-@test "etcd.sh snapshot, talosctl etcd snapshot exits 7: exit 7, the command-failed line, and NO closing line" {
+# Task 4b changed this assertion to the closing line (C03): the scrub is an exit hook now, and _on_exit sees the run's status.
+@test "etcd.sh snapshot, talosctl etcd snapshot exits 7: exit 7, the command-failed line, and the closing line" {
   printf '# c\nAGE-SECRET-KEY-STUBSECRET\n' > "${HOME}/.config/orrery/backup-age.key"
   chmod 600 "${HOME}/.config/orrery/backup-age.key"
   : > "${STATE}/talosconfig"
@@ -43,14 +42,13 @@ closing() { grep -E '^(.*Z )?✗ .* failed \(exit [0-9]+' <<<"${stderr}" || true
   ORRERY_NODES="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json" run --separate-stderr "${ROOT}/scripts/etcd.sh" snapshot
   [ "${status}" -eq 7 ]
   [[ "${stderr}" == *"command failed (exit 7): "* ]]
-  [ -z "$(closing)" ]
+  [[ "$(closing)" =~ ^✗\ (etcd|certs)\.sh\ failed\ \(exit\ 7,\ [0-9]+s\)$ ]]
   [ -z "$(ls -A "${XDG_RUNTIME_DIR}")" ]
 }
 
-# T4 changes this assertion to the closing line (C03). certs.sh has the same `scrub_all; _on_exit` EXIT trap as etcd.sh (and so the same
-# gap): exit status 7 is kept, the command-failed line is printed, but no closing line. `bundle` is the subcommand that dies by errexit on
-# talosctl: the `get machineconfig` pipeline runs in a subshell under `if ! dry`, with no `||`.
-@test "certs.sh bundle, talosctl get machineconfig exits 7: exit 7, the command-failed line, and NO closing line" {
+# Task 4b changed this assertion to the closing line (C03); certs.sh's scrub_all is an exit hook too. `bundle` is the subcommand that dies by
+# errexit on talosctl: the `get machineconfig` pipeline runs in a subshell under `if ! dry`, with no `||`.
+@test "certs.sh bundle, talosctl get machineconfig exits 7: exit 7, the command-failed line, and the closing line" {
   printf '# c\nAGE-SECRET-KEY-STUBSECRET\n' > "${HOME}/.config/orrery/backup-age.key"
   chmod 600 "${HOME}/.config/orrery/backup-age.key"
   : > "${STATE}/talosconfig"
@@ -59,7 +57,7 @@ closing() { grep -E '^(.*Z )?✗ .* failed \(exit [0-9]+' <<<"${stderr}" || true
   ORRERY_NODES="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json" run --separate-stderr "${ROOT}/scripts/certs.sh" bundle
   [ "${status}" -eq 7 ]
   [[ "${stderr}" == *"command failed (exit 7): "* ]]
-  [ -z "$(closing)" ]
+  [[ "$(closing)" =~ ^✗\ (etcd|certs)\.sh\ failed\ \(exit\ 7,\ [0-9]+s\)$ ]]
   [ -z "$(ls -A "${XDG_RUNTIME_DIR}")" ]
 }
 

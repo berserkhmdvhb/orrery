@@ -79,13 +79,11 @@ wait_for() {
   ok "${what}"
 }
 
-# The plaintext: a private directory or file under $XDG_RUNTIME_DIR, removed on EXIT, INT and TERM (the one trap below). The temporary
+# The plaintext: a private directory or file under $XDG_RUNTIME_DIR, removed on every exit, INT, TERM and HUP (the exit hook below). The temporary
 # name of the encrypted file is removed the same way, so a failure leaves no half-written .db.age.
 PLAIN="" PART=""
 scrub() { rm -rf -- "${PLAIN:-}" "${PART:-}"; }
-trap 'scrub; _on_exit' EXIT
-trap 'scrub; exit 130' INT
-trap 'scrub; exit 143' TERM
+exit_hook_add scrub
 
 run_banner "etcd ${sub}"
 banner "etcd ${sub}" "${file}"

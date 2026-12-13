@@ -244,15 +244,13 @@ EOF
 }
 
 started=0
-# shellcheck disable=SC2329 # called by the traps below
+# shellcheck disable=SC2329 # called by the exit hook below
 pod_delete() {
   [[ "${started}" == 1 ]] || return 0
   started=0
   run "${KC[@]}" delete pod "${pod}" -n "${ns}" --ignore-not-found --wait=false || true
 }
-trap 'pod_delete; _on_exit' EXIT
-trap 'pod_delete; exit 130' INT
-trap 'pod_delete; exit 143' TERM
+exit_hook_add pod_delete
 
 cluster_conf
 run_banner "writer"

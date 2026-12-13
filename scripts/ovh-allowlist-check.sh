@@ -199,17 +199,8 @@ restore() {
   err "could not restore your addresses on the listeners: run make ovh-firewall now"
   return 1
 }
-# The EXIT trap: restore on every way out, then common.sh's own cleanup, with the original exit code.
-on_exit() {
-  local rc=$?
-  trap - ERR
-  set +e
-  (restore) || true
-  (exit "${rc}")
-  _on_exit
-  exit "${rc}"
-}
-trap on_exit EXIT
+# The exit hook: restore on every way out (a signal too); common.sh's _on_exit then closes the run with the original exit code.
+exit_hook_add '(restore) || true'
 
 run_banner "ovh-allowlist-check"
 banner "ovh-allowlist-check" "preflight, apply without servers, ports answer, TEST-NET silences them, restore"
