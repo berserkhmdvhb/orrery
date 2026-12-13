@@ -689,6 +689,7 @@ plain_bundle() { printf 'certs:\n  os:\n    crt: %s\n    key: SENTINEL-NOT-A-KEY
 @test "import under ovh decrypts only the ovh bundle; on the laptop only the laptop's" {
   ovh_env
   printf 'age-encryption.org/v1\nOVHCIPHERTEXT\n' > "${OBUNDLE}"
+  chmod 600 "${OBUNDLE}"
   printf 'encrypted tfstate stand-in\n' > "${OSTATE}/talos.tfstate"
   run "${CERTS}" import
   echo "${output}"
@@ -700,6 +701,7 @@ plain_bundle() { printf 'certs:\n  os:\n    crt: %s\n    key: SENTINEL-NOT-A-KEY
 @test "regain under ovh sets the talos_endpoint endpoints, never the private IPs; the laptop keeps the private IPs" {
   ovh_env
   printf 'age-encryption.org/v1\nOVHCIPHERTEXT\n' > "${OBUNDLE}"
+  chmod 600 "${OBUNDLE}"
   rm "${OSTATE}/talosconfig"
   run "${CERTS}" regain
   echo "${output}"
@@ -725,6 +727,7 @@ plain_bundle() { printf 'certs:\n  os:\n    crt: %s\n    key: SENTINEL-NOT-A-KEY
 @test "check-bundle under ovh: ✓ for the ovh bundle, ✗ exit 1 for the laptop's CA in it" {
   ovh_env
   printf 'age-encryption.org/v1\nOVHCIPHERTEXT\n' > "${OBUNDLE}"
+  chmod 600 "${OBUNDLE}"
   plain_bundle "${STUB_OS_CA}" "${BATS_TEST_TMPDIR}/plain.yaml"
   STUB_AGE_PLAIN="${BATS_TEST_TMPDIR}/plain.yaml" run "${CERTS}" check-bundle
   [ "${status}" -eq 0 ]

@@ -205,12 +205,15 @@ first_cp() {
 }
 need_key() {
   [[ -f "${KEY}" ]] || decline "${KEY} is missing: run make backup-keygen"
-  [[ "$(stat -c %a "${KEY}")" == 600 ]] || decline "${KEY} must have mode 600 (run: chmod 600 ${KEY})"
+  need_secret_file "${KEY}"
 }
 need_runtime() {
   [[ -n "${XDG_RUNTIME_DIR:-}" && -d "${XDG_RUNTIME_DIR}" ]] || decline "XDG_RUNTIME_DIR is unset or not a directory: the bundle is plaintext, and it never goes anywhere but a per-user tmpfs"
 }
-need_bundle() { [[ -f "${BUNDLE}" ]] || decline "${BUNDLE} is missing: make talos-bundle writes it from the running cluster"; }
+need_bundle() {
+  [[ -f "${BUNDLE}" ]] || decline "${BUNDLE} is missing: make talos-bundle writes it from the running cluster"
+  need_secret_file "${BUNDLE}"
+}
 
 # --- bundle -----------------------------------------------------------------------------------------------------------------
 # fingerprint B64: the sha256 fingerprint of the certificate a config file holds as base64 (public; empty when it is not one).
@@ -277,6 +280,7 @@ do_bundle() {
 do_check_bundle() {
   need_cmd age yq openssl base64
   [[ -f "${BUNDLE}" ]] || decline "${BUNDLE} is missing: ORRERY_ENV=${ORRERY_ENV} make talos-bundle writes it from the running cluster"
+  need_secret_file "${BUNDLE}"
   [[ -f "${TCFG}" ]] || decline "${TCFG} is missing: there is no CA to compare the bundle with"
   [[ -f "${KEY}" ]] || decline "${KEY} is missing: run make backup-keygen"
   need_runtime

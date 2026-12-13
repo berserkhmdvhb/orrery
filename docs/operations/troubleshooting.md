@@ -2110,3 +2110,27 @@ talosctl --nodes <ip> --endpoints <node listener> services | grep ext-qemu-guest
 **Cause.** `scripts/lib/common.sh` puts `.tools/bin` (the real kubectl, tofu, talosctl) ahead of `PATH` unless the exact same string is already there. A test that spells that directory differently puts the real tools before the stubs. `make scripts` hides it, because the Makefile exports the right spelling.
 
 **Fix.** The `setup()` of the file must call `stub_path "${BATS_TEST_DIRNAME}/stubs"` (after `load lib/stub-path`), never set `PATH` by hand; `tests/stub-path.bats` fails on a hand-written stubs `PATH`. Stop a run that waits: a test over 60 s fails by itself (`BATS_TEST_TIMEOUT`).
+
+## A script says `orrery never needs root`
+
+**Symptom.** `✗ orrery never needs root; run it as your user`, exit 2, before anything runs.
+
+**Cause.** The script ran as uid 0 (`sudo make ...`, a root shell). orrery would leave root-owned state and files under your home, which your next normal run could not write.
+
+**Fix.** Run it as your own user. If some root-owned file is already in `~/.local/state/orrery` or `~/.config/orrery`, fix it once with `sudo chown -R "$USER" <path>`.
+
+## A script refuses a secret file: missing, symlink, other owner or loose mode
+
+**Symptom.** `✗ <file> is missing (<hint>)`, `is a symlink; point it at the real file`, `is not a regular file`, `is owned by another user (uid N); it must be yours`, or `must have mode 600 (run: chmod 600 <file>)`, exit 2. It covers the OVHcloud credentials and owner files, `backup-s3.env`, the age key, the Talos bundle, the Argo CD deploy key, the Grafana password and the state passphrase.
+
+**Cause.** A secret file must be a regular file of yours with mode 600 or stricter. A symlink could point anywhere; another owner could have changed it; a looser mode lets other users read it. The missing case used to exit 1 (it is exit 2 now).
+
+**Fix.** Create the file as the hint says. For the mode, run the `chmod 600` the message prints. For a symlink, copy the real file over it. For another owner, `sudo chown "$USER" <file>`. The file's content is never read by the check.
+
+## A script says the Kubernetes API does not answer
+
+**Symptom.** `✗ the Kubernetes API does not answer (kubeconfig ~/.local/state/orrery/kubeconfig); run make status`, exit 2, before the script changes anything. Shown by `gitops-down`, `gitops-status`, `nodes.sh`, `upgrade.sh` and `writer.sh`.
+
+**Cause.** `kubectl get --raw /readyz` failed or took over 10 s: the cluster is down or still booting, the kubeconfig is stale (after a rebuild or a CA rotation), or on ovh the load balancer address changed.
+
+**Fix.** `make status` (laptop) or `ORRERY_ENV=ovh make ovh-check` shows what is up. Start the cluster (`make start`), or fetch a fresh kubeconfig (`make cluster-up`), then run the command again.

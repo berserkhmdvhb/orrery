@@ -66,7 +66,7 @@ closing() { grep -E '^(.*Z )?✗ .* failed \(exit [0-9]+' <<<"${stderr}" || true
 # Unlike etcd.sh, nodes.sh, upgrade.sh and writer.sh print the closing line today (their EXIT traps hand _on_exit the failing status), so
 # T4's assertion for them stays the same (C03).
 @test "nodes.sh remove, kubectl exits 7: exit 7, closing line '✗ nodes.sh failed (exit 7, Ns)' already present today" {
-  stub kubectl 'exit 7'
+  stub kubectl 'case "$*" in *readyz*) exit 0 ;; esac; exit 7'
   run --separate-stderr "${ROOT}/scripts/nodes.sh" remove orrery-w1
   [ "${status}" -eq 7 ]
   [[ "${stderr}" == *"command failed (exit 7): "*"get nodes"* ]]
@@ -75,7 +75,7 @@ closing() { grep -E '^(.*Z )?✗ .* failed \(exit [0-9]+' <<<"${stderr}" || true
 
 @test "upgrade.sh talos, kubectl exits 7: exit 7, closing line '✗ upgrade.sh failed (exit 7, Ns)' already present today" {
   printf 'aaaa\n' > "${BATS_TEST_TMPDIR}/schematic.id"
-  stub kubectl 'exit 7'
+  stub kubectl 'case "$*" in *readyz*) exit 0 ;; esac; exit 7'
   ORRERY_IMAGE_DIR="${BATS_TEST_TMPDIR}" run --separate-stderr "${ROOT}/scripts/upgrade.sh" talos v1.9.0
   [ "${status}" -eq 7 ]
   [[ "${stderr}" == *"command failed (exit 7): "*"get nodes"* ]]

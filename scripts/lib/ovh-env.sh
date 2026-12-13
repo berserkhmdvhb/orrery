@@ -10,7 +10,7 @@ OVH_ENV_KEYS=(OS_AUTH_URL OS_IDENTITY_API_VERSION OS_USER_DOMAIN_NAME OS_PROJECT
 ovh_env_load() {
   local file="$1" line n=0 key k ok
   local -A seen=()
-  need_file "${file}" 600 "ORRERY_OVH_OPENSTACK_ENV names another path"
+  need_secret_file "${file}" "ORRERY_OVH_OPENSTACK_ENV names another path"
   while IFS= read -r line || [[ -n "${line}" ]]; do
     n=$((n + 1))
     [[ -z "${line}" || "${line}" == '#'* ]] && continue
@@ -37,7 +37,7 @@ ovh_env_load() {
 # the value is the owner's address.
 ovh_owner_cidrs_load() {
   local file="$1" line n=0 value="" found=0 out
-  need_file "${file}" 600 "ORRERY_OVH_ENV names another path"
+  need_secret_file "${file}" "ORRERY_OVH_ENV names another path"
   while IFS= read -r line || [[ -n "${line}" ]]; do
     n=$((n + 1))
     [[ -z "${line}" || "${line}" == '#'* ]] && continue

@@ -12,9 +12,9 @@ setup() {
 
 fixture() { printf 'fixture-pass\n' > "${HOME}/.config/orrery/state-passphrase"; chmod "${1:-600}" "${HOME}/.config/orrery/state-passphrase"; }
 
-@test "refuses with exit 1 when the passphrase file is missing" {
+@test "refuses with exit 2 when the passphrase file is missing" {
   run "${TOFU}" machines plan
-  [ "${status}" -eq 1 ]
+  [ "${status}" -eq 2 ]
   [[ "${output}" == *state-passphrase* ]]
   [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
 }
@@ -22,7 +22,7 @@ fixture() { printf 'fixture-pass\n' > "${HOME}/.config/orrery/state-passphrase";
 @test "refuses when the passphrase file is not mode 600" {
   fixture 644
   run "${TOFU}" machines plan
-  [ "${status}" -eq 1 ]
+  [ "${status}" -eq 2 ]
   [[ "${output}" == *"mode 600"* ]]
   [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
 }

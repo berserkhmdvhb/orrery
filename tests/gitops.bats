@@ -372,7 +372,8 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   ORRERY_YES='' run "${GITOPS}" down < /dev/null
   [ "${status}" -ne 0 ]
   [[ "${output}" == *ORRERY_YES* ]]
-  [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
+  # the only call is the read-only /readyz of need_cluster, made before the question
+  [ -z "$(grep -v -e '--raw /readyz' "${BATS_TEST_TMPDIR}/calls" || true)" ]
 }
 
 @test "DRY_RUN=1 prints the commands that change the cluster and runs none of them" {

@@ -90,7 +90,7 @@ trap 'scrub; exit 143' TERM
 run_banner "etcd ${sub}"
 banner "etcd ${sub}" "${file}"
 [[ -f "${KEY}" ]] || decline "${KEY} is missing: run make backup-keygen"
-[[ "$(stat -c %a "${KEY}")" == 600 ]] || decline "${KEY} must have mode 600 (run: chmod 600 ${KEY})"
+need_secret_file "${KEY}"
 [[ -n "${XDG_RUNTIME_DIR:-}" && -d "${XDG_RUNTIME_DIR}" ]] || decline "XDG_RUNTIME_DIR is unset or not a directory: a snapshot is plaintext, and it never goes anywhere but a per-user tmpfs"
 need_cmd talosctl age age-keygen yq
 

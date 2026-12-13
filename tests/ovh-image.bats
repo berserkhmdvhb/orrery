@@ -127,7 +127,7 @@ EOS
   unset ORRERY_OVH_OPENSTACK_ENV
   run --separate-stderr "${SCRIPT}"
   [ "${status}" -ne 0 ]
-  [[ "${stderr}" == *"${HOME}/.config/orrery/ovh-openstack.env"* ]]
+  [[ "${stderr}" == *"~/.config/orrery/ovh-openstack.env"* ]]
 }
 
 @test "-h exits 0" {
