@@ -252,7 +252,7 @@ policy_tests() {
     pass "${n} kyverno tests passed (${dir})"
   fi
 }
-# ovh: the same steps with ORRERY_ENV=ovh and its own floors, then what must not be there. The laptop's L2 pool and policy and the Gateway's
+# ovh: the same steps with ORRERY_ENV=ovh and its own floors, then what must not be there. The local L2 pool and policy and the Gateway's
 # static address are not read on ovh (gitops/cilium-config/ovh holds no manifest, gitops/gateway/ovh/gateway.yaml has no spec.addresses).
 ovh_apps_chart() { helm template apps gitops/apps --set repoURL=https://example.invalid/repo.git --set env=ovh >"${a}" && conform "${a}"; }
 step_check "ovh: gitops/apps (rendered)" "${FLOOR_OVH_APPS}" ovh_apps_chart

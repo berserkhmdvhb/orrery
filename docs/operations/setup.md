@@ -125,7 +125,7 @@ it is lost, run `gh repo deploy-key delete`, remove both files and make a new on
 
 The pre-flight needs 4 GiB of headroom plus the memory of the nodes about to start (11 GiB for each of the three control planes, from
 `nodes.json`), rounded up: 37 GiB for all three, 15 GiB for one. It reads `MemAvailable`. With no names it counts the nodes of the nodes file that
-are not already running (`make up NODES=<file>` adding a fourth node to a running cluster needs only 4 + 11 GiB). Run it alone at any
+are not already running (`make up NODES_FILE=<file>` adding a fourth node to a running cluster needs only 4 + 11 GiB). Run it alone at any
 time (no names means every node not yet running; or name nodes):
 
 ```

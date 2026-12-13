@@ -17,8 +17,8 @@ setup() {
   W="${ROOT}/scripts/writer.sh"
   stub_path "${ROOT}/tests/stubs/writer"
   export HOME="${BATS_TEST_TMPDIR}/home"
-  mkdir -p "${HOME}/.local/state/orrery"
-  : > "${HOME}/.local/state/orrery/kubeconfig"
+  mkdir -p "${HOME}/.local/state/orrery/local"
+  : > "${HOME}/.local/state/orrery/local/kubeconfig"
   : > "${BATS_TEST_TMPDIR}/calls"
   export NO_COLOR=1 TZ=UTC STUB_URI="${URI}" PGPASSWORD="${URI}"
   export STUB_LOG="${BATS_TEST_TMPDIR}/log"
@@ -47,7 +47,7 @@ ack 17 1700000007.010
 EOS
 }
 
-acks_file() { ls "${HOME}"/.local/state/orrery/drills/writer-*.acks; }
+acks_file() { ls "${HOME}"/.local/state/orrery/local/drills/writer-*.acks; }
 
 # --- usage -------------------------------------------------------------------------------------------------------------------
 
@@ -173,7 +173,7 @@ acks_file() { ls "${HOME}"/.local/state/orrery/drills/writer-*.acks; }
 
 @test "the script applies the Pod, waits for Running, follows its log with --kubeconfig, and deletes the Pod at the end" {
   run -1 "${W}" run 4
-  kc="${HOME}/.local/state/orrery/kubeconfig"
+  kc="${HOME}/.local/state/orrery/local/kubeconfig"
   grep -q "^kubectl --kubeconfig ${kc} apply -f -" "${BATS_TEST_TMPDIR}/calls"
   grep -q "^kubectl --kubeconfig ${kc} .*get pod writer-" "${BATS_TEST_TMPDIR}/calls"
   grep -q "^kubectl --kubeconfig ${kc} .*logs -f .*writer-" "${BATS_TEST_TMPDIR}/calls"
@@ -237,7 +237,7 @@ mkacks() { { echo "${RID}"; seq "$1" "$2"; } > "${BATS_TEST_TMPDIR}/w.acks"; }
   STUB_PRESENT="${BATS_TEST_TMPDIR}/present" run "${W}" verify "${BATS_TEST_TMPDIR}/w.acks"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"✓ all 5 acknowledged writes are in the table"* ]]
-  grep -q "^kubectl --kubeconfig ${HOME}/.local/state/orrery/kubeconfig exec -n app app-db-1 -c postgres -- psql -d service_template -qAt -c select n from writer_drill where run = '${RID}'" "${BATS_TEST_TMPDIR}/calls"
+  grep -q "^kubectl --kubeconfig ${HOME}/.local/state/orrery/local/kubeconfig exec -n app app-db-1 -c postgres -- psql -d service_template -qAt -c select n from writer_drill where run = '${RID}'" "${BATS_TEST_TMPDIR}/calls"
   run ! grep -q kubectl-cnpg "${BATS_TEST_TMPDIR}/calls"
   run ! grep -qiE 'insert|update|delete|drop|alter|truncate' "${BATS_TEST_TMPDIR}/calls"
 }
@@ -490,7 +490,7 @@ msof() { local t=${1#* }; t=${t#* }; echo $((10#${t%.*} * 1000 + 10#${t#*.})); }
 @test "KUBECONFIG is the orrery kubeconfig for every call, whatever the caller had" {
   KUBECONFIG=/some/other/cluster run -1 "${W}" run 4
   [ -s "${BATS_TEST_TMPDIR}/kenv" ]
-  [ "$(sort -u "${BATS_TEST_TMPDIR}/kenv")" = "${HOME}/.local/state/orrery/kubeconfig" ]
+  [ "$(sort -u "${BATS_TEST_TMPDIR}/kenv")" = "${HOME}/.local/state/orrery/local/kubeconfig" ]
 }
 
 @test "the Pod has room for about 13 psql processes: memory request 64Mi, limit 192Mi, cpu limit 500m" {

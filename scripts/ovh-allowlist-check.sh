@@ -52,7 +52,7 @@ EOS
 parse_args "$@"
 [[ $# -eq 0 ]] || usage_error "no argument expected, got: $*"
 [[ "${ORRERY_ENV}" == ovh ]] || {
-  fail "ovh-allowlist-check needs ORRERY_ENV=ovh (it checks the OVHcloud load balancer, not the laptop)"
+  fail "ovh-allowlist-check needs ORRERY_ENV=ovh (it checks the OVHcloud load balancer, not the local environment)"
   summary
 }
 settle="${ORRERY_ALLOWLIST_SETTLE:-120}" pause="${ORRERY_ALLOWLIST_PAUSE:-5}"

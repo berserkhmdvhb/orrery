@@ -56,9 +56,9 @@ never `~/.talos/config` or `~/.kube/config`:
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" health
-.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n 10.231.0.13 -e 10.231.0.11 service
-.tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" get nodes -o wide
+.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" health
+.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" -n 10.231.0.13 -e 10.231.0.11 service
+.tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/local/kubeconfig" get nodes -o wide
 ```
 
 *Expected:* `health` ends with `waiting for all k8s nodes to report schedulable: OK`; the `service` call lists
@@ -72,7 +72,7 @@ Needs a built cluster (the network comes with `make up`). The `cilium` CLI is in
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-export KUBECONFIG="${HOME}/.local/state/orrery/kubeconfig"
+export KUBECONFIG="${HOME}/.local/state/orrery/local/kubeconfig"
 .tools/bin/cilium status --namespace kube-system --wait
 .tools/bin/kubectl -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg status --verbose | grep -E 'KubeProxyReplacement:|Routing|Device Mode|Masquerading|BandwidthManager|Clock|Encryption'
 ```
@@ -86,7 +86,7 @@ Watch the flows of one Pod (the agent image carries the `hubble` CLI, so nothing
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-export KUBECONFIG="${HOME}/.local/state/orrery/kubeconfig"
+export KUBECONFIG="${HOME}/.local/state/orrery/local/kubeconfig"
 .tools/bin/kubectl -n kube-system exec ds/cilium -c cilium-agent -- hubble observe --last 20
 .tools/bin/kubectl -n kube-system exec ds/cilium -c cilium-agent -- hubble observe --from-pod default/client --to-pod default/web --last 6
 ```
@@ -99,7 +99,7 @@ The Hubble UI, on 127.0.0.1 only. The command keeps running; stop it with Ctrl-C
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-.tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n kube-system port-forward svc/hubble-ui 12000:80
+.tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/local/kubeconfig" -n kube-system port-forward svc/hubble-ui 12000:80
 ```
 
 *Expected:* `Forwarding from 127.0.0.1:12000 -> 8081`; open `http://127.0.0.1:12000` and pick a namespace.
@@ -109,7 +109,7 @@ the `baseline` Pod Security level, so the label is needed (see [troubleshooting]
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-export KUBECONFIG="${HOME}/.local/state/orrery/kubeconfig"
+export KUBECONFIG="${HOME}/.local/state/orrery/local/kubeconfig"
 .tools/bin/cilium connectivity test --namespace kube-system --namespace-labels pod-security.kubernetes.io/enforce=privileged
 ```
 
@@ -124,11 +124,11 @@ Check on every node that the Longhorn disk is formatted and mounted (the volume 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
 for ip in 10.231.0.11 10.231.0.12 10.231.0.13; do
-  .tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n "$ip" get volumestatus u-longhorn
+  .tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" -n "$ip" get volumestatus u-longhorn
 done
 scripts/virt.sh vol-list --pool=orrery-pool | grep -e '-data'
-.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n 10.231.0.12 get mountstatus u-longhorn
-.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n 10.231.0.21 list -l /var/mnt/longhorn
+.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" -n 10.231.0.12 get mountstatus u-longhorn
+.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" -n 10.231.0.21 list -l /var/mnt/longhorn
 ```
 
 *Expected:* three lines with `PHASE` `ready` and the three `orrery-<node>-data` volumes. `make stop` and
@@ -138,7 +138,7 @@ scripts/virt.sh vol-list --pool=orrery-pool | grep -e '-data'
 
 ```
 make gitops-status
-kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n argocd port-forward --address 127.0.0.1 svc/argocd-server 8080:443
+kubectl --kubeconfig "${HOME}/.local/state/orrery/local/kubeconfig" -n argocd port-forward --address 127.0.0.1 svc/argocd-server 8080:443
 ```
 
 Open https://127.0.0.1:8080 (the certificate is self-signed). The UI is reached only this way: no Ingress, no
@@ -147,21 +147,21 @@ LoadBalancer. The user is `admin`.
 (owner only, never an agent) The initial admin password, printed to your terminal:
 
 ```
-kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
+kubectl --kubeconfig "${HOME}/.local/state/orrery/local/kubeconfig" -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
 ```
 
 Argo CD changes itself: edit `gitops/values/argocd.yaml`, push, and the `argocd` Application applies it. It polls Git every 60 s
 (`configs.cm."timeout.reconciliation"`; the chart's default is 120 s plus 60 s jitter, so the very first pickup of that
 setting can take about 4 minutes). A change to these values restarts Argo CD's own controller, server and repo-server, so
 the `argocd` Application shows `OutOfSync` for about 30 seconds and a new `argocd-redis-secret-init` Job runs; it
-returns to `Synced` / `Healthy` by itself. Check: `kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n argocd get cm argocd-cm -o jsonpath='{.data.timeout\.reconciliation}'`. If
+returns to `Synced` / `Healthy` by itself. Check: `kubectl --kubeconfig "${HOME}/.local/state/orrery/local/kubeconfig" -n argocd get cm argocd-cm -o jsonpath='{.data.timeout\.reconciliation}'`. If
 `make gitops-up` is run again it applies the same render and is safe to repeat.
 
 ## Longhorn: the UI and volume health
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system port-forward --address 127.0.0.1 svc/longhorn-frontend 8081:80
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n longhorn-system port-forward --address 127.0.0.1 svc/longhorn-frontend 8081:80
 ```
 
 Open http://127.0.0.1:8081. The UI is reached only this way: no Ingress, no LoadBalancer. In another terminal, the
@@ -169,7 +169,7 @@ same facts without a browser:
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system get volumes.longhorn.io,replicas.longhorn.io,nodes.longhorn.io
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n longhorn-system get volumes.longhorn.io,replicas.longhorn.io,nodes.longhorn.io
 ```
 
 *Expected:* every volume `healthy` (`attached` while a Pod uses it, `detached` otherwise), two replicas per volume on
@@ -184,9 +184,9 @@ until you press Ctrl-C). The Services are named after the Helm release, `monitor
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/monitoring-grafana 3000:80
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/monitoring-kube-prometheus-prometheus 9090:9090
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/monitoring-kube-prometheus-alertmanager 9093:9093
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/monitoring-grafana 3000:80
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/monitoring-kube-prometheus-prometheus 9090:9090
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/monitoring-kube-prometheus-alertmanager 9093:9093
 ```
 
 Open http://127.0.0.1:3000 (Grafana, user `admin`), http://127.0.0.1:9090/targets (every target should be `UP`: the kubelets,
@@ -211,8 +211,8 @@ Loki and Tempo keep 48 hours on a 5 Gi Longhorn volume each. The UI is Grafana's
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/loki 3100:3100
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/tempo 3200:3200
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/loki 3100:3100
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/tempo 3200:3200
 ```
 
 ### LogQL examples (Grafana Explore, data source Loki, or `curl` against 127.0.0.1:3100)
@@ -246,10 +246,10 @@ Events and logs live in Loki, not in the cluster objects, so they outlive the na
 Try it:
 
 ```
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig create namespace ev-test
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n ev-test run bad --image=registry.invalid/nope:1 --restart=Never
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n ev-test get events
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig delete namespace ev-test
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig create namespace ev-test
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n ev-test run bad --image=registry.invalid/nope:1 --restart=Never
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n ev-test get events
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig delete namespace ev-test
 curl -sG 127.0.0.1:3100/loki/api/v1/query_range --data-urlencode 'query={service_name="k8s-events", k8s_namespace_name="ev-test"} | json | line_format "{{.object_reason}} {{.object_note}}"'
 ```
 
@@ -263,7 +263,7 @@ Apps send OTLP to the node IP (the downward API `status.hostIP`), port 4317 (gRP
 `telemetrygen` image (pinned by digest, the same collector version as the agents):
 
 ```
-cat <<'EOF' | kubectl --kubeconfig ~/.local/state/orrery/kubeconfig apply -f -
+cat <<'EOF' | kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig apply -f -
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -285,7 +285,7 @@ spec:
                 fieldRef:
                   fieldPath: status.hostIP
 EOF
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n default wait --for=condition=complete job/telemetrygen-traces --timeout=120s
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n default wait --for=condition=complete job/telemetrygen-traces --timeout=120s
 curl -sG 127.0.0.1:3200/api/search --data-urlencode 'q={ resource.service.name = "orrery-smoke" }'
 curl -s 127.0.0.1:3200/api/traces/<traceID from the search>
 ```
@@ -322,11 +322,11 @@ The CA lives only in the cluster, so every install makes a new one. Export its p
 make ca-cert
 ```
 
-*Expected:* `✓ wrote the CA certificate to ~/.local/state/orrery/orrery-ca.crt` (mode 644, the certificate only; the key stays in the
+*Expected:* `✓ wrote the CA certificate to ~/.local/state/orrery/local/orrery-ca.crt` (mode 644, the certificate only; the key stays in the
 cluster). Then curl through the Gateway. `--resolve` stands in for DNS (`*.orrery.test` has no DNS record):
 
 ```
-curl --cacert ~/.local/state/orrery/orrery-ca.crt --resolve x.orrery.test:443:10.231.0.210 -sS -o /dev/null -w '%{http_code}\n' https://x.orrery.test/
+curl --cacert ~/.local/state/orrery/local/orrery-ca.crt --resolve x.orrery.test:443:10.231.0.210 -sS -o /dev/null -w '%{http_code}\n' https://x.orrery.test/
 curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' --resolve x.orrery.test:80:10.231.0.210 http://x.orrery.test/
 ```
 
@@ -335,8 +335,8 @@ curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' --resolve x.orrery.tes
 Look at the Gateway and the certificates:
 
 ```
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n gateway-system get gateway,svc,certificate
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get certificate -A
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n gateway-system get gateway,svc,certificate
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig get certificate -A
 ```
 
 *Expected:* the Gateway is `PROGRAMMED True` with address `10.231.0.210`; the Service `cilium-gateway-orrery-gateway` is a LoadBalancer with
@@ -351,7 +351,7 @@ update it). The Service sets `allocateLoadBalancerNodePorts: false`, so no node 
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-export KUBECONFIG="${HOME}/.local/state/orrery/kubeconfig"
+export KUBECONFIG="${HOME}/.local/state/orrery/local/kubeconfig"
 kubectl apply -f - <<'EOF'
 apiVersion: v1
 kind: Namespace
@@ -426,14 +426,14 @@ are shared):
 cd ~/Documents/projects/k8s/repo/orrery
 (
   umask 077
-  mkdir -p -m 700 "${HOME}/.local/state/orrery/compare/a"
+  mkdir -p -m 700 "${HOME}/.local/state/orrery/local/compare/a"
   for n in cp1:11 cp2:12 cp3:13; do
-    .tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n "10.231.0.${n#*:}" -e 10.231.0.11 \
-      get machineconfig -o yaml > "${HOME}/.local/state/orrery/compare/a/orrery-${n%:*}.yaml"
+    .tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" -n "10.231.0.${n#*:}" -e 10.231.0.11 \
+      get machineconfig -o yaml > "${HOME}/.local/state/orrery/local/compare/a/orrery-${n%:*}.yaml"
   done
 )
-python3 -I scripts/compare_configs.py "${HOME}/.local/state/orrery/compare/a" "${HOME}/.local/state/orrery/compare/b"
-rm -rf "${HOME}/.local/state/orrery/compare"
+python3 -I scripts/compare_configs.py "${HOME}/.local/state/orrery/local/compare/a" "${HOME}/.local/state/orrery/local/compare/b"
+rm -rf "${HOME}/.local/state/orrery/local/compare"
 ```
 
 *Expected:* one line per difference and a `summary:` line. Redacted fields (certificates, tokens, keys) are
@@ -479,12 +479,12 @@ Until you log in again after joining the libvirt group, run it as `sg libvirt -c
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-sg libvirt -c "virsh -c qemu:///system screenshot orrery-cp1 ${HOME}/.local/state/orrery/cp1.png"
+sg libvirt -c "virsh -c qemu:///system screenshot orrery-cp1 ${HOME}/.local/state/orrery/local/cp1.png"
 sg libvirt -c "virsh -c qemu:///system send-key orrery-cp1 KEY_F2"
-sg libvirt -c "virsh -c qemu:///system screenshot orrery-cp1 ${HOME}/.local/state/orrery/cp1-f2.png"
+sg libvirt -c "virsh -c qemu:///system screenshot orrery-cp1 ${HOME}/.local/state/orrery/local/cp1-f2.png"
 ```
 
-*Expected:* `Screenshot saved to ...cp1.png, with type of image/png`. The file is a PNG whatever the name. Screenshots go to `~/.local/state/orrery`, outside the repository; open one with `xdg-open "${HOME}/.local/state/orrery/cp1.png"`. Switch
+*Expected:* `Screenshot saved to ...cp1.png, with type of image/png`. The file is a PNG whatever the name. Screenshots go to `~/.local/state/orrery/local`, outside the repository; open one with `xdg-open "${HOME}/.local/state/orrery/local/cp1.png"`. Switch
 tabs with `KEY_F1` to `KEY_F4`. Delete them when done.
 
 ## Recreate one node's disk
@@ -493,7 +493,7 @@ This gives a node a clean disk on the base image. Plan the replacement and read 
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines plan -replace='libvirt_volume.node["orrery-cp1"]' -out="${HOME}/.local/state/orrery/machines.tfplan"
+TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines plan -replace='libvirt_volume.node["orrery-cp1"]' -out="${HOME}/.local/state/orrery/local/machines.tfplan"
 ```
 
 *Expected:* the volume `orrery-cp1-disk` is replaced, and the domain `orrery-cp1` with it (it uses the
@@ -501,8 +501,8 @@ volume's path). Nothing else changes. Then apply with the same image path:
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines apply "${HOME}/.local/state/orrery/machines.tfplan"
-rm -f "${HOME}/.local/state/orrery/machines.tfplan"
+TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines apply "${HOME}/.local/state/orrery/local/machines.tfplan"
+rm -f "${HOME}/.local/state/orrery/local/machines.tfplan"
 ```
 
 *Expected:* `Apply complete!` with the volume and the domain each added and destroyed, but a running VM keeps its old disk until it restarts (same path: the domain is not replaced). Power it off and start it again (`scripts/virt.sh destroy orrery-cp1`, then `scripts/virt.sh start orrery-cp1`) for the fresh disk; see [a replaced system disk changed nothing](troubleshooting.md#a-replaced-system-disk-changed-nothing).
@@ -514,14 +514,14 @@ Git holds the desired state; etcd holds what the cluster made itself (generated 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
 make backup-keygen                                          # once: ~/.config/orrery/backup-age.key, mode 600; it never overwrites
-make etcd-snapshot                                          # prints ~/.local/state/orrery/etcd/<UTC time>.db.age
-make etcd-recover FILE=~/.local/state/orrery/etcd/<UTC time>.db.age
+make etcd-snapshot                                          # prints ~/.local/state/orrery/local/etcd/<UTC time>.db.age
+make etcd-recover FILE=~/.local/state/orrery/local/etcd/<UTC time>.db.age
 ```
 
 - **Keep a copy of the key off this computer** (a password manager or an encrypted drive). A snapshot cannot be opened without it, and the snapshots live on the same disk as the key. Never read or print the key; never commit it.
 - **Snapshot.** It asks the first control plane whose etcd answers, encrypts, removes the plaintext on every exit and prints the path (mode 600). *Expected:* `✓ snapshot encrypted (mode 600), the plaintext removed`, then the path.
 - **Recover.** It asks you to type `yes` (`ORRERY_YES=1` answers). It resets etcd on every control plane, bootstraps from the snapshot on the first one only, and waits for three etcd members and every Node Ready. What was created after the snapshot is gone; the data disks and Longhorn's data are not touched. *Expected:* `✓ etcd has 3 members, none a learner, and every one answers`, `✓ every one of the 3 Nodes is Ready` and `✓ the plaintext is removed`, about 4 minutes.
-- **After a recovery,** do not trust a green `make gitops-status` at once: the restored API serves the status stored in the snapshot. Wait until every Application's `status.reconciledAt` is later than the recovery's end (`kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd get applications -o custom-columns=N:.metadata.name,R:.status.reconciledAt,S:.status.sync.status,H:.status.health.status`), then until all are Synced and Healthy. Longhorn volumes (faulted, degraded, detached) and the database ("Waiting for the instances") heal alone in a few minutes.
+- **After a recovery,** do not trust a green `make gitops-status` at once: the restored API serves the status stored in the snapshot. Wait until every Application's `status.reconciledAt` is later than the recovery's end (`kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd get applications -o custom-columns=N:.metadata.name,R:.status.reconciledAt,S:.status.sync.status,H:.status.health.status`), then until all are Synced and Healthy. Longhorn volumes (faulted, degraded, detached) and the database ("Waiting for the instances") heal alone in a few minutes.
 
 **Every control plane lost (the system disks).** Replace the root volumes, restart the VMs, re-apply the Talos config, recover. Each tofu run goes through `scripts/tofu.sh`; use `TF_VAR_image_file="$(scripts/image.sh)"` for the machines root, and plan before you apply:
 
@@ -532,11 +532,11 @@ TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines plan "${R[@]}" 
 TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines apply "${R[@]}"       # type yes
 for n in orrery-cp1 orrery-cp2 orrery-cp3; do scripts/virt.sh destroy "${n}"; done     # the VMs keep the old disk until they restart
 for n in orrery-cp1 orrery-cp2 orrery-cp3; do scripts/virt.sh start "${n}"; done
-talosctl --talosconfig ~/.local/state/orrery/talosconfig -n <node IP> -e <node IP> version --insecure   # each node, until it answers (maintenance mode)
+talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n <node IP> -e <node IP> version --insecure   # each node, until it answers (maintenance mode)
 T=(); for n in orrery-cp1 orrery-cp2 orrery-cp3; do T+=(-replace="talos_machine_configuration_apply.node[\"${n}\"]"); done
 scripts/tofu.sh talos plan "${T[@]}"                                                   # 3 to add, 0 to change, 3 to destroy; no bootstrap, no secrets
 scripts/tofu.sh talos apply "${T[@]}"                                                  # type yes
-make etcd-recover FILE=~/.local/state/orrery/etcd/<UTC time>.db.age
+make etcd-recover FILE=~/.local/state/orrery/local/etcd/<UTC time>.db.age
 ```
 
 Stop if a plan touches a `libvirt_volume.data`, `talos_machine_bootstrap` or `talos_machine_secrets`. The data disk is found by its selector (`talos/patches/common.yaml`) and is not formatted. *Expected:* about 16 minutes in all, and the rows written after the snapshot still there.
@@ -559,7 +559,7 @@ cd ~/Documents/projects/k8s/repo/orrery
 make etcd-offsite-fetch                                          # the newest copy of the running cluster's build
 make etcd-offsite-fetch NAME=<UTC time>.db.age                   # a named copy, such as 20261211T101500Z.db.age
 make etcd-offsite-fetch BUILD=<build id>                         # the cluster is gone: 8 hex characters; no cluster needed
-make etcd-offsite-fetch BUILD=<build id> DIR=~/etcd-copy ARGS=--keep   # keep the files in DIR (made with mode 700, outside ~/.local/state/orrery)
+make etcd-offsite-fetch BUILD=<build id> DIR=~/etcd-copy ARGS=--keep   # keep the files in DIR (made with mode 700, outside ~/.local/state/orrery/local)
 make etcd-recover FILE=~/etcd-copy/<UTC time>.db.age             # the existing recovery, above; type yes
 rm -rf ~/etcd-copy
 ```
@@ -573,7 +573,7 @@ It lists `s3://<bucket>/orrery/<build id>/etcd/`, downloads the copy into a new 
 Velero keeps the cluster's objects (not volume data: the database has its own backups) in the same bucket, under `orrery/<build id>/velero`. The Application `velero` (`gitops/values/velero.yaml`) installs it with no node agent and no snapshots; `scripts/gitops.sh up` makes the `BackupStorageLocation` `r2` and its Secret `velero-r2-credentials` from `backup-s3.env` (never in git). A `Schedule` `velero-daily` backs up every namespace at 03:00 UTC and keeps each backup 72 hours. The commands use `kubectl` with the full resource names (`backups.velero.io`, not `backups`, which Longhorn also defines).
 
 ```
-K=~/.local/state/orrery/kubeconfig
+K=~/.local/state/orrery/local/kubeconfig
 kubectl --kubeconfig "${K}" -n velero get backupstoragelocations.velero.io                       # r2, PHASE Available
 kubectl --kubeconfig "${K}" -n velero get schedules.velero.io,backups.velero.io                  # velero-daily and its backups
 kubectl --kubeconfig "${K}" create namespace drill
@@ -623,7 +623,7 @@ To renew a client or serving certificate, rotate: [Rotate the Talos and Kubernet
 
 ## The encrypted Talos secrets bundle
 
-`~/.config/orrery/talos-secrets.yaml.age` (the laptop cluster; the OVHcloud cluster's is `~/.config/orrery/talos-secrets-ovh.yaml.age`, with `ORRERY_ENV=ovh`; mode 600) holds the cluster's Talos secrets, including both CAs, encrypted with age to the recipient of `~/.config/orrery/backup-age.key` (`make backup-keygen`). It is what lets you make a new talosconfig after losing yours.
+`~/.config/orrery/local/talos-secrets.yaml.age` (the local cluster; the OVHcloud cluster's is `~/.config/orrery/ovh/talos-secrets.yaml.age`, with `ORRERY_ENV=ovh`; mode 600, the folders mode 700) holds the cluster's Talos secrets, including both CAs, encrypted with age to the recipient of `~/.config/orrery/backup-age.key` (`make backup-keygen`). It is what lets you make a new talosconfig after losing yours.
 
 ```
 make talos-bundle
@@ -631,7 +631,7 @@ make talos-bundle
 
 - `make cluster-up` writes it, and fails with a hint if the age key is missing. `make certs-rotate` rewrites it.
 - Run `make talos-bundle` yourself on a cluster built before this step. It reads the machine config of the first control plane that answers, checks 14 fields and that its CA equals your talosconfig's, and writes nothing if either check fails.
-- The previous bundle stays as `<bundle>.prev` (`talos-secrets.yaml.age.prev`, or `talos-secrets-ovh.yaml.age.prev` on ovh).
+- The previous bundle stays as `<bundle>.prev` (`talos-secrets.yaml.age.prev` in the same folder).
 - `make talos-secrets-check` (`ORRERY_ENV=ovh make talos-secrets-check`) proves, offline, that the environment's bundle holds the CA of that environment's talosconfig.
 - It is **never printed**, and the plaintext exists only in `$XDG_RUNTIME_DIR` (a tmpfs), removed on every exit. Do not decrypt it by hand. The age key is the only way in: keep a copy off this computer.
 
@@ -648,7 +648,7 @@ make certs                       # after: the issue dates are new
 
 What it does, in order (about 12½ minutes in the drill):
 
-1. Keeps `talosconfig.pre-rotate` and `kubeconfig.pre-rotate` in `~/.local/state/orrery`.
+1. Keeps `talosconfig.pre-rotate` and `kubeconfig.pre-rotate` in `~/.local/state/orrery/local`.
 2. `talosctl rotate-ca` for both CAs on every control plane. Its output holds the CA keys, so it goes to a private file; you see only `✓` (or `✗` and its last lines without keys). About 2 to 3 minutes.
 3. Installs the new talosconfig and fetches the kubeconfig again.
 4. Restarts every Pod that started before the rotation and uses the API's token, in order: kube-system (Cilium, its operator, CoreDNS), Kyverno, the other owners by namespace, then the CloudNativePG Clusters. About 9 minutes. See the next section.
@@ -656,7 +656,7 @@ What it does, in order (about 12½ minutes in the drill):
 6. Plans the talos root and reads the plan. Only these may change: the config applies, the bootstrap's client configuration and the kubeconfig resource. Anything else is `✗`, named, and nothing is applied. The drill's plan was 0 to add, 5 to change, 0 to destroy; no node rebooted.
 7. Asks to confirm, applies that exact saved plan, and plans again: it must say `No changes`.
 
-*Expected:* exit 0 and no `✗`. After it, the `.pre-rotate` configs are refused (`talosctl --talosconfig ~/.local/state/orrery/talosconfig.pre-rotate version` fails with a TLS error; `kubectl --kubeconfig ~/.local/state/orrery/kubeconfig.pre-rotate get nodes` with `unknown authority`). Delete both files when you have checked.
+*Expected:* exit 0 and no `✗`. After it, the `.pre-rotate` configs are refused (`talosctl --talosconfig ~/.local/state/orrery/local/talosconfig.pre-rotate version` fails with a TLS error; `kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig.pre-rotate get nodes` with `unknown authority`). Delete both files when you have checked.
 
 **The probe will show blips**, so the app is not at 0 failed seconds: about 3 s of curl 28 or 7 at the Talos CA rotation, about 6 s while the API servers and Cilium restart, and about 32 s of 503 while the database restarts its primary in place (2 instances, the default `primaryUpdateMethod: restart`). Nothing else failed.
 
@@ -697,33 +697,46 @@ Needs only the age key and the bundle, and one control plane that accepts the ne
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-mv ~/.local/state/orrery/talosconfig ~/.local/state/orrery/talosconfig.moved    # only if one exists: regain refuses otherwise
+mv ~/.local/state/orrery/local/talosconfig ~/.local/state/orrery/local/talosconfig.moved    # only if one exists: regain refuses otherwise
 make talosconfig-regain          # type yes
-talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.11 -e 10.231.0.11 version
-talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.11 -e 10.231.0.11 etcd members
-rm ~/.local/state/orrery/talosconfig.moved
+talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n 10.231.0.11 -e 10.231.0.11 version
+talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n 10.231.0.11 -e 10.231.0.11 etcd members
+rm ~/.local/state/orrery/local/talosconfig.moved
 ```
 
-*Expected:* about a second, a mode 600 talosconfig, `version` for the node and three etcd members, none a learner. The kubeconfig comes back with `talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.11 -e 10.231.0.11 kubeconfig --force --merge=false ~/.local/state/orrery/kubeconfig`. If the bundle is stale (a rotation ran without refreshing it), the new talosconfig is refused: the script says so and installs nothing.
+*Expected:* about a second, a mode 600 talosconfig, `version` for the node and three etcd members, none a learner. The kubeconfig comes back with `talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n 10.231.0.11 -e 10.231.0.11 kubeconfig --force --merge=false ~/.local/state/orrery/local/kubeconfig`. If the bundle is stale (a rotation ran without refreshing it), the new talosconfig is refused: the script says so and installs nothing.
 
 ## Where to look after a failed run
 
-Every mutating run (`make up`, `down`, `gitops-up`, `certs-rotate`, `etcd-recover`, an upgrade, a node change) keeps a private, masked, timestamped copy of its output. The last line of the run names it: `log: ~/.local/state/orrery/logs/<UTC time>-<run id>-<target>.log` (on ovh `~/.local/state/orrery/ovh/logs/`). The newest 30 are kept.
+Every mutating run (`make up`, `down`, `gitops-up`, `certs-rotate`, `etcd-recover`, an upgrade, a node change) keeps a private, masked, timestamped copy of its output. The last line of the run names it: `log: ~/.local/state/orrery/local/logs/<UTC time>-<run id>-<target>.log` (on ovh `~/.local/state/orrery/ovh/logs/`). The newest 30 are kept.
 
 ```bash
-ls -t ~/.local/state/orrery/logs | head -3
-less ~/.local/state/orrery/logs/<name>.log          # every line starts with its UTC time
-grep -n '✗\|error' ~/.local/state/orrery/logs/<name>.log
+ls -t ~/.local/state/orrery/local/logs | head -3
+less ~/.local/state/orrery/local/logs/<name>.log          # every line starts with its UTC time
+grep -n '✗\|error' ~/.local/state/orrery/local/logs/<name>.log
 ```
 
 *Expected:* the failing command and its message, with every secret shown as `***`, the load balancer as `<api>`. `make up` writes two logs with the same run id (machines, cluster); the run id is in the banner. `ORRERY_LOG=0 make ...` writes none. Then look at the message in `troubleshooting.md`.
 
+## Move to the per-environment layout
+
+Since task 10c1 each environment has its own state folder, `~/.local/state/orrery/<env>`, and its own bundle folder, `~/.config/orrery/<env>/`. Until you move, every script keeps using the old places and prints `⚠ the local state is still in ~/.local/state/orrery; make state-move moves it to ~/.local/state/orrery/local` (and one for the bundle) once per run. The old places stop working on 2027-01-15. Stop any other orrery run first (the move takes the run lock). `ovh/` and the files you wrote yourself (`backup-s3.env`, `ovh.env`, the keys) stay where they are.
+
+```
+DRY_RUN=1 make state-move      # prints each mv; moves nothing
+make state-move                # moves local's state and the bundles, the old .lock last
+```
+
+*Expected:* each `▶ mv -- <old> <new>` line, a `left in ~/.local/state/orrery, not local's: ovh ...` line naming what stayed, and one `✓ moved N entries` line. A second `make state-move` says `✓ nothing to move`. After the first `make tofu`-based run (for example `make cluster-up`), OpenTofu starts a fresh data directory in `~/.local/state/orrery/local/tf-data` and downloads the providers again (network needed once).
+
+A move that stopped half way (Ctrl-C, a full disk) is finished by running `make state-move` again: it moves what is left. Until then the scripts say `⚠ the local state is split ...` and every run that changes state refuses. It also refuses while another run holds the local or the ovh lock, and when a name it would move is already in the new place. See troubleshooting, "make state-move stops" and "the local state is split".
+
 ## Where state lives
 
-`~/.local/state/orrery`, directory mode 700, files mode 600. It holds `machines.tfstate` (encrypted), the encrypted etcd snapshots in `etcd/`,
+`~/.local/state/orrery/<env>` (`local` or `ovh`; see [Move to the per-environment layout](#move-to-the-per-environment-layout)), directory mode 700, files mode 600. It holds `machines.tfstate` (encrypted), the encrypted etcd snapshots in `etcd/`,
 `talos.tfstate` (encrypted, with the cluster secrets), saved plans (encrypted), and the `talosconfig` and `kubeconfig` (mode 600). `talosconfig.pre-rotate` and `kubeconfig.pre-rotate` (transient: made by a rotation, deleted once you checked the old ones are refused), and `talos.tfstate.pre-import` (the encrypted state before the last import; delete it when the import worked). It is outside the repository so a
 `git add` can never pick it up, and the mode keeps other users out. The cache of the downloaded image is in
-`~/.cache/orrery` (not secret). The age-encrypted Talos secrets bundle is outside it, in `~/.config/orrery/talos-secrets.yaml.age` (laptop) and `~/.config/orrery/talos-secrets-ovh.yaml.age` (ovh), mode 600, each with its `.prev`, next to the age key and the state passphrase.
+`~/.cache/orrery` (not secret). The age-encrypted Talos secrets bundle is outside it, in `~/.config/orrery/local/talos-secrets.yaml.age` and `~/.config/orrery/ovh/talos-secrets.yaml.age`, mode 600, each with its `.prev`, next to the age key and the state passphrase.
 
 ## Kyverno: only signed or allowlisted images run in `app`
 
@@ -733,8 +746,8 @@ grep -n '✗\|error' ~/.local/state/orrery/logs/<name>.log
 `allowed` in `gitops/policies/app-images.yaml`), by repository and digest. See the policy and the webhooks:
 
 ```
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get imagevalidatingpolicies
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kyverno get pods
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig get imagevalidatingpolicies
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n kyverno get pods
 ```
 
 *Expected:* `app-images` with `READY true`, and six Kyverno Pods Running (three admission controllers, one each of the background, cleanup and reports controllers). To add a third-party image: put its
@@ -759,8 +772,8 @@ installs the operator (`cnpg`, namespace `cnpg-system`) and the Cluster `app-db`
 CloudNativePG makes the Service `app-db-rw.app.svc:5432` and the Secrets `app-db-ca` and `app-db-server`; with our own credentials Secret it makes no `app-db-app`.
 
 ```
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n app get cluster,pods,pdb -o wide
-kubectl cnpg status app-db -n app --kubeconfig ~/.local/state/orrery/kubeconfig
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n app get cluster,pods,pdb -o wide
+kubectl cnpg status app-db -n app --kubeconfig ~/.local/state/orrery/local/kubeconfig
 ```
 
 *Expected:* `Cluster in healthy state`, two instances Ready on different nodes, and in the status a Standby `streaming`. (`kubectl cnpg` needs `--kubeconfig` after the subcommand.)
@@ -768,7 +781,7 @@ kubectl cnpg status app-db -n app --kubeconfig ~/.local/state/orrery/kubeconfig
 A switchover (promote the replica; writes fail for about 4 s, measured):
 
 ```
-kubectl cnpg promote app-db app-db-2 -n app --kubeconfig ~/.local/state/orrery/kubeconfig
+kubectl cnpg promote app-db app-db-2 -n app --kubeconfig ~/.local/state/orrery/local/kubeconfig
 ```
 
 `psql` without printing the password: the database accepts only Pods in `app` labelled `orrery.io/db-client=true` (and the template's backend and migration).
@@ -793,7 +806,7 @@ and `make up` would meet the previous build's WAL and fail the empty-archive che
 Older builds' paths stay in the bucket, for restores; nothing deletes them. Find the current build id, or read it from the ObjectStore:
 
 ```
-K=~/.local/state/orrery/kubeconfig
+K=~/.local/state/orrery/local/kubeconfig
 kubectl --kubeconfig "$K" get namespace kube-system -o jsonpath='{.metadata.uid}' | cut -c1-8
 kubectl --kubeconfig "$K" -n app get objectstores.barmancloud.cnpg.io app-db-r2 -o jsonpath='{.spec.configuration.destinationPath}'
 ```
@@ -804,7 +817,7 @@ bucket's listing, or in the `gitops-up` output of that build: "backup build id")
 **Check that archiving works.**
 
 ```
-K=~/.local/state/orrery/kubeconfig
+K=~/.local/state/orrery/local/kubeconfig
 kubectl --kubeconfig "$K" -n app get objectstores.barmancloud.cnpg.io,scheduledbackups.postgresql.cnpg.io,backups.postgresql.cnpg.io
 kubectl --kubeconfig "$K" -n app get cluster app-db -o jsonpath='{.status.conditions[?(@.type=="ContinuousArchiving")]}{"\n"}'
 ```
@@ -896,15 +909,15 @@ The template app is the Application `app` (project `apps`), at `https://app.orre
 
 ```
 make ca-cert
-curl --cacert ~/.local/state/orrery/orrery-ca.crt --resolve app.orrery.test:443:10.231.0.210 https://app.orrery.test/api/v1/health
-curl --cacert ~/.local/state/orrery/orrery-ca.crt --resolve app.orrery.test:443:10.231.0.210 -X POST -H 'content-type: application/json' -d '{"name":"smoke","description":"orrery"}' https://app.orrery.test/api/v1/items
-curl --cacert ~/.local/state/orrery/orrery-ca.crt --resolve app.orrery.test:443:10.231.0.210 -i https://app.orrery.test/api/v1/items
+curl --cacert ~/.local/state/orrery/local/orrery-ca.crt --resolve app.orrery.test:443:10.231.0.210 https://app.orrery.test/api/v1/health
+curl --cacert ~/.local/state/orrery/local/orrery-ca.crt --resolve app.orrery.test:443:10.231.0.210 -X POST -H 'content-type: application/json' -d '{"name":"smoke","description":"orrery"}' https://app.orrery.test/api/v1/items
+curl --cacert ~/.local/state/orrery/local/orrery-ca.crt --resolve app.orrery.test:443:10.231.0.210 -i https://app.orrery.test/api/v1/items
 ```
 
 The `-i` shows `x-request-id`. Its logs and trace:
 
 ```
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n app logs deploy/app-your-service-name-backend | grep <request id>
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n app logs deploy/app-your-service-name-backend | grep <request id>
 ```
 
 The line is JSON with a `trace_id`. In Grafana (port-forward of section "Monitoring" in [end-to-end.md](end-to-end.md)), Loki: `{k8s_namespace_name="app"} |= "<request id>"`; Tempo: search by that trace ID. Metrics: the target `app-your-service-name-backend` on the Prometheus targets page.
@@ -918,8 +931,8 @@ The line is JSON with a `trace_id`. In Grafana (port-forward of section "Monitor
 To drain a worker with the probe running (the worker that holds the database primary is in `kubectl cnpg status app-db -n app`):
 
 ```
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig drain <worker> --ignore-daemonsets --delete-emptydir-data --timeout=10m
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig uncordon <worker>
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig drain <worker> --ignore-daemonsets --delete-emptydir-data --timeout=10m
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig uncordon <worker>
 ```
 
 CloudNativePG switches the primary over by itself when its node is cordoned. The backend, frontend and the standby database instance that were on the worker stay Pending until the uncordon (spread and required anti-affinity); then the standby rejoins as a replica. Expect failed seconds in the probe: see [records/app-disruption.md](../../records/app-disruption.md) for the first measurement.
@@ -938,7 +951,7 @@ make writer-verify FILE=<the .acks file the writer printed>
 
 *Expected:*
 - **While it runs:** one line per second, `✓ HH:MM:SS 5/5`, or `✗ HH:MM:SS 3/5` for a second in which some inserts failed (local time). The writer reconnects to its log if the stream breaks, and dedupes the lines it has already seen.
-- **At the end:** a result line with the acknowledged and failed counts and the longest failed run, then `acknowledged numbers: …/writer-<run>.acks` (`~/.local/state/orrery/drills/`, mode 600). The Pod is deleted.
+- **At the end:** a result line with the acknowledged and failed counts and the longest failed run, then `acknowledged numbers: …/writer-<run>.acks` (`~/.local/state/orrery/local/drills/`, mode 600). The Pod is deleted.
 - **From `writer-verify`:** `✓ all N acknowledged writes are in the table`. It reads `writer_drill` on the current primary through `kubectl exec` (never `kubectl cnpg psql`, which runs a plain `kubectl exec` that ignores `--kubeconfig` and reaches the default cluster). It exits 1 if any acknowledged write is missing.
 
 `make writer` exits 1 when any second failed, which is expected during a drill. It stops at once with the reason when its Pod cannot start: the waiting reason, its message and the last 3 events. The table `writer_drill (run, n, at)` keeps one row per insert; it is small (300 s is 1500 rows) and drill-only.
@@ -982,7 +995,7 @@ Done once, on this lab, on 2026-12-10, when CoreDNS moved from Talos's bootstrap
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-K=~/.local/state/orrery/kubeconfig
+K=~/.local/state/orrery/local/kubeconfig
 kubectl --kubeconfig "$K" -n kube-system patch configmap talos-bootstrap-manifests-inventory --type json -p '[
  {"op":"remove","path":"/data/_system__coredns_rbac.authorization.k8s.io_ClusterRole"},
  {"op":"remove","path":"/data/_system__coredns_rbac.authorization.k8s.io_ClusterRoleBinding"},
@@ -990,7 +1003,7 @@ kubectl --kubeconfig "$K" -n kube-system patch configmap talos-bootstrap-manifes
  {"op":"remove","path":"/data/kube-system_coredns__ServiceAccount"},
  {"op":"remove","path":"/data/kube-system_coredns_apps_Deployment"},
  {"op":"remove","path":"/data/kube-system_kube-dns__Service"}]'
-.tools/bin/talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.11 -e 10.231.0.11 upgrade-k8s --from v1.36.7 --to v1.36.7 --dry-run | grep -i -E 'delete|coredns|kube-dns'
+.tools/bin/talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n 10.231.0.11 -e 10.231.0.11 upgrade-k8s --from v1.36.7 --to v1.36.7 --dry-run | grep -i -E 'delete|coredns|kube-dns'
 ```
 
 *Expected:* the last command prints nothing. Before the patch it lists a delete for each CoreDNS object: never run a real `upgrade-k8s` in that state.
@@ -999,7 +1012,7 @@ kubectl --kubeconfig "$K" -n kube-system patch configmap talos-bootstrap-manifes
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-K=~/.local/state/orrery/kubeconfig
+K=~/.local/state/orrery/local/kubeconfig
 kubectl --kubeconfig "$K" -n kube-system patch pdb coredns --type json -p '[{"op":"remove","path":"/spec/minAvailable"},{"op":"add","path":"/spec/maxUnavailable","value":1}]'
 kubectl --kubeconfig "$K" -n argocd get app coredns
 kubectl --kubeconfig "$K" -n kube-system get pdb
@@ -1040,7 +1053,7 @@ cd ~/Documents/projects/k8s/repo/orrery
 scripts/host.sh watch & echo $!            # prints the file, then the PID of the watch: write the PID down
 # ... make up, make gitops-up, make upgrade-talos, make upgrade-k8s, one idle hour ...
 kill <that PID>                            # SIGTERM: the file is complete
-make host-report FILE=~/.local/state/orrery/host/watch-<date>-<time>.tsv
+make host-report FILE=~/.local/state/orrery/local/host/watch-<date>-<time>.tsv
 ```
 
 `make host-watch` runs the same in the foreground (Ctrl-C ends it). Never `pkill` it: kill the one PID you wrote down. `MARGIN=<GiB>` on `host-report` replaces the default margin.
@@ -1066,8 +1079,8 @@ The nodes file lists the nodes that exist (name, role, vCPU, memory, disks); the
 ```
 cd ~/Documents/projects/k8s/repo/orrery
 free -g
-ORRERY_YES=1 bash -c 'yes yes | make up NODES=/path/to/nodes-with-the-new-one.json'
-.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n 10.231.0.11 -e 10.231.0.11 etcd members
+ORRERY_YES=1 bash -c 'yes yes | make up NODES_FILE=/path/to/nodes-with-the-new-one.json'
+.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" -n 10.231.0.11 -e 10.231.0.11 etcd members
 ```
 
 *Expected:* the preflight counts only the nodes not yet running (4 GiB plus the new node's memory); the guard prints `✓ no network replace under running VMs`; the plan summary is `Plan: 3 to add, 0 to change, 0 to destroy.` (a disk, a data disk and a domain); `etcd members` lists the new control plane by its `orrery-` hostname; probe window 0 s. If the guard refuses, the plan would replace the network: stop and read it.
@@ -1077,14 +1090,14 @@ ORRERY_YES=1 bash -c 'yes yes | make up NODES=/path/to/nodes-with-the-new-one.js
 ```
 cd ~/Documents/projects/k8s/repo/orrery
 scripts/nodes.sh remove orrery-cp3
-ORRERY_YES=1 bash -c 'yes yes | make up NODES=/path/to/nodes-without-it.json'
+ORRERY_YES=1 bash -c 'yes yes | make up NODES_FILE=/path/to/nodes-without-it.json'
 ```
 
 `nodes.sh remove` refuses (✗, nothing changed) when the node is the last etcd member, another etcd member is unhealthy, or another Node is NotReady. It cordons, switches the database primary if the node holds it and destroys the node's instance (CloudNativePG rebuilds it on another node), evicts Longhorn's replicas and waits, drains, makes a control plane leave etcd (`talosctl reset --graceful`) and deletes the Node. A node holding the primary takes about five minutes and the probe shows a window of about 6 s.
 
 It is for **planned** removals only. A machine that is already gone follows [Recover a lost node (unplanned)](#recover-a-lost-node-unplanned).
 
-**Make a node bigger.** Change `memory_mib` in a copy of the nodes file and `make machines-up NODES=<file>`: libvirt changes the domain in place and the VM restarts (about 100 s for one node, a 4 s probe window with the other two holding quorum). Do one node at a time, and only when the other two are Ready.
+**Make a node bigger.** Change `memory_mib` in a copy of the nodes file and `make machines-up NODES_FILE=<file>`: libvirt changes the domain in place and the VM restarts (about 100 s for one node, a 4 s probe window with the other two holding quorum). Do one node at a time, and only when the other two are Ready.
 
 ## Recover a lost node (unplanned)
 
@@ -1092,8 +1105,8 @@ A node whose machine is gone (power cut, dead disks) and is not coming back as i
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-K=~/.local/state/orrery/kubeconfig
-T=~/.local/state/orrery/talosconfig
+K=~/.local/state/orrery/local/kubeconfig
+T=~/.local/state/orrery/local/talosconfig
 ```
 
 **1. Confirm the machine is off.** Warning: the taint in step 3 makes Kubernetes delete the node's Pods and force-detach their volumes. Run it only when the machine is confirmed powered off, and never for a network partition: a node that is only unreachable may still be running its Pods, and a second writer on one volume corrupts it. Ask the hypervisor:
@@ -1156,15 +1169,15 @@ kubectl --kubeconfig "$K" -n longhorn-system get volumes.longhorn.io -o custom-c
 **7. Plan the replacement of both volumes** (the system disk and the data disk, both lost), and read the saved plan before applying it:
 
 ```
-TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines plan -replace='libvirt_volume.node["<node>"]' -replace='libvirt_volume.data["<node>"]' -out="${HOME}/.local/state/orrery/machines.tfplan"
-scripts/tofu.sh machines show "${HOME}/.local/state/orrery/machines.tfplan"
+TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines plan -replace='libvirt_volume.node["<node>"]' -replace='libvirt_volume.data["<node>"]' -out="${HOME}/.local/state/orrery/local/machines.tfplan"
+scripts/tofu.sh machines show "${HOME}/.local/state/orrery/local/machines.tfplan"
 ```
 
 *The plan must contain only* the update of `<node>`'s libvirt domain (it uses the volumes' paths) and the replacement of its two volumes. Any other node, a network, a pool or an image in the plan: stop and read it. Then apply the saved plan:
 
 ```
-TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines apply "${HOME}/.local/state/orrery/machines.tfplan"
-rm -f "${HOME}/.local/state/orrery/machines.tfplan"
+TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines apply "${HOME}/.local/state/orrery/local/machines.tfplan"
+rm -f "${HOME}/.local/state/orrery/local/machines.tfplan"
 ```
 
 **8. Start the machine** so it takes the fresh disks (a running VM keeps its old ones, [a replaced system disk changed nothing](troubleshooting.md#a-replaced-system-disk-changed-nothing)), and wait for Talos maintenance mode:
@@ -1178,15 +1191,15 @@ until .tools/bin/talosctl --talosconfig "$T" -n <node IP> -e <node IP> version -
 **9. Plan the node's Talos configuration** and read it:
 
 ```
-scripts/tofu.sh talos plan -replace='talos_machine_configuration_apply.node["<node>"]' -out="${HOME}/.local/state/orrery/talos.tfplan"
-scripts/tofu.sh talos show "${HOME}/.local/state/orrery/talos.tfplan"
+scripts/tofu.sh talos plan -replace='talos_machine_configuration_apply.node["<node>"]' -out="${HOME}/.local/state/orrery/local/talos.tfplan"
+scripts/tofu.sh talos show "${HOME}/.local/state/orrery/local/talos.tfplan"
 ```
 
 *The plan must contain only* `talos_machine_configuration_apply.node["<node>"]` (replaced). **Never `talos_machine_bootstrap`** (it would start a new etcd) and never `talos_machine_secrets`: stop if either appears. Then apply:
 
 ```
-scripts/tofu.sh talos apply "${HOME}/.local/state/orrery/talos.tfplan"
-rm -f "${HOME}/.local/state/orrery/talos.tfplan"
+scripts/tofu.sh talos apply "${HOME}/.local/state/orrery/local/talos.tfplan"
+rm -f "${HOME}/.local/state/orrery/local/talos.tfplan"
 ```
 
 **10. Wait until everything is healthy:** three voting etcd members, the Node Ready, a schedulable Longhorn disk on it, and every Application Synced and Healthy (about 2.5 minutes after the VM start):
@@ -1226,10 +1239,10 @@ Powers one control-plane node off without warning (`virt.sh destroy`, like a pow
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-K=~/.local/state/orrery/kubeconfig
-T=~/.local/state/orrery/talosconfig
+K=~/.local/state/orrery/local/kubeconfig
+T=~/.local/state/orrery/local/talosconfig
 CPS=10.231.0.11,10.231.0.12,10.231.0.13
-mkdir -p ~/.local/state/orrery/drills
+mkdir -p ~/.local/state/orrery/local/drills
 ```
 
 **1. Preflight.** Three nodes Ready, every Application Synced and Healthy, three etcd members, no learner:
@@ -1278,10 +1291,10 @@ KUBECONFIG="$K" .tools/bin/kubectl-cnpg promote app-db <the replica's name, such
 **4. Start the recorders** (probe, writer, and a loop of reads with a UTC stamp, each in the background or in its own terminal), then wait 60 s and check that all lines are `✓`:
 
 ```
-make probe DURATION=1200 > ~/.local/state/orrery/drills/probe.txt 2>&1 &
-make writer DURATION=1200 AVOID=orrery-cp3 > ~/.local/state/orrery/drills/writer.txt 2>&1 &
+make probe DURATION=1200 > ~/.local/state/orrery/local/drills/probe.txt 2>&1 &
+make writer DURATION=1200 AVOID=orrery-cp3 > ~/.local/state/orrery/local/drills/writer.txt 2>&1 &
 sleep 60
-tail -n 3 ~/.local/state/orrery/drills/probe.txt ~/.local/state/orrery/drills/writer.txt
+tail -n 3 ~/.local/state/orrery/local/drills/probe.txt ~/.local/state/orrery/local/drills/writer.txt
 ```
 
 *Expected:* both files end with `✓ HH:MM:SS 5/5` lines (local time). The writer prints `the writer runs on orrery-cpN` and the path of its `.acks` file at its start; note the path.
@@ -1289,13 +1302,13 @@ tail -n 3 ~/.local/state/orrery/drills/probe.txt ~/.local/state/orrery/drills/wr
 A loop for the timeline (nodes, the `app` Pods and the Cluster), through the VIP, which stops answering during a VIP drill (see the next section for the sampler that survives it):
 
 ```
-while true; do date -u +%T; kubectl --kubeconfig "$K" get nodes --no-headers --request-timeout=2s; kubectl --kubeconfig "$K" -n app get cluster app-db -o jsonpath='{.status.currentPrimary} {.status.readyInstances}{"\n"}' --request-timeout=2s; sleep 2; done > ~/.local/state/orrery/drills/timeline.txt 2>&1 &
+while true; do date -u +%T; kubectl --kubeconfig "$K" get nodes --no-headers --request-timeout=2s; kubectl --kubeconfig "$K" -n app get cluster app-db -o jsonpath='{.status.currentPrimary} {.status.readyInstances}{"\n"}' --request-timeout=2s; sleep 2; done > ~/.local/state/orrery/local/drills/timeline.txt 2>&1 &
 ```
 
 And the API watcher (the VIP's outage):
 
 ```
-while true; do printf '%s ' "$(date -u +%T.%N)"; kubectl --kubeconfig "$K" get --raw /readyz --request-timeout=2s 2>&1 | head -c 80; echo; sleep 1; done > ~/.local/state/orrery/drills/api.txt &
+while true; do printf '%s ' "$(date -u +%T.%N)"; kubectl --kubeconfig "$K" get --raw /readyz --request-timeout=2s 2>&1 | head -c 80; echo; sleep 1; done > ~/.local/state/orrery/local/drills/api.txt &
 ```
 
 *Expected:* `api.txt` lines end `ok` while the API answers. Note the PIDs (`jobs -p`).
@@ -1338,7 +1351,7 @@ make gitops-status
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-.tools/bin/talosctl --talosconfig ~/.local/state/orrery/talosconfig -e 10.231.0.12 -n 10.231.0.12 etcd members
+.tools/bin/talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -e 10.231.0.12 -n 10.231.0.12 etcd members
 ```
 
 *Expected:* the three members (the dead node's is still listed); the call answers while the VIP is down.
@@ -1348,7 +1361,7 @@ cd ~/Documents/projects/k8s/repo/orrery
 ```
 cd ~/Documents/projects/k8s/repo/orrery
 S="${XDG_RUNTIME_DIR}/orrery-survivor.kubeconfig"
-install -m 600 ~/.local/state/orrery/kubeconfig "${S}"
+install -m 600 ~/.local/state/orrery/local/kubeconfig "${S}"
 .tools/bin/kubectl --kubeconfig "${S}" config set-cluster "$(.tools/bin/kubectl --kubeconfig "${S}" config view -o jsonpath='{.clusters[0].name}')" --server=https://10.231.0.12:6443
 .tools/bin/kubectl --kubeconfig "${S}" get nodes
 ```

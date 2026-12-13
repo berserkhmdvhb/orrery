@@ -20,14 +20,14 @@ setup() {
   stub_path "${BATS_TEST_DIRNAME}/stubs/certs" "${BATS_TEST_DIRNAME}/stubs"
   unset CI GITHUB_ACTIONS DRY_RUN NO_COLOR CERT_MIN_DAYS
   export ORRERY_YES=1 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
-  export ORRERY_NODES="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json"
+  export ORRERY_NODES_FILE="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json"
   export HOME="${BATS_TEST_TMPDIR}/home"
   export XDG_RUNTIME_DIR="${BATS_TEST_TMPDIR}/run"
-  STATE="${HOME}/.local/state/orrery"
+  STATE="${HOME}/.local/state/orrery/local"
   CONF="${HOME}/.config/orrery"
   KEY="${CONF}/backup-age.key"
-  BUNDLE="${CONF}/talos-secrets.yaml.age"
-  mkdir -p "${STATE}" "${CONF}" "${XDG_RUNTIME_DIR}"
+  BUNDLE="${CONF}/local/talos-secrets.yaml.age"
+  mkdir -p "${STATE}" "${CONF}/local" "${XDG_RUNTIME_DIR}"
   chmod 700 "${XDG_RUNTIME_DIR}"
   printf '# created: stub\nAGE-SECRET-KEY-STUBSECRET\n' > "${KEY}"
   printf 'fixture-pass\n' > "${CONF}/state-passphrase"
@@ -46,7 +46,7 @@ setup() {
 
 calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 norm() {
-  sed -e "s#${XDG_RUNTIME_DIR}/orrery-certs\.[A-Za-z0-9]*#<PLAIN>#g" -e "s#${CONF}/\.talos-secrets[a-z.-]*\.[A-Za-z0-9]\{6\}#<PART>#g" \
+  sed -e "s#${XDG_RUNTIME_DIR}/orrery-certs\.[A-Za-z0-9]*#<PLAIN>#g" -e "s#${CONF}/[a-z]*/\.talos-secrets[a-z.-]*\.[A-Za-z0-9]\{6\}#<PART>#g" \
     -e "s#${BATS_TEST_TMPDIR}#<TMP>#g" -e "s#${ROOT}#<REPO>#g"
 }
 golden() {
@@ -637,10 +637,10 @@ order() { # TEXT1 TEXT2: the first call matching TEXT1 comes before the first ma
 # ovh_env: the ovh environment's fixtures: its own state directory, talosconfig (its own CA), endpoints.json and nodes file.
 ovh_env() {
   export ORRERY_ENV=ovh
-  unset ORRERY_NODES
-  OSTATE="${STATE}/ovh"
-  OBUNDLE="${CONF}/talos-secrets-ovh.yaml.age"
-  mkdir -p "${OSTATE}"
+  unset ORRERY_NODES_FILE
+  OSTATE="${HOME}/.local/state/orrery/ovh"
+  OBUNDLE="${CONF}/ovh/talos-secrets.yaml.age"
+  mkdir -p "${OSTATE}" "${CONF}/ovh"
   "${BATS_TEST_DIRNAME}/stubs/certs/mkca" "${BATS_TEST_TMPDIR}/ovhca"
   cp "${BATS_TEST_TMPDIR}/ovhca/talosconfig" "${OSTATE}/talosconfig"
   chmod 600 "${OSTATE}/talosconfig"
@@ -651,42 +651,43 @@ secrets_bundle() { bash -c 'source "$1"; orrery_secrets_bundle' _ "${ROOT}/scrip
 # plain_bundle CA OUT: a decrypted bundle whose certs.os.crt is the CA file (base64), as STUB_AGE_PLAIN.
 plain_bundle() { printf 'certs:\n  os:\n    crt: %s\n    key: SENTINEL-NOT-A-KEY-4b1e\n' "$(base64 -w0 < "$1")" > "$2"; }
 
-@test "orrery_secrets_bundle: the laptop path when unset or laptop, the ovh path under ovh, ✗ for any other value" {
+@test "orrery_secrets_bundle: the local path when unset or local, the ovh path under ovh, ✗ for any other value" {
   run secrets_bundle
   [ "${status}" -eq 0 ]
-  [ "${output}" = "${CONF}/talos-secrets.yaml.age" ]
-  ORRERY_ENV=laptop run secrets_bundle
-  [ "${output}" = "${CONF}/talos-secrets.yaml.age" ]
+  [ "${output}" = "${CONF}/local/talos-secrets.yaml.age" ]
+  ORRERY_ENV=local run secrets_bundle
+  [ "${output}" = "${CONF}/local/talos-secrets.yaml.age" ]
   ORRERY_ENV=ovh run secrets_bundle
-  [ "${output}" = "${CONF}/talos-secrets-ovh.yaml.age" ]
+  [ "${output}" = "${CONF}/ovh/talos-secrets.yaml.age" ]
   ORRERY_ENV=prod run secrets_bundle
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"✗"*"ORRERY_ENV"*prod* ]]
 }
 
-@test "bundle under ovh writes its own file and leaves the laptop's bundle byte-identical, with no .prev" {
+@test "bundle under ovh writes its own file and leaves the local environment's bundle byte-identical, with no .prev" {
   ovh_env
-  cp -p "${BUNDLE}" "${BATS_TEST_TMPDIR}/laptop.before"
+  cp -p "${BUNDLE}" "${BATS_TEST_TMPDIR}/local.before"
   run "${CERTS}" bundle
   echo "${output}"
   [ "${status}" -eq 0 ]
   [ "$(head -n 1 "${OBUNDLE}")" = "age-encryption.org/v1" ]
   [ "$(stat -c %a "${OBUNDLE}")" = 600 ]
-  cmp "${BUNDLE}" "${BATS_TEST_TMPDIR}/laptop.before"
+  cmp "${BUNDLE}" "${BATS_TEST_TMPDIR}/local.before"
   [ ! -e "${BUNDLE}.prev" ]
   no_plaintext
 }
 
-@test "bundle on the laptop leaves an ovh bundle untouched, with no ovh .prev" {
-  printf 'OVHCIPHERTEXT\n' > "${CONF}/talos-secrets-ovh.yaml.age"
-  cp -p "${CONF}/talos-secrets-ovh.yaml.age" "${BATS_TEST_TMPDIR}/ovh.before"
+@test "bundle on local leaves an ovh bundle untouched, with no ovh .prev" {
+  mkdir -p "${CONF}/ovh"
+  printf 'OVHCIPHERTEXT\n' > "${CONF}/ovh/talos-secrets.yaml.age"
+  cp -p "${CONF}/ovh/talos-secrets.yaml.age" "${BATS_TEST_TMPDIR}/ovh.before"
   run "${CERTS}" bundle
   [ "${status}" -eq 0 ]
-  cmp "${CONF}/talos-secrets-ovh.yaml.age" "${BATS_TEST_TMPDIR}/ovh.before"
-  [ ! -e "${CONF}/talos-secrets-ovh.yaml.age.prev" ]
+  cmp "${CONF}/ovh/talos-secrets.yaml.age" "${BATS_TEST_TMPDIR}/ovh.before"
+  [ ! -e "${CONF}/ovh/talos-secrets.yaml.age.prev" ]
 }
 
-@test "import under ovh decrypts only the ovh bundle; on the laptop only the laptop's" {
+@test "import under ovh decrypts only the ovh bundle; on local only the local environment's" {
   ovh_env
   printf 'age-encryption.org/v1\nOVHCIPHERTEXT\n' > "${OBUNDLE}"
   chmod 600 "${OBUNDLE}"
@@ -695,10 +696,10 @@ plain_bundle() { printf 'certs:\n  os:\n    crt: %s\n    key: SENTINEL-NOT-A-KEY
   echo "${output}"
   [ "${status}" -eq 0 ]
   calls | grep -q "^age -d -i ${KEY} -o .* ${OBUNDLE}$"
-  no_call "talos-secrets.yaml.age"
+  no_call "local/talos-secrets.yaml.age"
 }
 
-@test "regain under ovh sets the talos_endpoint endpoints, never the private IPs; the laptop keeps the private IPs" {
+@test "regain under ovh sets the talos_endpoint endpoints, never the private IPs; local keeps the private IPs" {
   ovh_env
   printf 'age-encryption.org/v1\nOVHCIPHERTEXT\n' > "${OBUNDLE}"
   chmod 600 "${OBUNDLE}"
@@ -718,13 +719,13 @@ plain_bundle() { printf 'certs:\n  os:\n    crt: %s\n    key: SENTINEL-NOT-A-KEY
   STUB_AGE_PLAIN="${BATS_TEST_TMPDIR}/plain.yaml" run "${CERTS}" check-bundle
   echo "${output}"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"✓ the bundle ${BUNDLE} belongs to the laptop cluster (its CA is the talosconfig's)"* ]]
+  [[ "${output}" == *"✓ the bundle ${BUNDLE} belongs to the local cluster (its CA is the talosconfig's)"* ]]
   no_plaintext
   no_sentinel
   [[ "${output}" != *BEGIN* ]]
 }
 
-@test "check-bundle under ovh: ✓ for the ovh bundle, ✗ exit 1 for the laptop's CA in it" {
+@test "check-bundle under ovh: ✓ for the ovh bundle, ✗ exit 1 for the local environment's CA in it" {
   ovh_env
   printf 'age-encryption.org/v1\nOVHCIPHERTEXT\n' > "${OBUNDLE}"
   chmod 600 "${OBUNDLE}"
@@ -818,5 +819,5 @@ plain_bundle() { printf 'certs:\n  os:\n    crt: %s\n    key: SENTINEL-NOT-A-KEY
 @test "restart: kubectl-cnpg, which shells out to a plain kubectl, sees the orrery KUBECONFIG and TALOSCONFIG, not the caller's" {
   KUBECONFIG=/some/other/cluster TALOSCONFIG=/some/other/talos restart
   [ "${status}" -eq 0 ]
-  [ "$(sort -u "${BATS_TEST_TMPDIR}/cnpg-env")" = "KUBECONFIG=${HOME}/.local/state/orrery/kubeconfig TALOSCONFIG=${HOME}/.local/state/orrery/talosconfig" ]
+  [ "$(sort -u "${BATS_TEST_TMPDIR}/cnpg-env")" = "KUBECONFIG=${HOME}/.local/state/orrery/local/kubeconfig TALOSCONFIG=${HOME}/.local/state/orrery/local/talosconfig" ]
 }

@@ -1,4 +1,4 @@
-age -d -i <TMP>/home/.config/orrery/backup-age.key -o <PLAIN>/secrets.yaml <TMP>/home/.config/orrery/talos-secrets.yaml.age
+age -d -i <TMP>/home/.config/orrery/backup-age.key -o <PLAIN>/secrets.yaml <TMP>/home/.config/orrery/local/talos-secrets.yaml.age
 talosctl gen config orrery https://10.231.0.39:6443 --with-secrets <PLAIN>/secrets.yaml -t talosconfig -o <PLAIN>/talosconfig
 talosctl --talosconfig <PLAIN>/talosconfig config endpoint 10.231.0.11 10.231.0.12 10.231.0.13
 talosctl --talosconfig <PLAIN>/talosconfig config node 10.231.0.11

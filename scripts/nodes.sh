@@ -28,7 +28,7 @@ remove NODE   NODE is an orrery- node of the cluster. In this order:
                 8. kubectl delete node, and delete Longhorn's node.
               It refuses (✗, exit 1, nothing changed) when NODE is not an orrery- node of the cluster, when NODE is the last etcd
               member, when another etcd member is unhealthy, or when another Node is NotReady.
-              The VM stays: remove it with `make up NODES=<a nodes file without NODE>`.
+              The VM stays: remove it with `make up NODES_FILE=<a nodes file without NODE>`.
 
 reboot NODE   the planned reboot, the same per-node sequence as a Talos upgrade (scripts/lib/rolling.sh): the same pre-checks (every
               node Ready, every etcd member healthy, every Application Healthy; ✗ and nothing changed otherwise), then
@@ -44,7 +44,7 @@ reboot NODE   the planned reboot, the same per-node sequence as a Talos upgrade 
               error names the node left cordoned: re-run, or `kubectl uncordon NODE`; it names the label too when it is left.
 
 It asks you to type yes first (ORRERY_YES=1 answers). DRY_RUN=1 prints the commands that change something (the ▶ lines), runs none
-and does not wait. Reads still run. It uses ~/.local/state/orrery/kubeconfig (ORRERY_ENV=ovh: ~/.local/state/orrery/ovh) and talosconfig.
+and does not wait. Reads still run. It uses ~/.local/state/orrery/<env>/kubeconfig and talosconfig.
 
 Environment:
   ORRERY_YES=1        answer the confirmation
@@ -196,4 +196,4 @@ fi
 step "delete the Node"
 run "${KUBECTL[@]}" delete node "${node}"
 run "${KUBECTL[@]}" -n "${lh}" delete nodes.longhorn.io "${node}" --ignore-not-found
-summary "${node} is removed from the cluster (its VM stays: make up NODES=<a file without it>)"
+summary "${node} is removed from the cluster (its VM stays: make up NODES_FILE=<a file without it>)"

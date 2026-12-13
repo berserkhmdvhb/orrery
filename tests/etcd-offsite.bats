@@ -21,11 +21,11 @@ setup() {
   stub_path "${BATS_TEST_DIRNAME}/stubs/etcd"
   unset CI GITHUB_ACTIONS DRY_RUN NO_COLOR ORRERY_BACKUP_S3_FILE
   export ORRERY_YES=1 ORRERY_NODE_POLL=0 ORRERY_NODE_TIMEOUT=2 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
-  export ORRERY_NODES="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json" STUB_NODE_COUNT=5
+  export ORRERY_NODES_FILE="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json" STUB_NODE_COUNT=5
   export HOME="${BATS_TEST_TMPDIR}/home"
   export XDG_RUNTIME_DIR="${BATS_TEST_TMPDIR}/run"
   export STUB_S3_DIR="${BATS_TEST_TMPDIR}/s3"
-  mkdir -p "${HOME}/.local/state/orrery" "${HOME}/.config/orrery" "${XDG_RUNTIME_DIR}" "${STUB_S3_DIR}/orrery/${BUILD}/etcd"
+  mkdir -p "${HOME}/.local/state/orrery/local" "${HOME}/.config/orrery" "${XDG_RUNTIME_DIR}" "${STUB_S3_DIR}/orrery/${BUILD}/etcd"
   chmod 700 "${XDG_RUNTIME_DIR}"
   printf '# created: stub\nAGE-SECRET-KEY-STUBSECRET\n' > "${HOME}/.config/orrery/backup-age.key"
   chmod 600 "${HOME}/.config/orrery/backup-age.key"
@@ -252,7 +252,7 @@ fetch_put() { printf 'age-encryption.org/v1\nenc\n' > "${STUB_S3_DIR}/orrery/${B
 
 @test "fetch --to DIR makes DIR with mode 700, refuses the state directory, and --keep keeps both files with a plaintext warning (plain mode 600)" {
   fetch_put 20261201T000000Z.db.age
-  run "${OFF}" fetch --to "${HOME}/.local/state/orrery/out"
+  run "${OFF}" fetch --to "${HOME}/.local/state/orrery/local/out"
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"outside the state directory"* ]]
   run "${OFF}" fetch --keep --to "${BATS_TEST_TMPDIR}/out"

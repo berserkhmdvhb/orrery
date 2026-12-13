@@ -18,7 +18,7 @@ setup() {
   mkdir -p "${ORRERY_IMAGE_DIR}"
   printf 'aaaa\n' > "${ORRERY_IMAGE_DIR}/schematic.id"
   export HOME="${BATS_TEST_TMPDIR}/home"
-  mkdir -p "${HOME}/.local/state/orrery"
+  mkdir -p "${HOME}/.local/state/orrery/local"
   : > "${BATS_TEST_TMPDIR}/calls"
 }
 
@@ -316,7 +316,7 @@ writes() { calls | grep -E ' (drain|uncordon|upgrade|upgrade-k8s|promote|label) 
 @test "kubectl-cnpg sees the orrery KUBECONFIG and TALOSCONFIG, not the caller's" {
   KUBECONFIG=/some/other/cluster TALOSCONFIG=/some/other/talos run "${UPGRADE}" talos v1.14.7
   [ "${status}" -eq 0 ]
-  [ "$(sort -u "${BATS_TEST_TMPDIR}/cnpg-env")" = "KUBECONFIG=${HOME}/.local/state/orrery/kubeconfig TALOSCONFIG=${HOME}/.local/state/orrery/talosconfig" ]
+  [ "$(sort -u "${BATS_TEST_TMPDIR}/cnpg-env")" = "KUBECONFIG=${HOME}/.local/state/orrery/local/kubeconfig TALOSCONFIG=${HOME}/.local/state/orrery/local/talosconfig" ]
 }
 
 @test "a failing run prints the ✗ failed line with its exit status and exits with it; a passing run prints ✓" {

@@ -13,7 +13,7 @@ Usage: scripts/cluster.sh [-q] up | down
        scripts/cluster.sh -h
 
 Subcommands:
-  up     `tofu apply` of talos/ (tofu asks its own confirmation), then write talosconfig and kubeconfig to ~/.local/state/orrery (ORRERY_ENV=ovh: ~/.local/state/orrery/ovh)
+  up     `tofu apply` of talos/ (tofu asks its own confirmation), then write talosconfig and kubeconfig to ~/.local/state/orrery/<env>
          through a file, mode 600, never to the terminal; then wait until /readyz answers and every node of the nodes file is Ready; then compare each node's
          Talos version with the pin: an older node (one added after an upgrade) ends the run with ✗, naming it and the exact
          `make upgrade-talos VERSION=<pin>`;
@@ -26,7 +26,7 @@ DRY_RUN=1 prints the commands (the ▶ lines) and runs none of them; no file is 
 
 Environment:
   ORRERY_YES=1  answer the confirmation of `down`
-  ORRERY_NODES  the nodes file (make up NODES=<file>; default nodes.json): tofu gets -var nodes_file=<file>
+  ORRERY_NODES_FILE  the nodes file (make up NODES_FILE=<file>; default nodes.json): tofu gets -var nodes_file=<file>
   ORRERY_READY_TIMEOUT  seconds `up` waits for the API and the nodes (default 300)
   ORRERY_SERVICES_TIMEOUT  seconds `up` waits for every Talos service to run (default 300)
 Examples:

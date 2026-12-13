@@ -15,7 +15,7 @@ Usage: scripts/etcd.sh [-q] snapshot
 
 snapshot       talosctl etcd snapshot of the first control plane (in nodes.json order) whose etcd answers, into a private directory under $XDG_RUNTIME_DIR, age-encrypted to the
                recipient of ~/.config/orrery/backup-age.key (make backup-keygen), written as
-               ~/.local/state/orrery/etcd/<UTC yyyymmddThhmmssZ>.db.age (ORRERY_ENV=ovh: under ~/.local/state/orrery/ovh) (mode 600, through a temporary name and a rename, so a failure
+               ~/.local/state/orrery/<env>/etcd/<UTC yyyymmddThhmmssZ>.db.age (mode 600, through a temporary name and a rename, so a failure
                never leaves a half-written file). The plaintext is removed on every exit. It prints the path on stdout.
 recover FILE   FILE is a .db.age from snapshot. It refuses (✗, nothing changed) when FILE is missing, unreadable or not an age file,
                when the key is missing, or when XDG_RUNTIME_DIR is not a directory. It asks you to type yes, then, in this order:
@@ -28,7 +28,7 @@ recover FILE   FILE is a .db.age from snapshot. It refuses (✗, nothing changed
                  6. remove the plaintext.
                The data is the snapshot's moment: what was created after it is gone.
 
-Neither the snapshot's bytes nor the key are ever printed. Needs ~/.local/state/orrery/talosconfig (ORRERY_ENV=ovh: ~/.local/state/orrery/ovh) and kubeconfig. DRY_RUN=1 prints the
+Neither the snapshot's bytes nor the key are ever printed. Needs ~/.local/state/orrery/<env>/talosconfig and kubeconfig. DRY_RUN=1 prints the
 commands that change something (the ▶ lines), runs none and does not wait.
 
 Environment:
@@ -37,7 +37,7 @@ Environment:
   ORRERY_NODE_POLL    seconds between polls (default 5)
 Examples:
   make etcd-snapshot
-  make etcd-recover FILE=~/.local/state/orrery/etcd/20261209T120000Z.db.age
+  make etcd-recover FILE=~/.local/state/orrery/local/etcd/20261209T120000Z.db.age
 EOS
   help_common
 }

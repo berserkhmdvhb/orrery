@@ -45,4 +45,4 @@ cd ~/Documents/projects/k8s/repo/orrery
 - libvirt is always `qemu:///system`, through `scripts/virt.sh`. It refuses anything that is not an
   `orrery-` object. Write options as `--opt=value`.
 - Always pass `--talosconfig` and `--kubeconfig`. Never use `~/.talos/config` or `~/.kube/config`.
-- State lives in `~/.local/state/orrery`, outside the repository.
+- State lives in `~/.local/state/orrery/local`, outside the repository.

@@ -62,7 +62,7 @@ meminfo() { printf 'MemTotal: 65000000 kB\nMemAvailable: %d kB\n' $(($1 * 104857
 @test "a nodes file of four with cp1, w1 and w2 running needs only the new node: 4 + 10 = 14 GiB" {
   mkdir -p "${BATS_TEST_TMPDIR}/state"
   for n in orrery-cp1 orrery-w1 orrery-w2; do echo running > "${BATS_TEST_TMPDIR}/state/${n}"; done
-  export ORRERY_NODES="${BATS_TEST_DIRNAME}/fixtures/nodes-grow.json"
+  export ORRERY_NODES_FILE="${BATS_TEST_DIRNAME}/fixtures/nodes-grow.json"
   meminfo 13
   run "${PRE}"
   [ "${status}" -eq 1 ]

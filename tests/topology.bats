@@ -57,11 +57,11 @@ vip() { sed -n '/^variable "vip"/,/^}/p' "${ROOT}/talos/variables.tf" | sed -n '
   [ "${status}" -eq 1 ]
 }
 
-@test "the Makefile passes NODES to the scripts as ORRERY_NODES, as an absolute path, only when NODES is given" {
-  run make -s -n -C "${ROOT}" --no-print-directory -p NODES=tests/fixtures/nodes-grow.json help
-  [[ "${output}" == *"ORRERY_NODES = ${ROOT}/tests/fixtures/nodes-grow.json"* || "${output}" == *"ORRERY_NODES := ${ROOT}/tests/fixtures/nodes-grow.json"* ]]
+@test "the Makefile passes NODES_FILE to the scripts as ORRERY_NODES_FILE, as an absolute path, only when NODES_FILE is given" {
+  run make -s -n -C "${ROOT}" --no-print-directory -p NODES_FILE=tests/fixtures/nodes-grow.json help
+  [[ "${output}" == *"ORRERY_NODES_FILE = ${ROOT}/tests/fixtures/nodes-grow.json"* || "${output}" == *"ORRERY_NODES_FILE := ${ROOT}/tests/fixtures/nodes-grow.json"* ]]
   run make -s -n -C "${ROOT}" --no-print-directory -p help
-  [[ "${output}" != *"ORRERY_NODES :="* ]]
+  [[ "${output}" != *"ORRERY_NODES_FILE :="* ]]
 }
 
 @test "the address plan: every node of nodes.json is in it, MACs and IPs are unique and inside node_subnet, and nodes.json has no address" {

@@ -14,7 +14,7 @@ setup() {
   unset CI GITHUB_ACTIONS DRY_RUN NO_COLOR
   export ORRERY_YES=1 ORRERY_NODE_POLL=0 ORRERY_NODE_TIMEOUT=2 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
   export HOME="${BATS_TEST_TMPDIR}/home"
-  mkdir -p "${HOME}/.local/state/orrery"
+  mkdir -p "${HOME}/.local/state/orrery/local"
   : > "${BATS_TEST_TMPDIR}/calls"
 }
 
@@ -147,7 +147,7 @@ writes() { calls | grep -E ' (cordon|drain|patch|delete|promote|destroy|reset|la
 @test "kubectl-cnpg sees the orrery KUBECONFIG and TALOSCONFIG, not the caller's" {
   KUBECONFIG=/some/other/cluster TALOSCONFIG=/some/other/talos run "${NODES}" remove orrery-cp1
   [ "${status}" -eq 0 ]
-  [ "$(sort -u "${BATS_TEST_TMPDIR}/cnpg-env")" = "KUBECONFIG=${HOME}/.local/state/orrery/kubeconfig TALOSCONFIG=${HOME}/.local/state/orrery/talosconfig" ]
+  [ "$(sort -u "${BATS_TEST_TMPDIR}/cnpg-env")" = "KUBECONFIG=${HOME}/.local/state/orrery/local/kubeconfig TALOSCONFIG=${HOME}/.local/state/orrery/local/talosconfig" ]
 }
 
 @test "a failing run prints the ✗ failed line with its exit status and exits with it; a passing run prints no ✗" {

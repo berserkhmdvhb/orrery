@@ -38,7 +38,7 @@ The files under `~/.config/orrery/` (the directory is mode 700). Never `cat` the
 | `grafana-admin-password` | Grafana's `admin` login | 600 | `make gitops-up` on its first run |
 | `backup-age.key` | the age key that encrypts the etcd snapshots and the secrets bundle; keep a copy off this computer | 600 | `make backup-keygen`, once ([operate.md](operate.md#back-up-and-recover-etcd)) |
 | `backup-s3.env` | the R2 credentials for the database backups | 600 | **Owner:** writes it ([operate.md](operate.md#back-up-and-restore-the-database-cloudflare-r2)) |
-| `talos-secrets.yaml.age`, `talos-secrets.yaml.age.prev` (ovh: `talos-secrets-ovh.yaml.age` and its `.prev`) | the environment's encrypted Talos secrets bundle and its previous copy | 600 | `make up` (the bundle step; [operate.md](operate.md#the-encrypted-talos-secrets-bundle)) |
+| `~/.config/orrery/<env>/talos-secrets.yaml.age`, `talos-secrets.yaml.age.prev` | the environment's encrypted Talos secrets bundle and its previous copy | 600 | `make up` (the bundle step; [operate.md](operate.md#the-encrypted-talos-secrets-bundle)) |
 
 ```
 make tools
@@ -74,14 +74,14 @@ Read each plan, then type `yes` at both tofu prompts. Detail: [build.md](build.m
 
 *Expected:* `Apply complete! Resources: 13 added`, `✓ the machines are up`, `Apply complete! Resources: 7 added`,
 `==> waiting for the API and 3 Ready nodes (up to 300s)`, three `condition met` lines, then `✓ the cluster is up (...)`, then `✓ the secrets bundle is written`. `make up` took
-181 s, of which `✓ the cluster is up (170s)` is the cluster part. It also writes the encrypted Talos secrets bundle to `~/.config/orrery/talos-secrets.yaml.age` (ovh: `talos-secrets-ovh.yaml.age`; mode 600, the plaintext removed; [operate.md](operate.md#the-encrypted-talos-secrets-bundle)). The `✓` means usable: the checks below
+181 s, of which `✓ the cluster is up (170s)` is the cluster part. It also writes the encrypted Talos secrets bundle to `~/.config/orrery/local/talos-secrets.yaml.age` (ovh: `ovh/talos-secrets.yaml.age`; mode 600, the plaintext removed; [operate.md](operate.md#the-encrypted-talos-secrets-bundle)). The `✓` means usable: the checks below
 are confirmations, not waits.
 
 ```
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get nodes -o wide
-talosctl --talosconfig ~/.local/state/orrery/talosconfig health
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kube-system get pods -l k8s-app=cilium
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n kube-system get pods -l k8s-app=kube-proxy
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig get nodes -o wide
+talosctl --talosconfig ~/.local/state/orrery/local/talosconfig health
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n kube-system get pods -l k8s-app=cilium
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n kube-system get pods -l k8s-app=kube-proxy
 ```
 
 *Expected:* three nodes `Ready`; `health` ends `waiting for all k8s nodes to report schedulable: OK`; three Cilium agent Pods `1/1`; no `kube-proxy` Pod (the last command prints `No resources found`). If a node stays
@@ -126,7 +126,7 @@ A second run ends in about 10 s (it keeps the database Secrets). See
 
 ```
 make gitops-status
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd get applications
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd get applications
 ```
 
 *Expected:* the 19 Applications `app`, `app-db`, `argocd`, `barman-cloud`, `cert-manager`, `cilium-config`, `cnpg`, `coredns`, `gateway`, `kyverno`, `loki`,
@@ -140,7 +140,7 @@ without any command from you:
 ```
 git fetch origin main
 git rev-parse origin/main
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd get application root -o jsonpath='{.status.sync.revision}{"\n"}'
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd get application root -o jsonpath='{.status.sync.revision}{"\n"}'
 ```
 
 *Expected:* the two commits agree within about two minutes of the push, and `make gitops-status` is back to all `Synced`.
@@ -153,27 +153,27 @@ Every UI is reached by port-forward on 127.0.0.1 only; one command per terminal,
 ### Argo CD
 
 ```
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd get pods
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd port-forward --address 127.0.0.1 svc/argocd-server 8080:443
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd get pods
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd port-forward --address 127.0.0.1 svc/argocd-server 8080:443
 ```
 
 *Expected:* the controller, server, repo-server and redis Pods Running. https://127.0.0.1:8080 shows the Applications (self-signed
 certificate; user `admin`). **Owner:** the initial password, printed to your terminal only:
-`kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo`.
+`kubectl --kubeconfig "${HOME}/.local/state/orrery/local/kubeconfig" -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo`.
 More: [operate.md](operate.md#argo-cd-the-ui-and-the-applications).
 
 ### Longhorn: replicas, and a test volume
 
 ```
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system get nodes.longhorn.io
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get storageclass
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n longhorn-system get nodes.longhorn.io
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig get storageclass
 ```
 
 *Expected:* the three nodes `Ready`, scheduling `true`; the StorageClasses `longhorn (default)`, `longhorn-single` and `longhorn-static`. Now a 1 GiB volume and a Pod that writes to it:
 
 ```
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig create namespace lh-test
-cat <<'EOF' | kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n lh-test apply -f -
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig create namespace lh-test
+cat <<'EOF' | kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n lh-test apply -f -
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -200,15 +200,15 @@ spec:
       persistentVolumeClaim:
         claimName: data
 EOF
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n lh-test wait --for=condition=Ready pod/writer --timeout=120s
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system get volumes.longhorn.io,replicas.longhorn.io
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n lh-test wait --for=condition=Ready pod/writer --timeout=120s
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n longhorn-system get volumes.longhorn.io,replicas.longhorn.io
 ```
 
 *Expected:* the Pod Ready; six volumes `attached` and `healthy`: Prometheus, Loki, Tempo and the test one with two replicas each, on two of the three nodes each, and the two database volumes (`longhorn-single`) with one replica each. The Pod's PodSecurity warning is harmless. Delete the test before going on
 (a volume left over makes `make gitops-down` stop):
 
 ```
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig delete namespace lh-test
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig delete namespace lh-test
 ```
 
 If a volume is degraded: [troubleshooting](troubleshooting.md#a-longhorn-volume-is-degraded). More:
@@ -217,7 +217,7 @@ If a volume is degraded: [troubleshooting](troubleshooting.md#a-longhorn-volume-
 ### Monitoring: targets, Watchdog, Grafana
 
 ```
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/monitoring-kube-prometheus-prometheus 9090:9090
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/monitoring-kube-prometheus-prometheus 9090:9090
 ```
 
 In a second terminal:
@@ -237,8 +237,8 @@ three nodes. More: [operate.md](operate.md#monitoring-grafana-prometheus-and-ale
 ### Logs and traces: a LogQL query, Events of a deleted namespace, a test trace
 
 ```
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/loki 3100:3100
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/tempo 3200:3200
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/loki 3100:3100
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/tempo 3200:3200
 ```
 
 In a third terminal:
@@ -262,10 +262,10 @@ Events of a deleted namespace, and a test trace: run the two exercises in
 Details and real output: [records/app.md](../../records/app.md). The template's chart (4.5.2) is the Application `app` (wave 3, project `apps`, namespace `app`); its migration Job runs first, then two backends and two frontends.
 
 ```
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd get applications
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n app get pods,jobs
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd get applications
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n app get pods,jobs
 make ca-cert
-curl --cacert ~/.local/state/orrery/orrery-ca.crt --resolve app.orrery.test:443:10.231.0.210 https://app.orrery.test/api/v1/health
+curl --cacert ~/.local/state/orrery/local/orrery-ca.crt --resolve app.orrery.test:443:10.231.0.210 https://app.orrery.test/api/v1/health
 ```
 
 *Expected:* `app` Synced and Healthy, the Job `app-your-service-name-migrate-r1` Complete, and `{"status":"ok"}`. Create and read an item (the smoke flow), then find its request in Loki and its trace in Tempo ([operate.md](operate.md#the-app)). The upgrade to a newer template release is not run yet: it waits for the template release with `migration.jobName: checksum` and `migration.ttlSecondsAfterFinished` (orrery then sets `checksum` and `null`).
@@ -275,7 +275,7 @@ The probe: `make probe DURATION=30` prints thirty `✓ HH:MM:SS 5/5` lines and `
 ### Step 6's checks: admission, certificates, etcd, backups, capacity
 
 ```
-K=~/.local/state/orrery/kubeconfig
+K=~/.local/state/orrery/local/kubeconfig
 kubectl --kubeconfig "$K" get imagevalidatingpolicies
 kubectl --kubeconfig "$K" -n kyverno get pods
 make admission-check
@@ -283,7 +283,7 @@ make certs
 make etcd-snapshot
 ```
 
-*Expected:* `app-images` with `READY true` and six Kyverno Pods Running (three admission controllers, one each of background, cleanup and reports); `make admission-check` five `✓` lines and `✓ 5 checks passed`; `make certs` five `✓` lines (the Talos CA, the talosconfig client certificate, the Kubernetes CA, the kubeconfig client certificate and the API server serving certificate); `make etcd-snapshot` `✓ snapshot encrypted (mode 600), the plaintext removed` and the path `~/.local/state/orrery/etcd/<UTC time>.db.age`. More: [Kyverno](operate.md#kyverno-only-signed-or-allowlisted-images-run-in-app), [certificate expiry](operate.md#check-certificate-expiry), [etcd](operate.md#back-up-and-recover-etcd).
+*Expected:* `app-images` with `READY true` and six Kyverno Pods Running (three admission controllers, one each of background, cleanup and reports); `make admission-check` five `✓` lines and `✓ 5 checks passed`; `make certs` five `✓` lines (the Talos CA, the talosconfig client certificate, the Kubernetes CA, the kubeconfig client certificate and the API server serving certificate); `make etcd-snapshot` `✓ snapshot encrypted (mode 600), the plaintext removed` and the path `~/.local/state/orrery/local/etcd/<UTC time>.db.age`. More: [Kyverno](operate.md#kyverno-only-signed-or-allowlisted-images-run-in-app), [certificate expiry](operate.md#check-certificate-expiry), [etcd](operate.md#back-up-and-recover-etcd).
 
 The database backups ([operate.md](operate.md#back-up-and-restore-the-database-cloudflare-r2)): the build id equals the last part of the ObjectStore's path, archiving is on, and a manual Backup completes.
 
@@ -357,9 +357,9 @@ scripts/status.sh --check
 - `scripts/status.sh --check`: `✓ no orrery- domains`, `✓ no orrery- leftovers`, `✓ 2 checks passed`, exit 0.
 
 *Expected after all three:* nothing from `scripts/virt.sh list --all | grep orrery-`, the same for `net-list` and `pool-list`;
-the `default` network as before; `scripts/tofu.sh talos state list | wc -l` prints `0` (its init lines go to stderr, above the number); `~/.local/state/orrery` has no
+the `default` network as before; `scripts/tofu.sh talos state list | wc -l` prints `0` (its init lines go to stderr, above the number); `~/.local/state/orrery/local` has no
 `talosconfig` or `kubeconfig`. Kept on purpose: the encrypted state files, `~/.cache/orrery`, the files under
-`~/.config/orrery` (the age key `backup-age.key`, `backup-s3.env`, the secrets bundle and its `.prev` among them), the etcd snapshots (`~/.local/state/orrery/etcd/`), the database backups in R2 (each build archives under its own `orrery/<build id>` prefix and nothing is deleted from the bucket: [operate.md](operate.md#back-up-and-restore-the-database-cloudflare-r2)), and `~/.local/state/orrery/orrery-ca.crt` (the old cluster's lab CA: `make ca-cert` replaces it on the next build). Detail: [teardown.md](teardown.md#verify). Time: 245 s in all (`make gitops-down` 237 s, `make down` 8 s).
+`~/.config/orrery` (the age key `backup-age.key`, `backup-s3.env`, the secrets bundle and its `.prev` among them), the etcd snapshots (`~/.local/state/orrery/local/etcd/`), the database backups in R2 (each build archives under its own `orrery/<build id>` prefix and nothing is deleted from the bucket: [operate.md](operate.md#back-up-and-restore-the-database-cloudflare-r2)), and `~/.local/state/orrery/local/orrery-ca.crt` (the old cluster's lab CA: `make ca-cert` replaces it on the next build). Detail: [teardown.md](teardown.md#verify). Time: 245 s in all (`make gitops-down` 237 s, `make down` 8 s).
 
 ## 9. When something fails
 

@@ -1,6 +1,6 @@
-kubectl-cnpg --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig -n app promote app-db app-db-2
-kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig label node orrery-cp1 orrery.lab/maintenance=true --overwrite
-kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig drain orrery-cp1 --ignore-daemonsets --delete-emptydir-data --timeout=10m
-talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.12 reboot --wait
-kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig uncordon orrery-cp1
-kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig label node orrery-cp1 orrery.lab/maintenance-
+kubectl-cnpg --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig -n app promote app-db app-db-2
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig label node orrery-cp1 orrery.lab/maintenance=true --overwrite
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig drain orrery-cp1 --ignore-daemonsets --delete-emptydir-data --timeout=10m
+talosctl --talosconfig <TMP>/home/.local/state/orrery/local/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.12 reboot --wait
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig uncordon orrery-cp1
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig label node orrery-cp1 orrery.lab/maintenance-

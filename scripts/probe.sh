@@ -24,7 +24,7 @@ Environment:
   PROBE_HOST    the host name (default app.orrery.test)
   PROBE_ADDR    the address to connect to (default: spec.addresses[0].value of the Gateway in gitops/gateway/gateway.yaml; ORRERY_ENV=ovh:
                 api_address in endpoints.json of the state dir, the load balancer's floating IP, port 443; it is never printed)
-  PROBE_CACERT  the CA certificate (default ~/.local/state/orrery/orrery-ca.crt (ORRERY_ENV=ovh: ~/.local/state/orrery/ovh); make ca-cert writes it)
+  PROBE_CACERT  the CA certificate (default ~/.local/state/orrery/<env>/orrery-ca.crt; make ca-cert writes it)
 Examples:
   make probe DURATION=300
   scripts/probe.sh run 30

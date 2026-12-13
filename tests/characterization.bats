@@ -61,7 +61,7 @@ golden() {
 }
 
 nodes_are() {
-  export ORRERY_NODES="${BATS_TEST_DIRNAME}/fixtures/nodes-main.json" # the old topology: workers first, then the control plane
+  export ORRERY_NODES_FILE="${BATS_TEST_DIRNAME}/fixtures/nodes-main.json" # the old topology: workers first, then the control plane
   for n in orrery-cp1 orrery-w1 orrery-w2; do echo "$1" > "${BATS_TEST_TMPDIR}/state/${n}"; done
 }
 
@@ -150,7 +150,7 @@ certs_env() {
   ln -s "${BATS_TEST_DIRNAME}/stubs/certs/talosctl" "${BATS_TEST_DIRNAME}/stubs/certs/age" "${BATS_TEST_DIRNAME}/stubs/certs/age-keygen" "${BATS_TEST_TMPDIR}/certs-stubs/"
   export PATH="${BATS_TEST_TMPDIR}/certs-stubs:${PATH}"
   export XDG_RUNTIME_DIR="${BATS_TEST_TMPDIR}/run"
-  mkdir -p "${XDG_RUNTIME_DIR}" "${HOME}/.local/state/orrery"
+  mkdir -p "${XDG_RUNTIME_DIR}" "${HOME}/.local/state/orrery/local"
   printf '# created: stub\nAGE-SECRET-KEY-STUBSECRET\n' > "${HOME}/.config/orrery/backup-age.key"
   chmod 600 "${HOME}/.config/orrery/backup-age.key"
   "${BATS_TEST_DIRNAME}/stubs/certs/mkca" "${BATS_TEST_TMPDIR}/os"

@@ -10,7 +10,7 @@ load lib/stub-path
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   stub_path "${BATS_TEST_DIRNAME}/stubs"
-  unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES ORRERY_ENV ORRERY_NODES REDACT_STDOUT
+  unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES ORRERY_ENV ORRERY_NODES_FILE REDACT_STDOUT
   export HOME="${BATS_TEST_TMPDIR}/home"
   mkdir -p "${HOME}/.config/orrery" "${HOME}/.local/state/orrery/ovh"
   cd "${ROOT}" || return 1
@@ -217,7 +217,7 @@ no_sentinel() { if grep -qE 'SENTINEL|203\.0\.113\.77' <<<"$1"; then echo "a reg
   s="${BATS_TEST_TMPDIR}/s.sh"
   printf '#!/bin/bash\nsource "%s/scripts/lib/common.sh"\nbackup_read\nfalse SENTINEL-S3-KEY-ID\n' "${ROOT}" > "${s}"
   chmod +x "${s}"
-  ORRERY_ENV=laptop BACKUP_S3_FILE="${HOME}/.config/orrery/backup-s3.env" run --separate-stderr -1 "${s}"
+  ORRERY_ENV=local BACKUP_S3_FILE="${HOME}/.config/orrery/backup-s3.env" run --separate-stderr -1 "${s}"
   [[ "${stderr}" == *"command failed (exit 1): false ***"* ]]
   no_sentinel "${stderr}"
 }
@@ -239,9 +239,9 @@ EOS
   no_sentinel "${stderr}"
 }
 
-@test "scripts/redact.sh on the laptop masks the R2 file and does not need the ovh files" {
+@test "scripts/redact.sh on local masks the R2 file and does not need the ovh files" {
   ovh_fixture
-  export ORRERY_ENV=laptop
+  export ORRERY_ENV=local
   run scripts/redact.sh <<<"key SENTINEL-S3-KEY-ID and 192.0.2.5"
   [ "${status}" -eq 0 ]
   [ "${output}" = 'key *** and 192.0.2.5' ]

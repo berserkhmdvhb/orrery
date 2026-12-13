@@ -515,6 +515,8 @@ _LOCK_FD=''
 env_lock() {
   [[ "${ORRERY_LOCK_HELD:-}" != "${ORRERY_RUN_ID}" ]] || return 0
   ! dry || return 0
+  # A run that changes state on half the files can plan against an empty tfstate: only the move itself may run on a split state.
+  [[ "${_STATE_SPLIT}" != 1 || "${_STATE_MOVE}" == 1 ]] || _refuse "the local state is split between ~/.local/state/orrery and ~/.local/state/orrery/local; make state-move finishes the move"
   command -v flock >/dev/null || die "flock not found; install util-linux (it ships flock)" 127
   local d f h='' pid='' hint=''
   d="$(orrery_state_dir)"
@@ -608,39 +610,117 @@ parse_args() {
   args=("$@")
 }
 
-# --- environments: ORRERY_ENV is laptop (default) or ovh; the differences are named here, not branched on in the scripts -------
-ORRERY_ENV="${ORRERY_ENV:-laptop}"
-# orrery_state_dir: kubeconfig, talosconfig, tfstate and saved plans (laptop: unchanged). orrery_machines_root: the tofu root of the machines.
+# --- renamed names (hardening task 10c): the old name keeps working, with one warning per run, until RENAMES_END ------------
+# The Makefile sets the same date (tests/renames.bats checks that the two match). ORRERY_RENAMES_WARNED, exported, lists the old names already
+# warned about as :NAME:, so a child script and a sub-make stay quiet.
+readonly RENAMES_END=2027-01-15
+# renamed_warn OLD NEW: the line "⚠ OLD is now NEW; OLD stops working on <date>", once per run. A parser calls it for a renamed option or
+# sub-command (`--old) renamed_warn --old --new; ...`); env_rename calls it for a variable.
+renamed_warn() {
+  [[ "${ORRERY_RENAMES_WARNED:-}" != *":$1:"* ]] || return 0
+  printf '%s: %s⚠ %s is now %s; %s stops working on %s%s\n' "${_ME}" "${C_YEL}" "$1" "$2" "$1" "${RENAMES_END}" "${C_OFF}" >&2
+  export ORRERY_RENAMES_WARNED="${ORRERY_RENAMES_WARNED:-}:$1:"
+}
+# env_rename OLD NEW: OLD set and NEW not -> export NEW with OLD's value, with the warning; both set to different values -> one ✗ line naming
+# both, exit 2. Both set to the same value: only the warning.
+env_rename() {
+  local old="$1" new="$2"
+  [[ -n "${!old:-}" ]] || return 0
+  if [[ -n "${!new:-}" && "${!new}" != "${!old}" ]]; then
+    err "✗ ${old} and ${new} are both set, to different values; set only ${new}"
+    _SUMMARIZED=1
+    exit 2
+  fi
+  renamed_warn "${old}" "${new}"
+  export "${new}=${!old}"
+}
+
+# --- environments: ORRERY_ENV is local (default) or ovh; the differences are named here, not branched on in the scripts -------
+ORRERY_ENV="${ORRERY_ENV:-local}"
+# laptop was the name of local until 2027-01-15: accepted, with the warning, and passed on as local.
+if [[ "${ORRERY_ENV}" == laptop ]]; then
+  renamed_warn ORRERY_ENV=laptop ORRERY_ENV=local
+  export ORRERY_ENV=local
+fi
+# orrery_state_dir: ~/.local/state/orrery/<env>: kubeconfig, talosconfig, tfstate and saved plans. orrery_machines_root: the tofu root of the machines.
 # orrery_hosts_file (the address plan) and orrery_nodes_file (the nodes) are repo-relative paths.
 # orrery_endpoints_file: the API address, Talos ports and private MACs machines.sh writes (ovh; read by talos_endpoint, probe.sh, tofu.sh).
-# orrery_machines_desc: what machines.sh down destroys, for a confirmation. orrery_env_label: laptop or ovh, for a banner.
-# need_local [HINT]: a laptop-only script (it talks to libvirt) refuses ORRERY_ENV=ovh: ✗ and exit 2, before anything runs.
-# orrery_secrets_bundle: the age-encrypted Talos secrets bundle of the environment's cluster (laptop: unchanged); one path per cluster, so one never overwrites another.
+# orrery_machines_desc: what machines.sh down destroys, for a confirmation. orrery_env_label: local or ovh, for a banner.
+# need_local [HINT]: a local-only script (it talks to libvirt) refuses ORRERY_ENV=ovh: ✗ and exit 2, before anything runs.
+# orrery_secrets_bundle: the age-encrypted Talos secrets bundle of the environment's cluster ~/.config/orrery/<env>/talos-secrets.yaml.age; one path per cluster, so one never overwrites another.
+# Until `make state-move` (scripts/state.sh) ran, local's files may still sit in the old places (the state at the root of ~/.local/state/orrery,
+# the bundles as ~/.config/orrery/talos-secrets.yaml.age and talos-secrets-ovh.yaml.age): then the old place is used, with one warning per run.
+# The files local's state had at the root of ~/.local/state/orrery before the per-environment layout (globs); scripts/state.sh moves exactly these,
+# and .lock last. Anything else there (ovh/, what the owner put) is not local's.
+LOCAL_STATE_ROOT_NAMES=(kubeconfig 'kubeconfig.*' talosconfig 'talosconfig.*' talos.tfstate 'talos.tfstate.*' machines.tfstate 'machines.tfstate.*' orrery-ca.crt logs host etcd drills)
+_STATE_LEGACY=0 _BUNDLE_LEGACY=0 _STATE_SPLIT=0 _STATE_MOVE=0 # _STATE_MOVE: state.sh sets it (a move may run on a split state)
 case "${ORRERY_ENV}" in
-  laptop)
-    orrery_state_dir() { printf '%s\n' "${HOME}/.local/state/orrery"; }
+  local)
+    orrery_state_dir() { if [[ "${_STATE_LEGACY}" == 1 ]]; then printf '%s\n' "${HOME}/.local/state/orrery"; else printf '%s\n' "${HOME}/.local/state/orrery/local"; fi; }
     orrery_machines_root() { printf 'machines\n'; }
     orrery_hosts_file() { printf 'network/hosts.json\n'; }
     orrery_nodes_file() { printf 'nodes.json\n'; }
-    orrery_secrets_bundle() { printf '%s\n' "${HOME}/.config/orrery/talos-secrets.yaml.age"; }
+    orrery_secrets_bundle() { if [[ "${_BUNDLE_LEGACY}" == 1 ]]; then printf '%s\n' "${HOME}/.config/orrery/talos-secrets.yaml.age"; else printf '%s\n' "${HOME}/.config/orrery/local/talos-secrets.yaml.age"; fi; }
     orrery_machines_desc() { printf 'the libvirt VMs, their disks and the network\n'; }
-    orrery_env_label() { printf 'laptop\n'; }
+    orrery_env_label() { printf 'local\n'; }
     ;;
   ovh)
     orrery_state_dir() { printf '%s\n' "${HOME}/.local/state/orrery/ovh"; }
     orrery_machines_root() { printf 'ovh\n'; }
     orrery_hosts_file() { printf 'network/hosts.ovh.json\n'; }
     orrery_nodes_file() { printf 'nodes.ovh.json\n'; }
-    orrery_secrets_bundle() { printf '%s\n' "${HOME}/.config/orrery/talos-secrets-ovh.yaml.age"; }
+    orrery_secrets_bundle() { if [[ "${_BUNDLE_LEGACY}" == 1 ]]; then printf '%s\n' "${HOME}/.config/orrery/talos-secrets-ovh.yaml.age"; else printf '%s\n' "${HOME}/.config/orrery/ovh/talos-secrets.yaml.age"; fi; }
     orrery_machines_desc() { printf 'the OVHcloud servers, their data volumes, the load balancer, the router and the network\n'; }
     orrery_env_label() { printf 'ovh\n'; }
     ;;
   *)
-    fail "ORRERY_ENV must be laptop or ovh, got: ${ORRERY_ENV}"
+    fail "ORRERY_ENV must be local or ovh, got: ${ORRERY_ENV}"
     _SUMMARIZED=1
     exit 2
     ;;
 esac
+# orrery_state_root: the folder that holds every environment's state directory (and, until make state-move, local's files). orrery_config_dir: the
+# owner's folder (credentials, keys, passphrase) and the per-environment bundle folders. orrery_bundle_in ENV: ENV's bundle in its folder;
+# orrery_legacy_bundle ENV: where it was before them.
+orrery_state_root() { printf '%s\n' "${HOME}/.local/state/orrery"; }
+orrery_config_dir() { printf '%s\n' "${HOME}/.config/orrery"; }
+orrery_bundle_in() { printf '%s/%s/talos-secrets.yaml.age\n' "$(orrery_config_dir)" "$1"; }
+orrery_legacy_bundle() { if [[ "$1" == local ]]; then printf '%s\n' "${HOME}/.config/orrery/talos-secrets.yaml.age"; else printf '%s\n' "${HOME}/.config/orrery/talos-secrets-$1.yaml.age"; fi; }
+# _layout_check: the per-environment layout, or the old place when the files are still there, with one ⚠ per run (a function that prints cannot
+# remember it: orrery_state_dir runs in $(...)), so it is decided once, here, when the library is sourced.
+_layout_check() {
+  local root g old
+  [[ -n "${HOME:-}" ]] || return 0 # no home (a bare environment): the new layout, nothing to look for
+  root="$(orrery_state_root)"
+  if [[ "${ORRERY_ENV}" == local && ! -d "${root}/local" ]]; then
+    for g in "${LOCAL_STATE_ROOT_NAMES[@]}" .lock; do
+      compgen -G "${root}/${g}" >/dev/null || continue
+      _STATE_LEGACY=1
+      _layout_warn state-layout "the local state is still in ~/.local/state/orrery; make state-move moves it to ~/.local/state/orrery/local"
+      break
+    done
+  fi
+  if [[ "${ORRERY_ENV}" == local && -d "${root}/local" ]]; then # a move that stopped half way: some of local's files in local/, the rest at the root
+    for g in "${LOCAL_STATE_ROOT_NAMES[@]}"; do
+      compgen -G "${root}/${g}" >/dev/null || continue
+      _STATE_SPLIT=1
+      _layout_warn state-split "the local state is split between ~/.local/state/orrery and ~/.local/state/orrery/local; make state-move finishes the move"
+      break
+    done
+  fi
+  old="$(orrery_legacy_bundle "${ORRERY_ENV}")"
+  if [[ ! -e "$(orrery_bundle_in "${ORRERY_ENV}")" && -e "${old}" ]]; then
+    _BUNDLE_LEGACY=1
+    _layout_warn bundle-layout "the ${ORRERY_ENV} Talos secrets bundle is still ~/.config/orrery/${old##*/}; make state-move moves it to ~/.config/orrery/${ORRERY_ENV}/talos-secrets.yaml.age"
+  fi
+}
+# _layout_warn KEY TEXT: a ⚠ line once per run (the marker is shared with renamed_warn, so a child script stays quiet).
+_layout_warn() {
+  [[ "${ORRERY_RENAMES_WARNED:-}" != *":$1:"* ]] || return 0
+  printf '%s: %s⚠ %s%s\n' "${_ME}" "${C_YEL}" "$2" "${C_OFF}" >&2
+  export ORRERY_RENAMES_WARNED="${ORRERY_RENAMES_WARNED:-}:$1:"
+}
+_layout_check
 orrery_endpoints_file() { printf '%s/endpoints.json\n' "$(orrery_state_dir)"; }
 # The owner's three credential files, each with its override (the tests and other paths): the OVHcloud OpenStack credentials, the owner file
 # (OWNER_CIDRS) and the R2 file. One place, so scripts/redact.sh loads exactly what the other scripts load.
@@ -650,22 +730,26 @@ orrery_backup_s3_file() { printf '%s\n' "${ORRERY_BACKUP_S3_FILE:-${HOME}/.confi
 need_local() {
   local hint="${1:-}"
   [[ "${ORRERY_ENV}" != ovh ]] && return 0
-  fail "${_ME} works on the laptop environment only"
+  fail "${_ME} works on the local environment only"
   [[ -z "${hint}" ]] || info "${hint}"
   _SUMMARIZED=1
   exit 2
 }
-# The nodes file: ORRERY_NODES (make up NODES=<file>) or the environment's (nodes.json on the laptop). NODES_VAR hands a given file to tofu as -var nodes_file=<abs path>.
-[[ -z "${ORRERY_NODES:-}" || "${ORRERY_NODES}" == /* ]] || ORRERY_NODES="${PWD}/${ORRERY_NODES}"
-export NODES_FILE="${ORRERY_NODES:-${REPO_ROOT}/$(orrery_nodes_file)}"
+# The nodes file: ORRERY_NODES_FILE (make up NODES_FILE=<file>; the old ORRERY_NODES and NODES= still work until RENAMES_END) or the environment's
+# (nodes.json for local). NODES_FILE is the path in use, set here from orrery_nodes_file and the variable, never read from the environment.
+# NODES_VAR hands a given file to tofu as -var nodes_file=<abs path>.
+env_rename ORRERY_NODES ORRERY_NODES_FILE
+[[ -z "${ORRERY_NODES_FILE:-}" || "${ORRERY_NODES_FILE}" == /* ]] || ORRERY_NODES_FILE="${PWD}/${ORRERY_NODES_FILE}"
+# shellcheck disable=SC2034 # read by the scripts that source this file
+NODES_FILE="${ORRERY_NODES_FILE:-${REPO_ROOT}/$(orrery_nodes_file)}"
 # shellcheck disable=SC2034 # an array cannot be exported; machines.sh and cluster.sh read it
-if [[ -n "${ORRERY_NODES:-}" ]]; then NODES_VAR=(-var "nodes_file=${ORRERY_NODES}"); else NODES_VAR=(); fi
+if [[ -n "${ORRERY_NODES_FILE:-}" ]]; then NODES_VAR=(-var "nodes_file=${ORRERY_NODES_FILE}"); else NODES_VAR=(); fi
 # HOSTS_FILE: the address plan of the environment (an absolute path).
 # shellcheck disable=SC2034 # read by the scripts that source this file
 HOSTS_FILE="${REPO_ROOT}/$(orrery_hosts_file)"
 
 # talos_endpoint IP: where talosctl connects for the node at IP: `ep=$(talos_endpoint "${ip}")`, then `--nodes "${ip}" --endpoints "${ep}"`.
-# Laptop: the IP. ovh: the nodes have no public address, so the load balancer's Talos listener of that node, <api_address>:<talos_port>
+# local: the IP. ovh: the nodes have no public address, so the load balancer's Talos listener of that node, <api_address>:<talos_port>
 # (endpoints.json, written by machines.sh). Assign it first (a die inside an argument's $(...) would not stop the command).
 # No message shows endpoints.json or the address.
 talos_endpoint() {

@@ -14,7 +14,7 @@ setup() {
   stub_path "${BATS_TEST_DIRNAME}/stubs"
   unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES
   export HOME="${BATS_TEST_TMPDIR}/home"
-  mkdir -p "${HOME}/.local/state/orrery"
+  mkdir -p "${HOME}/.local/state/orrery/local"
   T="${BATS_TEST_TMPDIR}/t.sh"
   F="${HOME}/secret"
 }
@@ -132,9 +132,9 @@ echo ran'
 echo ran'
   run --separate-stderr "${T}"
   [ "${status}" -eq 2 ]
-  [[ "${stderr}" == *"✗ the Kubernetes API does not answer (kubeconfig ~/.local/state/orrery/kubeconfig); run make status"* ]]
+  [[ "${stderr}" == *"✗ the Kubernetes API does not answer (kubeconfig ~/.local/state/orrery/local/kubeconfig); run make status"* ]]
   [[ "${output}" != *ran* ]]
-  [[ "$(cat "${BATS_TEST_TMPDIR}/kcalls")" == "--kubeconfig ${HOME}/.local/state/orrery/kubeconfig --request-timeout=10s get --raw /readyz" ]]
+  [[ "$(cat "${BATS_TEST_TMPDIR}/kcalls")" == "--kubeconfig ${HOME}/.local/state/orrery/local/kubeconfig --request-timeout=10s get --raw /readyz" ]]
 }
 
 @test "need_cluster: an answering API passes; ORRERY_ENV=ovh and a given path pick their kubeconfig" {

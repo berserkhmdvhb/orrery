@@ -21,11 +21,11 @@ locals {
   api_addr = local.ep != null ? local.ep.api_address : ""
   node_ep  = { for k, n in local.nodes : k => local.ep != null ? "${local.api_addr}:${local.ep.nodes[k].talos_port}" : n.ip }
   node_mac = { for k, n in local.nodes : k => try(local.ep.nodes[k].private_mac, "") }
-  # The laptop is reached at its VIP; ovh at the load balancer's floating IP (decision 4A).
+  # Local is reached at its VIP; ovh at the load balancer's floating IP (decision 4A).
   endpoint = local.ovh ? "https://${local.api_addr}:6443" : "https://${var.vip}:6443"
-  # The talosconfig endpoints: the control plane IPs; ovh: their listeners; or the ones in endpoints_file (a JSON list) on the laptop when it is set.
+  # The talosconfig endpoints: the control plane IPs; ovh: their listeners; or the ones in endpoints_file (a JSON list) for local when it is set.
   endpoints = local.ovh ? [for k in local.cp_names : local.node_ep[k]] : (var.endpoints_file != "" ? jsondecode(file(var.endpoints_file)) : local.cp_ips)
-  # Where talosctl connects for a node: its own IP on the laptop, its listener on ovh.
+  # Where talosctl connects for a node: its own IP for local, its listener on ovh.
   connect_ep = { for k, n in local.nodes : k => local.ovh ? local.node_ep[k] : n.ip }
 
   # The disks. Both environments boot from a virtio disk, /dev/vda: on ovh `talosctl get disks --insecure` showed /dev/vda (100 GiB, the
@@ -42,7 +42,7 @@ locals {
     data_disk_match = local.data_disk_match
   })
 
-  # The control plane patch. The laptop's VIP document (Layer2VIPConfig on ens3) is left out on ovh, where the load balancer is the API address.
+  # The control plane patch. The local VIP document (Layer2VIPConfig on ens3) is left out on ovh, where the load balancer is the API address.
   controlplane_patch = templatefile("${path.module}/patches/controlplane.yaml", { pod_cidr = local.pod_cidr, vip = var.vip })
   controlplane_docs  = local.ovh ? join("\n---\n", [for d in split("\n---\n", local.controlplane_patch) : d if !strcontains(d, "kind: Layer2VIPConfig")]) : local.controlplane_patch
   ovh_cluster_patch  = file("${path.module}/patches/ovh/cluster.yaml")

@@ -24,7 +24,7 @@ endpoints() {
   printf '{"api_address":"198.51.100.7","nodes":{"orrery-ovh-cp1":{"talos_port":50001,"private_mac":"x"},"orrery-ovh-cp2":{"talos_port":50002,"private_mac":"x"},"orrery-ovh-cp3":{"talos_port":50003,"private_mac":"x"}}}\n' >"${SD}/endpoints.json"
 }
 
-@test "laptop: talos_endpoint prints the IP unchanged" {
+@test "local: talos_endpoint prints the IP unchanged" {
   mk 'talos_endpoint 10.231.0.11'
   run "${T}"
   [ "${status}" -eq 0 ]
@@ -69,7 +69,7 @@ endpoints() {
   [ "$(cat "${BATS_TEST_TMPDIR}/got")" = "198.51.100.7:50001" ]
 }
 
-@test "laptop: run prints its command unchanged" {
+@test "local: run prints its command unchanged" {
   mk 'run echo 198.51.100.7:50001'
   run -0 "${T}"
   [[ "${output}" == *"▶ echo 198.51.100.7:50001"* ]]

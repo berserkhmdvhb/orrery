@@ -40,7 +40,7 @@ EOS
 }
 
 @test "the checks need ORRERY_ENV=ovh" {
-  ORRERY_ENV=laptop run --separate-stderr "${SCRIPT}"
+  ORRERY_ENV=local run --separate-stderr "${SCRIPT}"
   [ "${status}" -ne 0 ]
   [[ "${stderr}" == *"ORRERY_ENV=ovh"* ]]
   [ ! -s "${BATS_TEST_TMPDIR}/calls" ]

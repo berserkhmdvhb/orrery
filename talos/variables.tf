@@ -30,13 +30,13 @@ variable "pins_dir" {
   default = ""
 }
 
-# The environment (ORRERY_ENV, through scripts/tofu.sh as TF_VAR_env). Each one below differs by environment; the defaults are the laptop's.
+# The environment (ORRERY_ENV, through scripts/tofu.sh as TF_VAR_env). Each one below differs by environment; the defaults are local's.
 variable "env" {
   type    = string
-  default = "laptop"
+  default = "local"
   validation {
-    condition     = contains(["laptop", "ovh"], var.env)
-    error_message = "env must be laptop or ovh."
+    condition     = contains(["local", "ovh"], var.env)
+    error_message = "env must be local or ovh."
   }
 }
 
@@ -59,7 +59,7 @@ variable "install_disk" {
 }
 
 # The match expression of the UserVolumeConfig disk selector (Longhorn's disk). `!system_disk` keeps the install disk out of reach.
-# null: the environment's default (laptop: /dev/vdb; ovh: the one disk of data_disk_gib that is not the system disk; talos/main.tf).
+# null: the environment's default (local: /dev/vdb; ovh: the one disk of data_disk_gib that is not the system disk; talos/main.tf).
 variable "data_disk_match" {
   type    = string
   default = null

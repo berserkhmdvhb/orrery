@@ -1,8 +1,8 @@
-kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig cordon orrery-cp2
-kubectl-cnpg --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig -n app destroy app-db app-db-2
-kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig -n longhorn-system patch nodes.longhorn.io orrery-cp2 --type merge -p {"spec":{"allowScheduling":false,"evictionRequested":true}}
-kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig label node orrery-cp2 orrery.lab/maintenance=true --overwrite
-kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig drain orrery-cp2 --ignore-daemonsets --delete-emptydir-data --timeout=10m
-talosctl --talosconfig <TMP>/home/.local/state/orrery/talosconfig --nodes 10.231.0.12 --endpoints 10.231.0.12 reset --graceful
-kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig delete node orrery-cp2
-kubectl --kubeconfig <TMP>/home/.local/state/orrery/kubeconfig -n longhorn-system delete nodes.longhorn.io orrery-cp2 --ignore-not-found
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig cordon orrery-cp2
+kubectl-cnpg --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig -n app destroy app-db app-db-2
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig -n longhorn-system patch nodes.longhorn.io orrery-cp2 --type merge -p {"spec":{"allowScheduling":false,"evictionRequested":true}}
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig label node orrery-cp2 orrery.lab/maintenance=true --overwrite
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig drain orrery-cp2 --ignore-daemonsets --delete-emptydir-data --timeout=10m
+talosctl --talosconfig <TMP>/home/.local/state/orrery/local/talosconfig --nodes 10.231.0.12 --endpoints 10.231.0.12 reset --graceful
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig delete node orrery-cp2
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig -n longhorn-system delete nodes.longhorn.io orrery-cp2 --ignore-not-found
