@@ -594,6 +594,7 @@ do_regain() {
 
 # --- main -------------------------------------------------------------------------------------------------------------------
 run_banner "certs ${sub}"
+[[ "${sub}" != rotate ]] || env_lock certs-rotate
 banner "certs ${sub}"
 case "${sub}" in
   check)

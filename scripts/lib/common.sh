@@ -503,6 +503,39 @@ trap '_on_signal INT 130' INT
 trap '_on_signal TERM 143' TERM
 trap '_on_signal HUP 129' HUP
 
+# --- the run lock -----------------------------------------------------------------------------------------------------------
+# env_lock TARGET: one mutating run per environment. Call it after run_log_start and run_banner (a refused run still shows its banner and leaves a
+# log naming the holder). A non-blocking flock on $(orrery_state_dir)/.lock (mode 600); the holder writes "pid=N target=T run=ID started=UTC"
+# into it. A second run refuses at once: ✗ naming the holder, exit 2. The descriptor is inherited on purpose: an orphaned child of a dead run
+# keeps the lock while it may still write state, and the lock goes with the last process that holds it, SIGKILL included (the file is never
+# deleted). A child script of the holder, in the same run, does not refuse: ORRERY_LOCK_HELD=<run id> is exported, like ORRERY_BANNER_SHOWN.
+# DRY_RUN=1 changes nothing, so it takes no lock.
+_LOCK_FD=''
+env_lock() {
+  [[ "${ORRERY_LOCK_HELD:-}" != "${ORRERY_RUN_ID}" ]] || return 0
+  ! dry || return 0
+  need_cmd flock
+  local d f h='' pid='' hint=''
+  d="$(orrery_state_dir)"
+  f="${d}/.lock"
+  (umask 077 && mkdir -p "${d}" && : >>"${f}" && chmod 600 "${f}") || die "cannot write the lock file $(display_path "${f}")" 2
+  exec {_LOCK_FD}>>"${f}"
+  if ! flock -n "${_LOCK_FD}"; then
+    exec {_LOCK_FD}>&-
+    IFS= read -r h <"${f}" || true
+    h="${h//[^[:print:]]/}"
+    if [[ -z "${h}" ]]; then
+      h="details not written yet"
+    elif [[ "${h}" =~ ^pid=([0-9]+)\  ]]; then
+      pid="${BASH_REMATCH[1]}"
+      kill -0 "${pid}" 2>/dev/null || hint="; if that pid is gone, a child of that run is still running: ps -eo pid,etime,args | grep -E 'tofu|talosctl|kubectl'"
+    fi
+    _refuse "another orrery run holds the $(orrery_env_label) lock: ${h} ($(display_path "${f}"))${hint}"
+  fi
+  printf 'pid=%s target=%s run=%s started=%s\n' "$$" "$1" "${ORRERY_RUN_ID}" "$(TZ=UTC printf '%(%Y-%m-%d %H:%M:%SZ)T' -1)" >"${f}"
+  export ORRERY_LOCK_HELD="${ORRERY_RUN_ID}"
+}
+
 # --- help and arguments ---------------------------------------------------------------------------------------------------
 # help_common: the options, environment and exit codes every script shares; each usage() ends with it.
 help_common() {
@@ -517,7 +550,7 @@ Common environment:
 Exit codes:
   0    success
   1    the operation or a check failed (or you did not confirm)
-  2    misuse (unknown option or subcommand), or a guard or lab script refused to run (CI, root, no libvirt, an unsafe secret file, an API that does not answer, no terminal to confirm on)
+  2    misuse (unknown option or subcommand), or a guard or lab script refused to run (CI, root, no libvirt, an unsafe secret file, an API that does not answer, another run holds the lock, no terminal to confirm on)
   127  a required tool is missing (make tools)
 EOS
 }

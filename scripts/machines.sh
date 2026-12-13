@@ -53,6 +53,7 @@ need_cmd python3
 
 if [[ "${sub}" == up ]]; then
   run_banner "machines up"
+  env_lock machines-up
   banner "machines up" "preflight, image, tofu apply"
   step "preflight"
   if [[ "${ORRERY_ENV}" == ovh ]]; then
@@ -117,6 +118,7 @@ print("Plan: %d to add, %d to change, %d to destroy." % (n["create"], n["update"
   summary "the machines are up"
 else
   run_banner "machines down"
+  env_lock machines-down
   banner "machines down" "tofu destroy of $(orrery_machines_desc)"
   if [[ "${ORRERY_ENV}" == ovh ]]; then
     confirm "This destroys the OVHcloud machines: the servers, their data volumes, the load balancer, the router and the network."

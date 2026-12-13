@@ -443,6 +443,7 @@ export_ca() {
 
 cmd_up() {
   run_banner "gitops up"
+  env_lock gitops-up
   banner "gitops up" "Argo CD, then the root Application (revision ${REVISION})"
   check_key
   check_grafana_pw
@@ -500,6 +501,7 @@ cmd_up() {
 cmd_down() {
   need_kubeconfig
   run_banner "gitops down"
+  env_lock gitops-down
   banner "gitops down" "Argo CD, the add-ons and the Longhorn volumes"
   need_cluster "${KUBECONFIG_FILE}"
   confirm "This deletes every Application, the Longhorn volumes (their data) and the namespaces ${NAMESPACES[*]}."
