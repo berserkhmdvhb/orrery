@@ -173,7 +173,7 @@ echo second-got-it'
 }
 
 @test "the mutating targets call env_lock after run_banner, and no read-only script does" {
-  for f in machines cluster down gitops certs etcd upgrade nodes; do
+  for f in machines cluster down gitops certs etcd upgrade nodes state; do
     grep -q 'env_lock' "${ROOT}/scripts/${f}.sh"
   done
   n=$(grep -c 'env_lock' "${ROOT}/scripts/machines.sh")
@@ -181,9 +181,9 @@ echo second-got-it'
   n=$(grep -c 'env_lock' "${ROOT}/scripts/gitops.sh")
   [ "${n}" -eq 2 ]
   run grep -l 'env_lock' "${ROOT}"/scripts/*.sh "${ROOT}"/scripts/check/*.sh
-  [ "$(printf '%s\n' "${output}" | sed 's|.*/||' | sort | tr '\n' ' ')" = "certs.sh cluster.sh down.sh etcd.sh gitops.sh machines.sh nodes.sh upgrade.sh " ]
+  [ "$(printf '%s\n' "${output}" | sed 's|.*/||' | sort | tr '\n' ' ')" = "certs.sh cluster.sh down.sh etcd.sh gitops.sh machines.sh nodes.sh state.sh upgrade.sh " ]
   # each call comes after its run_banner
-  for f in machines cluster down gitops certs etcd upgrade nodes; do
+  for f in machines cluster down gitops certs etcd upgrade nodes state; do
     awk '/run_banner/ { b = 1 } /^[[:space:]]*(\[\[.*\|\| )?env_lock/ && !b { bad = 1 } END { exit bad }' "${ROOT}/scripts/${f}.sh"
   done
 }
