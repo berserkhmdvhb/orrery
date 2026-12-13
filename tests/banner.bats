@@ -104,19 +104,25 @@ mk() {
   mkdir -p "${HOME}/.local/state/orrery/ovh"
   printf '{"api_address":"203.0.113.7","nodes":{}}\n' >"${HOME}/.local/state/orrery/ovh/endpoints.json"
   mk 'run_banner x'
-  ORRERY_ENV=ovh ORRERY_BANNER=plain run --separate-stderr "${T}" 203.0.113.7
+  # The banner shows the script's absolute path, so a long TMPDIR would cut the line before <api>: run a copy from a short fixed path.
+  local short
+  short="$(TMPDIR=/tmp mktemp -d)"
+  cp "${T}" "${short}/t.sh"
+  ORRERY_ENV=ovh ORRERY_BANNER=plain run --separate-stderr "${short}/t.sh" 203.0.113.7
   [[ "${stderr}" != *"203.0.113.7"* ]]
   [[ "${stderr_lines[3]}" == *"<api>" ]]
   local long
   long=$(printf 'a%.0s' $(seq 100))
   local f
   for f in plain box; do
-    ORRERY_BANNER="${f}" run --separate-stderr "${T}" "${long}"
+    ORRERY_BANNER="${f}" run --separate-stderr "${short}/t.sh" "${long}"
     [[ "${stderr}" == *"command: "*"…"* ]]
     while IFS= read -r l; do
       [ "$(printf '%s' "${l}" | LC_ALL=C.UTF-8 wc -m)" -le 60 ]
     done <<<"${stderr}"
   done
+  rm -f "${short}/t.sh"
+  rmdir "${short}"
 }
 
 @test "the run id is six hex characters, made once and inherited by a child script" {
