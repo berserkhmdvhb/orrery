@@ -485,11 +485,11 @@ plan_of() { local IFS=,; printf '{"resource_changes":[%s]}' "$*"; }
 
 # --- the files of the ovh root ---------------------------------------------------------------------------------------
 
-@test "hosts-ovh.json: three names, fixed IPs in 10.232.0.0/24, no mac; nodes-ovh.json has the same names" {
-  [ "$(jq -c '[.[] | [.name, .ip]]' "${ROOT}/network/hosts-ovh.json")" = '[["orrery-ovh-cp1","10.232.0.11"],["orrery-ovh-cp2","10.232.0.12"],["orrery-ovh-cp3","10.232.0.13"]]' ]
-  [ "$(jq '[.[] | has("mac")] | any' "${ROOT}/network/hosts-ovh.json")" = false ]
-  [ "$(jq -c 'keys' "${ROOT}/nodes-ovh.json")" = '["orrery-ovh-cp1","orrery-ovh-cp2","orrery-ovh-cp3"]' ]
-  [ "$(jq '[.[] | .role] | unique' -c "${ROOT}/nodes-ovh.json")" = '["controlplane"]' ]
+@test "hosts.ovh.json: three names, fixed IPs in 10.232.0.0/24, no mac; nodes.ovh.json has the same names" {
+  [ "$(jq -c '[.[] | [.name, .ip]]' "${ROOT}/network/hosts.ovh.json")" = '[["orrery-ovh-cp1","10.232.0.11"],["orrery-ovh-cp2","10.232.0.12"],["orrery-ovh-cp3","10.232.0.13"]]' ]
+  [ "$(jq '[.[] | has("mac")] | any' "${ROOT}/network/hosts.ovh.json")" = false ]
+  [ "$(jq -c 'keys' "${ROOT}/nodes.ovh.json")" = '["orrery-ovh-cp1","orrery-ovh-cp2","orrery-ovh-cp3"]' ]
+  [ "$(jq '[.[] | .role] | unique' -c "${ROOT}/nodes.ovh.json")" = '["controlplane"]' ]
 }
 
 @test "every reader of the hosts file uses only name and ip, so the missing mac is harmless" {

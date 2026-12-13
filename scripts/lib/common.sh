@@ -629,8 +629,8 @@ case "${ORRERY_ENV}" in
   ovh)
     orrery_state_dir() { printf '%s\n' "${HOME}/.local/state/orrery/ovh"; }
     orrery_machines_root() { printf 'ovh\n'; }
-    orrery_hosts_file() { printf 'network/hosts-ovh.json\n'; }
-    orrery_nodes_file() { printf 'nodes-ovh.json\n'; }
+    orrery_hosts_file() { printf 'network/hosts.ovh.json\n'; }
+    orrery_nodes_file() { printf 'nodes.ovh.json\n'; }
     orrery_secrets_bundle() { printf '%s\n' "${HOME}/.config/orrery/talos-secrets-ovh.yaml.age"; }
     orrery_machines_desc() { printf 'the OVHcloud servers, their data volumes, the load balancer, the router and the network\n'; }
     orrery_env_label() { printf 'ovh\n'; }

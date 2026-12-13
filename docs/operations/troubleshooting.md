@@ -1994,15 +1994,15 @@ ORRERY_ENV=ovh scripts/tofu.sh ovh show -json | jq -r '[.values.root_module.reso
 
 **Symptom.** `ORRERY_ENV=ovh make cluster-up` stops within seconds at `tofu apply (talos)` with three `Error: Invalid index`, one per node: `k is "orrery-cp1"` against `local.host_ip is object with 3 attributes`. Nothing was applied.
 
-**Cause.** The talos root read the laptop's nodes file (`nodes.json`: `orrery-cp1..3`) and the ovh hosts file (`hosts-ovh.json`: `orrery-ovh-cp1..3`). The root is shared, and its `nodes_file` defaults to the laptop's. `tofu.sh` passed the hosts file per environment, but not the nodes file.
+**Cause.** The talos root read the laptop's nodes file (`nodes.json`: `orrery-cp1..3`) and the ovh hosts file (`hosts.ovh.json`: `orrery-ovh-cp1..3`). The root is shared, and its `nodes_file` defaults to the laptop's. `tofu.sh` passed the hosts file per environment, but not the nodes file.
 
 **Check.** Do the node names of the two files match?
 
 ```
-jq -r 'keys[]' nodes-ovh.json; jq -r '.[].name' network/hosts-ovh.json
+jq -r 'keys[]' nodes.ovh.json; jq -r '.[].name' network/hosts.ovh.json
 ```
 
-**Fix.** This is fixed: `scripts/tofu.sh` exports `TF_VAR_nodes_file` for the environment (`nodes-ovh.json` on ovh). Run the command again. `make up NODES=<file>` still overrides it.
+**Fix.** This is fixed: `scripts/tofu.sh` exports `TF_VAR_nodes_file` for the environment (`nodes.ovh.json` on ovh). Run the command again. `make up NODES=<file>` still overrides it.
 
 ## OVH: cluster-up stops with "Backend configuration changed"
 
@@ -2022,7 +2022,7 @@ ls -d talos/.terraform ~/.local/state/orrery/ovh/tf-data/* 2>/dev/null
 
 **Symptom.** `ORRERY_ENV=ovh make up` (machines-up, then cluster-up) stops at the preflight with `✗ free RAM (MB) is short: 44160, need 49152`, although the three servers `orrery-ovh-cp1..3` already exist. Instances and cores can be short the same way.
 
-**Cause.** The capacity checks asked room for every node of `nodes-ovh.json`, but the servers that exist are already in the project's quota "in use", so a rerun with the machines up could never pass. This is fixed: the checks count only the servers still missing, and the line says `need 0 (3 of 3 servers exist)`.
+**Cause.** The capacity checks asked room for every node of `nodes.ovh.json`, but the servers that exist are already in the project's quota "in use", so a rerun with the machines up could never pass. This is fixed: the checks count only the servers still missing, and the line says `need 0 (3 of 3 servers exist)`.
 
 **Check.**
 
@@ -2171,7 +2171,7 @@ talosctl --nodes <ip> --endpoints <node listener> services | grep ext-qemu-guest
 
 ## `names: <RULE> <subject>: <why>`
 
-**Symptom.** `make scripts` ends with lines like `names: N2.7 nodes-ovh.json: an environment variant is <name>.<env>.<ext>, not -ovh before the extension`, then `names: N violations, M excepted (report only)`. Or `tools/naming-exceptions.txt:<n>: stale exception` or `malformed`, and exit 1.
+**Symptom.** `make scripts` ends with lines like `names: N2.7 nodes.ovh.json: an environment variant is <name>.<env>.<ext>, not -ovh before the extension`, then `names: N violations, M excepted (report only)`. Or `tools/naming-exceptions.txt:<n>: stale exception` or `malformed`, and exit 1.
 
 **Cause.** The names gate (`scripts/check/names.sh`, see "The names gate" in `scripts.md`) found a name that breaks `NAMING.md`. `<RULE>` is the id of `NAMING.md` (convention 2.0.1): N1 glossary, N2.4 file-name case, N2.6 sequenced docs, N2.7 and N2.8 environment variants (N2.8: "a program for one environment puts it first: ovh-<name>.sh"), N3.3, N3.4, N3.6 and N3.8 environment variables ("a duration names its unit", "a boolean name is positive"), N4.1 and N4.3 make targets and script names against the area words, N5.3, N5.4 and N5.5 shell names ("a global that changes is lower_snake", "no global of one or two letters"), N6.1, N6.3 and N6.6 OpenTofu ("the terraform block lives in terraform.tf"), N7.3 label prefix, N8.2 workflows, N11.4 fixtures, N17 the copy; `<subject>` is a path, `path:name` or `Makefile:target`. In report-only mode the line is a to-do and the exit is 0. A `stale exception` is a line of `tools/naming-exceptions.txt` that matches no violation (the name was renamed or the glob is wrong); `malformed` is a line that is not `<RULE> <subject-glob>  # <reason>`.
 

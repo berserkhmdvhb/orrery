@@ -82,9 +82,9 @@ state() { bash -c 'source "$1"; orrery_state_dir' _ "${COMMON}"; }
   [ "${status}" -eq 0 ]
   grep -q "init -input=false -backend-config=path=${HOME}/.local/state/orrery/ovh/talos.tfstate" "${BATS_TEST_TMPDIR}/calls"
   grep -q '^env=ovh$' "${BATS_TEST_TMPDIR}/calls"
-  grep -q '^hosts_file=../network/hosts-ovh.json$' "${BATS_TEST_TMPDIR}/calls"
+  grep -q '^hosts_file=../network/hosts.ovh.json$' "${BATS_TEST_TMPDIR}/calls"
   # the talos root's nodes file follows the environment too (its default is the laptop's nodes.json)
-  grep -q '^nodes_file=../nodes-ovh.json$' "${BATS_TEST_TMPDIR}/calls"
+  grep -q '^nodes_file=../nodes.ovh.json$' "${BATS_TEST_TMPDIR}/calls"
 }
 
 @test "tofu.sh gives ovh its own OpenTofu data directory per root; the laptop keeps the root's .terraform" {
@@ -108,7 +108,7 @@ state() { bash -c 'source "$1"; orrery_state_dir' _ "${COMMON}"; }
   run bash -c 'source "$1"; orrery_hosts_file; orrery_nodes_file; echo "${NODES_FILE#"${REPO_ROOT}"/}"' _ "${COMMON}"
   [ "${lines[0]}" = network/hosts.json ] && [ "${lines[1]}" = nodes.json ] && [ "${lines[2]}" = nodes.json ]
   ORRERY_ENV=ovh run bash -c 'source "$1"; orrery_hosts_file; orrery_nodes_file; echo "${NODES_FILE#"${REPO_ROOT}"/}"' _ "${COMMON}"
-  [ "${lines[0]}" = network/hosts-ovh.json ] && [ "${lines[1]}" = nodes-ovh.json ] && [ "${lines[2]}" = nodes-ovh.json ]
+  [ "${lines[0]}" = network/hosts.ovh.json ] && [ "${lines[1]}" = nodes.ovh.json ] && [ "${lines[2]}" = nodes.ovh.json ]
   ORRERY_ENV=ovh ORRERY_NODES=/x/n.json run bash -c 'source "$1"; echo "${NODES_FILE}"' _ "${COMMON}"
   [ "${output}" = /x/n.json ]
 }

@@ -4,8 +4,8 @@ mock_provider "talos" {}
 variables {
   state_passphrase = "tftest-only-not-a-secret"
   env              = "ovh"
-  nodes_file       = "../nodes-ovh.json"
-  hosts_file       = "../network/hosts-ovh.json"
+  nodes_file       = "../nodes.ovh.json"
+  hosts_file       = "../network/hosts.ovh.json"
   endpoints_file   = "tests/fixtures/ovh-endpoints.json"
 }
 

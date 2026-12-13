@@ -53,7 +53,7 @@ locals {
     apiVersion = "v1alpha1"
     kind       = "KubeInlineManifestConfig"
     name       = "cilium"
-    manifest   = file("${path.module}/manifests/${local.ovh ? "cilium-ovh" : "cilium"}.yaml")
+    manifest   = file("${path.module}/manifests/${local.ovh ? "cilium.ovh" : "cilium"}.yaml")
   })
 }
 

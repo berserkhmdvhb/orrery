@@ -52,7 +52,7 @@
   mkdir -m 700 "${d}"
   inst="factory.talos.dev/installer/$(tr -d '[:space:]' < "${ROOT}/image/schematic.id"):$(tr -d '[:space:]' < "${ROOT}/image/talos-version")"
   cidr="$(tr -d '[:space:]' < "${ROOT}/pod-cidr")"
-  gib="$(jq -r '[.[].data_disk_gib] | first' "${ROOT}/nodes-ovh.json")"
+  gib="$(jq -r '[.[].data_disk_gib] | first' "${ROOT}/nodes.ovh.json")"
   sed -e "s#\${installer_image}#${inst}#" -e 's#\${install_disk}#/dev/vda#' -e "s#\${data_disk_match}#disk.size == ${gib}u * GiB \&\& !system_disk#" "${P}/common.yaml" > "${d}/common.yaml"
   sed -e "s#\${pod_cidr}#${cidr}#" -e "s#\${vip}#10.231.0.39#" "${P}/controlplane.yaml" | yq 'select(.kind != "Layer2VIPConfig")' > "${d}/controlplane-patch.yaml"
   sed -e 's#\${api_address}#203.0.113.9#' "${P}/ovh/controlplane.yaml" > "${d}/ovh-controlplane.yaml"

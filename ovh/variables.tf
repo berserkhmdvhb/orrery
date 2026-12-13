@@ -1,12 +1,12 @@
 variable "nodes_file" {
   type    = string
-  default = "../nodes-ovh.json"
+  default = "../nodes.ovh.json"
 }
 
-# The address plan: the fixed private IP of every node slot (network/hosts-ovh.json). OpenStack assigns the MAC.
+# The address plan: the fixed private IP of every node slot (network/hosts.ovh.json). OpenStack assigns the MAC.
 variable "hosts_file" {
   type    = string
-  default = "../network/hosts-ovh.json"
+  default = "../network/hosts.ovh.json"
 }
 
 variable "region" {

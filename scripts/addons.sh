@@ -29,7 +29,7 @@ Subcommands:
                  for the environment ORRERY_ENV (laptop, or ovh: values/ovh/<app>.yaml is read when it exists);
                  exit 1 on any failure (used by make gitops-lint)
   render-cilium  write talos/manifests/cilium.yaml: the Gateway API CRDs, then helm template of addons/cilium (chart and CRD
-                 file checked against the lock first); and talos/manifests/cilium-ovh.yaml, the same with addons/cilium/values-ovh.yaml
+                 file checked against the lock first); and talos/manifests/cilium.ovh.yaml, the same with addons/cilium/values.ovh.yaml
                  over values.yaml
   render-check   exit 1 with a diff summary when a committed render (laptop or ovh) is stale (needs network; CI runs it)
 
@@ -247,7 +247,7 @@ cmd_render_apps() {
 }
 
 # render_to OUT [ENV]: the Gateway API CRDs, then Cilium rendered from the wrapper chart with the pinned helm. With ENV=ovh,
-# addons/cilium/values-ovh.yaml is layered over values.yaml.
+# addons/cilium/values.ovh.yaml is layered over values.yaml.
 render_to() {
   local out="$1" env="${2:-laptop}" cu cn cv gv w kv note=''
   cv="$(yq '.dependencies[] | select(.name == "cilium") | .version' "${repo_root}/addons/cilium/Chart.yaml")"
@@ -264,8 +264,8 @@ render_to() {
     # Merged into the wrapper's own values.yaml, not given as -f: helm keeps the chart's null defaults (debug.verbose, ...) as empty strings
     # when a values file is passed, and the render would differ from the laptop's in more than the overlay.
     # shellcheck disable=SC2016
-    yq eval-all '. as $i ireduce ({}; . * $i)' "${repo_root}/addons/cilium/values.yaml" "${repo_root}/addons/cilium/values-ovh.yaml" >"${w}/values.yaml"
-    note=", addons/cilium/values-ovh.yaml over values.yaml"
+    yq eval-all '. as $i ireduce ({}; . * $i)' "${repo_root}/addons/cilium/values.yaml" "${repo_root}/addons/cilium/values.ovh.yaml" >"${w}/values.yaml"
+    note=", addons/cilium/values.ovh.yaml over values.yaml"
   fi
   cp "${tmp_dir}/${cn}-${cv}/${cn}-${cv}.tgz" "${w}/charts/"
   {
@@ -276,16 +276,16 @@ render_to() {
   } >"${out}"
 }
 
-# The renders: the laptop's always; ovh's when addons/cilium/values-ovh.yaml exists.
+# The renders: the laptop's always; ovh's when addons/cilium/values.ovh.yaml exists.
 render_files() {
   echo "talos/manifests/cilium.yaml laptop"
-  if [[ -f "${repo_root}/addons/cilium/values-ovh.yaml" ]]; then echo "talos/manifests/cilium-ovh.yaml ovh"; fi
+  if [[ -f "${repo_root}/addons/cilium/values.ovh.yaml" ]]; then echo "talos/manifests/cilium.ovh.yaml ovh"; fi
 }
 
 cmd_render_cilium() {
   local f env
   run_banner "addons render-cilium"
-  banner "addons render-cilium" "talos/manifests/cilium.yaml, and cilium-ovh.yaml when addons/cilium/values-ovh.yaml exists"
+  banner "addons render-cilium" "talos/manifests/cilium.yaml, and cilium.ovh.yaml when addons/cilium/values.ovh.yaml exists"
   tmp
   dry || mkdir -p "${repo_root}/talos/manifests"
   while read -r f env; do

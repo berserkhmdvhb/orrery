@@ -1,4 +1,4 @@
-# The ovh differences from values.yaml, layered over it by scripts/addons.sh render-cilium into talos/manifests/cilium-ovh.yaml
+# The ovh differences from values.yaml, layered over it by scripts/addons.sh render-cilium into talos/manifests/cilium.ovh.yaml
 # (talos/main.tf takes that render when ORRERY_ENV=ovh). Native routing, WireGuard and everything else are values.yaml's.
 # There is no L2 network on ovh: an Octavia load balancer with a floating IP forwards TCP 80 and 443 to the nodes' private IPs, so no
 # address is announced and no pool is needed (gitops/cilium-config is laptop-only), and the Gateway's Envoy listens on the hosts' ports.

@@ -271,16 +271,16 @@ ovh_checks() {
   done
   [[ "$(yq 'select(.kind == "Gateway") | .metadata.name' "$@" 2>/dev/null | grep -vc '^---$')" -ge 1 ]] || bad+=("the ovh render has no Gateway")
   if yq 'select(.kind == "Gateway") | .spec.addresses | select(. != null) | .[0].value' "$@" 2>/dev/null | grep -v '^---$' | grep -q .; then bad+=("the ovh Gateway has a static address"); fi
-  cm() { yq -N 'select(.kind == "ConfigMap" and .metadata.name == "cilium-config") | .data["'"$1"'"]' talos/manifests/cilium-ovh.yaml; }
-  [[ "$(cm enable-l2-announcements)" != true ]] || bad+=("talos/manifests/cilium-ovh.yaml enables L2 announcements")
-  [[ "$(cm gateway-api-hostnetwork-enabled)" == true ]] || bad+=("talos/manifests/cilium-ovh.yaml does not run the Gateway on the host network")
+  cm() { yq -N 'select(.kind == "ConfigMap" and .metadata.name == "cilium-config") | .data["'"$1"'"]' talos/manifests/cilium.ovh.yaml; }
+  [[ "$(cm enable-l2-announcements)" != true ]] || bad+=("talos/manifests/cilium.ovh.yaml enables L2 announcements")
+  [[ "$(cm gateway-api-hostnetwork-enabled)" == true ]] || bad+=("talos/manifests/cilium.ovh.yaml does not run the Gateway on the host network")
   if [[ "${#bad[@]}" -eq 0 ]]; then
     pass "ovh: no L2 announcement policy or pool, a Gateway with no static address, Cilium with host-network Gateway mode and no L2"
   else
     for k in "${bad[@]}"; do fail "ovh: ${k}"; done
   fi
 }
-ovh_checks "${o}" gitops/gateway/ovh/gateway.yaml talos/manifests/cilium-ovh.yaml
+ovh_checks "${o}" gitops/gateway/ovh/gateway.yaml talos/manifests/cilium.ovh.yaml
 
 policy_tests gitops/policies/tests "${FLOOR_POLICY_TESTS}"
 velero_checks "${t}"

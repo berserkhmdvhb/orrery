@@ -1,14 +1,14 @@
 #!/usr/bin/env bats
 # shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
 
-# Step 7, task 5: the add-ons and the app on OVHcloud. Cilium's ovh render (addons/cilium/values-ovh.yaml over values.yaml, pinned in
-# talos/manifests/cilium-ovh.yaml), the per-environment gitops (env passed by the root Application), all offline.
+# Step 7, task 5: the add-ons and the app on OVHcloud. Cilium's ovh render (addons/cilium/values.ovh.yaml over values.yaml, pinned in
+# talos/manifests/cilium.ovh.yaml), the per-environment gitops (env passed by the root Application), all offline.
 
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   export PATH="${ROOT}/.tools/bin:${PATH}"
   L="${ROOT}/talos/manifests/cilium.yaml"
-  O="${ROOT}/talos/manifests/cilium-ovh.yaml"
+  O="${ROOT}/talos/manifests/cilium.ovh.yaml"
 }
 
 cmv() { yq -N 'select(.kind == "ConfigMap" and .metadata.name == "cilium-config") | .data["'"$2"'"]' "$1"; }
@@ -41,7 +41,7 @@ apps() { helm template apps "${ROOT}/gitops/apps" --set repoURL=https://example.
 }
 
 @test "talos/main.tf takes the ovh Cilium render on ovh and the laptop's otherwise" {
-  grep -qF 'manifests/${local.ovh ? "cilium-ovh" : "cilium"}.yaml' "${ROOT}/talos/main.tf"
+  grep -qF 'manifests/${local.ovh ? "cilium.ovh" : "cilium"}.yaml' "${ROOT}/talos/main.tf"
 }
 
 @test "the apps chart passes env on: default laptop, and every valueFiles list ends with values/<env>/<app>.yaml, ignoring a missing one" {

@@ -331,7 +331,7 @@ ADD='{"resource_changes":[{"address":"libvirt_domain.node[\"orrery-cp2\"]","type
   state="${HOME}/.local/state/orrery/ovh"
   mkdir -p "${state}"
   printf '{"api_address": "203.0.113.9", "nodes": {"orrery-ovh-cp1": {"talos_port": 50001, "private_mac": "fa:16:3e:00:00:01"}, "orrery-ovh-cp2": {"talos_port": 50002, "private_mac": "fa:16:3e:00:00:02"}, "orrery-ovh-cp3": {"talos_port": 50003, "private_mac": "fa:16:3e:00:00:03"}}}\n' > "${state}/endpoints.json"
-  ORRERY_ENV=ovh ORRERY_SERVICES_TIMEOUT=1 ORRERY_SERVICES_POLL=0 STUB_SVC_BAD="$(jq -r '.[1].ip' "${ROOT}/network/hosts-ovh.json")=ext-qemu-guest-agent=down" run "${ROOT}/scripts/cluster.sh" up
+  ORRERY_ENV=ovh ORRERY_SERVICES_TIMEOUT=1 ORRERY_SERVICES_POLL=0 STUB_SVC_BAD="$(jq -r '.[1].ip' "${ROOT}/network/hosts.ovh.json")=ext-qemu-guest-agent=down" run "${ROOT}/scripts/cluster.sh" up
   echo "${output}"
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"✗"*"-e <api>:50001 services"* ]]
