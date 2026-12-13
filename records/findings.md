@@ -634,3 +634,9 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** PR #86 (scripts hardening, task 10b1). Handlers are `cmd_<verb>`, guards `need_lab` and `need_local`; `redaction::`, `ovh_env::` and `rolling::` name their library functions; `KUBECTL`, `TALOSCTL`, `KUBECONFIG_FILE`, `TALOSCONFIG_FILE`, `BACKUP_KEY_FILE`, `DEPLOY_KEY_FILE` and `BACKUP_S3_FILE` are `readonly`; `REPO_ROOT` is `readonly` in `common.sh`; the changing globals are lower_snake; `remove_plaintext`, `redact_cert_output` and `redact_output` replace `scrub` and `mask`; `addons.sh` takes `--repo-root DIR`. A library run directly goes through `library_direct_run`, because `parse_args` cannot call `<library>::usage` by name. Two messages read `NAME=value` where they read `KEY=value`. No behaviour changed.
 - **Record:** PR #86 (scripts hardening, task 10b1).
 - **Lodestar:** applied in plans: the shell rules (N5.3 to N5.5) bind infra's scripts and the template's.
+
+### The file names moved to the convention
+- **Happened:** after the shell names moved, the names gate still listed file names: `-ovh` before the extension (`nodes-ovh.json`, `hosts-ovh.json`, `values-ovh.yaml`, `cilium-ovh.yaml`), `preflight-ovh.sh`, records numbered with two digits, `TEMPLATE.md`, `compare-configs.py`, `versions.tf`, the variable `image_path`, and fixture cases named `ok`, `bad`, `fits` and `nofit`. A path built from parts (`cilium${env}`, a two-digit record link) hid some references.
+- **Fix:** scripts hardening, task 10b2. Variants are `<name>.ovh.<ext>`, the script is `ovh-preflight.sh`, records are `00NN-<slug>.md`, `terraform.tf` replaces `versions.tf`, the variable is `image_file`, and cases are `pass-<case>` / `fail-<case>`. `git grep -E 'records/[0-9]{2}-'` prints nothing.
+- **Record:** scripts hardening, task 10b2.
+- **Lodestar:** applied in plans: the same file rules (N2.4 to N2.8, N6.6, N11.4) bind infra and the template.
