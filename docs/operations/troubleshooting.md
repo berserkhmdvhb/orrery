@@ -2168,3 +2168,11 @@ talosctl --nodes <ip> --endpoints <node listener> services | grep ext-qemu-guest
 **Cause.** A command failed under `set -e`. The file and line are the first frame outside `scripts/lib/`: your script's own call, not the library's inside it. For a command run through `run`, the command is the expanded argv, quoted so it can be pasted and masked like the `▶` line before it; it is never the text `"$@"`. A later `✗ <script> failed (exit N, Ns)` line closes the run (after a scrub or a `left_cordoned` hook; it is there on every errexit death).
 
 **Fix.** Run the printed command by hand (`... 2>&1 | scripts/redact.sh` when it may print secrets), or read the run log named on the last line.
+
+## `names: <RULE> <subject>: <why>`
+
+**Symptom.** `make scripts` ends with lines like `names: R7 nodes-ovh.json: an environment variant is <name>.<env>.<ext>, not -ovh before the extension`, then `names: N violations, M excepted (report only)`. Or `tools/naming-exceptions.txt:<n>: stale exception` or `malformed`, and exit 1.
+
+**Cause.** The names gate (`scripts/check/names.sh`, see "The names gate" in `scripts.md`) found a name that breaks `NAMING.md`. `<RULE>` is the convention's rule id (R4 file-name case, R7 environment variants, M1 make targets, G2 workflows, E3 and E4 environment variables, S-N2, S-N3 and S-N4 shell names, GLOSSARY, T1 OpenTofu, K3 label prefix, X4 fixtures); `<subject>` is a path, `path:name` or `Makefile:target`. In report-only mode the line is a to-do and the exit is 0. A `stale exception` is a line of `tools/naming-exceptions.txt` that matches no violation (the name was renamed or the glob is wrong); `malformed` is a line that is not `<RULE> <subject-glob>  # <reason>`.
+
+**Fix.** Rename to the form `NAMING.md` gives (the section for the rule says which). An exception is right in two cases only: the name is upstream's (a tool's or chart's own, `upstream name, not ours`), or it is a live name that moves at the next rebuild (`class D, next rebuild`). Add `<RULE> <subject-glob>  # <reason>` to `tools/naming-exceptions.txt`, with the subject exactly as the gate prints it. Delete a stale line; give a malformed one its reason. A name you cannot classify is not silenced: leave the violation and ask.

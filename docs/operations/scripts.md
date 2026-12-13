@@ -8,7 +8,7 @@ runbooks then show only what is specific to a step.
 | Directory | What | Runs in CI |
 |---|---|---|
 | `scripts/lib/` | `common.sh`, the library (it sources `redaction.sh`, the redaction library). Source it; run directly it only says so. | n/a |
-| `scripts/check/` | The check scripts: `tools`, `versions`, `rules`, `render`, `actions`, `scripts`, `tofu`, `gitops-lint`. CI calls them only through the same `make` targets you run locally, so the two cannot drift. They never call `require_lab`. | yes |
+| `scripts/check/` | The check scripts: `tools`, `versions`, `rules`, `render`, `actions`, `scripts`, `names`, `tofu`, `gitops-lint`. CI calls them only through the same `make` targets you run locally, so the two cannot drift. They never call `require_lab`. | yes |
 | `scripts/` (lab) | `machines`, `cluster`, `down`, `stop`, `start`, `status`, `gitops`, `nodes`, `upgrade`, `capacity`, `etcd`, `etcd-offsite` (also `fetch`: `make etcd-offsite-fetch NAME= BUILD= DIR= ARGS=`), `certs`, `writer`. They need libvirt and the VMs (gitops and writer: the cluster). They call `require_lab`, which exits 2 under `CI` or `GITHUB_ACTIONS=true`, and when `qemu:///system` is not reachable (not with `ORRERY_ENV=ovh`: there is no libvirt, so only the CI refusal stays). | never |
 | `scripts/` (helpers) | `host` (read-only: reads /proc), `addons` (verify and render-check run in CI), `image`, `ovh-image`, `ovh-firewall`, `ovh-allowlist-check`, `ovh-check`, `preflight`, `preflight-ovh`, `tofu`, `virt`, `redact` (a filter for people: see Redaction). Called by the others. | partly |
 
@@ -210,6 +210,27 @@ What a person reads (a terminal, a pasted log) must not hold the owner's address
 and `tests/*.bats`, `shfmt -d -i 2 -ci` over the scripts, `bats tests/` and `scripts/check/versions.sh`. `tests/characterization.bats`
 compares the stub call log of `gitops up/down`, `stop`, `start` and `down` with `tests/golden/`: a refactor may change how a script talks to you,
 not which commands it runs. Change a golden file only in a commit of its own, with the reason in the message.
+
+### The names gate
+
+`scripts/check/names.sh` reports the names that break `NAMING.md`, reading the tracked files (`git ls-files`). `make scripts` runs it after the other checks, as `names.sh --report`: it lists the violations and exits 0. Without `--report` it exits 1 on any violation (the last PR of the naming task makes that the default).
+
+One line per violation on stdout, `names: <RULE> <subject>: <why>`, then `names: N violations, M excepted (mode)`. The subject is a path, `path:name` or `Makefile:target`, never a line number. The rules:
+
+| Rule | What it reports |
+|---|---|
+| R4 | a `.sh`, `.bats`, `.md`, `.yaml`, `.yml`, `.json`, `.tf`, `.tftest.hcl` file name that is not kebab-case, a `.py` that is not snake_case (the ecosystem forms of NAMING.md section 2 are built in) |
+| R7 | `-ovh` or `-laptop` before the extension (the form is `<name>.<env>.<ext>`) |
+| M1 | a make target that is not kebab-case `<area>-<verb>` (a verb of NAMING.md section 1) or a whole-system verb |
+| G2 | a workflow file or job id that is not kebab-case; `ci.yml` without the job `ci-ok` named "CI OK" |
+| E3, E4 | an environment variable we assign (`export`, `NAME=value cmd`, `: "${NAME:=...}"`, a workflow `env:`) under a prefix a tool reserves (E3), or without `ORRERY_` (E4); the tools' own names are a list in the gate |
+| S-N2, S-N3, S-N4 | a library function only its own file uses and without `_`; `do_*` and `require_*` functions; the globals `KC`, `KCFG`, `TC`, `PLAIN`, `KEY`, `BACKUP_S3` |
+| GLOSSARY | a function, file or make target with a "Not" word of NAMING.md section 1 (read from the table, so there is one source) |
+| T1 | an OpenTofu `resource`, `data`, `variable`, `output`, `module` or `locals` name that is not snake_case |
+| K3 | a label or annotation key under our own prefix other than `lodestar-platform.github.io/` |
+| X4 | a fixture case under `tests/fixtures/` named `ok`, `bad`, `allow`, `allowance`, `fits`, `nofit` or `off-use` |
+
+`tools/naming-exceptions.txt` holds the accepted names, one `<RULE> <subject-glob>  # <reason>` per line; blank lines and lines starting with `#` are allowed. A line without a reason is malformed and a line that matches no violation is stale: both exit 1, in either mode. `tests/names.bats` covers every rule with one violating and one conforming scratch repository, the exceptions file and both modes.
 
 ## What the output looks like
 
