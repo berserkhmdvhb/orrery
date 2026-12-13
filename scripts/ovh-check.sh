@@ -15,7 +15,7 @@ usage() {
   cat <<'EOS'
 ovh-check.sh: after a teardown, does the OVHcloud project hold anything? (a lab script: it refuses to run in CI)
 
-Usage: ORRERY_ENV=ovh scripts/ovh-check.sh [--keep-image] [-q]      (make ovh-check ORRERY_ENV=ovh [ARGS=--keep-image])
+Usage: ORRERY_ENV=ovh scripts/ovh-check.sh [--keep-image] [-q]      (make ovh-check ORRERY_ENV=ovh [KEEP_IMAGE=1])
        scripts/ovh-check.sh -h
 
 The project is used only by orrery, so it counts every resource the project owns, not only tagged or orrery- ones, in the
@@ -34,7 +34,7 @@ Environment:
   ORRERY_OVH_CHECK_REGIONS   the regions to check, space separated (default: the file's OS_REGION_NAME and GRA11)
 Examples:
   ORRERY_ENV=ovh make ovh-check
-  ORRERY_ENV=ovh make ovh-check ARGS=--keep-image
+  ORRERY_ENV=ovh make ovh-check KEEP_IMAGE=1
 EOS
   help_common
 }

@@ -319,7 +319,7 @@ outside this computer sees it.
 The CA lives only in the cluster, so every install makes a new one. Export its public certificate after each `gitops-up`:
 
 ```
-make ca-cert
+make ca-export
 ```
 
 *Expected:* `✓ wrote the CA certificate to ~/.local/state/orrery/local/orrery-ca.crt` (mode 644, the certificate only; the key stays in the
@@ -515,7 +515,7 @@ Git holds the desired state; etcd holds what the cluster made itself (generated 
 cd ~/Documents/projects/k8s/repo/orrery
 make backup-keygen                                          # once: ~/.config/orrery/backup-age.key, mode 600; it never overwrites
 make etcd-snapshot                                          # prints ~/.local/state/orrery/local/etcd/<UTC time>.db.age
-make etcd-recover FILE=~/.local/state/orrery/local/etcd/<UTC time>.db.age
+make etcd-recover SNAPSHOT_FILE=~/.local/state/orrery/local/etcd/<UTC time>.db.age
 ```
 
 - **Keep a copy of the key off this computer** (a password manager or an encrypted drive). A snapshot cannot be opened without it, and the snapshots live on the same disk as the key. Never read or print the key; never commit it.
@@ -536,18 +536,18 @@ talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n <node IP> -e <
 T=(); for n in orrery-cp1 orrery-cp2 orrery-cp3; do T+=(-replace="talos_machine_configuration_apply.node[\"${n}\"]"); done
 scripts/tofu.sh talos plan "${T[@]}"                                                   # 3 to add, 0 to change, 3 to destroy; no bootstrap, no secrets
 scripts/tofu.sh talos apply "${T[@]}"                                                  # type yes
-make etcd-recover FILE=~/.local/state/orrery/local/etcd/<UTC time>.db.age
+make etcd-recover SNAPSHOT_FILE=~/.local/state/orrery/local/etcd/<UTC time>.db.age
 ```
 
 Stop if a plan touches a `libvirt_volume.data`, `talos_machine_bootstrap` or `talos_machine_secrets`. The data disk is found by its selector (`talos/patches/common.yaml`) and is not formatted. *Expected:* about 16 minutes in all, and the rows written after the snapshot still there.
 
 ## Keep etcd off site, and restore from the off-site copy
 
-A snapshot on the laptop's disk does not survive the laptop. `make etcd-offsite` keeps an encrypted copy in the R2 bucket of `~/.config/orrery/backup-s3.env` (the second company's storage, decision 9A). The record is [14](../../records/0014-offsite-restore.md).
+A snapshot on the laptop's disk does not survive the laptop. `make etcd-offsite-backup` keeps an encrypted copy in the R2 bucket of `~/.config/orrery/backup-s3.env` (the second company's storage, decision 9A). The record is [14](../../records/0014-offsite-restore.md).
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-make etcd-offsite
+make etcd-offsite-backup
 ```
 
 It runs `scripts/etcd.sh snapshot` (a fresh snapshot, encrypted with age to the recipient of `~/.config/orrery/backup-age.key`; only the public recipient is used), refuses to go on unless the file starts with `age-encryption.org/v1`, uploads it as `etcd/<UTC time>.db.age` under `orrery/<build id>/` (the build id is the first 8 characters of the kube-system namespace UID, as for the database's backups), and deletes all but the newest 7 copies by name. It prints only object names and sizes, the bucket as `<bucket>`; the credentials reach `s5cmd` through its environment and its commands (with the bucket in them) on stdin, never in argv. *Expected:* `✓ uploaded <bucket>/orrery/<build id>/etcd/<UTC time>.db.age (<N> bytes)`, one `✓ kept <name> (<N> bytes)` for each of up to 7 copies, and `✓ etcd snapshot <UTC time>.db.age is off site (the newest 7 kept)`. Run it before a risky step and daily while the lab is up; nothing schedules it.
@@ -557,14 +557,14 @@ It runs `scripts/etcd.sh snapshot` (a fresh snapshot, encrypted with age to the 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
 make etcd-offsite-fetch                                          # the newest copy of the running cluster's build
-make etcd-offsite-fetch NAME=<UTC time>.db.age                   # a named copy, such as 20261211T101500Z.db.age
-make etcd-offsite-fetch BUILD=<build id>                         # the cluster is gone: 8 hex characters; no cluster needed
-make etcd-offsite-fetch BUILD=<build id> DIR=~/etcd-copy ARGS=--keep   # keep the files in DIR (made with mode 700, outside ~/.local/state/orrery/local)
-make etcd-recover FILE=~/etcd-copy/<UTC time>.db.age             # the existing recovery, above; type yes
+make etcd-offsite-fetch SNAPSHOT_NAME=<UTC time>.db.age                   # a named copy, such as 20261211T101500Z.db.age
+make etcd-offsite-fetch BUILD_ID=<build id>                         # the cluster is gone: 8 hex characters; no cluster needed
+make etcd-offsite-fetch BUILD_ID=<build id> OUTPUT_DIR=~/etcd-copy KEEP=1   # keep the files in DIR (made with mode 700, outside ~/.local/state/orrery/local)
+make etcd-recover SNAPSHOT_FILE=~/etcd-copy/<UTC time>.db.age             # the existing recovery, above; type yes
 rm -rf ~/etcd-copy
 ```
 
-It lists `s3://<bucket>/orrery/<build id>/etcd/`, downloads the copy into a new `mktemp -d` directory (or `DIR`), refuses a file that lacks the `age-encryption.org/v1` header, decrypts it with `~/.config/orrery/backup-age.key` to a mode 600 file, prints `etcdutl snapshot status` of it (hash, revision, total keys, total size) and deletes the plaintext and the download. With `ARGS=--keep` both stay and it warns: the plaintext is etcd, every Secret of the cluster, so delete it when done. The build id of a gone cluster is the one in the `uploaded <bucket>/orrery/<build id>/etcd/...` line of its last `make etcd-offsite`.
+It lists `s3://<bucket>/orrery/<build id>/etcd/`, downloads the copy into a new `mktemp -d` directory (or `OUTPUT_DIR`), refuses a file that lacks the `age-encryption.org/v1` header, decrypts it with `~/.config/orrery/backup-age.key` to a mode 600 file, prints `etcdutl snapshot status` of it (hash, revision, total keys, total size) and deletes the plaintext and the download. With `ARGS=--keep` both stay and it warns: the plaintext is etcd, every Secret of the cluster, so delete it when done. The build id of a gone cluster is the one in the `uploaded <bucket>/orrery/<build id>/etcd/...` line of its last `make etcd-offsite-backup`.
 
 *Expected:* the table with a revision and a total key count that are not zero, then `removed the decrypted file and the download`. `make etcd-recover` decrypts the `.db.age` itself, so use `--keep` for the recovery and delete the directory after it. Keep `etcdutl` at the etcd version Talos ships (`tools/pins.tsv`). If a command fails, see [etcd-offsite fails or lists nothing](troubleshooting.md#etcd-offsite-fails-or-lists-nothing).
 
@@ -614,10 +614,10 @@ Read-only. The record is [06](../../records/0006-certificates.md).
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-make certs
+make certs-check
 ```
 
-*Expected:* five `✓` lines: the Talos CA, the talosconfig's client certificate, the Kubernetes CA, the kubeconfig's client certificate and the API server's serving certificate (read through the VIP). Each reads `<subject>, issued <date time> UTC, not after <date> (<N> days)`. A `✗` means fewer than 30 days left (`CERT_MIN_DAYS=60 make certs` moves the line), or the API server did not answer within `ORRERY_CERT_TIMEOUT_SECONDS` seconds (default 10). The client and serving certificates last a year; the CAs 10 years (87600 h, which ends 3 days before the anniversary). Nothing secret is printed.
+*Expected:* five `✓` lines: the Talos CA, the talosconfig's client certificate, the Kubernetes CA, the kubeconfig's client certificate and the API server's serving certificate (read through the VIP). Each reads `<subject>, issued <date time> UTC, not after <date> (<N> days)`. A `✗` means fewer than 30 days left (`CERT_MIN_DAYS=60 make certs-check` moves the line), or the API server did not answer within `ORRERY_CERT_TIMEOUT_SECONDS` seconds (default 10). The client and serving certificates last a year; the CAs 10 years (87600 h, which ends 3 days before the anniversary). Nothing secret is printed.
 
 To renew a client or serving certificate, rotate: [Rotate the Talos and Kubernetes CAs](#rotate-the-talos-and-kubernetes-cas).
 
@@ -626,24 +626,24 @@ To renew a client or serving certificate, rotate: [Rotate the Talos and Kubernet
 `~/.config/orrery/local/talos-secrets.yaml.age` (the local cluster; the OVHcloud cluster's is `~/.config/orrery/ovh/talos-secrets.yaml.age`, with `ORRERY_ENV=ovh`; mode 600, the folders mode 700) holds the cluster's Talos secrets, including both CAs, encrypted with age to the recipient of `~/.config/orrery/backup-age.key` (`make backup-keygen`). It is what lets you make a new talosconfig after losing yours.
 
 ```
-make talos-bundle
+make talos-secrets-export
 ```
 
 - `make cluster-up` writes it, and fails with a hint if the age key is missing. `make certs-rotate` rewrites it.
-- Run `make talos-bundle` yourself on a cluster built before this step. It reads the machine config of the first control plane that answers, checks 14 fields and that its CA equals your talosconfig's, and writes nothing if either check fails.
+- Run `make talos-secrets-export` yourself on a cluster built before this step. It reads the machine config of the first control plane that answers, checks 14 fields and that its CA equals your talosconfig's, and writes nothing if either check fails.
 - The previous bundle stays as `<bundle>.prev` (`talos-secrets.yaml.age.prev` in the same folder).
 - `make talos-secrets-check` (`ORRERY_ENV=ovh make talos-secrets-check`) proves, offline, that the environment's bundle holds the CA of that environment's talosconfig.
 - It is **never printed**, and the plaintext exists only in `$XDG_RUNTIME_DIR` (a tmpfs), removed on every exit. Do not decrypt it by hand. The age key is the only way in: keep a copy off this computer.
 
 ## Rotate the Talos and Kubernetes CAs
 
-Every older talosconfig and kubeconfig stops working. Needs the age key, a working talosconfig, `XDG_RUNTIME_DIR`, and a cluster with every control plane up. Start `make probe` in a second terminal if you want to see the blips.
+Every older talosconfig and kubeconfig stops working. Needs the age key, a working talosconfig, `XDG_RUNTIME_DIR`, and a cluster with every control plane up. Start `make probe-run` in a second terminal if you want to see the blips.
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-make certs                       # before: note the issue dates
+make certs-check                       # before: note the issue dates
 make certs-rotate                # type yes, twice: once to start, once to apply the plan
-make certs                       # after: the issue dates are new
+make certs-check                       # after: the issue dates are new
 ```
 
 What it does, in order (about 12½ minutes in the drill):
@@ -667,7 +667,7 @@ What it does, in order (about 12½ minutes in the drill):
 - *"outside the gate":* the plan wants something else (a replace, a destroy, the secrets). Nothing was applied. Read the named resources; do not apply by hand.
 - *"still plans changes after the apply":* run `scripts/tofu.sh talos plan` and read it.
 
-Then check `make gitops-status` and `make certs`.
+Then check `make gitops-status` and `make certs-check`.
 
 ## Restart the API clients after a CA change
 
@@ -727,7 +727,7 @@ DRY_RUN=1 make state-move      # prints each mv; moves nothing
 make state-move                # moves local's state and the bundles, the old .lock last
 ```
 
-*Expected:* each `▶ mv -- <old> <new>` line, a `left in ~/.local/state/orrery, not local's: ovh ...` line naming what stayed, and one `✓ moved N entries` line. A second `make state-move` says `✓ nothing to move`. After the first `make tofu`-based run (for example `make cluster-up`), OpenTofu starts a fresh data directory in `~/.local/state/orrery/local/tf-data` and downloads the providers again (network needed once).
+*Expected:* each `▶ mv -- <old> <new>` line, a `left in ~/.local/state/orrery, not local's: ovh ...` line naming what stayed, and one `✓ moved N entries` line. A second `make state-move` says `✓ nothing to move`. After the first `make tofu-check`-based run (for example `make cluster-up`), OpenTofu starts a fresh data directory in `~/.local/state/orrery/local/tf-data` and downloads the providers again (network needed once).
 
 A move that stopped half way (Ctrl-C, a full disk) is finished by running `make state-move` again: it moves what is left. Until then the scripts say `⚠ the local state is split ...` and every run that changes state refuses. It also refuses while another run holds the local or the ovh lock, and when a name it would move is already in the new place. See troubleshooting, "make state-move stops" and "the local state is split".
 
@@ -758,7 +758,7 @@ To check that the policy still refuses what it must, without creating anything:
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-make admission-check
+make drill-check-images
 ```
 
 *Expected:* five `✓` lines (two refused by the allowlist rule, one by the signature rule, the template's backend admitted by tag and by digest) and `✓ 5 checks passed`. A `✗` names the case and
@@ -878,7 +878,7 @@ q "$R"      # the source: the same two numbers, unless its rows were deleted: ta
 ```
 
 The pass check compares the restored rows with the source rows by `at` <= T (`at` is the transaction's start time). The writer's acks file
-proves which writes were acknowledged (`make writer-verify`); `at` decides which side of T they fall on. In the drill 1086 rows had `at` <= T and
+proves which writes were acknowledged (`make writer-check`); `at` decides which side of T they fall on. In the drill 1086 rows had `at` <= T and
 all were restored, 1018 acknowledged writes after T were not, and T fell inside the 243 ms between the last restored row and the first
 missing one. The restore Cluster has no WAL archiver, so it never writes into the bucket path of `app-db`. The template also creates the
 CiliumNetworkPolicy `app-db-restore` (the namespace's default deny gives its Pods no network otherwise: API server, DNS, R2 on 443 and the operator's port 8000 only). Delete both when done (the volume goes with the Cluster):
@@ -905,10 +905,10 @@ Secret when its Pod starts: restart the instances one at a time (`kubectl cnpg r
 
 ## The app
 
-The template app is the Application `app` (project `apps`), at `https://app.orrery.test` (10.231.0.210). `make ca-cert` writes the lab CA; every request names it and the address, because `app.orrery.test` has no DNS entry:
+The template app is the Application `app` (project `apps`), at `https://app.orrery.test` (10.231.0.210). `make ca-export` writes the lab CA; every request names it and the address, because `app.orrery.test` has no DNS entry:
 
 ```
-make ca-cert
+make ca-export
 curl --cacert ~/.local/state/orrery/local/orrery-ca.crt --resolve app.orrery.test:443:10.231.0.210 https://app.orrery.test/api/v1/health
 curl --cacert ~/.local/state/orrery/local/orrery-ca.crt --resolve app.orrery.test:443:10.231.0.210 -X POST -H 'content-type: application/json' -d '{"name":"smoke","description":"orrery"}' https://app.orrery.test/api/v1/items
 curl --cacert ~/.local/state/orrery/local/orrery-ca.crt --resolve app.orrery.test:443:10.231.0.210 -i https://app.orrery.test/api/v1/items
@@ -926,7 +926,7 @@ The line is JSON with a `trace_id`. In Grafana (port-forward of section "Monitor
 
 ### The request probe, and draining a worker safely
 
-`make probe DURATION=300` sends five requests a second through the Gateway (alternating `/api/v1/health` and `/`) and prints one line per second, `✓ HH:MM:SS 5/5` or `✗ HH:MM:SS 3/5 (000 ×1, 503 ×1: curl 28 ×1)`, then a result line with the totals, the count per code and the longest run of failed seconds (the window). After the colon, a failed second shows curl's exit code for each `000` request: 7 connect failed, 28 timeout, 52 empty reply, 56 receive failure. It exits 1 on any failure and changes nothing in the cluster. It needs `make ca-cert` first. `PROBE_HOST`, `PROBE_ADDR` and `PROBE_CACERT` override its defaults.
+`make probe-run DURATION_SECONDS=300` sends five requests a second through the Gateway (alternating `/api/v1/health` and `/`) and prints one line per second, `✓ HH:MM:SS 5/5` or `✗ HH:MM:SS 3/5 (000 ×1, 503 ×1: curl 28 ×1)`, then a result line with the totals, the count per code and the longest run of failed seconds (the window). After the colon, a failed second shows curl's exit code for each `000` request: 7 connect failed, 28 timeout, 52 empty reply, 56 receive failure. It exits 1 on any failure and changes nothing in the cluster. It needs `make ca-export` first. `PROBE_HOST`, `PROBE_ADDR` and `PROBE_CACERT` override its defaults.
 
 To drain a worker with the probe running (the worker that holds the database primary is in `kubectl cnpg status app-db -n app`):
 
@@ -943,30 +943,30 @@ The probe sees what users see. To see what the database itself acknowledged, use
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-make writer DURATION=300 AVOID=<node>
-make writer-verify FILE=<the .acks file the writer printed>
+make writer-run DURATION_SECONDS=300 AVOID_NODES=<node>
+make writer-check ACKS_FILE=<the .acks file the writer printed>
 ```
 
-`AVOID` keeps the writer off a node you are about to stop (a node affinity `NotIn`); leave it out otherwise.
+`AVOID_NODES` (comma separated) keeps the writer off a node you are about to stop (a node affinity `NotIn`); leave it out otherwise.
 
 *Expected:*
 - **While it runs:** one line per second, `✓ HH:MM:SS 5/5`, or `✗ HH:MM:SS 3/5` for a second in which some inserts failed (local time). The writer reconnects to its log if the stream breaks, and dedupes the lines it has already seen.
 - **At the end:** a result line with the acknowledged and failed counts and the longest failed run, then `acknowledged numbers: …/writer-<run>.acks` (`~/.local/state/orrery/local/drills/`, mode 600). The Pod is deleted.
 - **From `writer-verify`:** `✓ all N acknowledged writes are in the table`. It reads `writer_drill` on the current primary through `kubectl exec` (never `kubectl cnpg psql`, which runs a plain `kubectl exec` that ignores `--kubeconfig` and reaches the default cluster). It exits 1 if any acknowledged write is missing.
 
-`make writer` exits 1 when any second failed, which is expected during a drill. It stops at once with the reason when its Pod cannot start: the waiting reason, its message and the last 3 events. The table `writer_drill (run, n, at)` keeps one row per insert; it is small (300 s is 1500 rows) and drill-only.
+`make writer-run` exits 1 when any second failed, which is expected during a drill. It stops at once with the reason when its Pod cannot start: the waiting reason, its message and the last 3 events. The table `writer_drill (run, n, at)` keeps one row per insert; it is small (300 s is 1500 rows) and drill-only.
 
 ## Upgrade Talos
 
-Rolls every node to a new Talos version, one at a time, drained, with the app serving. Before it touches anything it refuses (✗, nothing changed) when a node is NotReady, an etcd member is unhealthy, an Argo CD Application is not Healthy, or VERSION is a downgrade or more than one minor ahead. Run `make capacity` first: a ✗ there means a drained node would leave Pods Pending.
+Rolls every node to a new Talos version, one at a time, drained, with the app serving. Before it touches anything it refuses (✗, nothing changed) when a node is NotReady, an etcd member is unhealthy, an Argo CD Application is not Healthy, or VERSION is a downgrade or more than one minor ahead. Run `make capacity-check` first: a ✗ there means a drained node would leave Pods Pending.
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-make probe DURATION=1200 &              # in a second terminal: the app's view, five requests a second
-make upgrade-talos VERSION=v1.14.7
+make probe-run DURATION_SECONDS=1200 &              # in a second terminal: the app's view, five requests a second
+make talos-upgrade TO_VERSION=v1.14.7
 ```
 
-Every output line of `make upgrade-talos` and `make upgrade-k8s`, stdout and stderr, starts with the UTC time (`HH:MM:SSZ `), so a log shows how long each step took.
+Every output line of `make talos-upgrade` and `make k8s-upgrade`, stdout and stderr, starts with the UTC time (`HH:MM:SSZ `), so a log shows how long each step took.
 
 For each node, in the order of the address plan, the maintenance order (move what users depend on off the node before draining it; [records/0003-upgrades.md](../../records/0003-upgrades.md), U1): if the node holds the database primary, `kubectl cnpg promote` a ready instance on another node and wait until it is the primary, `app-db-rw` points at it and the Cluster is healthy; label the node `orrery.lab/maintenance` (the L2 policy excludes it) and wait, at most 30 s, until another node holds the Gateway's L2 lease; drain; `talosctl upgrade --wait` to the installer image of the same schematic (`image/schematic.id`); wait for Ready, etcd healthy and the new version; uncordon; remove the label. A node already at VERSION is skipped, so a re-run after a failure resumes; an error that names a node left cordoned is cleared by re-running, or `kubectl uncordon NODE`. If it names the label left on a node, re-running clears it at the end, or clear it: `kubectl label node NODE orrery.lab/maintenance-`. A ✗ that says the L2 lease is still held 30 s after the label means the policy (`gitops/cilium-config/l2-policy.yaml`) does not exclude the label, or Cilium did not give the lease up: nothing was drained.
 
@@ -978,14 +978,14 @@ About 4 s of 503 is expected at each planned database primary switchover, before
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-make upgrade-k8s VERSION=v1.36.7
+make k8s-upgrade TO_VERSION=v1.36.7
 ```
 
 It prints the plan (`talosctl upgrade-k8s --dry-run`), asks, then upgrades the control plane components, the kubelets and the bootstrap manifests. The API stays up (three control planes behind the VIP); the app sees no failed request. One minor at a time. It skips a cluster already at VERSION. The same command (`talosctl upgrade-k8s --from V --to V`) is how a changed Cilium manifest reaches a running cluster: see [build.md](build.md#6-the-network-cilium-comes-with-make-up).
 
 *Expected:* ends `✓ every node runs Kubernetes v1.36.7`, the probe 0 s of ✗.
 
-**Watch the probe for the L2 lease.** The Gateway's address is announced by one node with a Cilium L2 lease of 5 s, a renew deadline of 3 s and a retry of 1 s (`addons/cilium/values.yaml`). The API restarts for about 8 s during this upgrade, which is longer than the 3 s deadline, so the lease can drop and the address can move node for about 5 s. That was a deliberate trade for a faster failover after a node loss ([records/0007-dead-nodes.md](../../records/0007-dead-nodes.md)). Keep `make probe DURATION=1200` running through the upgrade and note any failed seconds: the first measurement (a same-version run) showed 1 failed second, during the Cilium rollout. If the probe shows a gap here, set the lease back to 15 s / 10 s / 2 s, or to a middle value, and run `make render-cilium`.
+**Watch the probe for the L2 lease.** The Gateway's address is announced by one node with a Cilium L2 lease of 5 s, a renew deadline of 3 s and a retry of 1 s (`addons/cilium/values.yaml`). The API restarts for about 8 s during this upgrade, which is longer than the 3 s deadline, so the lease can drop and the address can move node for about 5 s. That was a deliberate trade for a faster failover after a node loss ([records/0007-dead-nodes.md](../../records/0007-dead-nodes.md)). Keep `make probe-run DURATION_SECONDS=1200` running through the upgrade and note any failed seconds: the first measurement (a same-version run) showed 1 failed second, during the Cilium rollout. If the probe shows a gap here, set the lease back to 15 s / 10 s / 2 s, or to a middle value, and run `make cilium-render`.
 
 ## One-time: CoreDNS moved to Argo CD (done on 2026-12-10)
 
@@ -1026,7 +1026,7 @@ Reboot a node only this way. It follows the maintenance order of the Talos upgra
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-make reboot NODE=orrery-cp1
+make nodes-reboot NODE=orrery-cp1
 ```
 
 *Expected:* ends with `✓ orrery-cp1 is rebooted and back in the cluster`. The probe window is at most 10 s for the node holding the primary and 0 s for any other. If the run stops after the drain, the error names the node left cordoned: re-run the same command, or `kubectl uncordon NODE`.
@@ -1039,7 +1039,7 @@ Read-only. Run it after any change of a request or a limit, and before a planned
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-make capacity
+make capacity-check
 ```
 
 *Expected:* three `✓ all requests fit with orrery-cpN down` lines and `✓ requests cover the p95 of use`. A `✗ all requests fit` line means a node failure would leave Pods Pending: lower a request that is too high, or give the nodes more memory (`memory_mib` in `nodes.json`, then rebuild). A `warning:` line names a workload (namespace, owner, container; static Pods group across nodes) whose memory request is above 1.5 x the highest p95 among its replicas and at least 64 MiB above it, or a container whose CPU p95 is above its CPU request (CPU never fails). A warning does not fail, and a request is lowered only from a window of at least a day that includes an upgrade or a rebuild, as a deliberate change (a short history understates Prometheus and Loki, which fill up over hours). A configuration change that removes an allocation (for example Cilium's BPF map sizing) re-baselines the request from a fresh measurement of at least 1 h; that is not a lowering. After a rebuild the 24 h window includes the build itself; a raise from it is kept (it is real use at every rebuild and upgrade). A restarted container or a Pod re-created under the same name shows as several series; the check takes the highest. A `✗ requests cover the p95 of use` line means an RSS p95 (the memory in use that the kernel cannot reclaim) above the request; it names the container: change its request in the chart values (or, for the control plane Pods, in `talos/patches/controlplane.yaml`) to 1.1 x the RSS p95 (CPU: 1.1 x the p95 of its CPU use), rounded up to 16 MiB (CPU: 5 m). The working set counts active page cache, which the kernel reclaims and charges to the first Pod that read the file, so a working set above the request with the RSS below it is only a `warning:` (the kubelet ranks Pods for eviction by working set against request; see [troubleshooting](troubleshooting.md#capacity-a-containers-working-set-is-over-its-request-but-its-memory-in-use-is-not)). A container with no RSS series is judged on its working set. Prometheus's request covers its working set (its cache is its TSDB). A component whose Pods cannot carry a request (the Longhorn instance manager, 320 MiB per node) is listed in `capacity/unrequested.tsv` with its measured use and the reason: the fit counts the allowance for every surviving node and the use check shows it as a ✓ with the reason, or a ✗ if it uses more than the allowance. Add a line there, never a request you cannot set. `make gitops-lint` also fails a long-running container of the rendered charts without a memory request (allowlist `capacity/no-memory-request.tsv`) or without a CPU request (`capacity/no-cpu-request.tsv`); each allowlist line names the kind, workload, container and the reason, and `--strict` fails a line that matches no container.
@@ -1051,9 +1051,9 @@ Read-only. How much of the laptop the three VMs may have, from a measurement: `h
 ```
 cd ~/Documents/projects/k8s/repo/orrery
 scripts/host.sh watch & echo $!            # prints the file, then the PID of the watch: write the PID down
-# ... make up, make gitops-up, make upgrade-talos, make upgrade-k8s, one idle hour ...
+# ... make up, make gitops-up, make talos-upgrade, make k8s-upgrade, one idle hour ...
 kill <that PID>                            # SIGTERM: the file is complete
-make host-report FILE=~/.local/state/orrery/local/host/watch-<date>-<time>.tsv
+make host-report WATCH_FILE=~/.local/state/orrery/local/host/watch-<date>-<time>.tsv
 ```
 
 `make host-watch` runs the same in the foreground (Ctrl-C ends it). Never `pkill` it: kill the one PID you wrote down. `MARGIN=<GiB>` on `host-report` replaces the default margin.
@@ -1063,7 +1063,7 @@ make host-report FILE=~/.local/state/orrery/local/host/watch-<date>-<time>.tsv
 - **lowest MemAvailable** and when: the moment the host came closest to running out; **peak used** is RAM minus MemAvailable at its worst.
 - **peak VM RSS sum** and each VM's peak: what QEMU holds in RAM for the guests.
 - **host's own peak**: the most, in any one sample, of used minus the VMs minus the scratch that sits in RAM (the desktop, the browser, the page cache that cannot be dropped).
-- **scratch reserve**: when the scratch filesystem (`/tmp`, or `ORRERY_HOST_TMP_DIR`) is a tmpfs it lives in RAM or swap, so its peak use is reserved separately; otherwise it is 0 (`scratch not RAM-backed`). `--scratch-gib N` (`SCRATCH=N` on `make host-report`) sets the reserve instead, for example a planned cap, and the report says so.
+- **scratch reserve**: when the scratch filesystem (`/tmp`, or `ORRERY_HOST_TMP_DIR`) is a tmpfs it lives in RAM or swap, so its peak use is reserved separately; otherwise it is 0 (`scratch not RAM-backed`). `--scratch-gib N` (`SCRATCH_GIB=N` on `make host-report`) sets the reserve instead, for example a planned cap, and the report says so.
 - **swap-in** and **swap-out**: MiB in total and the highest 60 s average in MiB/s (4 KiB pages). Swap-out of cold pages is normal; swap-in is the host waiting for its memory back.
 - **memory pressure** some and full, **cpu pressure** some: the highest 10 s average, the share of time tasks stalled (`/proc/pressure`).
 - **VM budget = RAM - host peak - scratch reserve - margin**, then divided by 3 nodes. The scratch is taken out of the host peak and reserved on its own because it can peak at a different time from the rest of the host's use, and counting it in both would take it twice. The margin defaults to 10 % of RAM rounded up to a whole GiB. The node size is chosen from this number.
@@ -1280,7 +1280,7 @@ kubectl --kubeconfig "$K" -n kube-system get lease kube-controller-manager kube-
 | B | the node of the VIP (and not the primary) | the API through the VIP, the controller-manager takeover; pass marks: the API within 60 s, etcd quorum |
 | B3 | the node of the L2 lease (and not the primary) | the Gateway's address must move |
 
-The writer must not run on the target (`AVOID`). If the primary is on the node you want to kill for B or B3, switch it over first, with the probe and the writer running; it costs about 5 s of 503 and no write:
+The writer must not run on the target (`AVOID_NODES`). If the primary is on the node you want to kill for B or B3, switch it over first, with the probe and the writer running; it costs about 5 s of 503 and no write:
 
 ```
 KUBECONFIG="$K" .tools/bin/kubectl-cnpg promote app-db <the replica's name, such as app-db-1> -n app
@@ -1291,8 +1291,8 @@ KUBECONFIG="$K" .tools/bin/kubectl-cnpg promote app-db <the replica's name, such
 **4. Start the recorders** (probe, writer, and a loop of reads with a UTC stamp, each in the background or in its own terminal), then wait 60 s and check that all lines are `✓`:
 
 ```
-make probe DURATION=1200 > ~/.local/state/orrery/local/drills/probe.txt 2>&1 &
-make writer DURATION=1200 AVOID=orrery-cp3 > ~/.local/state/orrery/local/drills/writer.txt 2>&1 &
+make probe-run DURATION_SECONDS=1200 > ~/.local/state/orrery/local/drills/probe.txt 2>&1 &
+make writer-run DURATION_SECONDS=1200 AVOID_NODES=orrery-cp3 > ~/.local/state/orrery/local/drills/writer.txt 2>&1 &
 sleep 60
 tail -n 3 ~/.local/state/orrery/local/drills/probe.txt ~/.local/state/orrery/local/drills/writer.txt
 ```
@@ -1332,7 +1332,7 @@ date -u +%T.%N; scripts/virt.sh start orrery-cp3
 **7. Verify and stop.** After the writer has ended (about 20 min, or stop it by its PID), count the writes the database lacks, then stop the other loops and run the checks:
 
 ```
-make writer-verify FILE=<the .acks path from the writer>
+make writer-check ACKS_FILE=<the .acks path from the writer>
 kill $(jobs -p)
 kubectl --kubeconfig "$K" get nodes
 make gitops-status

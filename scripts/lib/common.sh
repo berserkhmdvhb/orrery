@@ -635,16 +635,17 @@ renamed_warn() {
   export ORRERY_RENAMES_WARNED="${ORRERY_RENAMES_WARNED:-}:$1:"
 }
 # env_rename OLD NEW: OLD set and NEW not -> export NEW with OLD's value, with the warning; both set to different values -> one ✗ line naming
-# both, exit 2. Both set to the same value: only the warning.
+# both, exit 2. Both set to the same value: only the warning. A third argument LABEL is the new name as the messages print it (an option's
+# value is a script variable: `env_rename PROBE_HOST host --host`).
 env_rename() {
-  local old="$1" new="$2"
+  local old="$1" new="$2" label="${3:-$2}"
   [[ -n "${!old:-}" ]] || return 0
   if [[ -n "${!new:-}" && "${!new}" != "${!old}" ]]; then
-    err "✗ ${old} and ${new} are both set, to different values; set only ${new}"
+    err "✗ ${old} and ${label} are both set, to different values; set only ${label}"
     _SUMMARIZED=1
     exit 2
   fi
-  renamed_warn "${old}" "${new}"
+  renamed_warn "${old}" "${label}"
   export "${new}=${!old}"
   unset "${old}" # a child script that gets another value under the new name must not see the old one too
 }

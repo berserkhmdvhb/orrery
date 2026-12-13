@@ -9,10 +9,10 @@ usage() {
   cat <<'EOS'
 probe.sh: send requests through the Gateway and show which fail (a lab script: it needs the cluster's Gateway).
 
-Usage: scripts/probe.sh run SECONDS
+Usage: scripts/probe.sh run --duration-seconds N [--host NAME] [--ca-cert-file FILE] [--address IP]
        scripts/probe.sh -h
 
-  run SECONDS  one request every 200 ms for SECONDS seconds (a positive integer), alternating /api/v1/health and /.
+  run          one request every 200 ms for N seconds (--duration-seconds, a positive integer; the old positional SECONDS works until 2027-01-15, with a ⚠), alternating /api/v1/health and /.
                Any answer that is not 2xx, a 000 or a curl error is a failure. One line per second:
                  ✓ 12:00:01 5/5
                  ✗ 12:00:02 3/5 (000 ×1, 503 ×1: curl 28 ×1)
@@ -20,40 +20,62 @@ Usage: scripts/probe.sh run SECONDS
                then the result line: total, failed, the count per code, and the longest run of consecutive failed
                seconds (the window). Exit 1 on any failure.
 
-Environment:
-  PROBE_HOST    the host name (default app.orrery.test)
-  PROBE_ADDR    the address to connect to (default: spec.addresses[0].value of the Gateway in gitops/gateway/gateway.yaml; ORRERY_ENV=ovh:
+Options:
+  --host NAME            the host name (default app.orrery.test)
+  --address IP           the address to connect to (default: spec.addresses[0].value of the Gateway in gitops/gateway/gateway.yaml; ORRERY_ENV=ovh:
                 api_address in endpoints.json of the state dir, the load balancer's floating IP, port 443; it is never printed)
-  PROBE_CACERT  the CA certificate (default ~/.local/state/orrery/<env>/orrery-ca.crt; make ca-cert writes it)
+  --ca-cert-file FILE    the CA certificate (default ~/.local/state/orrery/<env>/orrery-ca.crt; make ca-export writes it)
+The old environment names PROBE_HOST, PROBE_ADDR and PROBE_CACERT work until 2027-01-15, with a ⚠.
 Examples:
-  make probe DURATION=300
-  scripts/probe.sh run 30
+  make probe-run DURATION_SECONDS=300
+  scripts/probe.sh run --duration-seconds 30
 EOS
   help_common
 }
 parse_args "$@"
 set -- "${args[@]}"
-[[ "${1:-}" == run ]] || usage_error "a subcommand is required: run SECONDS"
-[[ $# -eq 2 && "$2" =~ ^[1-9][0-9]*$ ]] || usage_error "SECONDS must be a positive integer"
-secs=$2
+[[ "${1:-}" == run ]] || usage_error "a subcommand is required: run --duration-seconds N"
+shift
+secs='' host='' cacert='' addr=''
+if [[ $# -eq 1 && "$1" != -* ]]; then
+  renamed_warn "run SECONDS" "run --duration-seconds SECONDS"
+  secs=$1
+  shift
+fi
+while [[ $# -gt 0 ]]; do
+  [[ $# -ge 2 ]] || usage_error "$1 needs a value"
+  case $1 in
+    --duration-seconds) secs=$2 ;;
+    --host) host=$2 ;;
+    --ca-cert-file) cacert=$2 ;;
+    --address) addr=$2 ;;
+    *) usage_error "unknown option: $1" ;;
+  esac
+  shift 2
+done
+[[ "${secs}" =~ ^[1-9][0-9]*$ ]] || usage_error "--duration-seconds must be a positive integer"
+# PROBE_HOST, PROBE_CACERT and PROBE_ADDR were these options' values until 2027-01-15.
+env_rename PROBE_HOST host --host
+env_rename PROBE_CACERT cacert --ca-cert-file
+env_rename PROBE_ADDR addr --address
+export -n host cacert addr
 need_cmd curl
 
-host="${PROBE_HOST:-app.orrery.test}"
-cacert="${PROBE_CACERT:-$(orrery_state_dir)/orrery-ca.crt}"
-[[ -f "${cacert}" ]] || die "${cacert} is missing: run make ca-cert"
-if [[ -z "${PROBE_ADDR:-}" && "${ORRERY_ENV}" == ovh ]]; then
+host="${host:-app.orrery.test}"
+cacert="${cacert:-$(orrery_state_dir)/orrery-ca.crt}"
+[[ -f "${cacert}" ]] || die "${cacert} is missing: run make ca-export"
+if [[ -z "${addr}" && "${ORRERY_ENV}" == ovh ]]; then
   # The Gateway runs on the host network behind the load balancer: the address is the floating IP, which only the state dir knows.
   need_cmd yq
   ep="$(orrery_endpoints_file)"
-  [[ -f "${ep}" ]] || die "${ep} is missing: run make up ORRERY_ENV=ovh, or set PROBE_ADDR"
-  PROBE_ADDR="$(yq -o=yaml '.api_address' "${ep}")"
-  [[ "${PROBE_ADDR}" =~ ^[0-9A-Fa-f:.]+$ ]] || die "no usable api_address in ${ep}: set PROBE_ADDR"
-elif [[ -z "${PROBE_ADDR:-}" ]]; then
+  [[ -f "${ep}" ]] || die "${ep} is missing: run make up ORRERY_ENV=ovh, or give --address"
+  addr="$(yq -o=yaml '.api_address' "${ep}")"
+  [[ "${addr}" =~ ^[0-9A-Fa-f:.]+$ ]] || die "no usable api_address in ${ep}: give --address"
+elif [[ -z "${addr}" ]]; then
   need_cmd yq
-  PROBE_ADDR="$(yq 'select(.kind == "Gateway") | .spec.addresses[0].value' "${REPO_ROOT}/gitops/gateway/gateway.yaml")"
-  [[ -n "${PROBE_ADDR}" && "${PROBE_ADDR}" != null ]] || die "no spec.addresses[0].value in gitops/gateway/gateway.yaml: set PROBE_ADDR"
+  addr="$(yq 'select(.kind == "Gateway") | .spec.addresses[0].value' "${REPO_ROOT}/gitops/gateway/gateway.yaml")"
+  [[ -n "${addr}" && "${addr}" != null ]] || die "no spec.addresses[0].value in gitops/gateway/gateway.yaml: give --address"
 fi
-addr="${PROBE_ADDR}"
 run_banner "probe"
 
 paths=(/api/v1/health /)
@@ -142,7 +164,7 @@ if ((failed > 0)); then
   printf '✗ %s requests, %s failed; %s; longest failed run %s s; first failed %s, last failed %s%s\n' \
     "${total}" "${failed}" "${detail}" "${longest}" "${first_fail}" "${last_fail}" "${skip}"
   if grep -qsE ' 60$' "${dir}"/*.*; then
-    printf 'the CA file does not match the cluster'"'"'s CA (curl 60): run make ca-cert\n' >&2
+    printf 'the CA file does not match the cluster'"'"'s CA (curl 60): run make ca-export\n' >&2
   fi
   exit 1
 fi

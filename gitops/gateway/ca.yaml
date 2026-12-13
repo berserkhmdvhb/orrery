@@ -1,5 +1,5 @@
 # The lab CA. A self-signed issuer signs a CA certificate (ECDSA P-256, 10 years) held in the Secret cert-manager/orrery-ca, and the
-# ClusterIssuer orrery-ca signs with it. The CA lives only in the cluster, so every install makes a new one: `make ca-cert` exports
+# ClusterIssuer orrery-ca signs with it. The CA lives only in the cluster, so every install makes a new one: `make ca-export` exports
 # the public certificate again after each `gitops-up`. The waves order the creation: issuer, CA certificate, then the issuer that uses it.
 apiVersion: cert-manager.io/v1
 kind: ClusterIssuer

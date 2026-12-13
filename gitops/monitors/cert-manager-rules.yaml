@@ -1,4 +1,4 @@
-# One alert for cert-manager's certificates. Validated by `make rules` (promtool), since the operator's admission webhook is off.
+# One alert for cert-manager's certificates. Validated by `make rules-check` (promtool), since the operator's admission webhook is off.
 # The metric names are cert-manager's own (certmanager_certificate_expiration_timestamp_seconds, certmanager_certificate_ready_status),
 # scraped through the ServiceMonitor of the cert-manager chart.
 apiVersion: monitoring.coreos.com/v1

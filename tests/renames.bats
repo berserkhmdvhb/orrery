@@ -126,3 +126,14 @@ EOS
   [ "${status}" -eq 0 ]
   [ "${output}" = "child sees other" ]
 }
+
+@test "env_rename: a third argument is the name the ⚠ and the conflict message print (an option's variable)" {
+  mk "${T}" 'env_rename OLD_X opt_x --opt-x; echo "${opt_x}"'
+  OLD_X=v run --separate-stderr "${T}"
+  [ "${status}" -eq 0 ]
+  [ "$(count "${stderr}" '⚠ OLD_X is now --opt-x; OLD_X stops working on 2027-01-15')" -eq 1 ]
+  mk "${T}" 'opt_x=a; env_rename OLD_X opt_x --opt-x; echo ran'
+  OLD_X=b run --separate-stderr "${T}"
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"✗ OLD_X and --opt-x are both set, to different values; set only --opt-x"* ]]
+}

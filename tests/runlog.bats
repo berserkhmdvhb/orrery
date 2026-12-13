@@ -193,7 +193,7 @@ for p in /proc/[0-9]*; do ! tr "\0" "\n" <"${p}/environ" 2>/dev/null | grep -q S
 }
 
 @test "a script with its own EXIT trap (upgrade.sh) still ends its log and removes the private directory when it refuses" {
-  ORRERY_YES=1 run --separate-stderr "${ROOT}/scripts/upgrade.sh" talos not-a-version
+  ORRERY_YES=1 run --separate-stderr "${ROOT}/scripts/upgrade.sh" talos --to-version not-a-version
   [ "${status}" -eq 1 ]
   one_log
   [[ "$(tail -n 1 "${LOG}")" =~ Z\ log:\ ~/ ]]

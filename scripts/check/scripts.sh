@@ -7,7 +7,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() {
   cat <<'EOS'
-scripts.sh: the checks on the scripts themselves. A check script (CI runs it through `make scripts`).
+scripts.sh: the checks on the scripts themselves. A check script (CI runs it through `make scripts-check`).
 
 Usage: scripts/check/scripts.sh [-q]
        scripts/check/scripts.sh -h
@@ -19,7 +19,7 @@ Usage: scripts/check/scripts.sh [-q]
 One ✓ or ✗ line per step, then the result line.
 
 Examples:
-  make scripts
+  make scripts-check
 EOS
   help_common
 }

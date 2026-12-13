@@ -45,7 +45,7 @@ ovh_env::load "$(orrery_ovh_openstack_env_file)"
 
 version=$(tr -d '[:space:]' <"${dir}/talos-version")
 id=$(tr -d '[:space:]' <"${dir}/schematic.id")
-[[ "${id}" =~ ^[0-9a-f]{64}$ ]] || die "image/schematic.id is not a schematic ID; run make image first"
+[[ "${id}" =~ ^[0-9a-f]{64}$ ]] || die "image/schematic.id is not a schematic ID; run make image-fetch first"
 short=${id:0:12}
 name="orrery-talos-${version}-${short}"
 props=(--property orrery=lab --property "talos=${version}" --property "schematic=${short}")

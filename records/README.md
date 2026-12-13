@@ -34,7 +34,7 @@ A record is one exercise, written as course material for a learner who has never
 | [0008-dns-policy.md](0008-dns-policy.md) | step 6: a default-deny egress policy that breaks DNS, diagnosed with Hubble and fixed with a rule to kube-dns |
 | [0009-lost-storage-node.md](0009-lost-storage-node.md) | step 6: a storage node lost under writes, three drills, the recovery from empty disks, four findings, and why `app-db` stays asynchronous |
 | [0010-point-in-time-restore.md](0010-point-in-time-restore.md) | step 6: database backups to Cloudflare R2 through the Barman Cloud plugin, and a restore to a chosen minute after the table was emptied |
-| [0011-refused-images.md](0011-refused-images.md) | step 6: `make admission-check`, five dry runs that show which rule of the image policy refuses each image |
+| [0011-refused-images.md](0011-refused-images.md) | step 6: `make drill-check-images`, five dry runs that show which rule of the image policy refuses each image |
 | [0012-node-pressure.md](0012-node-pressure.md) | step 6: a full disk and then memory pressure on one node, debugged the Talos way: the evictions, Talos's OOM controller, and what etcd, the API and the app saw |
 | [0014-offsite-restore.md](0014-offsite-restore.md) | step 7: an encrypted etcd copy off site in R2 and fetched without the cluster, and a Velero backup and restore of a namespace's objects with the probe running |
 | [findings.md](findings.md) | the lab's most useful surprises, one short entry each, with what applies to Lodestar (a log, not an exercise) |

@@ -13,7 +13,7 @@ From the repository root. The snapshots are encrypted with age, to a key that li
 ```
 make backup-keygen                        # the age key, ~/.config/orrery/backup-age.key, mode 600; never overwrites
 make etcd-snapshot                        # snapshot, encrypt, remove the plaintext; prints the .db.age path
-make etcd-recover FILE=~/.local/state/orrery/etcd/<UTC time>.db.age
+make etcd-recover SNAPSHOT_FILE=~/.local/state/orrery/etcd/<UTC time>.db.age
 ```
 
 `make etcd-recover` asks you to type `yes` (`ORRERY_YES=1` answers it). It decrypts into `$XDG_RUNTIME_DIR`, resets EPHEMERAL (the /var partition, which holds etcd's data) on every control plane, runs `talosctl bootstrap --recover-from` on the first one only, and waits until etcd has three members and every Node is Ready. The machine config and the data disk stay.
@@ -40,7 +40,7 @@ T=(); for n in orrery-cp1 orrery-cp2 orrery-cp3; do T+=(-replace="talos_machine_
 W scripts/tofu.sh talos plan "${T[@]}"
 ORRERY_YES=1 W bash -c 'yes yes | scripts/tofu.sh talos apply "$@"' _ "${T[@]}"
 # 4. recover etcd from the snapshot
-ORRERY_YES=1 make etcd-recover FILE=~/.local/state/orrery/etcd/<UTC time>.db.age
+ORRERY_YES=1 make etcd-recover SNAPSHOT_FILE=~/.local/state/orrery/etcd/<UTC time>.db.age
 make gitops-status
 ```
 
@@ -92,7 +92,7 @@ Plan summaries. Machines: 3 to add, 3 to change, 3 to destroy (the root volumes 
 
 The probe (second run, after the power-off) sampled 873 seconds and 647 failed, from 20:47:00 to 20:57:46 (about 10 min 46 s, nearly contiguous): 337 seconds with 000 (curl 28 or 7) and 311 with 503. Nothing failed outside the window.
 
-After: `etcd-drill-before` present, `etcd-drill-b-after` gone, three members and none a learner, 200 rows, five Longhorn volumes with the same IDs as before (the data disks were not touched), eight replicas, five engines. `make capacity`: all requests fit with any one node down (17.5 GiB of requests against 19.1 GiB allocatable). The Talos plan never touched the bootstrap, and drill A's ConfigMap came back, so no new etcd was created.
+After: `etcd-drill-before` present, `etcd-drill-b-after` gone, three members and none a learner, 200 rows, five Longhorn volumes with the same IDs as before (the data disks were not touched), eight replicas, five engines. `make capacity-check`: all requests fit with any one node down (17.5 GiB of requests against 19.1 GiB allocatable). The Talos plan never touched the bootstrap, and drill A's ConfigMap came back, so no new etcd was created.
 
 **Review Focus 4: etcd older than the volumes.** The restored etcd described an older state than the volumes. Observed, all healed with no hand step:
 - Longhorn, 20:55:39: three volumes `detaching` and `faulted`, four replicas and two engines in `error` (the restored etcd described the old attachment; the instance managers were restarting). 20:57:20: two `attached` and `degraded`, one `detached` and `unknown`. 20:59:00: all five `attached` and `healthy`.

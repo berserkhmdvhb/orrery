@@ -27,7 +27,7 @@ Usage: scripts/drill.sh images
 
 Needs ~/.local/state/orrery/<env>/kubeconfig. DRY_RUN=1 prints the five commands (the ▶ lines) and sends none (the digests are placeholders).
 Examples:
-  make admission-check
+  make drill-check-images
 EOS2
   help_common
 }

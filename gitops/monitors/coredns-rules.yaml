@@ -1,7 +1,7 @@
 # CoreDNS placement. Talos v1.14.7 documents no field for it (KubeCoreDNSConfig has `enabled` and `image` only) and its Deployment has
 # a *preferred* pod anti-affinity, so both replicas can end up on one node (they did, on cp1, in the reboot test of 2026-12-08: cluster
 # DNS went down with the node). K3 ruling: accurate requests (records/0003-upgrades.md, "Requests match reality") make the preference win
-# more often, and this alert says when it did not; the hard guarantee is Task 5. Validated by `make rules` (promtool), tests/rules/.
+# more often, and this alert says when it did not; the hard guarantee is Task 5. Validated by `make rules-check` (promtool), tests/rules/.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:

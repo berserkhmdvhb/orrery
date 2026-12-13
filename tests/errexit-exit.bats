@@ -3,7 +3,7 @@
 
 bats_require_minimum_version 1.5.0
 
-# What etcd.sh snapshot, certs.sh bundle, nodes.sh remove, upgrade.sh talos and writer.sh verify print and exit with when talosctl or kubectl
+# What etcd.sh snapshot, certs.sh bundle, nodes.sh remove, upgrade.sh talos and writer.sh check print and exit with when talosctl or kubectl
 # exits 7 (characterisation tests, rule C01: they pin today's behaviour before T4 changes it). The stubs live in this test's own bin
 # directory, first on PATH, with the repo's pinned tools after it (common.sh would otherwise put them first). Nothing talks to a cluster.
 # The line a script closes with after an errexit death is `✗ NAME failed (exit N, Ns)` (common.sh _on_exit). Where a test says "T4 changes
@@ -74,17 +74,17 @@ closing() { grep -E '^(.*Z )?✗ .* failed \(exit [0-9]+' <<<"${stderr}" || true
 @test "upgrade.sh talos, kubectl exits 7: exit 7, closing line '✗ upgrade.sh failed (exit 7, Ns)' already present today" {
   printf 'aaaa\n' > "${BATS_TEST_TMPDIR}/schematic.id"
   stub kubectl 'case "$*" in *readyz*) exit 0 ;; esac; exit 7'
-  ORRERY_IMAGE_DIR="${BATS_TEST_TMPDIR}" run --separate-stderr "${ROOT}/scripts/upgrade.sh" talos v1.9.0
+  ORRERY_IMAGE_DIR="${BATS_TEST_TMPDIR}" run --separate-stderr "${ROOT}/scripts/upgrade.sh" talos --to-version v1.9.0
   [ "${status}" -eq 7 ]
   [[ "${stderr}" == *"command failed (exit 7): "*"get nodes"* ]]
   [[ "$(closing)" =~ ^[0-9:]+Z\ ✗\ upgrade\.sh\ failed\ \(exit\ 7,\ [0-9]+s\)$ ]]
 }
 
-@test "writer.sh verify, kubectl exits 7 on the primary read: exit 7, closing line '✗ writer.sh failed (exit 7, Ns)'" {
+@test "writer.sh check, kubectl exits 7 on the primary read: exit 7, closing line '✗ writer.sh failed (exit 7, Ns)'" {
   : > "${STATE}/kubeconfig"
   printf '20261210t101500z-ab12\n1\n2\n' > "${BATS_TEST_TMPDIR}/acks"
   stub kubectl 'case "$*" in *currentPrimary*) exit 7 ;; esac; echo "app-db-credentials|app|ghcr.io/x/postgresql:16"'
-  run --separate-stderr "${ROOT}/scripts/writer.sh" verify "${BATS_TEST_TMPDIR}/acks"
+  run --separate-stderr "${ROOT}/scripts/writer.sh" check --acks-file "${BATS_TEST_TMPDIR}/acks"
   [ "${status}" -eq 7 ]
   [[ "${stderr}" == *"command failed (exit 7): "* ]]
   [[ "$(closing)" =~ ^✗\ writer\.sh\ failed\ \(exit\ 7,\ [0-9]+s\)$ ]]

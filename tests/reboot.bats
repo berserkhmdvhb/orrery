@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
 
-# scripts/nodes.sh reboot NODE: the planned reboot, drained like an upgrade step (the code is shared: scripts/lib/rolling.sh). Same model
+# scripts/nodes.sh reboot --node NODE: the planned reboot, drained like an upgrade step (the code is shared: scripts/lib/rolling.sh). Same model
 # cluster as tests/upgrade.bats (tests/stubs/upgrade). A bare `talosctl reboot` stays the drill for an unplanned reboot.
 
 bats_require_minimum_version 1.5.0
@@ -29,7 +29,7 @@ golden() {
 writes() { calls | grep -E ' (drain|uncordon|reboot|promote|label) '; }
 
 @test "reboot NODE: primary switched over, L2 handed off, drain, reboot, wait, uncordon, label removed (the node holding the primary)" {
-  run "${NODES}" reboot orrery-cp1
+  run "${NODES}" reboot --node orrery-cp1
   echo "${output}"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"✓"* ]]
@@ -37,39 +37,51 @@ writes() { calls | grep -E ' (drain|uncordon|reboot|promote|label) '; }
 }
 
 @test "reboot NODE of a node without the primary is the same sequence" {
-  run "${NODES}" reboot orrery-cp3
+  run "${NODES}" reboot --node orrery-cp3
   [ "${status}" -eq 0 ]
   writes | grep -q 'drain orrery-cp3 '
   writes | grep -q 'talosctl .*--nodes 10.231.0.13 --endpoints 10.231.0.11 reboot'
 }
 
 @test "reboot refuses, changing nothing, when a node is NotReady, an etcd member is unhealthy or an Application is not Healthy" {
-  STUB_NOT_READY=orrery-cp2 run "${NODES}" reboot orrery-cp1
+  STUB_NOT_READY=orrery-cp2 run "${NODES}" reboot --node orrery-cp1
   [ "${status}" -eq 1 ]
   [ -z "$(writes)" ]
-  STUB_ETCD_UNHEALTHY=10.231.0.12 run "${NODES}" reboot orrery-cp1
+  STUB_ETCD_UNHEALTHY=10.231.0.12 run "${NODES}" reboot --node orrery-cp1
   [ "${status}" -eq 1 ]
   [ -z "$(writes)" ]
-  STUB_APP_UNHEALTHY=root run "${NODES}" reboot orrery-cp1
+  STUB_APP_UNHEALTHY=root run "${NODES}" reboot --node orrery-cp1
   [ "${status}" -eq 1 ]
   [ -z "$(writes)" ]
 }
 
 @test "reboot refuses a name that is not a Node of the cluster" {
-  run "${NODES}" reboot orrery-cp9
+  run "${NODES}" reboot --node orrery-cp9
   [ "${status}" -eq 1 ]
   [ -z "$(writes)" ]
 }
 
 @test "a failed reboot names the node left cordoned and how to go on" {
-  STUB_REBOOT_FAILS=1 run "${NODES}" reboot orrery-cp1
+  STUB_REBOOT_FAILS=1 run "${NODES}" reboot --node orrery-cp1
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"orrery-cp1 is left cordoned"* && "${output}" == *"uncordon orrery-cp1"* ]]
 }
 
-@test "make reboot without NODE fails with the usage, and changes nothing" {
-  run make -C "${ROOT}" reboot
+@test "make nodes-reboot without NODE fails with the usage, and changes nothing" {
+  run make -C "${ROOT}" nodes-reboot
   [ "${status}" -eq 2 ]
   [[ "${output}" == *"Usage: scripts/nodes.sh"* ]]
   [ -z "$(writes)" ]
+}
+
+@test "the old positional NODE and make reboot still work, each with the ⚠ once" {
+  unset ORRERY_RENAMES_WARNED
+  run --separate-stderr "${NODES}" reboot orrery-cp3
+  [ "${status}" -eq 0 ]
+  writes | grep -q 'talosctl .*--nodes 10.231.0.13 --endpoints 10.231.0.11 reboot'
+  [ "$(grep -cF '⚠ reboot NODE is now reboot --node NODE; reboot NODE stops working on 2027-01-15' <<< "${stderr}")" -eq 1 ]
+  run --separate-stderr make -C "${ROOT}" -n reboot NODE=orrery-cp1
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *'scripts/nodes.sh reboot --node "orrery-cp1"'* ]]
+  [ "$(grep -cF '⚠ make reboot is now make nodes-reboot' <<< "${output}${stderr}")" -eq 1 ]
 }

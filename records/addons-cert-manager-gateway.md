@@ -19,7 +19,7 @@ What is installed, and why (the files):
   - `gateway.yaml`: Namespace `gateway-system`; Certificate `orrery-gateway-tls` (`*.orrery.test`, `orrery.test`, issuer `orrery-ca`, 90 days, renew 30 days before); Gateway `orrery-gateway` (class `cilium`, listeners `https` 443 Terminate and `http` 80, routes allowed only from `app` and `gateway-system`); HTTPRoute `https-redirect` (301 to https). The certificate is explicit: no cert-manager Gateway annotation, no feature gate.
 - Static address: `spec.addresses` (`type: IPAddress`), the mechanism of Cilium's Gateway API documentation (`Documentation/network/servicemesh/gateway-api/addresses.rst`, v1.20; it works with LB-IPAM). It worked on the first run: the fallback (the `io.cilium/lb-ipam-ips` annotation under `spec.infrastructure`) was not needed.
 - Nothing outside the computer: `10.231.0.210` is in `orrery-pool` (`.200`-`.239`) and is announced only by the `orrery-l2` policy on the nodes' `ens*` NIC; each node has one NIC, on `orrery-net` (bridge `orrery-br0`), so only that bridge sees it.
-- `scripts/ca.sh export` (`make ca-cert`): writes the public certificate to `~/.local/state/orrery/orrery-ca.crt` (mode 644; the directory orrery already uses for its generated files, outside the repository), through a temporary file and a rename. It reads the Secret key `ca.crt` (it held the CA on the real run; `tls.crt` is the fallback) and never `tls.key`.
+- `scripts/ca.sh export` (`make ca-export`): writes the public certificate to `~/.local/state/orrery/orrery-ca.crt` (mode 644; the directory orrery already uses for its generated files, outside the repository), through a temporary file and a rename. It reads the Secret key `ca.crt` (it held the CA on the real run; `tls.crt` is the fallback) and never `tls.key`.
 - `gitops/monitors/cert-manager-rules.yaml` and `tests/rules/cert-manager-rules.test.yaml`: `CertificateExpiringSoon` (under 14 days left, or not Ready for 15 minutes) with promtool unit tests.
 - `scripts/gitops.sh`: namespaces, CRD groups, and the final webhook check (`WEBHOOK_RE='cert-manager|longhorn-webhook'`).
 - `scripts/addons.sh render-apps`: an OCI source has no scheme in an Application and `oci://` in the lock; the lookup now adds it.
@@ -32,8 +32,8 @@ All from the repository root, on branch `feat/gateway` (pushed first: Argo CD re
 make check
 make gitops-lint
 make up
-GITOPS_REVISION=feat/gateway make gitops-up
-make ca-cert
+make gitops-up REVISION=feat/gateway
+make ca-export
 curl --cacert ~/.local/state/orrery/orrery-ca.crt --resolve x.orrery.test:443:10.231.0.210 -sS -o /dev/null -w '%{http_code}\n' https://x.orrery.test/
 curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' --resolve x.orrery.test:80:10.231.0.210 http://x.orrery.test/
 kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n gateway-system get gateway,svc,certificate
@@ -48,7 +48,7 @@ scripts/status.sh --check
 - `make gitops-lint`: 13 resources (apps), 20 (directories), 305 (rendered Applications, 47 of them CRDs that kubeconform skips).
 - `gitops-up`: every Application Synced and Healthy (12 with root). The OCI chart needed **no** repository declaration in Argo CD: it pulled `quay.io/jetstack/charts` as an unregistered OCI source (the template chart in Task 5 is OCI too; the same applies).
 - Gateway: `status.addresses` `[{"type":"IPAddress","value":"10.231.0.210"}]`, conditions `Accepted=True Programmed=True`. Cilium made the Service `cilium-gateway-orrery-gateway` (LoadBalancer, external IP `10.231.0.210`, ports `80:30655/TCP,443:32664/TCP`). Both Certificates `READY True`.
-- `make ca-cert`: `✓ wrote the CA certificate ...`; the https curl prints `404`, the http curl prints `301 https://x.orrery.test:443/`.
+- `make ca-export`: `✓ wrote the CA certificate ...`; the https curl prints `404`, the http curl prints `301 https://x.orrery.test:443/`.
 - Webhook configurations after `gitops-up`: `cert-manager-webhook` (validating and mutating), `longhorn-webhook-validator`, `longhorn-webhook-mutator`. The Prometheus targets of cert-manager (controller, webhook, cainjector) are `up`.
 - Working sets (kubelet summary API, one sample after the sync): controller 25 Mi, webhook 12 Mi, cainjector 54 Mi; requests 32 / 16 / 68 Mi, limits 64 / 48 / 128 Mi. Node memory with everything running: cp1 37.5 %, w1 35.0 %, w2 30.5 %.
 - `gitops-down`: `✓ no CRD of longhorn.io, monitoring.coreos.com, cert-manager.io, acme.cert-manager.io or argoproj.io remains` and `✓ no webhook configuration matching cert-manager|longhorn-webhook remains`. Then `make down` and `scripts/status.sh --check`: `✓ no orrery- domains`, `✓ no orrery- leftovers`.
@@ -66,7 +66,7 @@ scripts/status.sh --check
 
 ## What to remember
 
-- The CA is new on every install: run `make ca-cert` after each `gitops-up`, and expect a client with the old file to fail verification.
+- The CA is new on every install: run `make ca-export` after each `gitops-up`, and expect a client with the old file to fail verification.
 - A Gateway with no route answers 404 over valid TLS; that is the proof the listener, the certificate and the address work.
 - Charts that keep their CRDs need `gitops-down` to sweep them by group, and a webhook configuration left behind refuses later creates: the final check lists both.
 - One replica of each cert-manager component is a lab choice, not the production default advice.

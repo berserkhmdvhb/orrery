@@ -579,7 +579,7 @@ banner_first() {
 }
 
 @test "ovh: machines.sh up prints the banner before the first ▶ line, with the credentials file's region and no secret" {
-  unset ORRERY_BANNER_SHOWN # set when this run is itself under make scripts
+  unset ORRERY_BANNER_SHOWN # set when this run is itself under make scripts-check
   ORRERY_BANNER=plain ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" up
   banner_first "${output}"
   [[ "${output}" == *"environment ovh · region GRA11 · "* ]]

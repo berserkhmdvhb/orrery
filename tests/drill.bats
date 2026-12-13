@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
 
-# scripts/drill.sh images (make admission-check): five server-side dry runs against `app`, each line naming the rule that decided it. kubectl is
+# scripts/drill.sh images (make drill-check-images): five server-side dry runs against `app`, each line naming the rule that decided it. kubectl is
 # the stub of tests/stubs/drill, which answers with the wording Kyverno gave live: nothing here touches a cluster.
 
 bats_require_minimum_version 1.5.0

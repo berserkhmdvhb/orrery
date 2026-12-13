@@ -3,7 +3,7 @@
 
 bats_require_minimum_version 1.5.0
 
-# scripts/etcd-offsite.sh (make etcd-offsite): a fresh age-encrypted etcd snapshot to the second company's storage, the newest 7 kept.
+# scripts/etcd-offsite.sh (make etcd-offsite-backup): a fresh age-encrypted etcd snapshot to the second company's storage, the newest 7 kept.
 # Fake backup-s3.env and age key files in a temp HOME; talosctl, age, age-keygen, kubectl and s5cmd are the stubs of tests/stubs/etcd.
 # The values below are unique sentinels that must never be printed or in argv.
 
@@ -225,37 +225,37 @@ fetch_put() { printf 'age-encryption.org/v1\nenc\n' > "${STUB_S3_DIR}/orrery/${B
   clean
 }
 
-@test "fetch NAME downloads that copy; a name that is not there, or not of the form, fails" {
+@test "fetch --snapshot-name downloads that copy; a name that is not there, or not of the form, fails" {
   fetch_put 20261201T000000Z.db.age
   fetch_put 20261202T000000Z.db.age
-  run "${OFF}" fetch 20261201T000000Z.db.age
+  run "${OFF}" fetch --snapshot-name 20261201T000000Z.db.age
   [ "${status}" -eq 0 ]
   grep -q '^cp s3://.*20261201T000000Z.db.age ' "${BATS_TEST_TMPDIR}/s3cmds"
-  run "${OFF}" fetch 20261209T000000Z.db.age
+  run "${OFF}" fetch --snapshot-name 20261209T000000Z.db.age
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"✗"* || "${output}" == *"is not under"* ]]
-  run "${OFF}" fetch ../x.db.age
+  run "${OFF}" fetch --snapshot-name ../x.db.age
   [ "${status}" -eq 2 ]
 }
 
-@test "fetch --build ID needs no cluster: no kubectl call, and no kubectl on the path is needed" {
+@test "fetch --build-id ID needs no cluster: no kubectl call, and no kubectl on the path is needed" {
   mkdir -p "${STUB_S3_DIR}/orrery/deadbeef/etcd"
   printf 'age-encryption.org/v1\nenc\n' > "${STUB_S3_DIR}/orrery/deadbeef/etcd/20261203T000000Z.db.age"
-  run "${OFF}" fetch --build deadbeef
+  run "${OFF}" fetch --build-id deadbeef
   echo "${output}"
   [ "${status}" -eq 0 ]
   [ -z "$(calls | grep '^kubectl ' || true)" ]
   grep -qF "orrery/deadbeef/etcd/" "${BATS_TEST_TMPDIR}/s3cmds"
-  run "${OFF}" fetch --build xyz
+  run "${OFF}" fetch --build-id xyz
   [ "${status}" -eq 2 ]
 }
 
-@test "fetch --to DIR makes DIR with mode 700, refuses the state directory, and --keep keeps both files with a plaintext warning (plain mode 600)" {
+@test "fetch --output-dir DIR makes DIR with mode 700, refuses the state directory, and --keep keeps both files with a plaintext warning (plain mode 600)" {
   fetch_put 20261201T000000Z.db.age
-  run "${OFF}" fetch --to "${HOME}/.local/state/orrery/local/out"
+  run "${OFF}" fetch --output-dir "${HOME}/.local/state/orrery/local/out"
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"outside the state directory"* ]]
-  run "${OFF}" fetch --keep --to "${BATS_TEST_TMPDIR}/out"
+  run "${OFF}" fetch --keep --output-dir "${BATS_TEST_TMPDIR}/out"
   echo "${output}"
   [ "${status}" -eq 0 ]
   [ "$(stat -c %a "${BATS_TEST_TMPDIR}/out")" = 700 ]
@@ -269,17 +269,17 @@ fetch_put() { printf 'age-encryption.org/v1\nenc\n' > "${STUB_S3_DIR}/orrery/${B
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"no copy"* ]]
   fetch_put 20261201T000000Z.db.age
-  STUB_S3_GET_FAILS=1 run "${OFF}" fetch --to "${BATS_TEST_TMPDIR}/o1"
+  STUB_S3_GET_FAILS=1 run "${OFF}" fetch --output-dir "${BATS_TEST_TMPDIR}/o1"
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"download failed"* ]]
   clean
   printf 'plain\n' > "${STUB_S3_DIR}/orrery/${BUILD}/etcd/20261201T000000Z.db.age"
-  run "${OFF}" fetch --to "${BATS_TEST_TMPDIR}/o2"
+  run "${OFF}" fetch --output-dir "${BATS_TEST_TMPDIR}/o2"
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"age-encryption.org/v1"* ]]
   [ -z "$(ls -A "${BATS_TEST_TMPDIR}/o2")" ]
   fetch_put 20261201T000000Z.db.age
-  STUB_AGE_FAILS=1 run "${OFF}" fetch --to "${BATS_TEST_TMPDIR}/o3"
+  STUB_AGE_FAILS=1 run "${OFF}" fetch --output-dir "${BATS_TEST_TMPDIR}/o3"
   [ "${status}" -ne 0 ]
   [ -z "$(ls -A "${BATS_TEST_TMPDIR}/o3")" ]
 }
@@ -298,4 +298,36 @@ fetch_put() { printf 'age-encryption.org/v1\nenc\n' > "${STUB_S3_DIR}/orrery/${B
   DRY_RUN=1 run "${OFF}" fetch
   [ "${status}" -eq 0 ]
   [ -z "$(calls | grep -E '^(s5cmd|age|etcdutl) ' || true)" ]
+}
+
+@test "backup is the same as no verb" {
+  run "${OFF}" backup
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"kept "* ]]
+}
+
+@test "the old positional NAME, --build and --to of fetch, and make etcd-offsite and etcd-offsite-fetch with NAME, BUILD, DIR and ARGS, still work, each with the ⚠ once" {
+  unset ORRERY_RENAMES_WARNED
+  fetch_put 20261201T000000Z.db.age
+  run --separate-stderr "${OFF}" fetch 20261201T000000Z.db.age --to "${BATS_TEST_TMPDIR}/old"
+  [ "${status}" -eq 0 ]
+  grep -q '^cp s3://.*20261201T000000Z.db.age ' "${BATS_TEST_TMPDIR}/s3cmds"
+  [ "$(grep -cF '⚠ fetch NAME is now fetch --snapshot-name NAME; fetch NAME stops working on 2027-01-15' <<< "${stderr}")" -eq 1 ]
+  [ "$(grep -cF '⚠ --to is now --output-dir; --to stops working on 2027-01-15' <<< "${stderr}")" -eq 1 ]
+  unset ORRERY_RENAMES_WARNED
+  mkdir -p "${STUB_S3_DIR}/orrery/deadbeef/etcd"
+  printf 'age-encryption.org/v1\nenc\n' > "${STUB_S3_DIR}/orrery/deadbeef/etcd/20261203T000000Z.db.age"
+  run --separate-stderr "${OFF}" fetch --build deadbeef
+  [ "${status}" -eq 0 ]
+  [ "$(grep -cF '⚠ --build is now --build-id; --build stops working on 2027-01-15' <<< "${stderr}")" -eq 1 ]
+  run --separate-stderr make -C "${ROOT}" -n etcd-offsite
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"scripts/etcd-offsite.sh backup"* ]]
+  [ "$(grep -cF '⚠ make etcd-offsite is now make etcd-offsite-backup' <<< "${output}")" -eq 1 ]
+  run --separate-stderr make -C "${ROOT}" -n etcd-offsite-fetch NAME=20261201T000000Z.db.age BUILD=deadbeef DIR=/x ARGS=--keep
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *'--snapshot-name "20261201T000000Z.db.age" --build-id "deadbeef" --output-dir "/x" --keep'* ]]
+  for v in NAME:SNAPSHOT_NAME BUILD:BUILD_ID DIR:OUTPUT_DIR ARGS=--keep:KEEP=1; do
+    [ "$(grep -cF "⚠ ${v%%:*} is now ${v#*:}; " <<< "${stderr}")" -eq 1 ]
+  done
 }

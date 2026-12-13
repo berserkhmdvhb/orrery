@@ -1,5 +1,5 @@
 # Two alerts for the database's backups to the object store, so an expired or revoked token, or a missing ObjectStore, does not fail
-# silently. Validated by `make rules` (promtool), since the operator's admission webhook is off. No receiver takes alerts yet
+# silently. Validated by `make rules-check` (promtool), since the operator's admission webhook is off. No receiver takes alerts yet
 # (gitops/values/monitoring.yaml, decision 6): they are read in Prometheus and Alertmanager.
 # Metric names, from the CloudNativePG v1.30.2 sources and the plugin's docs (v0.16.0, observability.md):
 #   cnpg_pg_stat_archiver_failed_count: the default monitoring query pg_stat_archiver (a counter of failed WAL pushes);

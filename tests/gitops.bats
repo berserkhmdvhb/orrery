@@ -1,6 +1,8 @@
 #!/usr/bin/env bats
 # shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
 
+bats_require_minimum_version 1.5.0
+
 load lib/stub-path
 
 setup() {
@@ -170,8 +172,8 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [ "$(grep -A1 -x '        - name: env' "${BATS_TEST_TMPDIR}/stdin" | tail -n 1)" = '          value: ovh' ]
 }
 
-@test "up takes the revision from GITOPS_REVISION" {
-  GITOPS_REVISION=feat/try run "${GITOPS}" up
+@test "up takes the revision from --revision" {
+  run "${GITOPS}" up --revision feat/try
   [ "${status}" -eq 0 ]
   grep -qE 'value: feat/try$' "${BATS_TEST_TMPDIR}/stdin"
   grep -qE 'targetRevision: feat/try$' "${BATS_TEST_TMPDIR}/stdin"
@@ -1911,7 +1913,7 @@ banner_first() {
 }
 
 @test "the banner comes before the first ▶ line: gitops.sh up and down" {
-  unset ORRERY_BANNER_SHOWN # set when this run is itself under make scripts
+  unset ORRERY_BANNER_SHOWN # set when this run is itself under make scripts-check
   run "${GITOPS}" up
   banner_first "${output}"
   run "${GITOPS}" down
@@ -1931,4 +1933,19 @@ banner_first() {
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"✗"*"kube-dns"* ]]
   [ "$(grep -cF '⚠ GITOPS_DNS_TIMEOUT is now ORRERY_GITOPS_DNS_TIMEOUT_SECONDS; GITOPS_DNS_TIMEOUT stops working on 2027-01-15' <<<"${output}")" -eq 1 ]
+}
+
+@test "the old GITOPS_REVISION still works as --revision, with the ⚠ once; both with different values stop the run, exit 2" {
+  unset ORRERY_RENAMES_WARNED
+  GITOPS_REVISION=feat/try run --separate-stderr "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  grep -qE 'targetRevision: feat/try$' "${BATS_TEST_TMPDIR}/stdin"
+  [ "$(grep -cF '⚠ GITOPS_REVISION is now --revision; GITOPS_REVISION stops working on 2027-01-15' <<<"${stderr}")" -eq 1 ]
+  unset ORRERY_RENAMES_WARNED
+  GITOPS_REVISION=a run --separate-stderr "${GITOPS}" up --revision b
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"GITOPS_REVISION and --revision are both set, to different values; set only --revision"* ]]
+  run --separate-stderr make -C "${ROOT}" -n gitops-up GITOPS_REVISION=feat/x
+  [[ "${output}" == *'scripts/gitops.sh up --revision "feat/x"'* ]]
+  [ "$(grep -cF '⚠ GITOPS_REVISION is now REVISION' <<<"${stderr}")" -eq 1 ]
 }

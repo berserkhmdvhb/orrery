@@ -10,13 +10,13 @@ usage() {
   cat <<'EOS'
 writer.sh: insert numbered rows into the app database from a Pod and show which fail (a lab script: it needs the cluster).
 
-Usage: scripts/writer.sh run SECONDS [--avoid NODE]...
-       scripts/writer.sh verify FILE
+Usage: scripts/writer.sh run --duration-seconds N [--avoid-nodes NODE,NODE]
+       scripts/writer.sh check --acks-file FILE
        scripts/writer.sh -h
 
-  run SECONDS  start the Pod writer-<run id> in namespace app (label orrery.io/db-client=true, the Cluster app-db's own image (its imageName);
+  run          start the Pod writer-<run id> in namespace app (label orrery.io/db-client=true, the Cluster app-db's own image (its imageName);
                PGUSER and PGPASSWORD come by secretKeyRef from the Cluster app-db's bootstrap Secret, PGHOST is its -rw Service)
-               and follow its log for SECONDS (1 to 3600). A Pod that is not Running in 60 s, or whose container waits with an
+               and follow its log for N seconds (--duration-seconds, 1 to 3600). A Pod that is not Running in 60 s, or whose container waits with an
                error reason, ends the run with its phase, the reason, the message and its last 3 events.
                The Pod starts one insert every 200 ms (the next at once after a slow one), one psql process each, and logs
                `ack N <unix time>` once psql has returned success after the commit, or `fail N <unix time>`.
@@ -27,39 +27,73 @@ Usage: scripts/writer.sh run SECONDS [--avoid NODE]...
                insert or short second. The Pod is deleted when the run ends, and on INT and TERM.
                The acknowledged numbers are saved, the run id on the first line, to
                ~/.local/state/orrery/<env>/drills/writer-<run id>.acks (mode 600); its path is the last line.
-               --avoid NODE (repeatable) keeps the Pod off that node (required nodeAffinity, hostname NotIn): the node a drill
+               --avoid-nodes A,B (comma separated) keeps the Pod off those nodes (required nodeAffinity, hostname NotIn): the node a drill
                powers off must not hold the writer. The node it landed on is reported once it runs.
                If the log stream ends before the window does (an API outage), it is resumed with --since-time every 2 s, up to
                30 s after the window; lines already seen are skipped. ORRERY_WRITER_GRACE_SECONDS (default 30) is that extra time in seconds.
-  verify FILE  read the run id and the numbers from a .acks file, count how many are missing from the table writer_drill
+  check        read the run id and the numbers from the --acks-file FILE, count how many are missing from the table writer_drill
                (a read-only query on the primary, through kubectl exec), and name the first 10. Exit 0 when none is missing, else 1.
+The old forms work until 2027-01-15, with a ⚠: the positional SECONDS, --avoid NODE (repeatable), the subcommand verify and the positional FILE.
 
 Needs ~/.local/state/orrery/<env>/kubeconfig. DRY_RUN=1 prints the commands that change something (the ▶ lines).
 Examples:
-  make writer DURATION=300
-  make writer DURATION=300 AVOID="node-a node-b"
-  make writer-verify FILE=~/.local/state/orrery/local/drills/writer-20261210t101500z-ab12.acks
+  make writer-run DURATION_SECONDS=300
+  make writer-run DURATION_SECONDS=300 AVOID_NODES=node-a,node-b
+  make writer-check ACKS_FILE=~/.local/state/orrery/local/drills/writer-20261210t101500z-ab12.acks
 EOS
   help_common
 }
 parse_args "$@"
 set -- "${args[@]}"
-case "${1:-}" in
+sub="${1:-}"
+# add_avoid NAME: one node name to keep the Pod off (a DNS-1123 name).
+avoid=()
+add_avoid() {
+  [[ ${#1} -le 253 && "$1" =~ ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$ ]] || usage_error "--avoid-nodes: ${1:-(empty)} is not a DNS-1123 node name"
+  avoid+=("$1")
+}
+case "${sub}" in
   run)
-    [[ $# -ge 2 && "$2" =~ ^[1-9][0-9]{0,3}$ && "$2" -le 3600 ]] || usage_error "SECONDS must be a positive integer, at most 3600"
-    avoid=()
-    shift 2
+    shift
+    secs='' list=() node=''
+    if [[ $# -ge 1 && "$1" != -* ]]; then
+      renamed_warn "run SECONDS" "run --duration-seconds SECONDS"
+      secs=$1
+      shift
+    fi
     while [[ $# -gt 0 ]]; do
-      [[ "$1" == --avoid && $# -ge 2 ]] || usage_error "unexpected argument: $1 (only --avoid NODE follows SECONDS)"
-      [[ ${#2} -le 253 && "$2" =~ ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$ ]] || usage_error "--avoid: ${2:-(empty)} is not a DNS-1123 node name"
-      avoid+=("$2")
+      [[ $# -ge 2 ]] || usage_error "unexpected argument: $1 (the options are --duration-seconds N and --avoid-nodes A,B, each with a value)"
+      case $1 in
+        --duration-seconds) secs=$2 ;;
+        --avoid-nodes)
+          [[ -n "$2" ]] || usage_error "--avoid-nodes needs node names, comma separated"
+          IFS=, read -r -a list <<<"$2"
+          for node in ${list[@]+"${list[@]}"}; do add_avoid "${node}"; done
+          ;;
+        --avoid)
+          renamed_warn --avoid --avoid-nodes
+          add_avoid "$2"
+          ;;
+        *) usage_error "unexpected argument: $1 (the options are --duration-seconds N and --avoid-nodes A,B)" ;;
+      esac
       shift 2
     done
-    set -- "${args[@]:0:2}"
+    [[ "${secs}" =~ ^[1-9][0-9]{0,3}$ && "${secs}" -le 3600 ]] || usage_error "--duration-seconds must be a positive integer, at most 3600"
     ;;
-  verify) [[ $# -eq 2 && -n "$2" ]] || usage_error "verify needs one FILE" ;;
-  '') usage_error "a subcommand is required: run SECONDS, or verify FILE" ;;
-  *) usage_error "unknown subcommand: $1" ;;
+  check | verify)
+    [[ "${sub}" != verify ]] || renamed_warn verify check
+    if [[ $# -eq 3 && "$2" == --acks-file ]]; then
+      file=$3
+    else
+      [[ $# -eq 2 && "$2" != -* ]] || usage_error "check needs --acks-file FILE"
+      renamed_warn "verify FILE" "check --acks-file FILE"
+      file=$2
+    fi
+    [[ -n "${file}" ]] || usage_error "check needs --acks-file FILE"
+    sub=check
+    ;;
+  '') usage_error "a subcommand is required: run --duration-seconds N, or check --acks-file FILE" ;;
+  *) usage_error "unknown subcommand: ${sub}" ;;
 esac
 need_cmd kubectl
 need_lab cluster
@@ -85,9 +119,8 @@ cluster_conf() {
     die "cannot read the Cluster app-db's bootstrap secret"
 }
 
-if [[ "$1" == verify ]]; then
+if [[ "${sub}" == check ]]; then
   need_cmd sort comm
-  file=$2
   [[ -f "${file}" ]] || die "${file} is missing"
   need_file "${KUBECONFIG_FILE}"
   mapfile -t lines <"${file}"
@@ -123,7 +156,6 @@ if [[ "$1" == verify ]]; then
   exit 1
 fi
 
-secs=$2
 grace=${ORRERY_WRITER_GRACE_SECONDS:-30}
 need_cmd timeout date od jq
 need_file "${KUBECONFIG_FILE}"

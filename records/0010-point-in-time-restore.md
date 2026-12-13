@@ -21,7 +21,7 @@ make gitops-up
 kubectl --kubeconfig "$K" -n app get objectstores.barmancloud.cnpg.io app-db-r2
 
 # 2. A write loop, so there is data and WAL (the Pod inserts five rows a second into writer_drill).
-make writer DURATION=900          # in a second terminal; note the .acks path it prints
+make writer-run DURATION_SECONDS=900          # in a second terminal; note the .acks path it prints
 
 # 3. A base backup now.
 kubectl --kubeconfig "$K" apply -f - <<'YAML'
@@ -77,7 +77,7 @@ It has no `plugins:` entry, so it never archives into the source's path.
 - **The writer** ran 07:42:53 to 07:49:53: 2104 acknowledged, 0 failed. The table held 2120 rows: the 16 extra were writes in flight while its Pod was being
   deleted; they committed, were never acknowledged (allowed), and all fall after T.
 - **T** = `2026-12-10 07:46:30.437+00`, chosen after the fact (the live mark was lost to the `backup` name clash below), 3 minutes after the backup ended.
-  Then `pg_switch_wal()` and archiving through segment 41; `make writer-verify` said all 2104 acknowledged writes were in the table. This run's 2120 rows were deleted.
+  Then `pg_switch_wal()` and archiving through segment 41; `make writer-check` said all 2104 acknowledged writes were in the table. This run's 2120 rows were deleted.
 - **PASS.** 1086 acknowledged writes had `at` <= T and all were restored; 1018 had `at` > T and none was. The last restored row is n=1086 at 07:46:30.344438 and the
   first one not restored is n=1087 at 07:46:30.587796: T (.437) falls inside that 243 ms gap, so recovery stopped in the right place, to the millisecond.
 - **The restore Pod** was created at 07:55:11 with the plugin sidecar (the template names the plugin in `externalClusters`), rolled at 07:55:21 and recreated at

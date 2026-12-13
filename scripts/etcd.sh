@@ -10,14 +10,14 @@ usage() {
 etcd.sh: take an encrypted etcd snapshot, or recover the cluster from one (a lab script: it declines to run in CI).
 
 Usage: scripts/etcd.sh [-q] snapshot
-       scripts/etcd.sh [-q] recover FILE
+       scripts/etcd.sh [-q] recover --snapshot-file FILE
        scripts/etcd.sh -h
 
 snapshot       talosctl etcd snapshot of the first control plane (in nodes.json order) whose etcd answers, into a private directory under $XDG_RUNTIME_DIR, age-encrypted to the
                recipient of ~/.config/orrery/backup-age.key (make backup-keygen), written as
                ~/.local/state/orrery/<env>/etcd/<UTC yyyymmddThhmmssZ>.db.age (mode 600, through a temporary name and a rename, so a failure
                never leaves a half-written file). The plaintext is removed on every exit. It prints the path on stdout.
-recover FILE   FILE is a .db.age from snapshot. It refuses (✗, nothing changed) when FILE is missing, unreadable or not an age file,
+recover --snapshot-file FILE   FILE is a .db.age from snapshot (the old positional FILE works until 2027-01-15, with a ⚠). It refuses (✗, nothing changed) when FILE is missing, unreadable or not an age file,
                when the key is missing, or when XDG_RUNTIME_DIR is not a directory. It asks you to type yes, then, in this order:
                  1. decrypt FILE into $XDG_RUNTIME_DIR (only here is the key read);
                  2. talosctl reset --system-labels-to-wipe EPHEMERAL --graceful=false --reboot --wait=false on every control plane
@@ -37,7 +37,7 @@ Environment:
   ORRERY_NODE_POLL_SECONDS    seconds between polls (default 5)
 Examples:
   make etcd-snapshot
-  make etcd-recover FILE=~/.local/state/orrery/local/etcd/20261209T120000Z.db.age
+  make etcd-recover SNAPSHOT_FILE=~/.local/state/orrery/local/etcd/20261209T120000Z.db.age
 EOS
   help_common
 }
@@ -46,7 +46,14 @@ set -- "${args[@]}"
 sub="${1:-}"
 case "${sub}" in
   snapshot) [[ $# -eq 1 ]] || usage_error "snapshot takes no argument" ;;
-  recover) [[ $# -eq 2 ]] || usage_error "recover takes one FILE" ;;
+  recover)
+    if [[ $# -eq 3 && "$2" == --snapshot-file ]]; then
+      set -- recover "$3"
+    else
+      [[ $# -eq 2 && "$2" != -* ]] || usage_error "recover takes --snapshot-file FILE"
+      renamed_warn "recover FILE" "recover --snapshot-file FILE"
+    fi
+    ;;
   '') usage_error "a subcommand is required" ;;
   *) usage_error "unknown subcommand: $1" ;;
 esac

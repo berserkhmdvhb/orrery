@@ -18,7 +18,7 @@ Usage: scripts/check/requests.sh [-q] [--strict] FILE...
 
 The allowlists are capacity/no-memory-request.tsv and capacity/no-cpu-request.tsv (kind, namespace/name, container, reason; a header
 line); ORRERY_REQUESTS_ALLOW_FILE and ORRERY_REQUESTS_CPU_ALLOW_FILE name others. A component whose Pods a chart creates itself and cannot carry
-a memory request is also in capacity/unrequested.tsv (make capacity).
+a memory request is also in capacity/unrequested.tsv (make capacity-check).
 One ✗ line per container with no request, then the result line per resource. Exit 1 on any.
 
 Examples:

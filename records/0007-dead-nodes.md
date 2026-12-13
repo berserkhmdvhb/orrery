@@ -17,8 +17,8 @@ Everything here is read from the repository root. The step-by-step runbooks are 
 
 The tools the drills used:
 
-- **The writer** (`make writer DURATION=1200 AVOID=<target>`, `make writer-verify FILE=<.acks>`): a Pod in `app` that starts one insert into the table `writer_drill` every 200 ms and writes each acknowledged number to a file. It prints one line per second (`✓ HH:MM:SS 5/5`, or `✗` with fewer than 5 acknowledged), and a result line. `writer-verify` reads the table on the current primary and counts the acknowledged numbers it lacks. `AVOID` keeps the writer off the node about to be killed.
-- **The probe** (`make probe DURATION=1200`): five requests a second through the Gateway, alternating `/api/v1/health` (the backend, which reports 503 when it has no database) and `/` (the frontend), one line per second, 1 s per request.
+- **The writer** (`make writer-run DURATION_SECONDS=1200 AVOID_NODES=<target>`, `make writer-check ACKS_FILE=<.acks>`): a Pod in `app` that starts one insert into the table `writer_drill` every 200 ms and writes each acknowledged number to a file. It prints one line per second (`✓ HH:MM:SS 5/5`, or `✗` with fewer than 5 acknowledged), and a result line. `writer-verify` reads the table on the current primary and counts the acknowledged numbers it lacks. `AVOID` keeps the writer off the node about to be killed.
+- **The probe** (`make probe-run DURATION_SECONDS=1200`): five requests a second through the Gateway, alternating `/api/v1/health` (the backend, which reports 503 when it has no database) and `/` (the frontend), one line per second, 1 s per request.
 - **The timeline:** a throwaway loop, every 1 to 2 s, of read-only `kubectl` calls with a UTC stamp: each node's Ready state and taints, the Pod count in `app`, and the database Cluster's `currentPrimary` and `readyInstances`. It gives the times of NotReady, of the Pods marked not Ready and of the failover.
 - **The API watcher:** a loop, every second, of `kubectl get --raw /readyz` through the VIP with a 2 s timeout. Its first and last failed samples are the VIP's outage.
 - **The sampler through a survivor's own API server:** the same reads as the timeline, plus the leader election Leases, every node's heartbeat Lease (`renewTime`) and the EndpointSlices of the app and of `kube-dns`, every 1.5 to 2 s, through a copy of the kubeconfig whose server is a surviving node's IP, so it keeps working while the VIP moves. The copy lives in `$XDG_RUNTIME_DIR` with mode 600 and is deleted after the drill. The runbook has the commands.
@@ -26,11 +26,11 @@ The tools the drills used:
 A drill, in short (the full commands and the expected output are in the runbook):
 
 ```
-make probe DURATION=1200 > ~/.local/state/orrery/drills/probe.txt &
-make writer DURATION=1200 AVOID=orrery-cp3 > ~/.local/state/orrery/drills/writer.txt &
+make probe-run DURATION_SECONDS=1200 > ~/.local/state/orrery/drills/probe.txt &
+make writer-run DURATION_SECONDS=1200 AVOID_NODES=orrery-cp3 > ~/.local/state/orrery/drills/writer.txt &
 scripts/virt.sh destroy orrery-cp3
 scripts/virt.sh start orrery-cp3
-make writer-verify FILE=<the .acks file the writer printed>
+make writer-check ACKS_FILE=<the .acks file the writer printed>
 ```
 
 ## Expected
@@ -185,7 +185,7 @@ Lab: three control planes (Talos v1.14.7, Kubernetes v1.36.7), the app with two 
 3. **The same HTTP/2 environment on the Cilium agent and operator** (`extraEnv`), the same exposure through KubePrism. Effect: not isolated; it is part of what B3 measured.
 4. **CoreDNS from GitOps, three replicas, one per node** (`gitops/coredns/`: a hard spread on `kubernetes.io/hostname` with `matchLabelKeys: [pod-template-hash]`, a PodDisruptionBudget with `maxUnavailable: 1`). Evidence: in B one of two CoreDNS Pods was on the dead node and the writer's failures matched the probe's window; the Deployment was Talos's, with no placement setting. Effect: a node loss now leaves two of three CoreDNS Pods; the handover itself had 0 failed seconds on the probe and the writer and never fewer than 2 ready `kube-dns` endpoints. A dead node's DNS Pod still answers nothing until NotReady, so some lookups are still lost for that time, fewer than with two Pods.
 5. **Talos stops rendering CoreDNS** (`KubeCoreDNSConfig` `enabled: false`). Talos's `upgrade-k8s` deletes every object of its inventory (ConfigMap `kube-system/talos-bootstrap-manifests-inventory`) that it no longer renders, so a plain run would have deleted all six CoreDNS objects; the one-time removal of the six inventory keys is in [operate](../docs/operations/operate.md#one-time-coredns-moved-to-argo-cd-done-on-2026-12-10). Also, `make gitops-up` now applies `gitops/coredns/` itself when the Deployment is missing, because a fresh cluster with no CoreDNS would have no DNS for Argo CD to reach the repository (a rebuild deadlock found in review).
-6. **Not a fix, but a handover:** the Argo CD root Application tracked a merged feature branch, not `main`. `GITOPS_REVISION=main make gitops-up` re-pointed it.
+6. **Not a fix, but a handover:** the Argo CD root Application tracked a merged feature branch, not `main`. `make gitops-up REVISION=main` re-pointed it.
 
 ### The 30 s grace period: tried, reverted
 

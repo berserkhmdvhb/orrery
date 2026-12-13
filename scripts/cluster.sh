@@ -16,7 +16,7 @@ Subcommands:
   up     `tofu apply` of talos/ (tofu asks its own confirmation), then write talosconfig and kubeconfig to ~/.local/state/orrery/<env>
          through a file, mode 600, never to the terminal; then wait until /readyz answers and every node of the nodes file is Ready; then compare each node's
          Talos version with the pin: an older node (one added after an upgrade) ends the run with ✗, naming it and the exact
-         `make upgrade-talos VERSION=<pin>`;
+         `make talos-upgrade TO_VERSION=<pin>`;
          then wait until every Talos service of every node runs and is healthy (or has no health check), or end with ✗ naming
          each node and service (ORRERY_SERVICES_TIMEOUT_SECONDS)
   down   ask to confirm, then `tofu destroy` of talos/ and remove those two files
@@ -96,7 +96,7 @@ check_talos_versions() {
       fail "${n}: its Talos version cannot be read (talosctl version)"
       bad=1
     elif [[ "${tag}" != "${pin}" && "$(printf '%s\n%s\n' "${tag}" "${pin}" | sort -V | tail -n 1)" == "${pin}" ]]; then
-      fail "${n} runs Talos ${tag}, older than the pin ${pin} (it was added after an upgrade and booted the old base image): make upgrade-talos VERSION=${pin}"
+      fail "${n} runs Talos ${tag}, older than the pin ${pin} (it was added after an upgrade and booted the old base image): make talos-upgrade TO_VERSION=${pin}"
       bad=1
     fi
   done < <(python3 -I -c 'import json,sys; h = {x["name"]: x["ip"] for x in json.load(open(sys.argv[2]))}; [print(k, h[k]) for k in json.load(open(sys.argv[1]))]' "${NODES_FILE}" "${HOSTS_FILE}")

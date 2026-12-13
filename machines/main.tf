@@ -101,7 +101,7 @@ resource "libvirt_volume" "base" {
   # The image is an install-time input: Talos upgrades in place, so the image matters only at first boot. A new Talos pin (the lab
   # after its upgrades) must not rename or reload the base volume: that would replace every node disk and every domain.
   # The price: a node created after an upgrade boots this old base image. scripts/cluster.sh up therefore compares every node's Talos
-  # version with the pin and ends with the exact `make upgrade-talos VERSION=<pin>` for an older one.
+  # version with the pin and ends with the exact `make talos-upgrade TO_VERSION=<pin>` for an older one.
   lifecycle {
     ignore_changes = [name, create]
   }

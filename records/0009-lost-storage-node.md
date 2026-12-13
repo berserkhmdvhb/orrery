@@ -6,7 +6,7 @@ Cut the power of the node that runs the `app-db` primary while the request probe
 
 ## Commands
 
-Each run: `scripts/virt.sh destroy <node>` (a power cut) 60 s into a 480 s probe (through the gateway VIP, 5 requests a second) and writer (an in-cluster Pod, one `psql` insert every 200 ms, kept off the node to be cut; `make probe`, `make writer`, `make writer-verify`). The node that held the primary was cut each time. Recovery was the eleven steps of [the runbook](../docs/operations/operate.md#recover-a-lost-node-unplanned): the lost node came back with both libvirt volumes replaced (a reviewed `scripts/tofu.sh machines` plan), then its Talos config applied again (a reviewed `scripts/tofu.sh talos` plan; never the bootstrap, never the secrets).
+Each run: `scripts/virt.sh destroy <node>` (a power cut) 60 s into a 480 s probe (through the gateway VIP, 5 requests a second) and writer (an in-cluster Pod, one `psql` insert every 200 ms, kept off the node to be cut; `make probe-run`, `make writer-run`, `make writer-check`). The node that held the primary was cut each time. Recovery was the eleven steps of [the runbook](../docs/operations/operate.md#recover-a-lost-node-unplanned): the lost node came back with both libvirt volumes replaced (a reviewed `scripts/tofu.sh machines` plan), then its Talos config applied again (a reviewed `scripts/tofu.sh talos` plan; never the bootstrap, never the secrets).
 
 Three runs, each with a different setting, plus a rolling-restart comparison with no node lost:
 

@@ -6,7 +6,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 
 usage() {
   cat <<'EOS'
-actions.sh: actionlint and zizmor (offline) over .github/. A check script (CI runs it through `make actions`).
+actions.sh: actionlint and zizmor (offline) over .github/. A check script (CI runs it through `make actions-check`).
 
 Usage: scripts/check/actions.sh [-q]
        scripts/check/actions.sh -h
@@ -14,7 +14,7 @@ Usage: scripts/check/actions.sh [-q]
 One ✓ or ✗ line per tool (they print nothing when everything is fine), then the result line.
 
 Examples:
-  make actions
+  make actions-check
 EOS
   help_common
 }

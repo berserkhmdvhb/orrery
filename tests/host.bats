@@ -16,11 +16,11 @@ setup() {
   mkdir -p "${HOME}"
 }
 
-report() { run --separate-stderr "${HOST}" report "${FX}/report/$1.tsv" "${@:2}"; }
+report() { run --separate-stderr "${HOST}" report --watch-file "${FX}/report/$1.tsv" "${@:2}"; }
 
-@test "watch --count 2 --interval 0 writes the header and two lines of 16 columns, and prints the path" {
+@test "watch --count 2 --interval-seconds 0 writes the header and two lines of 16 columns, and prints the path" {
   out="${BATS_TEST_TMPDIR}/w.tsv"
-  run --separate-stderr "${HOST}" watch --count 2 --interval 0 --out "${out}"
+  run --separate-stderr "${HOST}" watch --count 2 --interval-seconds 0 --output-file "${out}"
   [ "${status}" -eq 0 ]
   [ "${output}" = "${out}" ]
   [ "$(wc -l <"${out}")" -eq 3 ]
@@ -34,7 +34,7 @@ report() { run --separate-stderr "${HOST}" report "${FX}/report/$1.tsv" "${@:2}"
 
 @test "the VMs are qemu processes (comm qemu*) with guest=orrery- in their command line: cp1 and cp2 only, not a grep that names a guest, RSS from VmRSS" {
   out="${BATS_TEST_TMPDIR}/w.tsv"
-  run --separate-stderr "${HOST}" watch --count 1 --out "${out}"
+  run --separate-stderr "${HOST}" watch --count 1 --output-file "${out}"
   [ "${status}" -eq 0 ]
   [ "$(sed -n 2p "${out}" | cut -f 13)" = 12582912 ]
   [ "$(sed -n 2p "${out}" | cut -f 14)" = "orrery-cp1=8388608,orrery-cp2=4194304" ]
@@ -42,7 +42,7 @@ report() { run --separate-stderr "${HOST}" report "${FX}/report/$1.tsv" "${@:2}"
 
 @test "the tmp column is the used KiB of the scratch filesystem" {
   out="${BATS_TEST_TMPDIR}/w.tsv"
-  "${HOST}" watch --count 1 --out "${out}" >/dev/null 2>&1
+  "${HOST}" watch --count 1 --output-file "${out}" >/dev/null 2>&1
   # the file itself and other tests move the figure a little: within 1 MiB
   d=$(($(sed -n 2p "${out}" | cut -f 12) - $(df -Pk "${BATS_TEST_TMPDIR}" | awk 'NR==2{print $3}')))
   [ "${d#-}" -lt 1024 ]
@@ -50,7 +50,7 @@ report() { run --separate-stderr "${HOST}" report "${FX}/report/$1.tsv" "${@:2}"
 
 @test "SIGTERM ends a watch cleanly with a complete file" {
   out="${BATS_TEST_TMPDIR}/w.tsv"
-  "${HOST}" watch --interval 30 --out "${out}" >/dev/null 2>&1 &
+  "${HOST}" watch --interval-seconds 30 --output-file "${out}" >/dev/null 2>&1 &
   pid=$!
   for _ in $(seq 50); do [ "$(wc -l <"${out}" 2>/dev/null || echo 0)" -ge 2 ] && break; sleep 0.1; done
   kill -TERM "${pid}"
@@ -60,7 +60,7 @@ report() { run --separate-stderr "${HOST}" report "${FX}/report/$1.tsv" "${@:2}"
 }
 
 @test "watch refuses an interval that is not a number" {
-  run --separate-stderr "${HOST}" watch --interval x
+  run --separate-stderr "${HOST}" watch --interval-seconds x
   [ "${status}" -eq 2 ]
 }
 
@@ -141,7 +141,7 @@ report() { run --separate-stderr "${HOST}" report "${FX}/report/$1.tsv" "${@:2}"
 @test "report: no file, a missing file and an unknown subcommand are refused" {
   run --separate-stderr "${HOST}" report
   [ "${status}" -eq 2 ]
-  run --separate-stderr "${HOST}" report "${BATS_TEST_TMPDIR}/none.tsv"
+  run --separate-stderr "${HOST}" report --watch-file "${BATS_TEST_TMPDIR}/none.tsv"
   [ "${status}" -eq 1 ]
   run --separate-stderr "${HOST}" nope
   [ "${status}" -eq 2 ]
@@ -155,7 +155,30 @@ report() { run --separate-stderr "${HOST}" report "${FX}/report/$1.tsv" "${@:2}"
 
 @test "the old ORRERY_HOST_TMP still works as ORRERY_HOST_TMP_DIR, with the ⚠ once" {
   unset ORRERY_HOST_TMP_DIR
-  ORRERY_HOST_TMP="${BATS_TEST_TMPDIR}" run --separate-stderr "${HOST}" watch --count 1 --interval 0 --out "${BATS_TEST_TMPDIR}/w.tsv"
+  ORRERY_HOST_TMP="${BATS_TEST_TMPDIR}" run --separate-stderr "${HOST}" watch --count 1 --interval-seconds 0 --output-file "${BATS_TEST_TMPDIR}/w.tsv"
   [ "${status}" -eq 0 ]
   [ "$(grep -cF '⚠ ORRERY_HOST_TMP is now ORRERY_HOST_TMP_DIR; ORRERY_HOST_TMP stops working on 2027-01-15' <<<"${stderr}")" -eq 1 ]
+}
+
+@test "the old watch --interval and --out, report FILE, and make host-watch and host-report with INTERVAL, OUT, FILE, MARGIN and SCRATCH still work, each with the ⚠ once" {
+  unset ORRERY_RENAMES_WARNED
+  run --separate-stderr "${HOST}" watch --count 1 --interval 0 --out "${BATS_TEST_TMPDIR}/old.tsv"
+  [ "${status}" -eq 0 ]
+  [ -f "${BATS_TEST_TMPDIR}/old.tsv" ]
+  [ "$(grep -cF '⚠ --interval is now --interval-seconds; --interval stops working on 2027-01-15' <<<"${stderr}")" -eq 1 ]
+  [ "$(grep -cF '⚠ --out is now --output-file; --out stops working on 2027-01-15' <<<"${stderr}")" -eq 1 ]
+  unset ORRERY_RENAMES_WARNED
+  run --separate-stderr "${HOST}" report "${FX}/report/pass-ok.tsv"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"samples:            13 over 02m00s"* ]]
+  [ "$(grep -cF '⚠ report FILE is now report --watch-file FILE; report FILE stops working on 2027-01-15' <<<"${stderr}")" -eq 1 ]
+  run --separate-stderr make -C "${ROOT}" -n host-watch INTERVAL=5 OUT=f.tsv
+  [[ "${output}" == *'--interval-seconds "5" --output-file "f.tsv"'* ]]
+  [ "$(grep -cF '⚠ INTERVAL is now INTERVAL_SECONDS' <<<"${stderr}")" -eq 1 ]
+  [ "$(grep -cF '⚠ OUT is now OUTPUT_FILE' <<<"${stderr}")" -eq 1 ]
+  run --separate-stderr make -C "${ROOT}" -n host-report FILE=w.tsv MARGIN=8 SCRATCH=2
+  [[ "${output}" == *'--watch-file "w.tsv" --margin-gib "8" --scratch-gib "2"'* ]]
+  for v in FILE:WATCH_FILE MARGIN:MARGIN_GIB SCRATCH:SCRATCH_GIB; do
+    [ "$(grep -cF "⚠ ${v%%:*} is now ${v#*:}; " <<<"${stderr}")" -eq 1 ]
+  done
 }

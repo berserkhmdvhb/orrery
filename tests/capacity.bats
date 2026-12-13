@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
 
-# scripts/capacity.sh (make capacity): a read-only look at what the nodes can hold. Fixtures in tests/fixtures/capacity/<case>: three nodes of
+# scripts/capacity.sh (make capacity-check): a read-only look at what the nodes can hold. Fixtures in tests/fixtures/capacity/<case>: three nodes of
 # 8000 MiB, answered through the kubectl stub (STUB_CAPACITY_DIR). Why it exists: records/0003-upgrades.md, "Requests match reality".
 
 bats_require_minimum_version 1.5.0
@@ -114,9 +114,12 @@ cap() { STUB_CAPACITY_DIR="${BATS_TEST_DIRNAME}/fixtures/capacity/$1" run --sepa
   [ "${status}" -eq 2 ]
 }
 
-@test "the Makefile has a capacity target that runs the script" {
-  grep -q '^capacity:' "${ROOT}/Makefile"
+@test "the Makefile has a capacity-check target that runs the script, and the old capacity prints the ⚠ once and runs it" {
+  grep -q '^capacity-check:' "${ROOT}/Makefile"
   grep -q 'scripts/capacity.sh' "${ROOT}/Makefile"
+  run make -C "${ROOT}" -n capacity
+  [ "$(grep -cF '⚠ make capacity is now make capacity-check' <<<"${output}")" -eq 1 ]
+  [[ "${output}" == *"scripts/capacity.sh"* ]]
 }
 
 # The allowance file (capacity/unrequested.tsv): a component whose Pods cannot carry a memory request (Longhorn's instance manager) counts
