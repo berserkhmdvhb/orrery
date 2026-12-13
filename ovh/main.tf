@@ -51,7 +51,7 @@ data "openstack_networking_network_v2" "ext" {
   external = true
 }
 
-# Lookups by name: a name the region lacks fails the plan, and scripts/preflight-ovh.sh names it before that.
+# Lookups by name: a name the region lacks fails the plan, and scripts/ovh-preflight.sh names it before that.
 data "openstack_networking_qos_policy_v2" "small_router" {
   name = "small_router"
 }

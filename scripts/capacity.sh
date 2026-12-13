@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # What the nodes can hold: allocatable, the summed requests and the real use per node; whether every request still fits with any one node
-# down; and whether each big container's request is close to what it uses. Read-only. Why: records/03-upgrades.md, "Requests match reality".
+# down; and whether each big container's request is close to what it uses. Read-only. Why: records/0003-upgrades.md, "Requests match reality".
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"

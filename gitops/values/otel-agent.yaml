@@ -102,7 +102,7 @@ clusterRole:
       resources: [pods]
       verbs: [get, list, watch]
 
-# Measured (records/03-upgrades.md, "Requests match reality"): working set p95 448Mi, peak 467Mi (91 % of the old 512Mi limit): request = p95 rounded up to 64 MiB,
+# Measured (records/0003-upgrades.md, "Requests match reality"): working set p95 448Mi, peak 467Mi (91 % of the old 512Mi limit): request = p95 rounded up to 64 MiB,
 # limit = peak x 1.5.
 resources:
   requests:

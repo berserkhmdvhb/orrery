@@ -28,7 +28,7 @@ webhook:
     limits:
       memory: 64Mi # peak 33.7Mi x 1.5 rounded up to 16 MiB
 
-# The cainjector measured again over the lab's whole history (records/03-upgrades.md, "Requests match reality"): p95 101Mi, peak 101Mi
+# The cainjector measured again over the lab's whole history (records/0003-upgrades.md, "Requests match reality"): p95 101Mi, peak 101Mi
 # (79 % of the old limit); `make capacity` showed 117Mi against a 68Mi request. Request = p95 rounded up to 64 MiB, limit = peak x 1.5.
 cainjector:
   replicaCount: 1

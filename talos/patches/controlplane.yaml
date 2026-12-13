@@ -49,7 +49,7 @@ extraArgs:
 env:
   HTTP2_READ_IDLE_TIMEOUT_SECONDS: "10"
   HTTP2_PING_TIMEOUT_SECONDS: "5"
-# Memory requests that match use (records/03-upgrades.md, "Requests match reality"; tests/resource-requests.bats): p95 of the working
+# Memory requests that match use (records/0003-upgrades.md, "Requests match reality"; tests/resource-requests.bats): p95 of the working
 # set over the lab's history, rounded up to 64 MiB. Setting only memory keeps Talos's default CPU request (200m, 50m:
 # k8stemplates/resources.go and apiserver.go, controller-manager.go in v1.14.7). The controller manager's default was 256Mi.
 resources:

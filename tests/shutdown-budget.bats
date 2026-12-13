@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
 
-# Node shutdown order (records/03-upgrades.md): the kubelet stops Pods in groups by priority, each group after the one before has
+# Node shutdown order (records/0003-upgrades.md): the kubelet stops Pods in groups by priority, each group after the one before has
 # terminated (or its time ran out). The database (priority 0) must stop BEFORE Longhorn (longhorn-critical, 1000000000): when the
 # Longhorn instance manager stops first, the database's volume returns I/O errors or stalls for the whole window, the primary never
 # terminates, and the node powers off with it Running and Ready in the API. Seen live: a 96 s outage, 20:57 on 2026-12-08.

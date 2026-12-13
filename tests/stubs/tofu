@@ -30,7 +30,7 @@ case " $* " in *" apply "*)
 esac
 [ "${TF_VAR_state_passphrase:-}" != "fixture-pass" ] || printf 'passphrase-in-env\n' >> "$BATS_TEST_TMPDIR/calls"
 printf "umask %s\n" "$(umask)" >> "$BATS_TEST_TMPDIR/calls"
-[ -z "${TF_VAR_image_path:-}" ] || printf "image_path=%s\n" "$TF_VAR_image_path" >> "$BATS_TEST_TMPDIR/calls"
+[ -z "${TF_VAR_image_file:-}" ] || printf "image_file=%s\n" "$TF_VAR_image_file" >> "$BATS_TEST_TMPDIR/calls"
 [ -z "${TF_VAR_pins_dir:-}" ] || printf "pins_dir=%s\n" "$TF_VAR_pins_dir" >> "$BATS_TEST_TMPDIR/calls"
 # `show -json` without a plan file is the state: the six api listeners hold the last applied owner list (STUB_LISTENER_REAL=PORT: that one keeps the real list)
 case "$*" in *"show -json")

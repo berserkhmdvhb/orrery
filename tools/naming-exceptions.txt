@@ -10,6 +10,6 @@ N3.4 scripts/check/render.sh:MY_POD_IP  # upstream name: the opentelemetry-colle
 N3.4 scripts/check/render.sh:HOST_IP  # a pod environment name from gitops/values/otel-agent.yaml, not a script knob; render.sh stands in for the pod
 N2.4 tests/fixtures/schemas/*_*.json  # kubeconform's schema file form <kind>_<version>.json (tests/gitops.bats -schema-location)
 N1 scripts/lib/common.sh:info  # a log-level printer beside warn and fail; the glossary row is about read-only reports
-N1 records/TEMPLATE.md  # a document template (a noun); the glossary row is the "fill templates" verb
+N1 records/template.md  # a document template (a noun); the glossary row is the "fill templates" verb
 N1 tests/talos-validate.bats  # upstream command name (talosctl validate)
 N4.1 scripts/redact.sh  # a pipe filter named by its glossary verb (... | scripts/redact.sh, AGENTS.md rule 5); it has no subcommands

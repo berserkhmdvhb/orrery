@@ -181,7 +181,7 @@ writer:
 writer-verify:
 	@scripts/writer.sh verify "$(FILE)"
 
-# Five server-side dry runs of a Pod to `app`: nothing is created (records/11-refused-images.md).
+# Five server-side dry runs of a Pod to `app`: nothing is created (records/0011-refused-images.md).
 admission-check:
 	@scripts/drill.sh images
 

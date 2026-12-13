@@ -6,7 +6,7 @@
 #   2000001000  10 s  system-node-critical: the Cilium agent and Envoy
 # 45 s in all (Talos caps it at 40 x 30 s: internal/pkg/logind/logind.go). With the old pair (shutdownGracePeriod 30s, critical 10s)
 # Longhorn stopped together with the database: its volume returned I/O errors or stalled for the whole 20 s, the primary never
-# terminated and the node powered off with it Running and Ready (records/03-upgrades.md). tests/shutdown-budget.bats keeps the tiers.
+# terminated and the node powered off with it Running and Ready (records/0003-upgrades.md). tests/shutdown-budget.bats keeps the tiers.
 # The old pair must be 0s: Kubernetes v1.36.7 validation.go:200 rejects both together, and Talos v1.14.7 kubelet_spec.go fills in 30s and
 # 10s unless the keys are present. Talos v1.14 documents kubelet settings in this KubeletConfig document (`config` = the kubelet's own
 # configuration, kubelet-config.v1beta1); the image comes from the generated base document, so this patch carries none.
@@ -28,7 +28,7 @@ config:
   # Kubernetes "Reserve Compute Resources for System Daemons": kubeReserved is for the Kubernetes daemons (the kubelet, containerd),
   # systemReserved for the OS. Talos v1.14.7 sets systemReserved to 50m / 512Mi on a control plane only when the key is absent
   # (kubelet_spec.go:378-390, constants.go:426-439) and sets no kubeReserved; one key here replaces the whole map, so all four are
-  # written out (cpu 100m instead of 50m; pid and ephemeral-storage are new). Why: records/03-upgrades.md, the cp2 stall of 2026-12-08
+  # written out (cpu 100m instead of 50m; pid and ephemeral-storage are new). Why: records/0003-upgrades.md, the cp2 stall of 2026-12-08
   # (a node-wide memory squeeze starved containerd and the kubelet). The eviction thresholds are not changed here (Task 9, node pressure).
   kubeReserved:
     cpu: 200m

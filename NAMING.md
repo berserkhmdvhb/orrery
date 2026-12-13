@@ -16,13 +16,10 @@ Area words: actions, addons, backup, ca, capacity, certs, cilium, cluster, drill
 - **Exceptions:** `tools/naming-exceptions.txt` (the three kinds of N17).
 - **Old names still to move.** Do not copy these:
   - the `laptop` environment;
-  - `-ovh` suffixes (`nodes-ovh.json`, `preflight-ovh.sh`);
+  - the `-ovh` suffix of the Talos secrets bundle (`talos-secrets-ovh.yaml.age`);
   - `ORRERY_NODES`;
   - `GITOPS_TIMEOUT`;
   - bare area targets (`make scripts`, `make tofu`, ...);
-  - `NN-` record numbers;
-  - UPPER_SNAKE globals that change;
-  - `ok` / `bad` fixtures;
   - `gateway-system`, `orrery.io/`, `orrery=lab`.
 
 <!-- naming:shared:start -->

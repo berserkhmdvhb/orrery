@@ -100,7 +100,7 @@ down_path() { "${REPO}/scripts/down.sh"; }
 @test "gitops down with a stuck namespace stops with the diagnosis" {
   STUB_NS_TIMEOUT=1 run "${REPO}/scripts/gitops.sh" down
   [ "${status}" -ne 0 ]
-  golden gitops-down-ns-stuck.calls < "${BATS_TEST_TMPDIR}/calls"
+  golden gitops-down-namespace-stuck.calls < "${BATS_TEST_TMPDIR}/calls"
 }
 
 @test "gitops down with a Longhorn PV left stops before the namespaces" {

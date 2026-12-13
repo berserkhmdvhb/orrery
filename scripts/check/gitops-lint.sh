@@ -112,11 +112,11 @@ render_checks() {
   local files=("$@") d
   want "the Kyverno admission controller's replicas" 3 'select(.kind == "Deployment" and .metadata.name == "kyverno-admission-controller") | .spec.replicas'
   want "the Kyverno admission controller's PodDisruptionBudget minAvailable" 1 'select(.kind == "PodDisruptionBudget" and .metadata.name == "kyverno-admission-controller") | .spec.minAvailable'
-  # A hard spread, one admission Pod per node: in the capture S5 (records/03-upgrades.md) two of the three sat on the rebooted node, so two
+  # A hard spread, one admission Pod per node: in the capture S5 (records/0003-upgrades.md) two of the three sat on the rebooted node, so two
   # of the three kyverno-svc endpoints went stale and the fail-closed webhook (ivpol.validate.kyverno.svc-fail) timed out for 10 s.
   want "the Kyverno admission controller's topology spread" 1/kubernetes.io/hostname/DoNotSchedule 'select(.kind == "Deployment" and .metadata.name == "kyverno-admission-controller") | .spec.template.spec.topologySpreadConstraints[0] | .maxSkew + "/" + .topologyKey + "/" + .whenUnsatisfiable'
   # matchLabelKeys: [pod-template-hash]: a spread is checked only when a Pod is scheduled, and without the key the old ReplicaSet's Pods count
-  # and skew where the new ones land (the sync at fefa201 ended cp1, cp1, cp3, and a restart cp1, cp1, cp2; records/03-upgrades.md).
+  # and skew where the new ones land (the sync at fefa201 ended cp1, cp1, cp3, and a restart cp1, cp1, cp2; records/0003-upgrades.md).
   # Every hard spread on a Deployment carries it.
   want "the Kyverno admission controller's spread counts only the Pods of one ReplicaSet (matchLabelKeys)" pod-template-hash 'select(.kind == "Deployment" and .metadata.name == "kyverno-admission-controller") | .spec.template.spec.topologySpreadConstraints[0].matchLabelKeys[0] // "none"'
   want "the Kyverno admission controller's spread selects its own Pods" admission-controller 'select(.kind == "Deployment" and .metadata.name == "kyverno-admission-controller") | .spec.template.spec.topologySpreadConstraints[0].labelSelector.matchLabels["app.kubernetes.io/component"]'
@@ -154,8 +154,8 @@ render_checks() {
       "$(yq "select(.kind == \"PodDisruptionBudget\" and .metadata.name == \"cnpg-cloudnative-pg\") | .spec.selector.matchLabels[\"${d}\"]" "${files[@]}" 2>/dev/null | grep -v '^---$' | head -n 1 || true)" \
       "select(.kind == \"Deployment\" and .metadata.name == \"cnpg-cloudnative-pg\") | .spec.template.metadata.labels[\"${d}\"]"
   done
-  # Memory requests that match use, and limits above the peak (records/03-upgrades.md, "Requests match reality"): the request is 1.1 x the p95,
-  # rounded up to 16 MiB (the p95 of the RSS since the 24 h review, records/04-sizing.md, "The 24 h review"; Prometheus: of its working set; before it, of the working
+  # Memory requests that match use, and limits above the peak (records/0003-upgrades.md, "Requests match reality"): the request is 1.1 x the p95,
+  # rounded up to 16 MiB (the p95 of the RSS since the 24 h review, records/0004-sizing.md, "The 24 h review"; Prometheus: of its working set; before it, of the working
   # set), the limit max(peak x 1.5, the old limit).
   # Prometheus is a custom resource (the operator makes its StatefulSet); the rest are the charts' workloads.
   want "Prometheus's memory request" 1408Mi 'select(.kind == "Prometheus") | .spec.resources.requests.memory'
@@ -271,16 +271,16 @@ ovh_checks() {
   done
   [[ "$(yq 'select(.kind == "Gateway") | .metadata.name' "$@" 2>/dev/null | grep -vc '^---$')" -ge 1 ]] || bad+=("the ovh render has no Gateway")
   if yq 'select(.kind == "Gateway") | .spec.addresses | select(. != null) | .[0].value' "$@" 2>/dev/null | grep -v '^---$' | grep -q .; then bad+=("the ovh Gateway has a static address"); fi
-  cm() { yq -N 'select(.kind == "ConfigMap" and .metadata.name == "cilium-config") | .data["'"$1"'"]' talos/manifests/cilium-ovh.yaml; }
-  [[ "$(cm enable-l2-announcements)" != true ]] || bad+=("talos/manifests/cilium-ovh.yaml enables L2 announcements")
-  [[ "$(cm gateway-api-hostnetwork-enabled)" == true ]] || bad+=("talos/manifests/cilium-ovh.yaml does not run the Gateway on the host network")
+  cm() { yq -N 'select(.kind == "ConfigMap" and .metadata.name == "cilium-config") | .data["'"$1"'"]' talos/manifests/cilium.ovh.yaml; }
+  [[ "$(cm enable-l2-announcements)" != true ]] || bad+=("talos/manifests/cilium.ovh.yaml enables L2 announcements")
+  [[ "$(cm gateway-api-hostnetwork-enabled)" == true ]] || bad+=("talos/manifests/cilium.ovh.yaml does not run the Gateway on the host network")
   if [[ "${#bad[@]}" -eq 0 ]]; then
     pass "ovh: no L2 announcement policy or pool, a Gateway with no static address, Cilium with host-network Gateway mode and no L2"
   else
     for k in "${bad[@]}"; do fail "ovh: ${k}"; done
   fi
 }
-ovh_checks "${o}" gitops/gateway/ovh/gateway.yaml talos/manifests/cilium-ovh.yaml
+ovh_checks "${o}" gitops/gateway/ovh/gateway.yaml talos/manifests/cilium.ovh.yaml
 
 policy_tests gitops/policies/tests "${FLOOR_POLICY_TESTS}"
 velero_checks "${t}"

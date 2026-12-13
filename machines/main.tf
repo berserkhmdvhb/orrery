@@ -96,7 +96,7 @@ resource "libvirt_volume" "base" {
   name   = local.base_name
   pool   = libvirt_pool.pool.name
   target = { format = { type = "qcow2" } }
-  create = { content = { url = var.image_path } }
+  create = { content = { url = var.image_file } }
 
   # The image is an install-time input: Talos upgrades in place, so the image matters only at first boot. A new Talos pin (the lab
   # after its upgrades) must not rename or reload the base volume: that would replace every node disk and every domain.

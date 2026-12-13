@@ -56,4 +56,4 @@ Each live run: 6 s (four cases) and 13 s (five). The time to write the check was
 - The allowlist is the gate for everything outside the template's path; the signature rule only ever sees the template's own images. A test of "signed by someone else" must be inside the template's path.
 - A dry run is a complete test of an admission policy: the webhooks run, the image is never pulled, nothing is created.
 - Read the refusal's own words: Kyverno names the rule and the identity it found, which is also the first thing to read when a legitimate image is refused.
-- `make admission-check` needs the cluster, the network (ghcr.io, Rekor) and a healthy Kyverno admission webhook; if Kyverno is down, `app` creates are refused as well (see [07](07-dead-nodes.md)).
+- `make admission-check` needs the cluster, the network (ghcr.io, Rekor) and a healthy Kyverno admission webhook; if Kyverno is down, `app` creates are refused as well (see [07](0007-dead-nodes.md)).

@@ -1,5 +1,5 @@
 # The ovh copy of gateway.yaml: the same documents, the Gateway without spec.addresses. There is no L2 pool or announcement on ovh: Cilium
-# runs the Gateway's Envoy on the host network (addons/cilium/values-ovh.yaml) and the Octavia load balancer forwards TCP 80 and 443 to
+# runs the Gateway's Envoy on the host network (addons/cilium/values.ovh.yaml) and the Octavia load balancer forwards TCP 80 and 443 to
 # the nodes. The gateway Application reads this file on ovh (and gateway.yaml on the laptop); tests/ovh-gitops.bats fails when the two differ
 # in anything but spec.addresses. HTTPS on *.orrery.test with the certificate below, and HTTP on 80 that only redirects.
 apiVersion: v1

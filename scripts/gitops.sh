@@ -264,7 +264,7 @@ backup_secret() {
 # The ObjectStore, field by field as the CRD of plugin v0.16.0 has them (tests/fixtures/schemas/objectstore_v1.json, kubeconform -strict).
 # The two AWS_* variables are the plugin docs' workaround for S3-compatible stores (web/docs/object_stores.md, "checksum"): without them
 # the SDK's default checksums are refused by R2. The sidecar runs in every instance Pod, so it gets requests and a memory limit like every
-# long-running container (records/04-sizing.md). Measured in the restore drill of 2026-12-10 (records/10-point-in-time-restore.md): steady
+# long-running container (records/0004-sizing.md). Measured in the restore drill of 2026-12-10 (records/0010-point-in-time-restore.md): steady
 # about 52 MiB with page cache; peak 175 MiB on the standby that ran the base backup (cgroup memory.peak: Prometheus's 30 s scrape missed
 # it); CPU p95 7m, bursts about 100m (no CPU limit). Request = 1.1 x the steady figure, rounded up; the limit is 2.9x the peak, because the
 # peak was measured on a tiny database. Re-measure when the database grows.

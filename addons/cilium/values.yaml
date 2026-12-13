@@ -129,12 +129,12 @@ cilium:
     - name: HTTP2_PING_TIMEOUT_SECONDS
       value: "5"
 
-  # --- Memory requests that match use (records/03-upgrades.md, "Requests match reality"; tests/resource-requests.bats) ---
+  # --- Memory requests that match use (records/0003-upgrades.md, "Requests match reality"; tests/resource-requests.bats) ---
   # The chart sets none (`resources: {}`; its commented example for the agent is requests 512Mi, limit 4Gi). The agent's BPF maps are
   # charged to its cgroup. No limit: an OOM kill of the agent takes the node's networking with it. CPU is left to the chart.
   resources:
     requests:
-      cpu: 210m # 24 h review (2026-12-10, records/04-sizing.md): CPU p95 186 m, 1.1 x p95 rounded up to 5 m (the A runs' p95 was 0.131 cores: 150m)
+      cpu: 210m # 24 h review (2026-12-10, records/0004-sizing.md): CPU p95 186 m, 1.1 x p95 rounded up to 5 m (the A runs' p95 was 0.131 cores: 150m)
       memory: 544Mi # C2: measured p95 492 MiB at map ratio 0.0025; re-baselined after the map sizing change (it was 1664Mi, p95 1636Mi before it)
   # The Gateway's data path. With no request it had the minimum cpu.weight and stalled while a drain's reschedule wave saturated its node.
   envoy:

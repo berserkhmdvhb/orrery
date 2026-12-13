@@ -32,7 +32,7 @@ persistence:
 longhornManager:
   # No limit on purpose: an OOM kill of longhorn-manager disrupts every volume on its node. The request was the working set of the first
   # real run (96 MiB over 30 minutes) + 25 %; over the lab's whole history it is p95 214Mi (`make capacity`: 179-250Mi against 120Mi), so
-  # now p95 rounded up to 64 MiB (records/03-upgrades.md, "Requests match reality").
+  # now p95 rounded up to 64 MiB (records/0003-upgrades.md, "Requests match reality").
   # settled p95 (62 min, 2026-12-09, `task-2-debug-results-10.md`) replaces K1's 1 h figure: request = p95 rounded up to 16 MiB, limit never lowered: 176Mi, 192Mi here because the p95 was read as a whole number.
   # Then 24 h (phase B, task 2b): memory p95 202Mi, so 1.1 x p95 rounded up to 16 MiB = 224Mi; CPU p95 19.9m, so 25m.
   # C2: 24 h p95 237 MiB, so 272Mi.

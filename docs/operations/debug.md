@@ -109,7 +109,7 @@ kubectl --kubeconfig "$K" debug node/<node> -n <ns> --profile=sysadmin --image=b
 # the node's root is at /host: df -h /host/var; du -xsh /host/var/lib/etcd
 ```
 
-Two cautions measured in [records/12-node-pressure.md](../../records/12-node-pressure.md):
+Two cautions measured in [records/0012-node-pressure.md](../../records/0012-node-pressure.md):
 
 - **Under `DiskPressure` the kubelet evicts the debug Pod at once** (`The node had condition: [DiskPressure]`): use `talosctl` while the condition holds, and the Pod after it clears. The condition holds for 5 minutes after the space comes back (`evictionPressureTransitionPeriod`).
 - **A memory squeeze does not set `MemoryPressure`.** Talos's OOM controller kills a BestEffort cgroup on a stall (PSI `full`) before the kubelet's 100 MiB threshold; look for `OOM controller triggered` in `dmesg`, and read the PSI totals before and after. See [A node stalls on memory but stays Ready](troubleshooting.md#a-node-stalls-on-memory-but-stays-ready) and [A node reports DiskPressure](troubleshooting.md#a-node-reports-diskpressure).

@@ -2,7 +2,7 @@
 # shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
 
 # scripts/capacity.sh (make capacity): a read-only look at what the nodes can hold. Fixtures in tests/fixtures/capacity/<case>: three nodes of
-# 8000 MiB, answered through the kubectl stub (STUB_CAPACITY_DIR). Why it exists: records/03-upgrades.md, "Requests match reality".
+# 8000 MiB, answered through the kubectl stub (STUB_CAPACITY_DIR). Why it exists: records/0003-upgrades.md, "Requests match reality".
 
 bats_require_minimum_version 1.5.0
 
@@ -21,7 +21,7 @@ setup() {
 cap() { STUB_CAPACITY_DIR="${BATS_TEST_DIRNAME}/fixtures/capacity/$1" run --separate-stderr "${CAP}" "${@:2}"; }
 
 @test "requests that fit with any one node down: a ✓ for each node, a table of allocatable, requests and use, exit 0" {
-  cap fits
+  cap pass-fits
   [ "${status}" -eq 0 ]
   for n in n1 n2 n3; do [[ "${stderr}" == *"✓ all requests fit with orrery-${n} down"* ]]; done
   # n1: apiserver 1000 + cilium 1000 + web 1000 = 3000 MiB requested, 8000 allocatable, working set 3 x 950
@@ -30,7 +30,7 @@ cap() { STUB_CAPACITY_DIR="${BATS_TEST_DIRNAME}/fixtures/capacity/$1" run --sepa
 }
 
 @test "with orrery-n1 down the others hold their own Pods plus the Pods of n1 that can move; DaemonSet and static Pods stay with their node" {
-  cap nofit
+  cap fail-nofit
   [ "${status}" -eq 1 ]
   # n2 + n3 hold 8000 each; n1's big Pod (6000) moves, its static and DaemonSet Pods (2000) do not: 22000 against 16000
   [[ "${stderr}" == *"✗ all requests fit with orrery-n1 down: 22000 MiB of requests, 16000 MiB allocatable on the other nodes"* ]]
@@ -38,7 +38,7 @@ cap() { STUB_CAPACITY_DIR="${BATS_TEST_DIRNAME}/fixtures/capacity/$1" run --sepa
 }
 
 @test "a request far from use is named with its Pod, request and use; a Pod under 100 MiB and a request equal to the limit are not" {
-  cap off-use
+  cap fail-off-use
   [ "${status}" -eq 1 ]
   [[ "${stderr}" == *"✗ requests cover the p95 of use: app/heavy-1 heavy asks 100 MiB and its p95 is 600 MiB"* ]]
   [[ "${stderr}" != *"tiny"* ]]
@@ -48,7 +48,7 @@ cap() { STUB_CAPACITY_DIR="${BATS_TEST_DIRNAME}/fixtures/capacity/$1" run --sepa
 
 @test "a container with under 1 h of history is not judged (–), and is counted" {
   d="${BATS_TEST_TMPDIR}/fx"
-  cp -r "${BATS_TEST_DIRNAME}/fixtures/capacity/off-use" "${d}"
+  cp -r "${BATS_TEST_DIRNAME}/fixtures/capacity/fail-off-use" "${d}"
   # heavy-1 is 600 s old: its p95 says nothing yet
   jq '(.data.result[] | select(.metric.pod == "heavy-1") | .value[1]) = "600"' "${d}/prom-age.json" > "${d}/a.json" && mv "${d}/a.json" "${d}/prom-age.json"
   STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
@@ -58,7 +58,7 @@ cap() { STUB_CAPACITY_DIR="${BATS_TEST_DIRNAME}/fixtures/capacity/$1" run --sepa
 
 @test "the use check judges the request against the p95 from Prometheus, not the sample of the moment" {
   d="${BATS_TEST_TMPDIR}/fx"
-  cp -r "${BATS_TEST_DIRNAME}/fixtures/capacity/off-use" "${d}"
+  cp -r "${BATS_TEST_DIRNAME}/fixtures/capacity/fail-off-use" "${d}"
   # the kubelet's sample of heavy-1 is 600 MiB, but its p95 over its life is 100 MiB: the request of 100 covers it
   jq '(.data.result[] | select(.metric.pod == "heavy-1") | .value[1]) = "104857600"' "${d}/prom-p95.json" > "${d}/a.json" && mv "${d}/a.json" "${d}/prom-p95.json"
   STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
@@ -67,7 +67,7 @@ cap() { STUB_CAPACITY_DIR="${BATS_TEST_DIRNAME}/fixtures/capacity/$1" run --sepa
 
 @test "a request above 1.5 x the p95 is a warning, not a failure: the exit is 0, and the history and the rule are printed" {
   d="${BATS_TEST_TMPDIR}/fx"
-  cp -r "${BATS_TEST_DIRNAME}/fixtures/capacity/off-use" "${d}"
+  cp -r "${BATS_TEST_DIRNAME}/fixtures/capacity/fail-off-use" "${d}"
   # heavy-1 uses a p95 of 110 MiB (115343360) and asks 250Mi: 2.3 x
   jq '(.data.result[] | select(.metric.pod == "heavy-1") | .value[1]) = "115343360"' "${d}/prom-p95.json" > "${d}/a.json" && mv "${d}/a.json" "${d}/prom-p95.json"
   jq '(.items[] | select(.metadata.name == "heavy-1") | .spec.containers[0].resources) = {requests: {memory: "250Mi"}}' "${d}/pods.json" > "${d}/a.json" && mv "${d}/a.json" "${d}/pods.json"
@@ -81,7 +81,7 @@ cap() { STUB_CAPACITY_DIR="${BATS_TEST_DIRNAME}/fixtures/capacity/$1" run --sepa
 
 @test "a request a little above the p95 (up to 1.5 x) is neither a warning nor a failure" {
   d="${BATS_TEST_TMPDIR}/fx"
-  cp -r "${BATS_TEST_DIRNAME}/fixtures/capacity/off-use" "${d}"
+  cp -r "${BATS_TEST_DIRNAME}/fixtures/capacity/fail-off-use" "${d}"
   jq '(.data.result[] | select(.metric.pod == "heavy-1") | .value[1]) = "115343360"' "${d}/prom-p95.json" > "${d}/a.json" && mv "${d}/a.json" "${d}/prom-p95.json"
   jq '(.items[] | select(.metadata.name == "heavy-1") | .spec.containers[0].resources) = {requests: {memory: "150Mi"}}' "${d}/pods.json" > "${d}/a.json" && mv "${d}/a.json" "${d}/pods.json"
   STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
@@ -90,7 +90,7 @@ cap() { STUB_CAPACITY_DIR="${BATS_TEST_DIRNAME}/fixtures/capacity/$1" run --sepa
 }
 
 @test "without Prometheus the use check is skipped with a warning, and the fit still runs" {
-  STUB_NO_PROM=1 cap fits
+  STUB_NO_PROM=1 cap pass-fits
   [ "${status}" -eq 0 ]
   [[ "${stderr}" == *"the use check is skipped"* ]]
   [[ "${stderr}" == *"✓ all requests fit with orrery-n1 down"* ]]
@@ -98,7 +98,7 @@ cap() { STUB_CAPACITY_DIR="${BATS_TEST_DIRNAME}/fixtures/capacity/$1" run --sepa
 
 @test "a Pod that is not running holds no room (Succeeded and Failed Pods are left out)" {
   d="${BATS_TEST_TMPDIR}/fx"
-  cp -r "${BATS_TEST_DIRNAME}/fixtures/capacity/nofit" "${d}"
+  cp -r "${BATS_TEST_DIRNAME}/fixtures/capacity/fail-nofit" "${d}"
   yq -i '(.items[] | select(.metadata.name | test("^big-"))) .status.phase = "Succeeded"' "${d}/pods.json"
   STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
   [ "${status}" -eq 0 ]
@@ -123,20 +123,20 @@ cap() { STUB_CAPACITY_DIR="${BATS_TEST_DIRNAME}/fixtures/capacity/$1" run --sepa
 # per node in the one-node-down fit, and is a known ✓ in the use check instead of a ✗. Fixture "allowance": 3800 MiB Pods and an
 # instance manager (no request, uses 271 MiB) on every node: 15400 MiB needed without the allowance, 16040 with 2 x 320 on top.
 @test "the allowance is added per surviving node to the one-node-down fit: 15400 fits, 16040 does not" {
-  cap allowance
+  cap fail-allowance
   [ "${status}" -eq 1 ]
   [[ "${stderr}" == *"✗ all requests fit with orrery-n1 down: 16040 MiB of requests, 16000 MiB allocatable"* ]]
 }
 
 @test "an allowed component is a ✓ with its reason in the use check, not a ✗" {
-  cap allowance
+  cap fail-allowance
   [[ "${stderr}" == *"✓ instance-manager-1 instance-manager has no request and uses 271 MiB: allowed 320 MiB per node (Longhorn creates these Pods itself"* ]]
   [[ "${stderr}" != *"✗ requests are within 25 %"* ]]
 }
 
 @test "without the allowance file the same cluster fits (15400) but the instance manager is a ✗ in the use check" {
   : > "${BATS_TEST_TMPDIR}/none.tsv"
-  ORRERY_CAPACITY_UNREQUESTED="${BATS_TEST_TMPDIR}/none.tsv" cap allowance
+  ORRERY_CAPACITY_UNREQUESTED="${BATS_TEST_TMPDIR}/none.tsv" cap fail-allowance
   [ "${status}" -eq 1 ]
   [[ "${stderr}" == *"✓ all requests fit with orrery-n1 down: 15400 MiB of requests"* ]]
   [[ "${stderr}" == *"✗ requests cover the p95 of use: longhorn-system/instance-manager-1 instance-manager asks 0 MiB and its p95 is 271 MiB"* ]]
@@ -144,7 +144,7 @@ cap() { STUB_CAPACITY_DIR="${BATS_TEST_DIRNAME}/fixtures/capacity/$1" run --sepa
 
 @test "an allowed component that uses more than its allowance is a ✗" {
   d="${BATS_TEST_TMPDIR}/fx"
-  cp -r "${BATS_TEST_DIRNAME}/fixtures/capacity/allowance" "${d}"
+  cp -r "${BATS_TEST_DIRNAME}/fixtures/capacity/fail-allowance" "${d}"
   jq '(.data.result[] | select(.metric.pod == "instance-manager-1") | .value[1]) = "419430400"' "${d}/prom-p95.json" > "${d}/a.json" && mv "${d}/a.json" "${d}/prom-p95.json"
   STUB_CAPACITY_DIR="${d}" run --separate-stderr "${CAP}"
   [[ "${stderr}" == *"✗ instance-manager-1 instance-manager uses 400 MiB, over its allowance of 320 MiB per node"* ]]
@@ -152,7 +152,7 @@ cap() { STUB_CAPACITY_DIR="${BATS_TEST_DIRNAME}/fixtures/capacity/$1" run --sepa
 
 # The capacity rules (any size; per workload; CPU). helpers: fx copies off-use and quiets heavy-1; p95 NAMESPACE/POD MiB sets a memory p95; req POD MiB sets a
 # memory request; cpu POD CORES writes prom-cpu.json (a p95 of CPU use in cores, with the same age as the rest).
-fx() { d="${BATS_TEST_TMPDIR}/fx"; cp -r "${BATS_TEST_DIRNAME}/fixtures/capacity/off-use" "${d}"; p95 heavy-1 100; } # heavy-1 starts quiet (p95 = request)
+fx() { d="${BATS_TEST_TMPDIR}/fx"; cp -r "${BATS_TEST_DIRNAME}/fixtures/capacity/fail-off-use" "${d}"; p95 heavy-1 100; } # heavy-1 starts quiet (p95 = request)
 p95() { jq --arg p "$1" --argjson v "$(($2 * 1048576))" '(.data.result[] | select(.metric.pod == $p) | .value[1]) = ($v | tostring)' "${d}/prom-p95.json" > "${d}/a.json" && mv "${d}/a.json" "${d}/prom-p95.json"; }
 req() { jq --arg p "$1" --arg v "${2}Mi" '(.items[] | select(.metadata.name == $p) | .spec.containers[0].resources.requests.memory) = $v' "${d}/pods.json" > "${d}/a.json" && mv "${d}/a.json" "${d}/pods.json"; }
 cpu() { jq --arg p "$1" --arg v "$2" '{status, data: {resultType: .data.resultType, result: [.data.result[] | select(.metric.pod == $p) | .value[1] = $v]}}' "${d}/prom-age.json" > "${d}/prom-cpu.json"; }
@@ -279,7 +279,7 @@ rss() { jq --arg p "$1" --argjson v "$(($2 * 1048576))" '{status, data: {resultT
 }
 
 # The allowance follows the RSS rule: allow POD MiB sets the working-set p95 of the allowed instance manager (allowance 320 MiB per node).
-allow() { d="${BATS_TEST_TMPDIR}/fx"; cp -r "${BATS_TEST_DIRNAME}/fixtures/capacity/allowance" "${d}"; p95 instance-manager-1 "$1"; sed -i 's/8192000Ki/8294400Ki/' "${d}/nodes.json"; } # the nodes get room for the allowances too
+allow() { d="${BATS_TEST_TMPDIR}/fx"; cp -r "${BATS_TEST_DIRNAME}/fixtures/capacity/fail-allowance" "${d}"; p95 instance-manager-1 "$1"; sed -i 's/8192000Ki/8294400Ki/' "${d}/nodes.json"; } # the nodes get room for the allowances too
 
 @test "an allowed component with a working set above its allowance but an RSS p95 below it is a ✓ with the page cache note" {
   allow 400; rss instance-manager-1 200

@@ -101,7 +101,7 @@ It has no `plugins:` entry, so it never archives into the source's path.
 | recovery Job `full-recovery` | gone | | 49 MiB | | |
 | plugin Pod (cnpg-system) | 22 MiB | | 17 MiB | | |
 
-The sidecar's size, by the rule of [04-sizing.md](04-sizing.md) (request = 1.1 x the steady use, the limit with headroom over the peak): request 10m CPU and 64Mi
+The sidecar's size, by the rule of [0004-sizing.md](0004-sizing.md) (request = 1.1 x the steady use, the limit with headroom over the peak): request 10m CPU and 64Mi
 (1.1 x 52 MiB, rounded up), limit 512Mi (2.9 x the backup peak, which was measured on a tiny database: re-measure when it grows), no CPU limit (the bursts reach about 100m).
 The plugin Pod's guess of 64Mi/128Mi in `gitops/values/barman-cloud.yaml` holds (peak 22 MiB).
 

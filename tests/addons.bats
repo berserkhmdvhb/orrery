@@ -203,20 +203,20 @@ gateway_fixture() { # a wrapper chart, values, kube version, a Gateway API versi
   grep -q '^helm template cilium .* --namespace kube-system --kube-version v1.36.7' "${BATS_TEST_TMPDIR}/calls"
 }
 
-# The ovh overlay: addons/cilium/values-ovh.yaml over values.yaml, rendered to talos/manifests/cilium-ovh.yaml (only when the overlay exists).
-ovh_fixture() { printf 'cilium:\n  b: 2\n' > "${ADDONS_ROOT}/addons/cilium/values-ovh.yaml"; }
+# The ovh overlay: addons/cilium/values.ovh.yaml over values.yaml, rendered to talos/manifests/cilium.ovh.yaml (only when the overlay exists).
+ovh_fixture() { printf 'cilium:\n  b: 2\n' > "${ADDONS_ROOT}/addons/cilium/values.ovh.yaml"; }
 
-@test "render-cilium also renders the ovh overlay on top of values.yaml, into cilium-ovh.yaml" {
+@test "render-cilium also renders the ovh overlay on top of values.yaml, into cilium.ovh.yaml" {
   gateway_fixture
   ovh_fixture
   run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" render-cilium
   [ "${status}" -eq 0 ]
-  [ -s "${ADDONS_ROOT}/talos/manifests/cilium-ovh.yaml" ]
-  grep -qx '  b: 2' "${ADDONS_ROOT}/talos/manifests/cilium-ovh.yaml"
-  grep -qx '  a: 1' "${ADDONS_ROOT}/talos/manifests/cilium-ovh.yaml"
+  [ -s "${ADDONS_ROOT}/talos/manifests/cilium.ovh.yaml" ]
+  grep -qx '  b: 2' "${ADDONS_ROOT}/talos/manifests/cilium.ovh.yaml"
+  grep -qx '  a: 1' "${ADDONS_ROOT}/talos/manifests/cilium.ovh.yaml"
   run ! grep -q 'b: 2' "${ADDONS_ROOT}/talos/manifests/cilium.yaml"
   [ "$(grep -c '^helm template cilium' "${BATS_TEST_TMPDIR}/calls")" -eq 2 ]
-  head -n 1 "${ADDONS_ROOT}/talos/manifests/cilium-ovh.yaml" | grep -q 'values-ovh.yaml'
+  head -n 1 "${ADDONS_ROOT}/talos/manifests/cilium.ovh.yaml" | grep -q 'values.ovh.yaml'
 }
 
 @test "render-check fails when only the ovh render is stale, or missing" {
@@ -227,10 +227,10 @@ ovh_fixture() { printf 'cilium:\n  b: 2\n' > "${ADDONS_ROOT}/addons/cilium/value
   run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" render-cilium
   run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" render-check
   [ "${status}" -eq 0 ]
-  printf 'cilium:\n  b: 3\n' > "${ADDONS_ROOT}/addons/cilium/values-ovh.yaml"
+  printf 'cilium:\n  b: 3\n' > "${ADDONS_ROOT}/addons/cilium/values.ovh.yaml"
   run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" render-check
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *cilium-ovh.yaml*stale* ]]
+  [[ "${output}" == *cilium.ovh.yaml*stale* ]]
 }
 
 # The next four read the real, committed files.

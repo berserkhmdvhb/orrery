@@ -195,13 +195,13 @@ the machine really is smaller.
 
 **Symptom.** `tofu apply <saved plan>` fails with this message.
 
-**Cause.** The plan stores the `image_path` it was made with. A different value now (another cache dir, a
+**Cause.** The plan stores the `image_file` it was made with. A different value now (another cache dir, a
 placeholder) is rejected.
 
 **Fix.** Apply with the same value:
 
 ```
-TF_VAR_image_path="$(scripts/image.sh)" scripts/tofu.sh machines apply "${HOME}/.local/state/orrery/machines.tfplan"
+TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines apply "${HOME}/.local/state/orrery/machines.tfplan"
 ```
 
 If the image or its pin changed since the plan, make a new plan.
@@ -1229,7 +1229,7 @@ make probe DURATION=10
 
 **Symptom.** `machines.sh` prints `✗ the plan replaces or destroys libvirt_network.net while orrery-... run: stop the VMs first (make down)` and exits 1 before any apply.
 
-**Cause.** Something changed the network's DHCP reservations (the address plan `network/hosts.json`, the subnet, the bridge). libvirt replaces the network for any such change and the running VMs lose their bridge: the first grow attempt did this and the cluster went dark (`no route to host`, 329 failed seconds, [records/02-three-control-planes.md](../../records/02-three-control-planes.md)).
+**Cause.** Something changed the network's DHCP reservations (the address plan `network/hosts.json`, the subnet, the bridge). libvirt replaces the network for any such change and the running VMs lose their bridge: the first grow attempt did this and the cluster went dark (`no route to host`, 329 failed seconds, [records/0002-three-control-planes.md](../../records/0002-three-control-planes.md)).
 
 **Fix.** Do not apply. If you meant to change the plan, `make down` first. If you only meant to add or remove a node, the nodes file must not change the plan: the reservations come from `network/hosts.json` alone, so look at what else differs (`git diff network/ machines/`).
 
@@ -1257,7 +1257,7 @@ make probe DURATION=10
 
 **Cause.** The kubelet stops Pods in groups. With the old pair (30 s, critical 10 s) Longhorn's instance manager stopped together with the database, the database's volume returned I/O errors or stalled, the primary never terminated, and the node powered off with it Running and Ready: the replica waited for the old primary's lease. The tiers in `talos/patches/kubelet.yaml` stop Longhorn after its consumers (`tests/shutdown-budget.bats` keeps the order). Other causes seen: both CoreDNS Pods on the rebooted node (`kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide`; the alert `CoreDNSReplicasColocated` says so after 10 minutes; fix `kubectl -n kube-system rollout restart deployment/coredns`), and the node freezing (next entry).
 
-**Fix.** Use `make reboot NODE=<node>`. If the tiers are missing, `make up` applies `talos/patches/kubelet.yaml`. Full chain: [records/03-upgrades.md](../../records/03-upgrades.md).
+**Fix.** Use `make reboot NODE=<node>`. If the tiers are missing, `make up` applies `talos/patches/kubelet.yaml`. Full chain: [records/0003-upgrades.md](../../records/0003-upgrades.md).
 
 ## A node freezes under memory pressure
 
@@ -1265,9 +1265,9 @@ make probe DURATION=10
 
 **Check.** `make capacity`: a ✗ on "all requests fit" or a node near 100 % of its allocatable by requests. The pressure on the node: `.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n <ip> read /proc/pressure/memory` (`full avg10` above 0.10 for more than 10 s is a squeeze; the lab's normal is 0.00) and `read /proc/meminfo | grep -E 'MemAvailable|MemFree'`.
 
-**Cause.** Memory requests that understate use (the Cilium agent asked for 0 and used 1.6 GiB; kube-apiserver asked for 512Mi and used 1.7 GiB) let the scheduler pack a node to its limit; when the page cache that holds the running binaries is squeezed, the kernel's reclaim burned about 2 of 4 cores and starved containerd, the kubelet and the Pods. Evidence: [records/03-upgrades.md](../../records/03-upgrades.md) and [records/04-sizing.md](../../records/04-sizing.md).
+**Cause.** Memory requests that understate use (the Cilium agent asked for 0 and used 1.6 GiB; kube-apiserver asked for 512Mi and used 1.7 GiB) let the scheduler pack a node to its limit; when the page cache that holds the running binaries is squeezed, the kernel's reclaim burned about 2 of 4 cores and starved containerd, the kubelet and the Pods. Evidence: [records/0003-upgrades.md](../../records/0003-upgrades.md) and [records/0004-sizing.md](../../records/0004-sizing.md).
 
-**Fix.** Keep requests at the p95 of the working set (the rule and the table are in [records/03-upgrades.md](../../records/03-upgrades.md)), the reserves in `talos/patches/kubelet.yaml` (`kubeReserved`, `systemReserved`), and run `make capacity` after any change. A component that cannot carry a request goes in `capacity/unrequested.tsv`. Eviction thresholds are Task 9's.
+**Fix.** Keep requests at the p95 of the working set (the rule and the table are in [records/0003-upgrades.md](../../records/0003-upgrades.md)), the reserves in `talos/patches/kubelet.yaml` (`kubeReserved`, `systemReserved`), and run `make capacity` after any change. A component that cannot carry a request goes in `capacity/unrequested.tsv`. Eviction thresholds are Task 9's.
 
 ## A node runs an older Talos than the pin
 
@@ -1281,7 +1281,7 @@ make probe DURATION=10
 
 **Symptom.** After `make reboot` or an upgrade the node never comes back; its console shows `failed to unmount "EPHEMERAL"`.
 
-**Cause.** A `talosctl logs -k -f` stream of a static Pod (kube-apiserver) keeps the Pod's log file open in Talos's init, so the volume stays busy ([records/03-upgrades.md](../../records/03-upgrades.md)).
+**Cause.** A `talosctl logs -k -f` stream of a static Pod (kube-apiserver) keeps the Pod's log file open in Talos's init, so the volume stays busy ([records/0003-upgrades.md](../../records/0003-upgrades.md)).
 
 **Fix.** Reset the machine: `scripts/virt.sh reset orrery-cp<N>`. It is a power reset; check afterwards that the node is Ready and every etcd member answers (`make status`).
 
@@ -1317,7 +1317,7 @@ make probe DURATION=10
 
 **Check.** The CPU pressure of the node that serves the Gateway's address (the holder of the lease `cilium-l2announce-...`): `.tools/bin/talosctl --talosconfig ~/.local/state/orrery/talosconfig -n <node-ip> read /proc/pressure/cpu` (a `some` total rising by seconds per second), and, in Prometheus, `container_pressure_cpu_waiting_seconds_total{container="cilium-envoy"}`. Which container has CPU requests: `kubectl -n kube-system get ds cilium cilium-envoy -o jsonpath='{..resources}'`.
 
-**Cause.** A drain's rescheduled Pods start on the other two nodes and saturate their CPU. `cilium-envoy` had no CPU request, so under cgroup v2 it had the minimum `cpu.weight` and got the smallest share (records/03-upgrades.md, "The Gateway's CPU"). A priority class does not change a runtime share.
+**Cause.** A drain's rescheduled Pods start on the other two nodes and saturate their CPU. `cilium-envoy` had no CPU request, so under cgroup v2 it had the minimum `cpu.weight` and got the smallest share (records/0003-upgrades.md, "The Gateway's CPU"). A priority class does not change a runtime share.
 
 **Fix.** CPU requests on `cilium-envoy` (50m) and the agent (150m) in `addons/cilium/values.yaml`; reach a built cluster with `make up`, then `talosctl upgrade-k8s --from <current> --to <current>` (the first puts the manifest in the machine config, the second syncs it).
 
@@ -1438,7 +1438,7 @@ make probe DURATION=10
 
 **Symptom.** A control-plane node was lost without warning (a crash, a power cut, `virt.sh destroy`). `kubectl` through the kubeconfig (the VIP `10.231.0.39`) times out for 50 to 65 s, then works. The Pods and the app are not affected by this.
 
-**Cause.** The Talos VIP is a lease in etcd with a 60 s session TTL (Talos v1.14.7 `vip.go` creates the session with no TTL, so etcd's default applies; no machine config field changes it). After a crash the survivors wait for the dead node's lease to expire. Measured: 53 s, 62.4 s and 62.4 s ([records/07-dead-nodes.md](../../records/07-dead-nodes.md)). A clean shutdown hands the VIP over at once.
+**Cause.** The Talos VIP is a lease in etcd with a 60 s session TTL (Talos v1.14.7 `vip.go` creates the session with no TTL, so etcd's default applies; no machine config field changes it). After a crash the survivors wait for the dead node's lease to expire. Measured: 53 s, 62.4 s and 62.4 s ([records/0007-dead-nodes.md](../../records/0007-dead-nodes.md)). A clean shutdown hands the VIP over at once.
 
 **Check.**
 
@@ -1467,7 +1467,7 @@ kubectl --kubeconfig "$K" -n kube-system get lease cilium-l2announce-gateway-sys
 
 *Expected:* the dead node `Ready` until about 50 s after the takeover, with its Pods' addresses still listed; then `NotReady` and the addresses gone, and the failures stop 1 to 2 s later. The lease's holder is a live node.
 
-**Fix.** Wait for NotReady; nothing is lost (every acknowledged write survived in all six drills). Do not lower `node-monitor-grace-period`: the survivors' heartbeats stalled for up to 40.7 s through KubePrism, and 30 s was tried and reverted because it would have marked healthy nodes NotReady ([records/07-dead-nodes.md](../../records/07-dead-nodes.md)).
+**Fix.** Wait for NotReady; nothing is lost (every acknowledged write survived in all six drills). Do not lower `node-monitor-grace-period`: the survivors' heartbeats stalled for up to 40.7 s through KubePrism, and 30 s was tried and reverted because it would have marked healthy nodes NotReady ([records/0007-dead-nodes.md](../../records/0007-dead-nodes.md)).
 
 ## `kubectl cnpg psql` reaches the wrong cluster (it ignores `--kubeconfig`)
 
@@ -1553,13 +1553,13 @@ EOF
 kubectl --kubeconfig "$K" -n "$NS" exec "$POD" -- nslookup kubernetes.default.svc.cluster.local
 ```
 
-*Expected:* the lookup answers. Measured in [records/08-dns-policy.md](../../records/08-dns-policy.md).
+*Expected:* the lookup answers. Measured in [records/0008-dns-policy.md](../../records/0008-dns-policy.md).
 
 ## Pod creates fail with "failing closed" and a 10 s timeout while a node is down
 
 **Symptom.** While a node is dead (before it is NotReady), creating or updating a Pod, Deployment or Job in `app` waits 10 s and fails with `failed calling webhook "ivpol.mutate.kyverno.svc-fail" ... context deadline exceeded` (or `validator.longhorn.io` for a Longhorn object). The kube-apiserver logs `Failed calling webhook, failing closed ...`.
 
-**Cause.** The webhook's failurePolicy is Fail, and the Service still lists the dead node's admission Pod as an endpoint until the node is NotReady (about 50 s after the controller-manager takeover). A call that picks it waits the 10 s timeout. Measured: [records/07-dead-nodes.md](../../records/07-dead-nodes.md), mechanism 7.
+**Cause.** The webhook's failurePolicy is Fail, and the Service still lists the dead node's admission Pod as an endpoint until the node is NotReady (about 50 s after the controller-manager takeover). A call that picks it waits the 10 s timeout. Measured: [records/0007-dead-nodes.md](../../records/0007-dead-nodes.md), mechanism 7.
 
 **Check.**
 
@@ -1594,7 +1594,7 @@ talosctl --talosconfig "$T" -n $NIP etcd status
 
 *Expected:* the condition and the taint; the Evicted Pod and its Event; free space near the threshold; `eviction_manager` lines `must evict pod(s) to reclaim` and `pod is evicted successfully`; the biggest directory under `lib` (the Pod directories) or `log`; etcd answering with its DB size.
 
-**Fix.** Delete or fix what fills the disk (the Pod that writes, a runaway log), then wait: the condition and the taint clear 5 minutes after the free space is back, not at once. Do not delete files under `/var/lib/etcd`. etcd and the API server were not touched in the drill ([records/12-node-pressure.md](../../records/12-node-pressure.md)); if they are, the node's reserve (`ephemeral-storage` in `talos/patches/kubelet.yaml`) or the thresholds need a change, with a test.
+**Fix.** Delete or fix what fills the disk (the Pod that writes, a runaway log), then wait: the condition and the taint clear 5 minutes after the free space is back, not at once. Do not delete files under `/var/lib/etcd`. etcd and the API server were not touched in the drill ([records/0012-node-pressure.md](../../records/0012-node-pressure.md)); if they are, the node's reserve (`ephemeral-storage` in `talos/patches/kubelet.yaml`) or the thresholds need a change, with a test.
 
 ## A node stalls on memory but stays Ready
 
@@ -1616,7 +1616,7 @@ kubectl --kubeconfig "$K" get pod <pod> -n <ns> -o jsonpath='{.status.containerS
 
 *Expected:* the three `[talos]` lines with the cgroup of the Pod (`.../kubepods/besteffort/pod<uid>`); `full total` (microseconds) much higher than before the event; no `eviction_manager` line; the Pod `terminated` with `exitCode: 137`. A kernel `Out of memory` line would mean the controller was too late.
 
-**Fix.** Give the Pod a request and a limit (the app path has them; a BestEffort Pod has neither and is the first victim). Check that etcd and the API server answered meanwhile: `talosctl etcd status` on all three nodes and `kubectl get --raw /readyz` through each node. Measured in [records/12-node-pressure.md](../../records/12-node-pressure.md): 24 s of partial failures through the Gateway, 0 for etcd and the API.
+**Fix.** Give the Pod a request and a limit (the app path has them; a BestEffort Pod has neither and is the first victim). Check that etcd and the API server answered meanwhile: `talosctl etcd status` on all three nodes and `kubectl get --raw /readyz` through each node. Measured in [records/0012-node-pressure.md](../../records/0012-node-pressure.md): 24 s of partial failures through the Gateway, 0 for etcd and the API.
 
 ## WAL archiving fails: the ObjectStore or its Secret is missing
 
@@ -1725,7 +1725,7 @@ command and script. `tests/docs.bats` fails a runbook or record line that names 
 
 **Symptom.** `kubectl --kubeconfig "$K" -n longhorn-system delete nodes.longhorn.io <node>` is refused with a message such as "1 replica, 3 engine running on it", while the machine is gone and the Node shows `NotReady` or `KubernetesNodeGone`.
 
-**Cause.** Longhorn refuses while any of three things holds (measured on 2026-12-10, [records/09-lost-storage-node.md](../../records/09-lost-storage-node.md)): its `allowScheduling` is true, even with 0 replicas; failed replicas are still on the node; the Kubernetes Node object still exists.
+**Cause.** Longhorn refuses while any of three things holds (measured on 2026-12-10, [records/0009-lost-storage-node.md](../../records/0009-lost-storage-node.md)): its `allowScheduling` is true, even with 0 replicas; failed replicas are still on the node; the Kubernetes Node object still exists.
 
 **Check.**
 
@@ -1837,11 +1837,11 @@ openstack --os-region-name UK1 limits show --absolute
 
 **Cause.** A name the region does not offer (the region in `OS_REGION_NAME` is not UK1, or the catalogue changed), a role of the OpenStack user that cannot see load balancers or QoS policies, or a quota lower than 3 instances, 12 cores and 48 GB of RAM.
 
-**Fix.** Another region: change `OS_REGION_NAME` in the credentials file, or choose the flavor, which is a change of the `ovh/` root's variables and a new decision. A role: add the missing operator role to the user in the control panel. Quota: request an increase in the project's quota page, or free a resource (`make ovh-check` shows what the project holds). Run the preflight again: `ORRERY_ENV=ovh scripts/preflight-ovh.sh`.
+**Fix.** Another region: change `OS_REGION_NAME` in the credentials file, or choose the flavor, which is a change of the `ovh/` root's variables and a new decision. A role: add the missing operator role to the user in the control panel. Quota: request an increase in the project's quota page, or free a resource (`make ovh-check` shows what the project holds). Run the preflight again: `ORRERY_ENV=ovh scripts/ovh-preflight.sh`.
 
 ## OVH: the preflight says "OpenStack authentication failed"
 
-**Symptom.** `preflight-ovh.sh` (also run by `make up` with `ORRERY_ENV=ovh`) prints one `✗ OpenStack authentication failed (check the credentials file)` and stops; no other check runs. The credentials file itself was accepted (the line before it is a `✓`).
+**Symptom.** `ovh-preflight.sh` (also run by `make up` with `ORRERY_ENV=ovh`) prints one `✗ OpenStack authentication failed (check the credentials file)` and stops; no other check runs. The credentials file itself was accepted (the line before it is a `✓`).
 
 **Check.** Names and mode only; the token and openstack's error are never printed:
 
@@ -1994,15 +1994,15 @@ ORRERY_ENV=ovh scripts/tofu.sh ovh show -json | jq -r '[.values.root_module.reso
 
 **Symptom.** `ORRERY_ENV=ovh make cluster-up` stops within seconds at `tofu apply (talos)` with three `Error: Invalid index`, one per node: `k is "orrery-cp1"` against `local.host_ip is object with 3 attributes`. Nothing was applied.
 
-**Cause.** The talos root read the laptop's nodes file (`nodes.json`: `orrery-cp1..3`) and the ovh hosts file (`hosts-ovh.json`: `orrery-ovh-cp1..3`). The root is shared, and its `nodes_file` defaults to the laptop's. `tofu.sh` passed the hosts file per environment, but not the nodes file.
+**Cause.** The talos root read the laptop's nodes file (`nodes.json`: `orrery-cp1..3`) and the ovh hosts file (`hosts.ovh.json`: `orrery-ovh-cp1..3`). The root is shared, and its `nodes_file` defaults to the laptop's. `tofu.sh` passed the hosts file per environment, but not the nodes file.
 
 **Check.** Do the node names of the two files match?
 
 ```
-jq -r 'keys[]' nodes-ovh.json; jq -r '.[].name' network/hosts-ovh.json
+jq -r 'keys[]' nodes.ovh.json; jq -r '.[].name' network/hosts.ovh.json
 ```
 
-**Fix.** This is fixed: `scripts/tofu.sh` exports `TF_VAR_nodes_file` for the environment (`nodes-ovh.json` on ovh). Run the command again. `make up NODES=<file>` still overrides it.
+**Fix.** This is fixed: `scripts/tofu.sh` exports `TF_VAR_nodes_file` for the environment (`nodes.ovh.json` on ovh). Run the command again. `make up NODES=<file>` still overrides it.
 
 ## OVH: cluster-up stops with "Backend configuration changed"
 
@@ -2022,7 +2022,7 @@ ls -d talos/.terraform ~/.local/state/orrery/ovh/tf-data/* 2>/dev/null
 
 **Symptom.** `ORRERY_ENV=ovh make up` (machines-up, then cluster-up) stops at the preflight with `✗ free RAM (MB) is short: 44160, need 49152`, although the three servers `orrery-ovh-cp1..3` already exist. Instances and cores can be short the same way.
 
-**Cause.** The capacity checks asked room for every node of `nodes-ovh.json`, but the servers that exist are already in the project's quota "in use", so a rerun with the machines up could never pass. This is fixed: the checks count only the servers still missing, and the line says `need 0 (3 of 3 servers exist)`.
+**Cause.** The capacity checks asked room for every node of `nodes.ovh.json`, but the servers that exist are already in the project's quota "in use", so a rerun with the machines up could never pass. This is fixed: the checks count only the servers still missing, and the line says `need 0 (3 of 3 servers exist)`.
 
 **Check.**
 
@@ -2171,7 +2171,7 @@ talosctl --nodes <ip> --endpoints <node listener> services | grep ext-qemu-guest
 
 ## `names: <RULE> <subject>: <why>`
 
-**Symptom.** `make scripts` ends with lines like `names: N2.7 nodes-ovh.json: an environment variant is <name>.<env>.<ext>, not -ovh before the extension`, then `names: N violations, M excepted (report only)`. Or `tools/naming-exceptions.txt:<n>: stale exception` or `malformed`, and exit 1.
+**Symptom.** `make scripts` ends with lines like `names: N2.7 nodes.ovh.json: an environment variant is <name>.<env>.<ext>, not -ovh before the extension`, then `names: N violations, M excepted (report only)`. Or `tools/naming-exceptions.txt:<n>: stale exception` or `malformed`, and exit 1.
 
 **Cause.** The names gate (`scripts/check/names.sh`, see "The names gate" in `scripts.md`) found a name that breaks `NAMING.md`. `<RULE>` is the id of `NAMING.md` (convention 2.0.1): N1 glossary, N2.4 file-name case, N2.6 sequenced docs, N2.7 and N2.8 environment variants (N2.8: "a program for one environment puts it first: ovh-<name>.sh"), N3.3, N3.4, N3.6 and N3.8 environment variables ("a duration names its unit", "a boolean name is positive"), N4.1 and N4.3 make targets and script names against the area words, N5.3, N5.4 and N5.5 shell names ("a global that changes is lower_snake", "no global of one or two letters"), N6.1, N6.3 and N6.6 OpenTofu ("the terraform block lives in terraform.tf"), N7.3 label prefix, N8.2 workflows, N11.4 fixtures, N17 the copy; `<subject>` is a path, `path:name` or `Makefile:target`. In report-only mode the line is a to-do and the exit is 0. A `stale exception` is a line of `tools/naming-exceptions.txt` that matches no violation (the name was renamed or the glob is wrong); `malformed` is a line that is not `<RULE> <subject-glob>  # <reason>`.
 

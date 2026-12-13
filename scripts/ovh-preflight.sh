@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# preflight-ovh.sh: is the OVHcloud project ready for the machines? Read-only openstack calls only.
+# ovh-preflight.sh: is the OVHcloud project ready for the machines? Read-only openstack calls only.
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
@@ -8,10 +8,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/ovh-env.sh"
 
 usage() {
   cat <<'EOS'
-preflight-ovh.sh: is the OVHcloud project ready for the machines? The credentials and the owner file, then read-only openstack calls.
+ovh-preflight.sh: is the OVHcloud project ready for the machines? The credentials and the owner file, then read-only openstack calls.
 
-Usage: scripts/preflight-ovh.sh [-q]
-       scripts/preflight-ovh.sh -h
+Usage: scripts/ovh-preflight.sh [-q]
+       scripts/ovh-preflight.sh -h
 
 Checks, one ✓ or ✗ line each; the exit is 0, or 1 when any failed (a ✗ names what is missing or short):
   - the credentials file and the owner file (OWNER_CIDRS) are valid (a failure names the key or the line, never a value);
@@ -32,7 +32,7 @@ Environment:
   ORRERY_OVH_OPENSTACK_ENV  the credentials file, mode 600 (default ~/.config/orrery/ovh-openstack.env)
   ORRERY_OVH_ENV            the owner file, mode 600 (default ~/.config/orrery/ovh.env)
 Examples:
-  ORRERY_ENV=ovh scripts/preflight-ovh.sh
+  ORRERY_ENV=ovh scripts/ovh-preflight.sh
 EOS
   help_common
 }

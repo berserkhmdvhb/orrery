@@ -23,7 +23,7 @@ cd ~/Documents/projects/k8s/repo/orrery
 | **End to end** | [end-to-end.md](end-to-end.md) | the whole path in order: prerequisites, checks, the cluster, GitOps, each add-on and step 6's checks verified, day to day, changes, teardown; timed from a fresh clone on 2026-12-10 ([timings](end-to-end.md#timings)) |
 | Setup | [setup.md](setup.md) | prepare the workstation once; [section 7](setup.md#7-ovhcloud-the-account-the-project-and-the-two-files-owner-once-step-7): the OVHcloud account, project, user and files (owner, once) |
 | Build | [build.md](build.md) | fetch the image, create the network, pool, volumes and three VMs, then the Talos cluster |
-| Build, by hand | [Talos by hand](../../records/01-build-by-hand-then-from-code.md) | build the Talos cluster with `talosctl` alone (Part A) |
+| Build, by hand | [Talos by hand](../../records/0001-build-by-hand-then-from-code.md) | build the Talos cluster with `talosctl` alone (Part A) |
 | Operate | [operate.md](operate.md) | stop, start, look at, and repair the nodes day to day |
 | Scripts | [scripts.md](scripts.md) | how every script behaves: `-h`, `DRY_RUN`, `ORRERY_YES`, exit codes, lab and CI |
 | Troubleshooting | [troubleshooting.md](troubleshooting.md) | symptom, check, cause, fix |
@@ -38,7 +38,7 @@ cd ~/Documents/projects/k8s/repo/orrery
 | Build, storage | [Longhorn, install and uninstall](../../records/addons-longhorn.md) | Longhorn through Argo CD, its teardown and the bug found there |
 | Teardown | [teardown.md](teardown.md) | remove everything orrery made; [OVHcloud](teardown.md#ovhcloud-teardown-and-the-empty-check): teardown, a half-failed one and `make ovh-check` |
 | OVHcloud | [build.md](build.md#8b-ovhcloud-the-machines-and-the-cluster-step-7), [operate.md](operate.md#ovhcloud-your-address-changed), [cost](operate.md#ovhcloud-reading-the-cost), [debug.md](debug.md#ovhcloud-what-does-the-project-hold), [troubleshooting](troubleshooting.md#ovh-the-preflight-says-a-flavor-the-qos-policy-ext-net-or-the-quota-is-missing) | the OVHcloud environment (step 7, live checks pending) |
-| Build, from code | [build.md, section 5](build.md#5-from-code-the-talos-cluster), [Part B](../../records/01-build-by-hand-then-from-code.md#part-b-the-from-code-build) | configure the Talos cluster with the `talos/` root (`make up`), and compare it with Part A |
+| Build, from code | [build.md, section 5](build.md#5-from-code-the-talos-cluster), [Part B](../../records/0001-build-by-hand-then-from-code.md#part-b-the-from-code-build) | configure the Talos cluster with the `talos/` root (`make up`), and compare it with Part A |
 
 ## Rules that hold on every page
 

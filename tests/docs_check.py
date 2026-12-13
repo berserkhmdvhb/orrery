@@ -90,9 +90,9 @@ elif what in ("scripts", "scripts-named"):
         print("\n".join(sorted(named)))
         sys.exit(0)
 elif what == "records":
-    need = re.findall(r"^## (.+)$", (root / "records/TEMPLATE.md").read_text(), re.M)
+    need = re.findall(r"^## (.+)$", (root / "records/template.md").read_text(), re.M)
     for f in sorted((root / "records").glob("*.md")):
-        if f.name in ("README.md", "TEMPLATE.md", "findings.md"):  # findings.md is a log of short entries, not an exercise
+        if f.name in ("README.md", "template.md", "findings.md"):  # findings.md is a log of short entries, not an exercise
             continue
         have = {m.strip() for m in re.findall(r"^#{2,6} (.+)$", f.read_text(), re.M)}
         for n in need:

@@ -11,7 +11,7 @@ setup() {
   cp "${F}" "${B}/n1.yaml"
 }
 
-cmp_() { run python3 -I "${ROOT}/scripts/compare-configs.py" "$@"; }
+cmp_() { run python3 -I "${ROOT}/scripts/compare_configs.py" "$@"; }
 
 @test "identical configs: exit 0 and a summary" {
   cmp_ "${A}" "${B}"
@@ -53,7 +53,7 @@ cmp_() { run python3 -I "${ROOT}/scripts/compare-configs.py" "$@"; }
 @test "usage and input errors exit 2" {
   cmp_ "${A}"
   [ "${status}" -eq 2 ]
-  [[ "${output}" == *"Usage: python3 -I scripts/compare-configs.py"* ]]
+  [[ "${output}" == *"Usage: python3 -I scripts/compare_configs.py"* ]]
   cmp_ "${A}" "${BATS_TEST_TMPDIR}/missing"
   [ "${status}" -eq 2 ]
   [[ "${output}" == *"non-empty set of node files"* ]]
@@ -65,7 +65,7 @@ cmp_() { run python3 -I "${ROOT}/scripts/compare-configs.py" "$@"; }
 # python3 -I ignores PYTHONPATH, so block the import through sys.modules: `import yaml` then raises ImportError.
 cmp_noyaml() {
   run python3 -I -c 'import runpy, sys; sys.modules["yaml"] = None; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name="__main__")' \
-    "${ROOT}/scripts/compare-configs.py" "$@"
+    "${ROOT}/scripts/compare_configs.py" "$@"
 }
 
 @test "JSON input works when PyYAML cannot be imported" {

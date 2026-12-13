@@ -7,8 +7,8 @@ umask 0077
 tofu -chdir=<REPO>/scripts/../machines init -input=false -backend-config=path=<TMP>/home/.local/state/orrery/machines.tfstate
 passphrase-in-env
 umask 0077
-image_path=/nonexistent/destroy-placeholder.qcow2
+image_file=/nonexistent/destroy-placeholder.qcow2
 tofu -chdir=<REPO>/scripts/../machines destroy
 passphrase-in-env
 umask 0077
-image_path=/nonexistent/destroy-placeholder.qcow2
+image_file=/nonexistent/destroy-placeholder.qcow2
