@@ -619,6 +619,6 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 
 ### Two runs could change the same environment at once
 - **Happened:** until 2026-12-13 nothing stopped a second terminal from running `make up`, `gitops-up` or `certs-rotate` while another run was applying: two `tofu apply` on one state, or a rotation under an upgrade.
-- **Fix:** scripts hardening, task 4c. `env_lock` (`scripts/lib/common.sh`) takes a non-blocking `flock` on `<state dir>/.lock` (mode 600, holding the pid, target, run id and UTC start time) after the run log and banner in the mutating targets; a second run exits 2 naming the holder. The descriptor is inherited, so an orphaned child of a killed run keeps the lock; a child script of the holder skips it through `ORRERY_LOCK_HELD`. `tests/lock.bats`, the lock section of `scripts.md` and a troubleshooting entry.
-- **Record:** scripts hardening, task 4c.
+- **Fix:** PR #84 (scripts hardening, task 4c). `env_lock` (`scripts/lib/common.sh`) takes a non-blocking `flock` on `<state dir>/.lock` (mode 600, holding the pid, target, run id and UTC start time) after the run log and banner in the mutating targets; a second run exits 2 naming the holder. The descriptor is inherited, so an orphaned child of a killed run keeps the lock; a child script of the holder skips it through `ORRERY_LOCK_HELD`. `tests/lock.bats`, the lock section of `scripts.md` and a troubleshooting entry.
+- **Record:** PR #84 (scripts hardening, task 4c).
 - **Lodestar:** applied in plans: the lock rules (non-blocking, holder named, released by the kernel with the process) bind lodestar-infra and the template.
