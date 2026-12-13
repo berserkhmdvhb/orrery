@@ -170,8 +170,9 @@ apply_listeners() {
 listeners_read_back() {
   local state rows port hold
   state=$("${here}/tofu.sh" ovh show -json) || return 1
+  # By type only: the root has one listener resource (N6.2), named "api" before the 2026-12-14 move and "this" after it, so this reads both.
   rows=$(jq -r --arg c "${testnet_cidr}" --argjson ports "$(printf '%s\n' "${ports[@]}" | jq -R . | jq -s .)" \
-    '[.values.root_module.resources[]? | select(.type == "openstack_lb_listener_v2" and .name == "api")] as $l
+    '[.values.root_module.resources[]? | select(.type == "openstack_lb_listener_v2")] as $l
      | $ports[] as $p | ($l | map(select(.index == $p)) | first) as $x
      | "\($p) \(if $x == null then "x" elif $x.values.allowed_cidrs == [$c] then 1 else 0 end)"' <<<"${state}") || return 1
   LISTENERS_HOLD=0 LISTENERS_MISSING=0 LISTENERS_FIRST_NOT=""
