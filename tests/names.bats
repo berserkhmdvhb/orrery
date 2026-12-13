@@ -118,14 +118,17 @@ miss() { ! hit "$1" "$2"; }
 }
 
 # --- M1 ----------------------------------------------------------------------------------------------------------------------------
-@test "M1: make targets are <area>-<verb> or a whole-system verb" {
-  printf '%s\n' '.PHONY: help up gitops-up etcd-offsite-fetch test-unit frob etcd-snapshot Bad_Target' \
+@test "M1: a make target is two or more kebab-case segments, or a whole-system verb" {
+  printf '%s\n' '.PHONY: help up gitops-up etcd-offsite-fetch test-unit frob etcd-snapshot Bad_Target verify fetch host-watch' \
     'up:' $'\t@true' 'gitops-up:' $'\t@true' 'frob:' $'\t@true' 'etcd-snapshot:' $'\t@true' 'Bad_Target:' $'\t@true' >"${R}/Makefile"
   git -C "${R}" add -- Makefile
   gate --report
   hit M1 Makefile:frob
-  hit M1 Makefile:etcd-snapshot
   hit M1 Makefile:Bad_Target
+  hit M1 Makefile:verify
+  hit M1 Makefile:fetch
+  miss M1 Makefile:etcd-snapshot
+  miss M1 Makefile:host-watch
   miss M1 Makefile:up
   miss M1 Makefile:gitops-up
   miss M1 Makefile:etcd-offsite-fetch
@@ -155,7 +158,7 @@ miss() { ! hit "$1" "$2"; }
 }
 
 # --- E3 and E4 ---------------------------------------------------------------------------------------------------------------------
-@test "E3 and E4: exported, inline and defaulted names; documented and ORRERY_ names pass; here-documents are skipped" {
+@test "E3 and E4: exported, defaulted and inline names (E4 skips a prefix on a tool); documented and ORRERY_ names pass; here-documents are skipped" {
   put scripts/a.sh "$(
     cat <<'EOS'
 export FOO_BAR=1
@@ -165,6 +168,10 @@ TF_VAR_x=1 tofu plan
 TF_WEIRD=1 tofu plan
 export ORRERY_OK=1 DRY_RUN=1 KUBECONFIG=/x
 OTHER_NAME=1 cmd
+YQ_VAR=1 yq x
+OURS_VAR=1 "${here}/addons.sh" x
+OURS_TWO=1 scripts/x.sh
+OURS_THREE=1 "${ROOT}/scripts/x.sh"
 PLAIN_GLOBAL=1
 cat <<'EOT'
 export IN_HEREDOC=1
@@ -173,14 +180,19 @@ echo "x"; LATE_NAME=1 cmd
 local_var=1
 EOS
   )"
-  put Makefile $'export MAKE_KNOB := 1\nexport TF_PLUGIN_CACHE_DIR := x\nup:\n\t@SHARED_X=1 cmd'
-  put .github/workflows/w.yml $'jobs:\n  a:\n    steps:\n      - run: x\n        env:\n          WF_VAR: 1\n          ORRERY_WF: 1\n        name: n'
+  put Makefile $'export MAKE_KNOB := 1\nexport TF_PLUGIN_CACHE_DIR := x\nMAKE_DEFAULT ?= 1\nup:\n\t@SHARED_X=1 cmd\n\t@SHARED_Y=1 scripts/x.sh'
+  put scripts/reader.sh 'echo "${WF_READ}"'
+  put .github/workflows/w.yml $'jobs:\n  a:\n    steps:\n      - run: x\n        env:\n          WF_VAR: 1\n          WF_READ: 1\n          ORRERY_WF: 1\n        name: n'
   gate --report
   hit E4 scripts/a.sh:FOO_BAR
   hit E3 scripts/a.sh:HELM_THING
   hit E3 scripts/a.sh:TF_WEIRD
-  hit E4 scripts/a.sh:OTHER_NAME
-  hit E4 scripts/a.sh:LATE_NAME
+  miss E4 scripts/a.sh:OTHER_NAME
+  miss E4 scripts/a.sh:LATE_NAME
+  miss E4 scripts/a.sh:YQ_VAR
+  hit E4 scripts/a.sh:OURS_VAR
+  hit E4 scripts/a.sh:OURS_TWO
+  hit E4 scripts/a.sh:OURS_THREE
   miss E3 scripts/a.sh:TF_LOG
   miss E3 scripts/a.sh:TF_VAR_x
   miss E4 scripts/a.sh:ORRERY_OK
@@ -189,9 +201,12 @@ EOS
   miss E4 scripts/a.sh:PLAIN_GLOBAL
   miss E4 scripts/a.sh:IN_HEREDOC
   hit E4 Makefile:MAKE_KNOB
-  hit E4 Makefile:SHARED_X
+  hit E4 Makefile:MAKE_DEFAULT
+  miss E4 Makefile:SHARED_X
+  hit E4 Makefile:SHARED_Y
   miss E3 Makefile:TF_PLUGIN_CACHE_DIR
-  hit E4 .github/workflows/w.yml:WF_VAR
+  miss E4 .github/workflows/w.yml:WF_VAR
+  hit E4 .github/workflows/w.yml:WF_READ
   miss E4 .github/workflows/w.yml:ORRERY_WF
 }
 

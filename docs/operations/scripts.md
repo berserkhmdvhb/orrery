@@ -221,9 +221,9 @@ One line per violation on stdout, `names: <RULE> <subject>: <why>`, then `names:
 |---|---|
 | R4 | a `.sh`, `.bats`, `.md`, `.yaml`, `.yml`, `.json`, `.tf`, `.tftest.hcl` file name that is not kebab-case, a `.py` that is not snake_case (the ecosystem forms of NAMING.md section 2 are built in) |
 | R7 | `-ovh` or `-laptop` before the extension (the form is `<name>.<env>.<ext>`) |
-| M1 | a make target that is not kebab-case `<area>-<verb>` (a verb of NAMING.md section 1) or a whole-system verb |
+| M1 | a make target that is not kebab-case with two or more segments (`<area>-<verb>[-<variant>]`), or a bare one other than `help`, `tools`, `up`, `down`, `start`, `stop`, `check`, `status`, `plan`, `apply`, `render`, `fmt`, `lint`, `test` |
 | G2 | a workflow file or job id that is not kebab-case; `ci.yml` without the job `ci-ok` named "CI OK" |
-| E3, E4 | an environment variable we assign (`export`, `NAME=value cmd`, `: "${NAME:=...}"`, a workflow `env:`) under a prefix a tool reserves (E3), or without `ORRERY_` (E4); the tools' own names are a list in the gate |
+| E3, E4 | an environment variable we assign under a prefix a tool reserves (E3: every form, `NAME=value cmd` included), or without `ORRERY_` (E4: `export`, `: "${NAME:=...}"`, `NAME=value` in front of one of our scripts, Makefile `export` and `?=`, and a workflow `env:` name some script reads; `NAME=value yq ...` is plumbing for that call and is skipped); the tools' own names are a list in the gate |
 | S-N2, S-N3, S-N4 | a library function only its own file uses and without `_`; `do_*` and `require_*` functions; the globals `KC`, `KCFG`, `TC`, `PLAIN`, `KEY`, `BACKUP_S3` |
 | GLOSSARY | a function, file or make target with a "Not" word of NAMING.md section 1 (read from the table, so there is one source) |
 | T1 | an OpenTofu `resource`, `data`, `variable`, `output`, `module` or `locals` name that is not snake_case |

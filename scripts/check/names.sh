@@ -176,13 +176,12 @@ check_file_names() {
 }
 
 # --- M1: make targets -------------------------------------------------------------------------------------------------------------
-# The verbs: the glossary's "Write" verbs (NAMING.md section 1) and fetch (M1's own example, etcd-offsite-fetch).
-VERBS=" up down start stop check verify status plan apply render fmt lint test redact fetch "
-BARE=" help tools ${VERBS}" # whole-system verbs stand alone (M1)
+# Whole-system verbs stand alone (M1); any other target has two or more kebab-case segments, <area>-<verb>[-<variant>]. Which word a verb is
+# is the GLOSSARY rule's business, not M1's.
+BARE=" help tools up down start stop check status plan apply render fmt lint test "
 check_make() {
   [[ -f Makefile ]] || return 0
-  local t w i ok
-  local -a words
+  local t
   while IFS= read -r t; do
     [[ -n "${t}" && "${t}" != .* ]] || continue
     glossary "${t}" "Makefile:${t}" target
@@ -190,18 +189,10 @@ check_make() {
       viol M1 "Makefile:${t}" "a make target is lowercase kebab-case"
       continue
     fi
-    IFS=- read -r -a words <<<"${t}"
-    if [[ ${#words[@]} -eq 1 ]]; then
-      [[ "${BARE}" == *" ${t} "* ]] || viol M1 "Makefile:${t}" "a bare target is a whole-system verb; use <area>-<verb>"
+    if [[ "${t}" != *-* ]]; then
+      [[ "${BARE}" == *" ${t} "* ]] || viol M1 "Makefile:${t}" "a bare target is a whole-system verb (up, down, start, stop, check, status, plan, apply, render, fmt, lint, test, help, tools); use <area>-<verb>"
       continue
     fi
-    ok=0
-    [[ "${words[0]}" != test ]] || ok=1 # test-<suite> (M3)
-    for ((i = 1; i < ${#words[@]}; i++)); do
-      w="${words[i]}"
-      [[ "${VERBS}" != *" ${w} "* ]] || ok=1
-    done
-    [[ "${ok}" == 1 ]] || viol M1 "Makefile:${t}" "a make target is <area>-<verb>[-<variant>] with the verb from NAMING.md section 1"
   done < <(awk '
     /^\.PHONY[ \t]*:/ { s = $0; sub(/^[^:]*:/, "", s); n = split(s, a, /[ \t]+/); for (i = 1; i <= n; i++) if (a[i] != "") print a[i]; next }
     /^[A-Za-z0-9_.%-]+([ \t]+[A-Za-z0-9_.%-]+)*[ \t]*:([^=]|$)/ { s = $0; sub(/:.*/, "", s); n = split(s, a, /[ \t]+/); for (i = 1; i <= n; i++) if (a[i] != "") print a[i] }
@@ -258,11 +249,11 @@ tool_name() {
   return 1
 }
 check_env() {
-  local f name rule p
+  local f name kind rule p
   local -a envfiles=("${SH_FILES[@]}" "${WF_FILES[@]}")
   [[ ! -f Makefile ]] || envfiles+=(Makefile)
   for f in "${envfiles[@]}"; do
-    while IFS= read -r name; do
+    while IFS=$'\t' read -r name kind; do
       [[ -n "${name}" ]] || continue
       tool_name "${name}" && continue
       rule=""
@@ -272,7 +263,10 @@ check_env() {
       if [[ "${rule}" == E3 ]]; then
         viol E3 "${f}:${name}" "${name} sits under a prefix a tool reserves and is not one of that tool's documented names"
       elif [[ "${name}" != ORRERY_* && "${name}" != STUB_* ]]; then
-        viol E4 "${f}:${name}" "an environment variable of ours starts ORRERY_ (or is DRY_RUN or NO_COLOR)"
+        # E4 skips a one-command prefix on a tool (plumbing for that call) and a workflow env name no script reads
+        [[ "${kind}" != inline-tool ]] || continue
+        if [[ "${kind}" == env ]] && ! git grep -q -E -e "\\\$\\{?${name}([^A-Za-z0-9_]|\$)" -- scripts; then continue; fi
+        viol E4 "${f}:${name}" "an environment variable of ours starts ORRERY_ (or is DRY_RUN, NO_COLOR or STUB_*)"
       fi
     done < <(env_names "${f}" | sort -u)
   done
@@ -300,7 +294,7 @@ env_names() {
         sub(/^[ \t]+/, "", s)
         if (!match(s, /^[A-Za-z_][A-Za-z0-9_]*/)) break
         nm = substr(s, RSTART, RLENGTH); s = substr(s, RLENGTH + 1)
-        if (nm ~ /^[A-Z][A-Z0-9_]*$/) print nm
+        if (nm ~ /^[A-Z][A-Z0-9_]*$/) print nm "\texport"
         if (substr(s, 1, 1) == "=") { s = skipval(substr(s, 2)) }
         else if (s != "" && substr(s, 1, 1) !~ /[ \t]/) break
       }
@@ -309,20 +303,24 @@ env_names() {
       if (match(s, /^"[^"]*"/) || match(s, /^'"'"'[^'"'"']*'"'"'/) || match(s, /^\$\([^)]*\)/) || match(s, /^[^ \t;&|()]*/)) return substr(s, RLENGTH + 1)
       return s
     }
-    function chain(s,   names, n, i, nm, r) {
+    function chain(s,   names, n, i, nm, k) {
       n = 0
       while (match(s, /^[ \t]*[A-Z_][A-Z0-9_]*=/)) {
         nm = substr(s, RSTART, RLENGTH); gsub(/[ \t=]/, "", nm); names[++n] = nm
         s = skipval(substr(s, RLENGTH + 1))
       }
-      if (n > 0 && s ~ /^[ \t]+[^ \t;&|)#]/) for (i = 1; i <= n; i++) print names[i]
+      if (n > 0 && s ~ /^[ \t]+[^ \t;&|)#]/) {
+        # a command of ours (a script in scripts/ or ${here}/) makes the prefix an interface between scripts; a tool makes it plumbing for that call
+        k = (s ~ /^[ \t]+"?\$\{(here|ROOT|ORRERY_ROOT)\}\// || s ~ /^[ \t]+"?([^ \t]*\/)?scripts\//) ? "inline-ours" : "inline-tool"
+        for (i = 1; i <= n; i++) print names[i] "\t" k
+      }
     }
     skiphd() { next }
     /^[ \t]*#/ { next }
     FILENAME ~ /\.ya?ml$/ {
       ind = match($0, /[^ ]/) - 1
       if (envind >= 0 && $0 !~ /^[ \t]*$/ && ind <= envind) envind = -1
-      if (envind >= 0 && match($0, /^[ \t]+[A-Z][A-Z0-9_]*:/)) { nm = substr($0, RSTART, RLENGTH); gsub(/[ \t:]/, "", nm); print nm }
+      if (envind >= 0 && match($0, /^[ \t]+[A-Z][A-Z0-9_]*:/)) { nm = substr($0, RSTART, RLENGTH); gsub(/[ \t:]/, "", nm); print nm "\tenv" }
       if ($0 ~ /^[ \t]*env:[ \t]*$/) envind = ind
     }
     BEGIN { envind = -1 }
@@ -330,6 +328,8 @@ env_names() {
       s = $0
       if (FILENAME == "Makefile") s = blank(s) # text in quotes (the help lines) is not a statement
       if (FILENAME == "Makefile") { sub(/^\t[@+-]*/, "", s) }
+      # Makefile: NAME ?= value
+      if (FILENAME == "Makefile" && match(s, /^[A-Z][A-Z0-9_]*[ \t]*\?=/)) { nm = substr(s, RSTART, RLENGTH); gsub(/[ \t?=]/, "", nm); print nm "\texport" }
       # export NAME=...
       t = s
       while (match(t, /(^|[ \t;&|(]|\$\()export[ \t]+/)) { t = substr(t, RSTART + RLENGTH); addexp(t) }
@@ -341,7 +341,7 @@ env_names() {
       while (match(t, /(&&|\|\||[;|(]|\$\(|then|do)[ \t]*[A-Z_][A-Z0-9_]*=/)) { u = substr(t, RSTART, RLENGTH); sub(/^(&&|\|\||[;|(]|\$\(|then|do)/, "", u); t = substr(t, RSTART + RLENGTH - length(u)); chain(t); t = substr(t, 2) }
       # : "${NAME:=default}"
       t = s
-      if (match(t, /^[ \t]*:[ \t]+"?\$\{[A-Z_][A-Z0-9_]*:=/)) { u = substr(t, RSTART, RLENGTH); sub(/^[^{]*\{/, "", u); sub(/:=$/, "", u); print u }
+      if (match(t, /^[ \t]*:[ \t]+"?\$\{[A-Z_][A-Z0-9_]*:=/)) { u = substr(t, RSTART, RLENGTH); sub(/^[^{]*\{/, "", u); sub(/:=$/, "", u); print u "\tdefault" }
     }
   ' "$1"
 }
