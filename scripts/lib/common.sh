@@ -514,7 +514,7 @@ _LOCK_FD=''
 env_lock() {
   [[ "${ORRERY_LOCK_HELD:-}" != "${ORRERY_RUN_ID}" ]] || return 0
   ! dry || return 0
-  need_cmd flock
+  command -v flock >/dev/null || die "flock not found; install util-linux (it ships flock)" 127
   local d f h='' pid='' hint=''
   d="$(orrery_state_dir)"
   f="${d}/.lock"

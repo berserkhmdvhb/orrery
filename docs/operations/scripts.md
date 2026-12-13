@@ -126,7 +126,7 @@ One mutating run per environment. `env_lock TARGET` (`common.sh`) takes a non-bl
 - **Release:** the lock goes when the last process that holds the descriptor ends, SIGKILL included. The file is never deleted, so a new holder cannot race a removal.
 - **Child scripts:** a script that a locking script starts, inside the same run (`down.sh` runs `cluster.sh` and `machines.sh`), does not refuse: the holder exports `ORRERY_LOCK_HELD=<run id>` and a script whose `ORRERY_RUN_ID` equals it skips the lock, as `ORRERY_BANNER_SHOWN` does for the banner.
 - **`DRY_RUN=1`** takes no lock (it changes nothing).
-- **`flock`** is in util-linux (installed on every Linux this lab runs on); a missing one exits 127 (`need_cmd`: `flock not found; run make tools`; the hint is generic, install util-linux).
+- **`flock`** is in util-linux (installed on every Linux this lab runs on); a missing one exits 127 with `flock not found; install util-linux (it ships flock)`.
 
 `tests/lock.bats` holds the tests; the refusal has a [troubleshooting](troubleshooting.md) entry.
 

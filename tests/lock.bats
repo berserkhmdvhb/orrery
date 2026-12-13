@@ -160,7 +160,7 @@ env_lock second-target'
   mk "${S}" 'command() { if [[ "${2:-}" == flock ]]; then return 1; fi; builtin command "$@"; }
 env_lock t'
   run -127 --separate-stderr "${S}"
-  [[ "${stderr}" == *"flock not found"* ]]
+  [[ "${stderr}" == *"flock not found; install util-linux (it ships flock)"* ]]
 }
 
 @test "DRY_RUN=1 takes no lock" {
