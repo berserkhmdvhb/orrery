@@ -157,6 +157,7 @@ if n == 0:
   ok "every Talos service runs on ${nodes} nodes"
 }
 if [[ "${sub}" == up ]]; then
+  run_banner "cluster up"
   banner "cluster up" "tofu apply of the Talos cluster, then the client files"
   step "tofu apply (talos)"
   run "${here}/tofu.sh" talos apply "${NODES_VAR[@]}"
@@ -180,6 +181,7 @@ if [[ "${sub}" == up ]]; then
   fi
   summary "the cluster is up"
 else
+  run_banner "cluster down"
   banner "cluster down" "tofu destroy of the Talos cluster state"
   confirm "This destroys the Talos cluster state and removes talosconfig and kubeconfig; the machines stay."
   run "${here}/tofu.sh" talos destroy "${NODES_VAR[@]}"

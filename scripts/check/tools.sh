@@ -230,6 +230,7 @@ cmd_list() {
   summary "listed the pins for ${PLATFORM}"
 }
 
+run_banner "tools"
 banner "tools" "the pinned toolchain in ${TOOLS_DIR}"
 case "${1:-}" in
   install)

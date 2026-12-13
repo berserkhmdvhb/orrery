@@ -119,6 +119,7 @@ verify_signature() { # URL NAME VERSION: cosign verify of the digest helm pulled
 
 cmd_verify() {
   local list url name ver want got
+  run_banner "addons verify"
   banner "addons verify" "each chart reference against addons/charts.lock"
   list="$(refs)"
   if [[ -z "${list}" ]]; then
@@ -146,6 +147,7 @@ cmd_verify() {
 
 cmd_lock() {
   local list url name ver new=""
+  run_banner "addons lock"
   banner "addons lock" "append a lock line for each reference that has none"
   list="$(refs)"
   if [[ -z "${list}" ]]; then
@@ -263,6 +265,7 @@ render_files() {
 
 cmd_render_cilium() {
   local f env
+  run_banner "addons render-cilium"
   banner "addons render-cilium" "talos/manifests/cilium.yaml, and cilium-ovh.yaml when addons/cilium/values-ovh.yaml exists"
   tmp
   dry || mkdir -p "${ROOT}/talos/manifests"
@@ -276,6 +279,7 @@ cmd_render_cilium() {
 
 cmd_render_check() {
   local f env
+  run_banner "addons render-check"
   banner "addons render-check" "the committed Cilium renders against fresh ones"
   tmp
   while read -r f env; do

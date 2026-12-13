@@ -127,6 +127,7 @@ check() {
   fi
 }
 
+run_banner "drill images"
 banner "drill images" "server-side dry runs to ${ns}"
 check "an unsigned public image by digest" "${unsigned}" allowlist "" ""
 check "Kyverno's own image (signed by another identity) by digest" "${kyverno}" allowlist "" "the identity rule is not reached"

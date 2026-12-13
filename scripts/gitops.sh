@@ -368,6 +368,7 @@ not_ready() {
 
 cmd_keygen() {
   [[ ! -e "${KEY}" && ! -e "${KEY}.pub" ]] || die "${KEY} already exists; not overwriting it"
+  run_banner "gitops keygen"
   banner "gitops keygen" "the read-only deploy key"
   need_cmd ssh-keygen
   (
@@ -441,6 +442,7 @@ export_ca() {
 }
 
 cmd_up() {
+  run_banner "gitops up"
   banner "gitops up" "Argo CD, then the root Application (revision ${REVISION})"
   check_key
   check_grafana_pw
@@ -497,6 +499,7 @@ cmd_up() {
 
 cmd_down() {
   need_kubeconfig
+  run_banner "gitops down"
   banner "gitops down" "Argo CD, the add-ons and the Longhorn volumes"
   confirm "This deletes every Application, the Longhorn volumes (their data) and the namespaces ${NAMESPACES[*]}."
   fetch_chart
@@ -627,6 +630,7 @@ ns_stuck() {
 
 cmd_status() {
   need_kubeconfig
+  run_banner "gitops status"
   banner "gitops status"
   k -n "${NS}" get applications
   summary "listed the Applications"

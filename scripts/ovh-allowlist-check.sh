@@ -211,6 +211,7 @@ on_exit() {
 }
 trap on_exit EXIT
 
+run_banner "ovh-allowlist-check"
 banner "ovh-allowlist-check" "preflight, apply without servers, ports answer, TEST-NET silences them, restore"
 export TF_VAR_image_id=unchanged-placeholder
 plan_dir=$(mktemp -d)

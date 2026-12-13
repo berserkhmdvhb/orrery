@@ -54,6 +54,7 @@ elif [[ -z "${PROBE_ADDR:-}" ]]; then
   [[ -n "${PROBE_ADDR}" && "${PROBE_ADDR}" != null ]] || die "no spec.addresses[0].value in gitops/gateway/gateway.yaml: set PROBE_ADDR"
 fi
 addr="${PROBE_ADDR}"
+run_banner "probe"
 
 paths=(/api/v1/health /)
 dir="$(mktemp -d)"

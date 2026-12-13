@@ -36,6 +36,7 @@ TESTS="${2:-${ROOT}/tests/rules}"
 WORK="$(mktemp -d)"
 cleanup_add "${WORK}"
 
+run_banner "rules"
 banner "rules" "PrometheusRules in ${DIR#"${ROOT}"/} and their unit tests"
 n=0
 for f in "${DIR}"/*.yaml; do

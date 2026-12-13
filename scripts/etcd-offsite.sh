@@ -83,6 +83,7 @@ need_cmd s5cmd
 [[ "${mode}" == fetch && -n "${build}" ]] || need_cmd kubectl
 [[ "${mode}" == upload ]] || need_cmd age etcdutl
 
+run_banner "etcd off-site"
 banner "etcd off-site" "$([[ "${mode}" == fetch ]] && echo "fetch and check a copy" || echo "snapshot, encrypt, upload, keep ${KEEP}")"
 need_file "${BACKUP_S3}" 600 "the R2 credentials: make backup-keygen and docs/operations/build.md"
 backup_read

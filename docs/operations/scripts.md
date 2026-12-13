@@ -21,6 +21,13 @@ runbooks then show only what is specific to a step.
 - **A banner, steps, a result line.** Presentation goes to stderr, so a script's stdout stays data (`image.sh` prints only the image path).
   The result line is `✓ 3 checks passed (0s)`, `✗ 1 of 3 checks failed (0s)`, or `✓ <what was done> (12s)`. A script that dies
   still ends with `✗ <name> failed (exit N, Ns)`. Silence is never success: a check prints one `✓` or `✗` line for each thing it compared.
+- **A run banner** (`run_banner TITLE`) opens every script a make target runs, except a `data_script`, on stderr: what runs, where
+  (environment, the OVHcloud region once loaded, `branch@sha (clean|dirty)`), when (UTC, with the run id) and the command
+  (`command: make status → scripts/status.sh --check`, repo-relative, masked like the `▶` lines, cut with `…` at 60 columns).
+  Three forms: a 60-column box on a terminal, a `::group::` line under `GITHUB_ACTIONS`, plain lines otherwise.
+  `ORRERY_BANNER=box|plain|group` forces a form; `ORRERY_BANNER=off` prints none and is for the tests only. The run id
+  (`ORRERY_RUN_ID`, six hex characters) is made once per `make` invocation (and by a script run outside make) and inherited by every
+  child script; the `Makefile` also exports `ORRERY_MAKE_TARGET` (the goals as typed). `-q` prints no banner.
 - **`-q`** keeps only the failures and the result line.
 - **Commands that change something are printed first**, with `▶`, quoted so you can paste them:
   `▶ kubectl --kubeconfig /home/you/.local/state/orrery/kubeconfig delete namespace monitoring --ignore-not-found --timeout=600s`.
@@ -100,6 +107,7 @@ With no terminal and no `ORRERY_YES=1` it refuses with exit 2 and changes nothin
 | `info`, `ok`, `warn`, `err` | One line to stderr with the script's name. |
 | `die MSG [CODE]` | `err`, then exit (1; 2 for misuse; 127 for a missing tool). |
 | `banner TITLE [SUB]`, `step TEXT` | Headings. |
+| `run_banner TITLE` | The run's header: what, where, when, command (see "A run banner"). Once per script, after the arguments are checked. |
 | `run CMD...` | Print `▶ CMD...`, then run it; under `DRY_RUN=1` only print. `dry` is true under `DRY_RUN=1`. |
 | `need_cmd NAME...` | A missing tool exits 127 with `run make tools`. |
 | `need_file PATH [MODE [HINT]]` | The file exists and, if given, has that mode. |

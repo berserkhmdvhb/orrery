@@ -85,6 +85,7 @@ cmd_watch() {
   [[ -n "${out}" ]] || out="$(orrery_state_dir)/host/watch-$(date +%Y%m%d-%H%M%S).tsv"
   mkdir -p "$(dirname "${out}")"
   printf '%s\n' "${HEADER}" >"${out}"
+  run_banner "host watch"
   banner "host watch" "every ${interval} s until SIGINT or SIGTERM$([[ "${count}" -eq 0 ]] || printf " or %s samples" "${count}")"
   printf '%s\n' "${out}"
   trap 'stop=1' INT TERM
@@ -130,6 +131,7 @@ cmd_report() {
   [[ -f "${file}" ]] || die "${file} is not a file"
   [[ -z "${margin}" || "${margin}" =~ ^[0-9]+$ ]] || usage_error "--margin-gib takes whole GiB, got: ${margin}"
   [[ "$(awk 'NR > 1 && NF >= 16 { n++ } END { print n + 0 }' FS=$'\t' "${file}")" -ge 2 ]] || die "${file} has fewer than 2 samples: let the watch run longer"
+  run_banner "host report"
   banner "host report" "${file}"
   while IFS= read -r line; do
     case ${line} in

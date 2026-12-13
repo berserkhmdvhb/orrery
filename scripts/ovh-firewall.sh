@@ -39,6 +39,7 @@ parse_args "$@"
 require_lab
 need_cmd jq
 
+run_banner "ovh-firewall"
 banner "ovh-firewall" "plan, check that only listeners change, apply that plan"
 export TF_VAR_image_id=unchanged-placeholder
 plan_dir=$(mktemp -d)

@@ -1,0 +1,149 @@
+#!/usr/bin/env bats
+# shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
+
+bats_require_minimum_version 1.5.0
+
+# run_banner (scripts/lib/common.sh): the framed header of a run, in three forms, on stderr.
+
+load lib/stub-path
+
+setup() {
+  ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
+  LIB="${ROOT}/scripts/lib/common.sh"
+  stub_path "${BATS_TEST_DIRNAME}/stubs"
+  unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES ORRERY_BANNER ORRERY_RUN_ID ORRERY_MAKE_TARGET OS_REGION_NAME
+  export HOME="${BATS_TEST_TMPDIR}/home"
+  mkdir -p "${HOME}"
+  T="${BATS_TEST_TMPDIR}/t.sh"
+}
+
+# mk BODY: a scratch script that sources the library, parses its arguments, then runs BODY.
+mk() {
+  printf '#!/bin/bash\nsource "%s"\nparse_args "$@"\n%s\n' "${LIB}" "$1" >"${T}"
+  chmod +x "${T}"
+}
+
+@test "plain form: title, environment with git state, UTC time with run id, command; all on stderr" {
+  mk 'run_banner "cluster up"; echo data'
+  ORRERY_BANNER=plain run --separate-stderr "${T}"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = data ]
+  [ "${#stderr_lines[@]}" -eq 4 ]
+  [ "${stderr_lines[0]}" = "orrery · cluster up" ]
+  [[ "${stderr_lines[1]}" =~ ^environment\ laptop\ ·\ .+@[0-9a-f]+\ \((clean|dirty)\)$ ]]
+  [[ "${stderr_lines[2]}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9:]{8}Z\ ·\ run\ [0-9a-f]{6}$ ]]
+  [[ "${stderr_lines[3]}" == "command: "* ]]
+}
+
+@test "the laptop shows no region; a loaded region shows after the environment" {
+  mk 'run_banner x'
+  ORRERY_BANNER=plain run --separate-stderr "${T}"
+  [[ "${stderr}" != *region* ]]
+  ORRERY_ENV=ovh OS_REGION_NAME=UK1 ORRERY_BANNER=plain run --separate-stderr "${T}"
+  [[ "${stderr_lines[1]}" == "environment ovh · region UK1 · "* ]]
+}
+
+@test "box form: four framed lines, at most 60 columns, with a 100-character title cut with …" {
+  mk 'run_banner "$(printf "t%.0s" $(seq 100))"'
+  ORRERY_BANNER=box run --separate-stderr "${T}"
+  [ "${#stderr_lines[@]}" -eq 6 ]
+  [[ "${stderr_lines[0]}" == ╔═*═╗ ]]
+  [[ "${stderr_lines[5]}" == ╚═*═╝ ]]
+  [[ "${stderr_lines[1]}" == "║ orrery · ttt"*"…"*" ║" ]]
+  local l
+  for l in "${stderr_lines[@]}"; do
+    [ "$(printf '%s' "${l}" | LC_ALL=C.UTF-8 wc -m)" -eq 60 ]
+  done
+}
+
+@test "the box is chosen on a terminal; NO_COLOR and -q take it away" {
+  mk 'run_banner x'
+  TERM=xterm run script -qec "${T}" /dev/null
+  [[ "${output}" == *"╔"* ]]
+  NO_COLOR=1 TERM=xterm run script -qec "${T}" /dev/null
+  [[ "${output}" != *"╔"* ]]
+  [[ "${output}" == *"orrery · x"* ]]
+  TERM=xterm run script -qec "${T} -q" /dev/null
+  [[ "${output}" != *"orrery · x"* ]]
+}
+
+@test "group form under GITHUB_ACTIONS: one ::group:: line with the facts, then the command line" {
+  mk 'run_banner "cluster up"'
+  GITHUB_ACTIONS=true run --separate-stderr "${T}"
+  [[ "${stderr_lines[0]}" == "::group::orrery · cluster up · environment laptop"* ]]
+  [[ "${stderr_lines[1]}" == "command: "* ]]
+  [[ "${stderr}" == *"::endgroup::"* ]]
+}
+
+@test "plain form is the default off a terminal, and -q prints nothing" {
+  mk 'run_banner x'
+  run --separate-stderr "${T}"
+  [ "${stderr_lines[0]}" = "orrery · x" ]
+  run --separate-stderr "${T}" -q
+  [ -z "${stderr}" ]
+}
+
+@test "the command fact: make target and script with its arguments, repo-relative" {
+  ORRERY_BANNER=plain ORRERY_MAKE_TARGET=status ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh" run --separate-stderr "${ROOT}/scripts/status.sh" --check
+  [[ "${stderr}" == *$'\n'"command: make status → scripts/status.sh --check"$'\n'* ]]
+  ORRERY_BANNER=plain ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh" run --separate-stderr "${ROOT}/scripts/status.sh" --check
+  [[ "${stderr}" == *$'\n'"command: scripts/status.sh --check"$'\n'* ]]
+  ORRERY_BANNER=box ORRERY_MAKE_TARGET=status ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh" run --separate-stderr "${ROOT}/scripts/status.sh"
+  [[ "${stderr}" == *"║ command: make status → scripts/status.sh "*" ║"* ]]
+}
+
+@test "make exports the goal as typed and a run id the script prints" {
+  ORRERY_BANNER=plain ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh" run --separate-stderr make -C "${ROOT}" status
+  [[ "${stderr}" == *$'\n'"command: make status → scripts/status.sh"$'\n'* ]]
+  [[ "${stderr}" =~ run\ [0-9a-f]{6}$'\n' ]]
+}
+
+@test "the command is masked, and cut with … at 60 columns in every form" {
+  mkdir -p "${HOME}/.local/state/orrery/ovh"
+  printf '{"api_address":"203.0.113.7","nodes":{}}\n' >"${HOME}/.local/state/orrery/ovh/endpoints.json"
+  mk 'run_banner x'
+  ORRERY_ENV=ovh ORRERY_BANNER=plain run --separate-stderr "${T}" 203.0.113.7
+  [[ "${stderr}" != *"203.0.113.7"* ]]
+  [[ "${stderr_lines[3]}" == *"<api>" ]]
+  local long
+  long=$(printf 'a%.0s' $(seq 100))
+  local f
+  for f in plain group box; do
+    ORRERY_BANNER="${f}" run --separate-stderr "${T}" "${long}"
+    [[ "${stderr}" == *"command: "*"…"* ]]
+    while IFS= read -r l; do
+      l="${l#::group::}"
+      [ "$(printf '%s' "${l}" | LC_ALL=C.UTF-8 wc -m)" -le 60 ]
+    done <<<"${stderr}"
+  done
+}
+
+@test "the run id is six hex characters, made once and inherited by a child script" {
+  mk 'echo "${ORRERY_RUN_ID}"; bash -c "echo \$ORRERY_RUN_ID"'
+  run "${T}"
+  [[ "${lines[0]}" =~ ^[0-9a-f]{6}$ ]]
+  [ "${lines[0]}" = "${lines[1]}" ]
+  ORRERY_RUN_ID=abc123 run "${T}"
+  [ "${lines[0]}" = abc123 ]
+  [ "${lines[1]}" = abc123 ]
+}
+
+@test "every script a make target runs calls run_banner, or declares data_script" {
+  local t s n=0
+  # make target -> script: the first scripts/*.sh in each recipe (up runs two make goals, so it has none)
+  while read -r t s; do
+    n=$((n + 1))
+    grep -q '^[[:space:]]*run_banner \|^data_script\|^[[:space:]]*data_script' "${ROOT}/${s}" || {
+      echo "make ${t} -> ${s}: no run_banner and no data_script"
+      return 1
+    }
+  done < <(awk '/^[a-z][a-z0-9-]*:/ { split($1, a, ":"); t = a[1]; next } /^\t/ && t != "" && match($0, /scripts\/[a-z\/-]+\.sh/) { print t, substr($0, RSTART, RLENGTH); t = "" }' "${ROOT}/Makefile")
+  [ "${n}" -ge 30 ]
+}
+
+@test "no script that declares data_script calls run_banner on its data path" {
+  local f
+  for f in redact tofu virt; do
+    ! grep -q '^[[:space:]]*run_banner ' "${ROOT}/scripts/${f}.sh"
+  done
+}

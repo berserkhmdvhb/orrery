@@ -592,3 +592,9 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** PR #78: `tests/lib/stub-path.bash` (`stub_path DIR...`) puts the stubs first and the tools dir in `common.sh`'s own spelling; every bats file uses it and `tests/stub-path.bats` forbids a hand-written stubs `PATH`; the 1200 s default test also asserts the stub kubectl answered; `BATS_TEST_TIMEOUT=60` caps every test.
 - **Record:** scripts hardening, task 0f.
 - **Lodestar:** applied — the shell standard adds S94 (tests reach only stubs however they are run; a per-test timeout), and the lodestar-infra and template plans apply it in their gap analysis.
+
+### A run said nothing about which environment and which command it was about to change
+- **Happened:** on 2026-12-13 a run's output began with a heading of the script's own choosing. Nothing named the environment (laptop or ovh), the git state, the time or the exact command, and a run in one terminal tab could not be told from another.
+- **Fix:** scripts hardening, task 3a. `run_banner` (`scripts/lib/common.sh`) prints a framed header on stderr in every script a make target runs, except a `data_script`: title, environment, region once loaded, `branch@sha (clean|dirty)`, UTC time, a run id and `command: make <goal> → scripts/<name>.sh <args>` (masked). `make` exports `ORRERY_RUN_ID` and `ORRERY_MAKE_TARGET`. `tests/banner.bats` includes a static test that maps each make target to its script.
+- **Record:** scripts hardening, task 3a.
+- **Lodestar:** to apply: the shell standard's banner rule (template's `lib_banner` was the model).

@@ -12,6 +12,9 @@ ORRERY_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 case ":${PATH}:" in *":${ORRERY_ROOT}/.tools/bin:"*) ;; *) PATH="${ORRERY_ROOT}/.tools/bin:${PATH}" ;; esac
 _ME="${ORRERY_SCRIPT:-$(basename "${BASH_SOURCE[${#BASH_SOURCE[@]} - 1]}")}"
 _T0=${SECONDS}
+# One id per run: make sets it once; a script started outside make makes its own, and the scripts it starts inherit it.
+[[ -n "${ORRERY_RUN_ID:-}" ]] || ORRERY_RUN_ID=$(printf '%06x' $(((RANDOM * 32768 + RANDOM) & 0xffffff)))
+export ORRERY_RUN_ID
 QUIET=0 # -q: only failures and the result line
 _PASS=0 _FAIL=0
 _SUMMARIZED=0 # 1 once the result line is printed (or the script's output is data and has none)
@@ -56,6 +59,58 @@ banner() {
   [[ -z "${2:-}" ]] || printf '%s%s%s\n' "${C_DIM}" "$2" "${C_OFF}" >&2
 }
 step() { [[ "${QUIET}" == 1 ]] || printf '%s==>%s %s\n' "${C_BOLD}" "${C_OFF}" "$*" >&2; }
+# run_banner TITLE: the run's header on stderr: what runs (title), where (environment, region once loaded, git state), when (UTC) and the
+# command (make target → script and arguments, masked like the ▶ lines). Form: ORRERY_BANNER=box|plain|group (off: test-only, prints
+# nothing), else a box on a terminal, a ::group:: under GITHUB_ACTIONS, plain lines otherwise. Nothing under -q or data_script.
+run_banner() {
+  [[ "${QUIET}" == 1 || "${ORRERY_BANNER:-}" == off ]] && return 0
+  local LC_ALL=C.UTF-8 form="${ORRERY_BANNER:-}" envl when cmd src br sha dirty line rule
+  if [[ -z "${form}" ]]; then
+    if _gha; then
+      form=group
+    elif [[ -t 2 && -z "${NO_COLOR:-}" && "${TERM:-dumb}" != dumb ]]; then
+      form=box
+    else
+      form=plain
+    fi
+  fi
+  envl="environment ${ORRERY_ENV}"
+  [[ -z "${OS_REGION_NAME:-}" ]] || envl+=" · region ${OS_REGION_NAME}"
+  if command -v git >/dev/null && [[ "$(git -C "${ORRERY_ROOT}" rev-parse --is-inside-work-tree 2>/dev/null)" == true ]]; then
+    br=$(git -C "${ORRERY_ROOT}" rev-parse --abbrev-ref HEAD 2>/dev/null) || br=HEAD
+    sha=$(git -C "${ORRERY_ROOT}" rev-parse --short HEAD 2>/dev/null) || sha=''
+    dirty=clean
+    [[ -z "$(git -C "${ORRERY_ROOT}" status --porcelain 2>/dev/null)" ]] || dirty=dirty
+    envl+=" · ${br}@${sha} (${dirty})"
+  fi
+  when="$(TZ=UTC printf '%(%Y-%m-%d %H:%M:%SZ)T' -1) · run ${ORRERY_RUN_ID}"
+  src="${BASH_SOURCE[${#BASH_SOURCE[@]} - 1]}"
+  src="$(cd "$(dirname "${src}")" && pwd)/$(basename "${src}")"
+  cmd="${src#"${ORRERY_ROOT}"/}"
+  [[ "${#ORRERY_ARGV[@]}" -eq 0 ]] || cmd+=" $(printf '%q ' "${ORRERY_ARGV[@]}")"
+  cmd="$(_mask_api "${cmd% }")"
+  [[ -z "${ORRERY_MAKE_TARGET+x}" ]] || cmd="make${ORRERY_MAKE_TARGET:+ ${ORRERY_MAKE_TARGET}} → ${cmd}"
+  cmd="command: ${cmd}"
+  if [[ "${form}" == box ]]; then
+    printf -v rule '%58s' ''
+    printf '╔%s╗\n' "${rule// /═}" >&2
+    for line in "orrery · $1" "${envl}" "${when}" "${cmd}"; do
+      line="$(_cut 56 "${line}")"
+      printf '║ %s%*s ║\n' "${line}" $((56 - ${#line})) '' >&2
+    done
+    printf '╚%s╝\n' "${rule// /═}" >&2
+  elif [[ "${form}" == group ]]; then
+    _GROUP=1
+    printf '::group::%s\n%s\n' "$(_cut 60 "orrery · $1 · ${envl} · ${when}")" "$(_cut 60 "${cmd}")" >&2
+  else
+    printf '%s\n%s\n%s\n%s\n' "$(_cut 60 "orrery · $1")" "$(_cut 60 "${envl}")" "$(_cut 60 "${when}")" "$(_cut 60 "${cmd}")" >&2
+  fi
+}
+# _cut N TEXT: TEXT, cut to N characters with … when longer.
+_cut() {
+  local LC_ALL=C.UTF-8
+  if [[ "${#2}" -gt "$1" ]]; then printf '%s…' "${2:0:$1-1}"; else printf '%s' "$2"; fi
+}
 _end_group() {
   [[ "${_GROUP}" == 1 ]] || return 0
   _GROUP=0
@@ -274,7 +329,9 @@ usage_error() {
 # parse_args "$@": the leading -h/--help and -q/--quiet; any other leading option goes to script_opt (if the script defines it:
 # return 0 when it took the option), else it is a usage error. The rest is left in ARGS: `set -- "${ARGS[@]}"`.
 ARGS=()
+ORRERY_ARGV=() # the script's own arguments as given, for run_banner
 parse_args() {
+  ORRERY_ARGV=("$@")
   while [[ $# -gt 0 ]]; do
     case $1 in
       -h | --help)
