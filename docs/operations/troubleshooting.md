@@ -179,6 +179,14 @@ If the image or its pin changed since the plan, make a new plan.
 
 **Fix.** Run the named command by hand (`scripts/virt.sh net-list --all`), fix what it prints (start `libvirtd`, check the `libvirt` group), then run `scripts/status.sh --check` again.
 
+## `stop.sh` or `start.sh` says "virsh domstate failed"
+
+**Symptom.** `✗ orrery-cp1: virsh domstate failed: error: failed to connect to the hypervisor` and exit 1.
+
+**Cause.** `virsh domstate` failed for a reason other than an undefined domain (libvirt unreachable, no access to `qemu:///system`). The node's state is unknown, so the script stops instead of treating it as off. An undefined domain ("failed to get domain") still counts as off.
+
+**Fix.** Run `scripts/virt.sh domstate <node>` by hand, fix what it prints (start `libvirtd`, check the `libvirt` group), then run the command again.
+
 ## `virt.sh` refuses a command
 
 *Exit code 2, a message starting `virt.sh:`.*

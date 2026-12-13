@@ -384,6 +384,12 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** a failed `list`, `net-list` or `pool-list` is a `✗ libvirt could not be listed` with exit 1; volumes are listed only when `orrery-pool` exists (a missing pool is still the clean case). PR #71.
 - **Lodestar:** applies as a review rule for every repo: a check that hides its tool's errors cannot fail. No code change.
 
+### A node was reported "off" when its state could not be read
+- **Happened:** `stop.sh` and `start.sh` read `virsh domstate`; with libvirt unreachable, `stop.sh` printed "is already off" and `start.sh` aborted unexplained.
+- **Cause:** any `domstate` error counted as "not running".
+- **Fix:** "failed to get domain" (undefined domain) is still off, so `make stop` after a partial teardown works; any other error is `✗ <node>: virsh domstate failed` with exit 1. PR #72.
+- **Lodestar:** applies as a review rule for every repo: an error from a state probe is not an answer. No code change.
+
 ### Evidence that cannot fail proves nothing
 - **Happened:**
   - A test file "survived" a restart because the Pod rewrote it at every start.

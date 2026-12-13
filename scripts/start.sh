@@ -32,8 +32,22 @@ banner "start" "node VMs"
 nodes=$(python3 -I -c 'import json,sys; print(*json.load(open(sys.argv[1])))' "${NODES_FILE}")
 
 todo=()
+errf=$(mktemp)
+cleanup_add "${errf}"
 for n in ${nodes}; do
-  if [ "$("${here}/virt.sh" domstate "${n}")" = running ]; then
+  state=0
+  out=$("${here}/virt.sh" domstate "${n}" 2>"${errf}") || state=$?
+  # An undefined domain ("failed to get domain") is not running; any other domstate error is fatal.
+  if [ "${state}" -ne 0 ]; then
+    case $(<"${errf}") in
+      *"failed to get domain"*) out=off ;;
+      *)
+        fail "${n}: virsh domstate failed: $(<"${errf}")"
+        exit 1
+        ;;
+    esac
+  fi
+  if [ "${out}" = running ]; then
     ok "${n} is already running"
   else
     todo+=("${n}")
