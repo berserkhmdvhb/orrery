@@ -574,7 +574,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 
 ### Only the API address was masked; the plans and errors carried the owner's addresses
 - **Happened:** on 2026-12-12 a hand-run probe printed raw addresses. Only the load balancer's address was masked (`_mask_api`), and every live command since step 7 began had been piped through a hand-written `sed`. The ovh root's plans carry the owner's addresses, and OpenStack and tofu errors carry URLs, project IDs and addresses.
-- **Fix:** PR: this PR. `lib/redaction.sh` (`redact_add`, `redact_stream`, `run_redacted`), registrations in `ovh_env_load`, `ovh_owner_cidrs_load`, `backup_read` and `talos_endpoint`, `tofu.sh` under ovh and `_on_err` run through it, and `scripts/redact.sh` for commands run by hand. The values stay in an unexported array and reach only awk's environment.
+- **Fix:** PR #77. `lib/redaction.sh` (`redact_add`, `redact_stream`, `run_redacted`), registrations in `ovh_env_load`, `ovh_owner_cidrs_load`, `backup_read` and `talos_endpoint`, `tofu.sh` under ovh and `_on_err` run through it, and `scripts/redact.sh` for commands run by hand. The values stay in an unexported array and reach only awk's environment.
 - **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
 - **Lodestar:** **applied.** Lodestar's `lib-redact.sh` was the model. The orrery additions are the digit rule (`10.0.0.1` leaves `10.0.0.11`), the data-channel rule (`REDACT_STDOUT=0`) and the wait for the filters, so a masked line never prints after the next step.
 
@@ -582,6 +582,6 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 ### A library and a script with one name made shellcheck follow a source cycle until the laptop ran out of memory
 - **Happened:** on 2026-12-13 `make scripts` grew shellcheck to 17.4 GiB and the kernel OOM-killed processes on the laptop. The new library was a file named `redact.sh` in `scripts/lib/` and the new filter was `scripts/redact.sh`.
 - **Cause:** `common.sh` named its library with `# shellcheck source=redact.sh`, and `.shellcheckrc` has `source-path=SCRIPTDIR`, which resolves from the directory of the top-level script. For every `scripts/*.sh` the directive therefore named the filter, which sources `lib/common.sh` again, and `shellcheck -x` followed that cycle without end.
-- **Fix:** PR: this PR. The library is `scripts/lib/redaction.sh`; `tests/redact.bats` fails when a file name in `scripts/lib/` equals one in `scripts/` or `scripts/check/`; lint suites run under a memory cap (`systemd-run --user --scope -p MemoryMax=6G -p MemorySwapMax=0`).
+- **Fix:** PR #77. The library is `scripts/lib/redaction.sh`; `tests/redact.bats` fails when a file name in `scripts/lib/` equals one in `scripts/` or `scripts/check/`; lint suites run under a memory cap (`systemd-run --user --scope -p MemoryMax=6G -p MemorySwapMax=0`).
 - **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
 - **Lodestar:** applied. The shell standard draft 5 adds S92 (no library file shares a name with a script that sources it) and C11 (capped local check runs); the lodestar-infra and template plans apply both.
