@@ -260,12 +260,17 @@ Task 10c renames the names a person types. Every old name keeps working until **
 | `GITOPS_REVISION` (environment) | `REVISION=` (`gitops.sh up --revision`) | 2027-01-15 |
 | `scripts/writer.sh verify FILE` | `scripts/writer.sh check --acks-file FILE` | 2027-01-15 |
 | `scripts/writer.sh run SECONDS --avoid NODE` | `scripts/writer.sh run --duration-seconds N --avoid-nodes A,B` | 2027-01-15 |
+| `scripts/drill.sh images` | `scripts/drill.sh check-images` | 2027-01-15 |
 | `scripts/probe.sh run SECONDS` | `scripts/probe.sh run --duration-seconds N` | 2027-01-15 |
 | `scripts/upgrade.sh talos VERSION`, `kubernetes VERSION` | `scripts/upgrade.sh talos --to-version VERSION`, `kubernetes --to-version VERSION` | 2027-01-15 |
 | `scripts/nodes.sh reboot NODE` | `scripts/nodes.sh reboot --node NODE` | 2027-01-15 |
 | `scripts/etcd.sh recover FILE` | `scripts/etcd.sh recover --snapshot-file FILE` | 2027-01-15 |
 | `scripts/etcd-offsite.sh fetch NAME --build ID --to DIR` | `scripts/etcd-offsite.sh fetch --snapshot-name NAME --build-id ID --output-dir DIR` | 2027-01-15 |
 | `scripts/host.sh watch --interval S --out FILE`, `report FILE` | `scripts/host.sh watch --interval-seconds S --output-file FILE`, `report --watch-file FILE` | 2027-01-15 |
+
+### Make variables count only on the command line
+
+A value for one target (`DURATION_SECONDS`, `NAME`, `FILE`, `HOST`, `KEEP`, ...) counts only when it is given on the `make` command line, as `make probe-run DURATION_SECONDS=300`. GNU make imports every environment variable as a make variable, so an exported `NAME` or `HOST` (some shells and tools export them) would otherwise become an option or trigger an old-name alias without anyone asking. An environment value of these variables, old names included, is ignored by `make`. The run-wide settings (`ORRERY_*`, `DRY_RUN`) are environment settings and are not affected. Run a script directly and its old environment names (`PROBE_HOST`, `GITOPS_REVISION`, `CERT_MIN_DAYS`) still work with the ⚠ until the date above.
 
 ## Redaction
 

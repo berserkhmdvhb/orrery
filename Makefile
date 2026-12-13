@@ -48,6 +48,15 @@ space := $(subst ,, )
 # $(call is_on,NAME) is 1 when NAME is on and empty when it is off.
 is_on = $(if $(filter 1 true yes on,$($(1))),1,$(if $(filter-out 0 false no off,$($(1))),$(error ✗ $(1)=$($(1)): use 1 or 0)))
 
+# A variable a person gives one target counts only on the make command line: GNU make imports every environment variable, so an exported NAME, FILE
+# or HOST would silently become an option. An environment value is blanked here (the old PROBE_HOST, GITOPS_REVISION and CERT_MIN_DAYS too: a script
+# reads those itself, and an empty one is unset). The ORRERY_* settings and DRY_RUN are run-wide environment settings and are not in the list.
+PER_TARGET_VARS := NODES_FILE NODES UPGRADE_START DURATION_SECONDS DURATION AVOID_NODES AVOID TO_VERSION VERSION NODE SINCE FROM \
+  BUILD_ID BUILD OUTPUT_DIR DIR SNAPSHOT_NAME NAME INTERVAL_SECONDS INTERVAL OUTPUT_FILE OUT MARGIN_GIB MARGIN SCRATCH_GIB SCRATCH \
+  MIN_DAYS CERT_MIN_DAYS HOST PROBE_HOST CA_CERT_FILE PROBE_CACERT ADDRESS PROBE_ADDR REVISION GITOPS_REVISION \
+  FILE SNAPSHOT_FILE ACKS_FILE WATCH_FILE ARGS KEEP KEEP_IMAGE
+$(foreach v,$(PER_TARGET_VARS),$(if $(filter environment,$(origin $(v))),$(eval $(v) :=)))
+
 # A value for one target is the script's long option in UPPER_SNAKE (N4.4); the old variable still works, with the warning.
 $(eval $(call renamed_var,NODES,NODES_FILE))
 $(eval $(call renamed_var,DURATION,DURATION_SECONDS))
@@ -154,7 +163,7 @@ help:
 	  probe-run "Send five requests a second through the Gateway for DURATION_SECONDS and show each second (make probe-run DURATION_SECONDS=300; HOST=, CA_CERT_FILE= and ADDRESS= override the host name, the CA certificate and the address)" \
 	  writer-run "Insert five rows a second into the app database from a Pod for DURATION_SECONDS and show each second; AVOID_NODES=<node,node> keeps it off those nodes (make writer-run DURATION_SECONDS=300)" \
 	  writer-check "Read-only: count the acknowledged writes of a writer run that the table lacks (make writer-check ACKS_FILE=<.acks>)" \
-	  drill-check-images "Runs scripts/drill.sh images: five server-side dry runs to namespace app, each naming the rule that decides it: three refused (allowlist, allowlist, signature), the template backend by tag and by digest admitted; nothing is created" \
+	  drill-check-images "Five server-side dry runs to namespace app, each naming the rule that decides it: three refused (allowlist, allowlist, signature), the template backend by tag and by digest admitted; nothing is created" \
 	  talos-upgrade "Runs scripts/upgrade.sh talos: upgrade Talos node by node, drained, one at a time (make talos-upgrade TO_VERSION=v1.14.7)" \
 	  nodes-reboot "Reboot one node, drained, the database primary moved off first (make nodes-reboot NODE=orrery-cp1)" \
 	  capacity-check "Read-only: allocatable, requests and use per node; do all requests fit with any one node down? (needs the cluster)" \
@@ -280,7 +289,7 @@ writer-check:
 
 # Five server-side dry runs of a Pod to `app`: nothing is created (records/0011-refused-images.md).
 drill-check-images:
-	@scripts/drill.sh images
+	@scripts/drill.sh check-images
 
 talos-upgrade:
 	@scripts/upgrade.sh talos $(if $(TO_VERSION),--to-version "$(TO_VERSION)")

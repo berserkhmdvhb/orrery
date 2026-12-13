@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Drills of the learning cluster. `images` checks that the admission policy of namespace `app` refuses what it must: five server-side
+# Drills of the learning cluster. `check-images` checks that the admission policy of namespace `app` refuses what it must: five server-side
 # dry runs of a Pod, nothing is created (a dry run never pulls an image either, so the images need not exist or be pullable).
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
@@ -9,10 +9,10 @@ usage() {
   cat <<'EOS2'
 drill.sh: drills of the learning cluster (a lab script: it needs the cluster).
 
-Usage: scripts/drill.sh images
+Usage: scripts/drill.sh check-images
        scripts/drill.sh -h
 
-  images  send five server-side dry runs of a Pod to namespace app (kubectl create --dry-run=server; nothing is created), and name the
+  check-images  send five server-side dry runs of a Pod to namespace app (kubectl create --dry-run=server; nothing is created), and name the
           layer of the policy app-images that decides each one:
             1. an unsigned public image (busybox 1.37.0) by digest                   refused by the allowlist
             2. Kyverno's own image (signed by another identity) by digest            refused by the allowlist; the identity rule
@@ -25,6 +25,7 @@ Usage: scripts/drill.sh images
           Each ✓ line names the rule that decided it, matched to the stable part of Kyverno's message; ✗ names the case and gives the
           answer. A refusal by the other rule, or for another reason (Pod Security), is a ✗. Exit 1 on any ✗.
 
+The old subcommand `images` works until 2027-01-15, with a ⚠.
 Needs ~/.local/state/orrery/<env>/kubeconfig. DRY_RUN=1 prints the five commands (the ▶ lines) and sends none (the digests are placeholders).
 Examples:
   make drill-check-images
@@ -34,8 +35,11 @@ EOS2
 parse_args "$@"
 set -- "${args[@]}"
 case "${1:-}" in
-  images) [[ $# -eq 1 ]] || usage_error "images takes no argument" ;;
-  '') usage_error "a subcommand is required: images" ;;
+  check-images | images)
+    [[ "$1" != images ]] || renamed_warn images check-images
+    [[ $# -eq 1 ]] || usage_error "check-images takes no argument"
+    ;;
+  '') usage_error "a subcommand is required: check-images" ;;
   *) usage_error "unknown subcommand: $1" ;;
 esac
 need_cmd kubectl
@@ -128,8 +132,8 @@ check() {
   fi
 }
 
-run_banner "drill images"
-banner "drill images" "server-side dry runs to ${ns}"
+run_banner "drill check-images"
+banner "drill check-images" "server-side dry runs to ${ns}"
 check "an unsigned public image by digest" "${unsigned}" allowlist "" ""
 check "Kyverno's own image (signed by another identity) by digest" "${kyverno}" allowlist "" "the identity rule is not reached"
 if [[ -n "${sigdigest}" ]]; then

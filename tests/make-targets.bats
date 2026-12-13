@@ -33,7 +33,7 @@ TARGETS=(
   'ca-cert:ca-export:scripts/ca.sh export'
   'render-cilium:cilium-render:scripts/addons.sh render-cilium'
   'render-check:cilium-check:scripts/addons.sh render-check'
-  'admission-check:drill-check-images:scripts/drill.sh images'
+  'admission-check:drill-check-images:scripts/drill.sh check-images'
   'etcd-offsite:etcd-offsite-backup:scripts/etcd-offsite.sh backup'
   'talos-bundle:talos-secrets-export:scripts/certs.sh bundle'
 )
@@ -149,4 +149,25 @@ TARGETS=(
   run --separate-stderr make -C "${ROOT}" -n ovh-check KEEP_IMAGE=2
   [ "${status}" -eq 2 ]
   [[ "${stderr}" == *"✗ KEEP_IMAGE=2: use 1 or 0"* ]]
+}
+
+@test "a per-target variable counts only on the command line: exported values pass no option and print no ⚠" {
+  export NAME=x FILE=f VERSION=v1 HOST=h DURATION_SECONDS=9 DURATION=8 DIR=/d OUT=o KEEP=1 KEEP_IMAGE=1 ADDRESS=a AVOID=n1 \
+    PROBE_HOST=ph GITOPS_REVISION=gr CERT_MIN_DAYS=3 REVISION=r MIN_DAYS=4 ARGS=--keep TO_VERSION=v2 NODE=n INTERVAL=5
+  run --separate-stderr make -C "${ROOT}" -n probe-run writer-run writer-check etcd-recover etcd-offsite-fetch host-report host-watch \
+    talos-upgrade nodes-reboot gitops-up certs-check ovh-check
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" != *"⚠"* ]]
+  [[ "${output}" != *"--duration-seconds \"9\""* && "${output}" != *"--host"* && "${output}" != *"--snapshot-name"* && "${output}" != *"--to-version \"v"* ]]
+  [[ "${output}" != *"--keep"* && "${output}" != *"--revision"* && "${output}" != *"--min-days"* && "${output}" != *"--acks-file \"f\""* && "${output}" != *"--node"* ]]
+}
+
+@test "the same values on the command line are passed" {
+  run make -C "${ROOT}" -n probe-run DURATION_SECONDS=9 HOST=h
+  [[ "${output}" == *'--duration-seconds "9" --host "h"'* ]]
+  run make -C "${ROOT}" -n etcd-offsite-fetch NAME=20261201T000000Z.db.age
+  [[ "${output}" == *'--snapshot-name "20261201T000000Z.db.age"'* ]]
+  run --separate-stderr make -C "${ROOT}" -n talos-upgrade VERSION=v1
+  [[ "${output}" == *'--to-version "v1"'* ]]
+  [[ "${stderr}" == *"⚠ VERSION is now TO_VERSION"* ]]
 }
