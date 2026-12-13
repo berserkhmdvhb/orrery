@@ -44,7 +44,7 @@ cacert="${PROBE_CACERT:-$(orrery_state_dir)/orrery-ca.crt}"
 if [[ -z "${PROBE_ADDR:-}" && "${ORRERY_ENV}" == ovh ]]; then
   # The Gateway runs on the host network behind the load balancer: the address is the floating IP, which only the state dir knows.
   need_cmd yq
-  ep="$(orrery_state_dir)/endpoints.json"
+  ep="$(orrery_endpoints_file)"
   [[ -f "${ep}" ]] || die "${ep} is missing: run make up ORRERY_ENV=ovh, or set PROBE_ADDR"
   PROBE_ADDR="$(yq -o=yaml '.api_address' "${ep}")"
   [[ "${PROBE_ADDR}" =~ ^[0-9A-Fa-f:.]+$ ]] || die "no usable api_address in ${ep}: set PROBE_ADDR"

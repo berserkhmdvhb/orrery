@@ -7,7 +7,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 usage() {
   cat <<'EOS'
-down.sh: tear the lab down: `cluster.sh down`, then `machines.sh down` (a lab script: it needs libvirt and refuses to run in CI).
+down.sh: tear the lab down: `cluster.sh down`, then `machines.sh down` (a lab script: it needs libvirt (laptop) or the OVHcloud credentials (ovh), and refuses to run in CI).
 
 Usage: scripts/down.sh [-q]
        scripts/down.sh -h
@@ -28,8 +28,8 @@ parse_args "$@"
 [[ ${#ARGS[@]} -eq 0 ]] || usage_error "no arguments expected, got: ${ARGS[*]}"
 require_lab
 
-banner "down" "the Talos cluster state, then the libvirt machines"
-confirm "This destroys the Talos cluster state and the libvirt machines (the VMs, their disks and the network)."
+banner "down" "the Talos cluster state, then the machines"
+confirm "This destroys the Talos cluster state and $(orrery_machines_desc)."
 export ORRERY_YES=1 # asked once, here
 "${here}/cluster.sh" down
 "${here}/machines.sh" down

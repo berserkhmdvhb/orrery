@@ -84,7 +84,10 @@ export TF_VAR_env="${ORRERY_ENV}" TF_VAR_hosts_file # relative to the talos root
 TF_VAR_nodes_file="../$(orrery_nodes_file)"
 export TF_VAR_nodes_file
 # talos under ovh: the file machines.sh up wrote (the API address, the Talos listener ports, the private MACs).
-[[ "${root}:${ORRERY_ENV}" != talos:ovh ]] || export TF_VAR_endpoints_file="${state_dir}/endpoints.json"
+if [[ "${root}:${ORRERY_ENV}" == talos:ovh ]]; then
+  TF_VAR_endpoints_file="$(orrery_endpoints_file)"
+  export TF_VAR_endpoints_file
+fi
 mkdir -p "${state_dir}"
 chmod 700 "${state_dir}"
 # Each environment but the laptop keeps its own OpenTofu data directory, inside its state directory. The talos root is shared, and

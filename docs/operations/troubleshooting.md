@@ -189,7 +189,7 @@ If the image or its pin changed since the plan, make a new plan.
 
 ## `cluster-up` or `machines-up` says "tofu output ... failed"
 
-**Symptom.** After `make up`, `make cluster-up` or `ORRERY_ENV=ovh make machines-up`: `tofu output talosconfig failed; <state dir>/talosconfig is unchanged` (or `kubeconfig`), or `tofu output failed; endpoints.json is unchanged`, with exit 1. tofu's own error is printed just above.
+**Symptom.** After `make up`, `make cluster-up` or `ORRERY_ENV=ovh make machines-up`: `tofu output talosconfig failed; <state dir>/talosconfig is unchanged` (or `kubeconfig`), or `tofu output failed; <state dir>/endpoints.json is unchanged`, with exit 1. tofu's own error is printed just above.
 
 **Cause.** `tofu output` could not read the output from the root's state (for example the apply before it did not finish, or the state cannot be read). Read tofu's error above the line; it names the reason.
 
@@ -2061,3 +2061,11 @@ talosctl --nodes <ip> --endpoints <node listener> services | grep ext-qemu-guest
 ```
 
 **Fix.** Run `ORRERY_ENV=ovh make ovh-image` (it sets the property on the existing image and reads it back), then recreate the servers: `ORRERY_ENV=ovh make down`, then `ORRERY_ENV=ovh make up`. Nova copies image properties when it creates a server, so setting the property on the image does not change servers that exist.
+
+## A script says "works on the laptop environment only"
+
+**Symptom.** `ORRERY_ENV=ovh make stop` (or `start`, `status`, or `scripts/virt.sh`) prints `✗ stop.sh works on the laptop environment only` and exits 2. `status.sh` adds `on ovh, use make ovh-check`.
+
+**Cause.** These four scripts talk to libvirt (`virsh` at `qemu:///system`), which the OVHcloud environment does not have. Before this check they would have run virsh against the nodes of the laptop's `nodes.json`.
+
+**Fix.** On the laptop run them without `ORRERY_ENV=ovh` (unset it, or `ORRERY_ENV=laptop`). For ovh: `ORRERY_ENV=ovh make ovh-check` lists what the project still holds; `ORRERY_ENV=ovh make down` tears the cluster and servers down.

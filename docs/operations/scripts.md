@@ -58,6 +58,8 @@ ORRERY_ENV=ovh scripts/cluster.sh up         # talosconfig and kubeconfig in ~/.
 
 `scripts/cluster.sh up` ends its checks (after `wait_ready` and `check_talos_versions`) with `check_talos_services`: on every node `talosctl get services -o json` must show every Talos service running and healthy (or with no health check). It polls until all pass or `ORRERY_SERVICES_TIMEOUT` (default 300 s), then prints one `✗` per bad service with the node name, the service and its state, and the hint `talosctl --nodes <ip> services`, and exits 1. Kubernetes can show Ready while a Talos service never starts.
 
+Every per-environment value (state directory, machines root, address plan, nodes file, secrets bundle, endpoints file, the words for what `machines down` destroys, the environment's label) comes from one function in `lib/common.sh`; no other script names those files. A laptop-only script (`virt.sh`, `stop.sh`, `start.sh`, `status.sh`) calls `require_laptop` and exits 2 under `ORRERY_ENV=ovh`. `tests/env-contract.bats` enforces both: a static scan for the file names, a run of each laptop-only script under ovh, a scan for libvirt wording in messages ovh can print, and a dry-run matrix of `down`, `cluster` and `machines down` in both environments.
+
 Every script takes its state directory from `orrery_state_dir`, so all of them (nodes, upgrade, etcd, gitops, ca, ...) follow `ORRERY_ENV`; the address plan and the nodes file come from `orrery_hosts_file` and `orrery_nodes_file` (`network/hosts.json` and `nodes.json`; with `ovh`, `network/hosts-ovh.json` and `nodes-ovh.json`; the ovh address plan has no `mac`, OpenStack assigns it, and every reader uses only `name` and `ip`). `tofu.sh` refuses a root of the other environment (`machines` needs `laptop`, `ovh` needs `ovh`, `talos` takes both), before it calls tofu.
 
 | Exit | Meaning |
@@ -103,6 +105,10 @@ With no terminal and no `ORRERY_YES=1` it refuses with exit 2 and changes nothin
 | `need_file PATH [MODE [HINT]]` | The file exists and, if given, has that mode. |
 | `confirm PROMPT` | Type `yes`; `ORRERY_YES=1` answers; no terminal and no `ORRERY_YES`: exit 2; any other answer: exit 1. |
 | `require_lab [cluster]` | Refuse (exit 2) under CI or when libvirt is not reachable; `cluster` skips the libvirt check. |
+| `require_laptop [HINT]` | A laptop-only script refuses `ORRERY_ENV=ovh`: `✗ <script> works on the laptop environment only` (and HINT), exit 2. Call it before `require_lab`. |
+| `orrery_endpoints_file` | The path of `endpoints.json` in the environment's state directory (written by `machines.sh up` on ovh). |
+| `orrery_machines_desc` | What `machines down` destroys, for a confirmation: the libvirt VMs, their disks and the network; on ovh the OVHcloud servers, volumes, load balancer, router and network. |
+| `orrery_env_label` | `laptop` or `ovh`. |
 | `cleanup_add PATH...` | An EXIT trap removes each path, whatever the exit. |
 | `write_private FILE CMD...` | CMD's stdout becomes FILE (mode 600), atomically: a temp file in the same directory, renamed only when CMD (every stage of a pipeline) succeeded; on failure the old FILE stays, or none. Returns 1 on failure. |
 | `pass TEXT`, `fail TEXT`, `summary [TEXT]` | The `✓`/`✗` lines, and the result line with the time taken (exit 1 if any `fail`). |
