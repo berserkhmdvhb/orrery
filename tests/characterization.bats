@@ -6,9 +6,11 @@
 # talk to the user; it may not change which commands they run, or in what order. UPDATE_GOLDEN=1 rewrites the files: do
 # that only in a commit of its own, with the reason in the message.
 
+load lib/stub-path
+
 setup() {
   REPO="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
-  export PATH="${BATS_TEST_DIRNAME}/stubs:${REPO}/.tools/bin:${PATH}"
+  stub_path "${BATS_TEST_DIRNAME}/stubs"
   unset CI GITHUB_ACTIONS
   export ORRERY_YES=1
   export HOME="${BATS_TEST_TMPDIR}/home"

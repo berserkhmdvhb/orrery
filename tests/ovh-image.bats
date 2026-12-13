@@ -8,9 +8,11 @@ P12=${ID:0:12}
 NAME="orrery-talos-v1.14.7-${P12}"
 FILE="talos-${ID}-v1.14.7-openstack-amd64.raw.xz"
 
+load lib/stub-path
+
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
-  export PATH="${BATS_TEST_DIRNAME}/stubs:${ROOT}/.tools/bin:${PATH}"
+  stub_path "${BATS_TEST_DIRNAME}/stubs"
   SCRIPT="${BATS_TEST_DIRNAME}/../scripts/ovh-image.sh"
   export ORRERY_ENV=ovh
   export HOME="${BATS_TEST_TMPDIR}/home"

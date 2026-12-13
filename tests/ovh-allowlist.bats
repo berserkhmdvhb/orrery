@@ -5,9 +5,11 @@ bats_require_minimum_version 1.5.0
 # `tofu ovh plan` carried the TEST-NET owner list, when it sits silent (exit 124, as `timeout` does). The floating IP is 198.51.100.9
 # here; it must never appear in the output.
 
+load lib/stub-path
+
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
-  export PATH="${BATS_TEST_DIRNAME}/stubs:${ROOT}/.tools/bin:${PATH}"
+  stub_path "${BATS_TEST_DIRNAME}/stubs"
   unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES
   # no waiting between tries, and no retry window unless a test sets one
   export ORRERY_ALLOWLIST_PAUSE=0 ORRERY_ALLOWLIST_SETTLE=0 ORRERY_ALLOWLIST_RESTORE_PAUSE=0

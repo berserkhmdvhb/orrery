@@ -5,9 +5,11 @@ bats_require_minimum_version 1.5.0
 # scripts/lib/redaction.sh (redact_add, redact_stream, run_redacted), scripts/redact.sh and where the scripts use them. Every secret here is a
 # SENTINEL-... value in a fixture under this test's own HOME (never the real ~/.config); the stubs print them only where a real tool could.
 
+load lib/stub-path
+
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
-  export PATH="${BATS_TEST_DIRNAME}/stubs:${ROOT}/.tools/bin:${PATH}"
+  stub_path "${BATS_TEST_DIRNAME}/stubs"
   unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES ORRERY_ENV ORRERY_NODES REDACT_STDOUT
   export HOME="${BATS_TEST_TMPDIR}/home"
   mkdir -p "${HOME}/.config/orrery" "${HOME}/.local/state/orrery/ovh"

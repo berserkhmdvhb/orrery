@@ -12,10 +12,12 @@ bats_require_minimum_version 1.5.0
 
 SENTINEL="SENTINEL-NOT-A-KEY-4b1e"
 
+load lib/stub-path
+
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   CERTS="${ROOT}/scripts/certs.sh"
-  export PATH="${BATS_TEST_DIRNAME}/stubs/certs:${BATS_TEST_DIRNAME}/stubs:${PATH}"
+  stub_path "${BATS_TEST_DIRNAME}/stubs/certs" "${BATS_TEST_DIRNAME}/stubs"
   unset CI GITHUB_ACTIONS DRY_RUN NO_COLOR CERT_MIN_DAYS
   export ORRERY_YES=1 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
   export ORRERY_NODES="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json"

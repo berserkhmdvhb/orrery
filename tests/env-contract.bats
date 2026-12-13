@@ -5,9 +5,11 @@ bats_require_minimum_version 1.5.0
 # The environment contract (docs/operations/scripts.md, Environments): a per-environment value comes from one lib/common.sh function,
 # and a laptop-only script refuses ORRERY_ENV=ovh. Nothing here talks to libvirt, OpenStack or a cluster: a virsh stub records its calls.
 
+load lib/stub-path
+
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
-  export PATH="${BATS_TEST_DIRNAME}/stubs:${ROOT}/.tools/bin:${PATH}"
+  stub_path "${BATS_TEST_DIRNAME}/stubs"
   unset CI GITHUB_ACTIONS DRY_RUN ORRERY_ENV ORRERY_NODES
   export NO_COLOR=1 HOME="${BATS_TEST_TMPDIR}/home"
   mkdir -p "${HOME}/.local/state/orrery/ovh"

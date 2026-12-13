@@ -9,11 +9,13 @@ bats_require_minimum_version 1.5.0
 # The line a script closes with after an errexit death is `✗ NAME failed (exit N, Ns)` (common.sh _on_exit). Where a test says "T4 changes
 # this", T4 rewrites the assertion (C03); nothing here is skipped (C05).
 
+load lib/stub-path
+
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   BIN="${BATS_TEST_TMPDIR}/bin"
   mkdir -p "${BIN}"
-  export PATH="${BIN}:${BATS_TEST_DIRNAME}/stubs/etcd:${BATS_TEST_DIRNAME}/stubs/certs:${ROOT}/.tools/bin:${PATH}"
+  stub_path "${BIN}" "${BATS_TEST_DIRNAME}/stubs/etcd" "${BATS_TEST_DIRNAME}/stubs/certs"
   unset CI GITHUB_ACTIONS DRY_RUN
   export NO_COLOR=1 ORRERY_YES=1 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
   export HOME="${BATS_TEST_TMPDIR}/home"

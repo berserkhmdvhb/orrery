@@ -5,9 +5,11 @@
 
 bats_require_minimum_version 1.5.0
 
+load lib/stub-path
+
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
-  export PATH="${BATS_TEST_DIRNAME}/stubs:${ROOT}/.tools/bin:${PATH}"
+  stub_path "${BATS_TEST_DIRNAME}/stubs"
   export HOME="${BATS_TEST_TMPDIR}/home"
   mkdir -p "${HOME}"
   export ORRERY_KUBECONFIG="${BATS_TEST_TMPDIR}/kubeconfig"

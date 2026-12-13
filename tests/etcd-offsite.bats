@@ -13,10 +13,12 @@ S_KEYID="SENTINELKEYID5d2b"
 S_SECRET="SENTINELSECRET8a40"
 BUILD=9f3c2a1b
 
+load lib/stub-path
+
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   OFF="${ROOT}/scripts/etcd-offsite.sh"
-  export PATH="${BATS_TEST_DIRNAME}/stubs/etcd:${ROOT}/.tools/bin:${PATH}"
+  stub_path "${BATS_TEST_DIRNAME}/stubs/etcd"
   unset CI GITHUB_ACTIONS DRY_RUN NO_COLOR ORRERY_BACKUP_S3_FILE
   export ORRERY_YES=1 ORRERY_NODE_POLL=0 ORRERY_NODE_TIMEOUT=2 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
   export ORRERY_NODES="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json" STUB_NODE_COUNT=5

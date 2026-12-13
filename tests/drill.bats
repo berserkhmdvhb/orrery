@@ -6,10 +6,12 @@
 
 bats_require_minimum_version 1.5.0
 
+load lib/stub-path
+
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   D="${ROOT}/scripts/drill.sh"
-  export PATH="${ROOT}/tests/stubs/drill:${ROOT}/.tools/bin:${PATH}"
+  stub_path "${ROOT}/tests/stubs/drill"
   export HOME="${BATS_TEST_TMPDIR}/home"
   mkdir -p "${HOME}/.local/state/orrery"
   : > "${HOME}/.local/state/orrery/kubeconfig"

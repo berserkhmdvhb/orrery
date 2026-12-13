@@ -3,10 +3,12 @@
 
 bats_require_minimum_version 1.5.0
 
+load lib/stub-path
+
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   export ADDONS_ROOT="${BATS_TEST_TMPDIR}/repo"
-  export PATH="${BATS_TEST_DIRNAME}/stubs:${BATS_TEST_DIRNAME}/../.tools/bin:${PATH}"
+  stub_path "${BATS_TEST_DIRNAME}/stubs"
   mkdir -p "${ADDONS_ROOT}/addons/cilium"
   cat > "${ADDONS_ROOT}/addons/cilium/Chart.yaml" <<'YAML'
 apiVersion: v2
