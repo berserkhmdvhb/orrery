@@ -215,20 +215,33 @@ not which commands it runs. Change a golden file only in a commit of its own, wi
 
 `scripts/check/names.sh` reports the names that break `NAMING.md`, reading the tracked files (`git ls-files`). `make scripts` runs it after the other checks, as `names.sh --report`: it lists the violations and exits 0. Without `--report` it exits 1 on any violation (the last PR of the naming task makes that the default).
 
-One line per violation on stdout, `names: <RULE> <subject>: <why>`, then `names: N violations, M excepted (mode)`. The subject is a path, `path:name` or `Makefile:target`, never a line number. The rules:
+One line per violation on stdout, `names: <RULE> <subject>: <why>`, then `names: N violations, M excepted (mode)`. The subject is a path, `path:name` or `Makefile:target`, never a line number. The rule ids are those of `NAMING.md` (convention 2.0.0). The area words come from its `Area words:` line (a missing line exits 2). The rules:
 
 | Rule | What it reports |
 |---|---|
-| R4 | a `.sh`, `.bats`, `.md`, `.yaml`, `.yml`, `.json`, `.tf`, `.tftest.hcl` file name that is not kebab-case, a `.py` that is not snake_case (the ecosystem forms of NAMING.md section 2 are built in) |
-| R7 | `-ovh` or `-laptop` before the extension (the form is `<name>.<env>.<ext>`) |
-| M1 | a make target that is not kebab-case with two or more segments (`<area>-<verb>[-<variant>]`), or a bare one other than `help`, `tools`, `up`, `down`, `start`, `stop`, `check`, `status`, `plan`, `apply`, `render`, `fmt`, `lint`, `test` |
-| G2 | a workflow file or job id that is not kebab-case; `ci.yml` without the job `ci-ok` named "CI OK" |
-| E3, E4 | an environment variable we assign under a prefix a tool reserves (E3: every form, `NAME=value cmd` included), or without `ORRERY_` (E4: `export`, `: "${NAME:=...}"`, `NAME=value` in front of one of our scripts, Makefile `export` and `?=`, and a workflow `env:` name some script reads; `NAME=value yq ...` is plumbing for that call and is skipped); the tools' own names are a list in the gate |
-| S-N2, S-N3, S-N4 | a library function only its own file uses and without `_`; `do_*` and `require_*` functions; the globals `KC`, `KCFG`, `TC`, `PLAIN`, `KEY`, `BACKUP_S3` |
-| GLOSSARY | a function, file or make target with a "Not" word of NAMING.md section 1 (read from the table, so there is one source) |
-| T1 | an OpenTofu `resource`, `data`, `variable`, `output`, `module` or `locals` name that is not snake_case |
-| K3 | a label or annotation key under our own prefix other than `lodestar-platform.github.io/` |
-| X4 | a fixture case under `tests/fixtures/` named `ok`, `bad`, `allow`, `allowance`, `fits`, `nofit` or `off-use` |
+| N1 | a "Not" word of the glossary (section 1, read from the table). A lowercase entry matches a whole `_`, `-` or `::` segment (or run of segments) of a function name, file stem or make target; an UPPER_SNAKE entry matches a whole variable name; an entry with `<...>` or a space is not machine-checked; text in parentheses is not an entry |
+| N2.4 | a `.sh`, `.bats`, `.md`, `.yaml`, `.yml`, `.json`, `.tf`, `.tftest.hcl` file name that is not kebab-case, a `.py` that is not snake_case (the ecosystem forms are built in) |
+| N2.6 | a Markdown file under `records/` or `docs/adr/` whose name starts with digits but not exactly four digits and `-` |
+| N2.7, N2.8 | `-ovh` or `-laptop` before the extension: a data file is `<name>.<env>.<ext>` (N2.7); a `.sh` or `.py` program puts the environment first, `ovh-<name>.sh` (N2.8) |
+| N3.3, N3.4 | an environment variable we assign under a prefix a tool reserves (N3.3: every form, `NAME=value cmd` included), or without `ORRERY_` (N3.4: `export`, `: "${NAME:=...}"`, `NAME=value` in front of one of our scripts, Makefile `export` and `?=`, and a workflow `env:` name some script reads; `NAME=value yq ...` is plumbing for that call and is skipped); the tools' own names are a list in the gate |
+| N3.6, N3.8 | in N3.4's scope: a name starting `ENABLE_` or `DISABLE_` (after `ORRERY_`) or ending `_ENABLE` or `_ON` (N3.6); a name ending `_TIMEOUT`, the unit is missing (N3.8). An OpenTofu variable ending `_timeout` is N3.8 too |
+| N4.1 | a make target whose first segment is not an area word, a bare target that is not a whole-system verb (`help`, `tools`, `up`, `down`, `start`, `stop`, `check`, `status`, `plan`, `apply`, `render`, `fmt`, `lint`, `test`), or a `scripts/*.sh` or `scripts/check/*.sh` file stem whose first segment is neither (not `scripts/lib/`, not `.py`) |
+| N4.3 | a target `test-<suite>`; the form is `<suite>-test` |
+| N5.3 | in `scripts/lib/<stem>.sh` other than `common.sh` (the flat core), a function that is not `<lib>::<name>` or `_<lib>::<name>`, `<lib>` being the stem with `-` written `_` |
+| N5.4 | `do_*` and `require_*` functions (`cmd_<verb>` and `need_<thing>`) |
+| N5.5 | an UPPER_SNAKE name assigned at two or more places in one file (bare `NAME=` or `NAME+=`; `local`, `readonly`, `export` and one-command prefixes do not count): "a global that changes is lower_snake"; an UPPER_SNAKE global of one or two letters; the old names `KC`, `KCFG`, `TC`, `PLAIN`, `KEY`, `BACKUP_S3`, `ORRERY_ROOT` |
+| N6.1 | an OpenTofu `resource`, `data`, `variable`, `output`, `module` or `locals` name that is not snake_case |
+| N6.3, N6.6 | a variable starting `enable_` (N6.3); a `versions.tf`, a `variable` block outside `variables.tf` or an `output` block outside `outputs.tf` (N6.6) |
+| N7.3 | a label or annotation key under our own prefix other than `lodestar-platform.github.io/` |
+| N8.2 | a workflow file or job id that is not kebab-case; `ci.yml` without the job `ci-ok` named "CI OK" |
+| N11.4 | a fixture case under `tests/fixtures/` named `ok`, `bad`, `allow`, `allowance`, `fits`, `nofit` or `off-use` |
+| N17 | the shared part of `NAMING.md` no longer matches the sha256 in its line 1 ("edited by hand; run make naming-sync"), or line 1 is missing or malformed |
+
+Not machine-checked: the keys of data files (N0), what a verb means (`verify` only for cryptography), `this` and the role nouns (N6.2).
+
+#### naming-sync
+
+`scripts/naming-sync.sh [--from FILE|URL] [--check]` (`make naming-sync [FROM=<file or URL>]`) copies the shared part of the convention (between the `naming:shared` markers) into `NAMING.md` and rewrites line 1, `<!-- lodestar-naming X.Y.Z sha256=<hex> -->`: the sha256 is that of the lines strictly between the markers. The default source is `https://raw.githubusercontent.com/lodestar-platform/.github/main/NAMING.md` (`curl -fsSL --max-time 30`); the version is the source's line 1 or its `**Version X.Y.Z**`. With `--check` it changes nothing and exits 1 when the two shared parts differ, naming both versions. A source without both markers exits 2. Never edit the shared part by hand: N17 fails.
 
 `tools/naming-exceptions.txt` holds the accepted names, one `<RULE> <subject-glob>  # <reason>` per line; blank lines and lines starting with `#` are allowed. A line without a reason is malformed and a line that matches no violation is stale: both exit 1, in either mode. `tests/names.bats` covers every rule with one violating and one conforming scratch repository, the exceptions file and both modes.
 
