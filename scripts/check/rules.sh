@@ -21,7 +21,7 @@ runs with `promtool test rules`, naming the rule file by its name in DIR. One âœ
 Exit 1 on a rule promtool rejects, a failing unit test, or when DIR holds no PrometheusRule.
 
 Examples:
-  make rules
+  make rules-check
   scripts/check/rules.sh gitops/monitors tests/rules
 EOS
   help_common

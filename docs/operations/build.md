@@ -11,7 +11,7 @@ cd ~/Documents/projects/k8s/repo/orrery
 ## 1. The image
 
 ```
-make image
+make image-fetch
 ```
 
 It asks the Talos Image Factory for the schematic (`image/schematic.yaml`), then downloads the qcow2 into
@@ -24,7 +24,7 @@ It asks the Talos Image Factory for the schematic (`image/schematic.yaml`), then
 `~/.cache/orrery/talos-<schematic-id>-v1.14.7-metal-amd64.qcow2`. Notices go to stderr:
 `==> downloading ...` the first time, `image.sh: reusing cached ...` afterwards, then `✓ image ready: ... (0s)`.
 
-If you change the Talos version or the schematic, `make image` prints `image.sh: schematic ID changed from X
+If you change the Talos version or the schematic, `make image-fetch` prints `image.sh: schematic ID changed from X
 to Y` and `image.sh: pin changed from <old name> to <new name>`, then rewrites both pin files. Review and commit
 them. A download that does not match an existing pin for the same name prints `sha256 mismatch` and exits 1.
 
@@ -262,14 +262,14 @@ GitOps step later takes this over).
 ```
 cd ~/Documents/projects/k8s/repo/orrery
 make addons-lock        # only after a version change: appends the new sha256 lines
-make render-cilium
+make cilium-render
 git diff --stat talos/manifests/cilium.yaml
-make render-check addons-verify
+make cilium-check addons-verify
 ```
 
 A cluster that Talos built from the inline manifest has no Helm release, so `helm upgrade` has nothing to upgrade. The path that works is
 `talosctl upgrade-k8s` at the Kubernetes version the cluster already runs: it syncs the bootstrap manifests (Cilium included) by server-side
-apply, and `--dry-run` first shows the diff. `make upgrade-k8s` skips a cluster already at VERSION, so call it directly:
+apply, and `--dry-run` first shows the diff. `make k8s-upgrade` skips a cluster already at VERSION, so call it directly:
 
 ```
 .tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" -n 10.231.0.11 -e 10.231.0.11 \
@@ -342,7 +342,7 @@ origin`, turns it into `git@github.com:<owner>/<repo>.git` and passes it to the 
 parameter. To make Argo CD follow a branch instead of `main`, push the branch and set the revision:
 
 ```
-GITOPS_REVISION=feat/my-branch make gitops-up
+make gitops-up REVISION=feat/my-branch
 ```
 
 The address pool for LoadBalancer Services (`10.231.0.200` to `10.231.0.239`) and the layer 2 announcement
@@ -440,8 +440,8 @@ ORRERY_ENV=ovh make ovh-allowlist-check   # once, before the first servers (see 
 ORRERY_ENV=ovh make machines-up
 ORRERY_ENV=ovh make up
 ORRERY_ENV=ovh make gitops-up
-ORRERY_ENV=ovh make ca-cert
-ORRERY_ENV=ovh make probe DURATION=60
+ORRERY_ENV=ovh make ca-export
+ORRERY_ENV=ovh make probe-run DURATION_SECONDS=60
 ```
 
 - `make ovh-image` downloads the factory image (about 226 MiB), checks its sha256, uploads it as a private image and prints `orrery-talos-v1.14.7-<12 hex> <image ID>`; a second run prints `reusing` and uploads nothing. `make machines-up` runs it itself, so this step is only for a first look.
@@ -450,6 +450,6 @@ ORRERY_ENV=ovh make probe DURATION=60
 - `ORRERY_OVH_SECURITY_GROUP_ENABLED=1|0` (default `1`), for example `ORRERY_OVH_SECURITY_GROUP_ENABLED=0 ORRERY_ENV=ovh make machines-up`. 1: the `orrery-private` group and its two rules go on every port. 0: no group is made and the ports get the project's default group. Use `0` when the project's security group quota has no room (the preflight says so). Use the same value on every `ovh` command of one build; any other value exits 2. The laptop never reads it.
 - `make up` is `machines-up` then `cluster-up`: the `talos/` root renders the ovh machine configs from `endpoints.json`, applies them and writes `talosconfig` and `kubeconfig` into `~/.local/state/orrery/ovh/`. The nodes have no public address, so every Talos call goes through the load balancer: `<floating IP>:50001` reaches the first node, `:50002` the second, `:50003` the third. The load balancer member of a node in maintenance mode shows OFFLINE until its configuration is applied (health monitors), which is expected on the first build ([troubleshooting.md](troubleshooting.md#ovh-a-load-balancer-member-is-offline-while-its-node-is-in-maintenance-mode)).
 - `make gitops-up` installs Argo CD with `env=ovh` in the root Application; *Expected:* every Application Synced and Healthy (not yet run live).
-- `make probe` goes through the load balancer's floating IP, port 443, and never prints the address.
+- `make probe-run` goes through the load balancer's floating IP, port 443, and never prints the address.
 
 Details of what each does: [scripts.md, the ovh root](scripts.md#the-ovh-root-and-its-scripts-ovhcloud-step-7-being-built) and [the add-ons on ovh](scripts.md#the-add-ons-and-the-app-on-ovh-ovhcloud-step-7-being-built).

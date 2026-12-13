@@ -30,7 +30,7 @@ What is installed, and why (the files):
 - `gitops/monitors/observability.yaml` (PodMonitors) and `observability-rules.yaml` (`LogPipelineSilent`, `LogExportFailing`).
 - `talos/patches/logging.yaml`, both roles: `machine.logging.destinations` `tcp://127.0.0.1:54170/` `json_lines`, and a `KmsgLogConfig`
   `tcp://127.0.0.1:54171/`.
-- Tooling: `scripts/check/rules.sh` (`make rules`, part of `make check`: promtool check and unit tests in `tests/rules/`), `scripts/check/render.sh`
+- Tooling: `scripts/check/rules.sh` (`make rules-check`, part of `make check`: promtool check and unit tests in `tests/rules/`), `scripts/check/render.sh`
   (part of `make gitops-lint`: each collector config validated with the pinned `otelcol-contrib` / `otelcol-k8s` 0.166.0, and every
   StatefulSet with volumes must have `whenDeleted: Delete`), pins for promtool and the two collector binaries in `tools/pins.tsv`.
 
@@ -72,7 +72,7 @@ make check
 make gitops-lint
 make addons-verify
 make up
-GITOPS_REVISION=feat/logs-traces make gitops-up
+make gitops-up REVISION=feat/logs-traces
 kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd get applications
 kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring get pods,pvc
 kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/loki 3100:3100
@@ -107,7 +107,7 @@ Branch `feat/logs-traces`, three lab VMs (1 control plane, 2 workers, 5.9 GiB ea
 
 ```
 make up                                                  # 20 s
-GITOPS_REVISION=feat/logs-traces make gitops-up          # 23:54 to 00:02, about 8 min
+make gitops-up REVISION=feat/logs-traces          # 23:54 to 00:02, about 8 min
 ```
 
 First try, no fixes needed to sync: all ten Applications Synced and Healthy. What the run then showed:

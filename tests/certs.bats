@@ -130,9 +130,9 @@ mkcerts() {
   done
 }
 
-@test "check: exit 0 when every certificate is further out than CERT_MIN_DAYS" {
+@test "check: exit 0 when every certificate is further out than --min-days" {
   mkcerts
-  CERT_MIN_DAYS=5 run "${CERTS}" check
+  run "${CERTS}" check --min-days 5
   [ "${status}" -eq 0 ]
   [ "$(grep -c '✓ .*, not after ' <<< "${output}")" -eq 5 ]
 }
@@ -828,4 +828,20 @@ plain_bundle() { printf 'certs:\n  os:\n    crt: %s\n    key: SENTINEL-NOT-A-KEY
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"✗ API server serving certificate: no certificate to read"* ]]
   [ "$(grep -cF '⚠ CERT_TIMEOUT is now ORRERY_CERT_TIMEOUT_SECONDS; CERT_TIMEOUT stops working on 2027-01-15' <<<"${output}")" -eq 1 ]
+}
+
+@test "the old CERT_MIN_DAYS still works as --min-days, with the ⚠ once; make certs and CERT_MIN_DAYS too" {
+  unset ORRERY_RENAMES_WARNED
+  mkcerts
+  CERT_MIN_DAYS=5 run --separate-stderr "${CERTS}" check
+  [ "${status}" -eq 0 ]
+  [ "$(grep -c '✓ .*, not after ' <<< "${output}${stderr}")" -eq 5 ]
+  [ "$(grep -cF '⚠ CERT_MIN_DAYS is now --min-days; CERT_MIN_DAYS stops working on 2027-01-15' <<<"${stderr}")" -eq 1 ]
+  CERT_MIN_DAYS=5 run --separate-stderr "${CERTS}" check --min-days 6
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"CERT_MIN_DAYS and --min-days are both set, to different values; set only --min-days"* ]]
+  run --separate-stderr make -C "${ROOT}" -n certs CERT_MIN_DAYS=9
+  [[ "${output}" == *'scripts/certs.sh check --min-days "9"'* ]]
+  [ "$(grep -cF '⚠ make certs is now make certs-check' <<<"${output}")" -eq 1 ]
+  [ "$(grep -cF '⚠ CERT_MIN_DAYS is now MIN_DAYS' <<<"${stderr}")" -eq 1 ]
 }

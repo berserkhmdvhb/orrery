@@ -13,3 +13,4 @@ N1 scripts/lib/common.sh:info  # a log-level printer beside warn and fail; the g
 N1 records/template.md  # a document template (a noun); the glossary row is the "fill templates" verb
 N1 tests/talos-validate.bats  # upstream command name (talosctl validate)
 N4.1 scripts/redact.sh  # a pipe filter named by its glossary verb (... | scripts/redact.sh, AGENTS.md rule 5); it has no subcommands
+N4.1 scripts/upgrade.sh  # one rolling-upgrade engine for two areas; the targets' help lines name `scripts/upgrade.sh talos|kubernetes` (make talos-upgrade, make k8s-upgrade)

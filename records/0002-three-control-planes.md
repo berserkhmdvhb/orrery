@@ -16,9 +16,9 @@ export PATH="${PWD}/.tools/bin:${PATH}"
 # The start: the topology of step 5 (cp1 at 6 GiB, w1 and w2 at 8 GiB), the VIP present from the first build.
 cp tests/fixtures/nodes-main.json "${S}/nodes-start.json"
 ORRERY_YES=1 bash -c "yes yes | make up NODES=${S}/nodes-start.json"
-GITOPS_REVISION=feat/three-control-planes make gitops-up     # Argo CD follows the branch; the L2 policy, Kyverno at 3 and the etcd scrape arrive before any worker leaves
+make gitops-up REVISION=feat/three-control-planes     # Argo CD follows the branch; the L2 policy, Kyverno at 3 and the etcd scrape arrive before any worker leaves
 kubectl --kubeconfig ~/.local/state/orrery/kubeconfig config view --minify -o jsonpath='{.clusters[0].cluster.server}'   # https://10.231.0.10:6443
-make ca-cert && make probe DURATION=7000 > "${S}/probe.log" &     # the probe runs through every step below
+make ca-export && make probe-run DURATION_SECONDS=7000 > "${S}/probe.log" &     # the probe runs through every step below
 free -g                                                       # before each add
 # Step 2: add cp2 (nodes-2.json = the start plus orrery-cp2 at 10240 MiB)
 ORRERY_YES=1 bash -c "yes yes | make up NODES=${S}/nodes-2.json"
@@ -38,8 +38,8 @@ for ip in 11 12 13; do talosctl --talosconfig ~/.local/state/orrery/talosconfig 
 talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.13 -e 10.231.0.13 reboot --wait=false
 # From code: tear everything down, build again, and measure
 ORRERY_YES=1 make gitops-down && ORRERY_YES=1 bash -c 'yes yes | make down'
-ORRERY_YES=1 bash -c 'yes yes | make up' && GITOPS_REVISION=feat/three-control-planes make gitops-up
-make probe DURATION=60
+ORRERY_YES=1 bash -c 'yes yes | make up' && make gitops-up REVISION=feat/three-control-planes
+make probe-run DURATION_SECONDS=60
 ```
 
 What each step does inside the cluster: `make up NODES=` plans the libvirt machines (the guard refuses a plan that replaces the network while VMs run), applies exactly that plan, then applies the Talos configuration: a new node boots into maintenance mode, gets its config and joins etcd as a member. `nodes.sh remove` cordons the node, moves the database off it (a switchover if it holds the primary, then `kubectl cnpg destroy` of its instance, so CloudNativePG rebuilds it elsewhere), asks Longhorn to evict the replicas, drains, makes the node leave etcd (`talosctl reset --graceful`) and deletes the Node. The VM goes away with the next `make up` whose nodes file no longer lists it.

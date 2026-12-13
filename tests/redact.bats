@@ -263,3 +263,23 @@ EOS
   dup=$(comm -12 <(cd scripts/lib && printf '%s\n' * | LC_ALL=C sort) <( (cd scripts && printf '%s\n' *; cd check && printf '%s\n' *) | LC_ALL=C sort -u))
   [ -z "${dup}" ] || { echo "${dup}"; false; }
 }
+
+@test "redact.sh prints no ⚠ of its own: a script piped through it with the old layout shows the ⚠ once" {
+  unset ORRERY_RENAMES_WARNED
+  : > "${HOME}/.local/state/orrery/kubeconfig"
+  printf '#!/bin/bash\nsource "%s/scripts/lib/common.sh"\nenv_rename OLD_X NEW_X\necho done\n' "${ROOT}" > "${BATS_TEST_TMPDIR}/s.sh"
+  chmod +x "${BATS_TEST_TMPDIR}/s.sh"
+  OLD_X=1 run --separate-stderr bash -c '"$1" 2>&1 | scripts/redact.sh 2>/dev/null' _ "${BATS_TEST_TMPDIR}/s.sh"
+  [ "${status}" -eq 0 ]
+  [ "$(grep -cF '⚠ OLD_X is now NEW_X' <<<"${output}")" -eq 1 ]
+  [ "$(grep -cF '⚠ the local state is still in' <<<"${output}")" -eq 1 ]
+  [[ "${output}" == *done* ]]
+}
+
+@test "redact.sh still prints its own errors and warnings that are not renames" {
+  : > "${HOME}/.local/state/orrery/kubeconfig"
+  run --separate-stderr bash -c 'echo x | scripts/redact.sh >/dev/null'
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" == *"not loaded"* ]]
+  [[ "${stderr}" != *"⚠"* ]]
+}

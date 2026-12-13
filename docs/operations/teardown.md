@@ -141,7 +141,7 @@ What stays, and why:
 
   Do it only when no build exists, because a backup is the way back from a bad state.
 - `~/.cache/orrery`: the downloaded image, so the next build needs no download. Delete it only to free
-  space (`rm -rf ~/.cache/orrery`); `make image` fetches it again and checks it against the pin.
+  space (`rm -rf ~/.cache/orrery`); `make image-fetch` fetches it again and checks it against the pin.
 - `~/.config/orrery/state-passphrase`: never delete it while a state file exists.
 - The Cloudflare R2 bucket and its API token: **they stay.** `make gitops-down` deletes the ObjectStore and the Secret from the cluster
   (they live in namespace `app`), never the bucket, so the backups survive a teardown and a rebuild can restore from them
@@ -162,7 +162,7 @@ ORRERY_ENV=ovh make ovh-check
 
 - `gitops-down` asks you to type `yes` (it deletes every Application and the Longhorn volumes, data included).
 - `make down` asks once, then runs `cluster-down` (forgets the Talos state, removes `talosconfig` and `kubeconfig` from `~/.local/state/orrery/ovh`) and `machines-down` (`tofu destroy` of the `ovh/` root, then removes `endpoints.json`). After a `make ovh-allowlist-check` with no servers built, `machines-down` removes what it made (network, router, load balancer, floating IP). Pass the same `ORRERY_OVH_SECURITY_GROUP_ENABLED` you built with. The separate parts are `ORRERY_ENV=ovh make cluster-down` and `ORRERY_ENV=ovh make machines-down`; tofu asks its own `yes`.
-- `make ovh-check` is read-only. It reads the project's service catalog once (`openstack catalog list`) and checks the region of `ovh-openstack.env` and GRA11 (override: `ORRERY_OVH_CHECK_REGIONS="UK1 GRA11"`), but only those with a compute endpoint: a region the project has not enabled prints `<region>: not enabled in this project (no compute endpoint), nothing can exist there` and passes. The credentials' own region missing from the catalog, or a catalog call that fails, is a `✗`. It prints one line per region and type with its count (never an address, ID or name), and exits 1 if any server, volume, volume snapshot, floating IP, load balancer, router or private image remains. Networks, ports, security groups other than `default` and server groups cost nothing and are only listed. The Talos image is a private image: to keep it for the next build, `ORRERY_ENV=ovh make ovh-check ARGS=--keep-image`.
+- `make ovh-check` is read-only. It reads the project's service catalog once (`openstack catalog list`) and checks the region of `ovh-openstack.env` and GRA11 (override: `ORRERY_OVH_CHECK_REGIONS="UK1 GRA11"`), but only those with a compute endpoint: a region the project has not enabled prints `<region>: not enabled in this project (no compute endpoint), nothing can exist there` and passes. The credentials' own region missing from the catalog, or a catalog call that fails, is a `✗`. It prints one line per region and type with its count (never an address, ID or name), and exits 1 if any server, volume, volume snapshot, floating IP, load balancer, router or private image remains. Networks, ports, security groups other than `default` and server groups cost nothing and are only listed. The Talos image is a private image: to keep it for the next build, `ORRERY_ENV=ovh make ovh-check KEEP_IMAGE=1`.
 
 *Expected:* a `✓` per region and type (`servers in UK1: 0`, ...) and `✓ 24 checks passed` for two regions (12 types each). A `✗ ... could not be listed` is an outage or a credentials problem, not an empty project: fix it and run again.
 

@@ -193,7 +193,7 @@ no_secret() {
 # --- etcd.sh recover --------------------------------------------------------------------------------------------------------
 
 @test "recover: the call sequence is the golden (decrypt, reset every control plane, wait, one bootstrap --recover-from, wait)" {
-  run "${ETCD}" recover "${SNAP}"
+  run "${ETCD}" recover --snapshot-file "${SNAP}"
   echo "${output}"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"✓"* ]]
@@ -201,7 +201,7 @@ no_secret() {
 }
 
 @test "recover: only EPHEMERAL is wiped, only on the control planes, and bootstrap always has --recover-from, on one node" {
-  run "${ETCD}" recover "${SNAP}"
+  run "${ETCD}" recover --snapshot-file "${SNAP}"
   [ "${status}" -eq 0 ]
   [ "$(tcalls | grep -c ' reset ')" -eq 3 ]
   every ' reset ' ' --system-labels-to-wipe EPHEMERAL --graceful=false --reboot --wait=false'
@@ -215,7 +215,7 @@ no_secret() {
 }
 
 @test "recover: every talosctl call names --talosconfig and every kubectl call --kubeconfig, never the default files" {
-  run "${ETCD}" recover "${SNAP}"
+  run "${ETCD}" recover --snapshot-file "${SNAP}"
   [ "${status}" -eq 0 ]
   every '^talosctl ' "--talosconfig ${HOME}/.local/state/orrery/local/talosconfig "
   every '^kubectl ' "--kubeconfig ${HOME}/.local/state/orrery/local/kubeconfig "
@@ -223,7 +223,7 @@ no_secret() {
 }
 
 @test "recover: no plaintext is left, and the output never holds the snapshot's bytes or the key" {
-  run "${ETCD}" recover "${SNAP}"
+  run "${ETCD}" recover --snapshot-file "${SNAP}"
   [ "${status}" -eq 0 ]
   no_plaintext
   no_secret
@@ -231,43 +231,43 @@ no_secret() {
 
 @test "recover refuses without confirmation (no terminal, no ORRERY_YES), changing nothing" {
   unset ORRERY_YES
-  run "${ETCD}" recover "${SNAP}"
+  run "${ETCD}" recover --snapshot-file "${SNAP}"
   [ "${status}" -eq 2 ]
   untouched
   no_plaintext
 }
 
 @test "recover refuses outside the lab (CI is set), changing nothing" {
-  CI=true run "${ETCD}" recover "${SNAP}"
+  CI=true run "${ETCD}" recover --snapshot-file "${SNAP}"
   [ "${status}" -eq 2 ]
   untouched
 }
 
-@test "recover refuses a FILE that is missing, not an age file, or unreadable, changing nothing" {
-  run "${ETCD}" recover "${BATS_TEST_TMPDIR}/nope.db.age"
+@test "recover refuses a --snapshot-file that is missing, not an age file, or unreadable, changing nothing" {
+  run "${ETCD}" recover --snapshot-file "${BATS_TEST_TMPDIR}/nope.db.age"
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"✗"* ]]
   untouched
   echo "SNAPSHOT-SECRET-BYTES" > "${BATS_TEST_TMPDIR}/plain.db"
-  run "${ETCD}" recover "${BATS_TEST_TMPDIR}/plain.db"
+  run "${ETCD}" recover --snapshot-file "${BATS_TEST_TMPDIR}/plain.db"
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"✗"* && "${output}" == *"age"* ]]
   no_secret
   untouched
   chmod 000 "${SNAP}"
   if [ ! -r "${SNAP}" ]; then
-    run "${ETCD}" recover "${SNAP}"
+    run "${ETCD}" recover --snapshot-file "${SNAP}"
     [ "${status}" -ne 0 ]
     untouched
   fi
   chmod 600 "${SNAP}"
 }
 
-@test "recover refuses with no FILE (usage, exit 2), and with no key file" {
+@test "recover refuses with no --snapshot-file (usage, exit 2), and with no key file" {
   run "${ETCD}" recover
   [ "${status}" -eq 2 ]
   rm "${KEY}"
-  run "${ETCD}" recover "${SNAP}"
+  run "${ETCD}" recover --snapshot-file "${SNAP}"
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"make backup-keygen"* ]]
   untouched
@@ -275,14 +275,14 @@ no_secret() {
 
 @test "recover refuses with ✗ when XDG_RUNTIME_DIR is unset, changing nothing" {
   unset XDG_RUNTIME_DIR
-  run "${ETCD}" recover "${SNAP}"
+  run "${ETCD}" recover --snapshot-file "${SNAP}"
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"✗"* ]]
   untouched
 }
 
 @test "recover: a failing age (wrong key) stops before any reset and leaves no plaintext" {
-  STUB_AGE_FAILS=1 run "${ETCD}" recover "${SNAP}"
+  STUB_AGE_FAILS=1 run "${ETCD}" recover --snapshot-file "${SNAP}"
   [ "${status}" -ne 0 ]
   no_call ' (reset|bootstrap) '
   no_plaintext
@@ -290,7 +290,7 @@ no_secret() {
 }
 
 @test "recover: a failing reset stops before the bootstrap and leaves no plaintext" {
-  STUB_RESET_FAILS=1 run "${ETCD}" recover "${SNAP}"
+  STUB_RESET_FAILS=1 run "${ETCD}" recover --snapshot-file "${SNAP}"
   [ "${status}" -ne 0 ]
   no_call ' bootstrap'
   no_plaintext
@@ -298,7 +298,7 @@ no_secret() {
 }
 
 @test "recover: a failing bootstrap leaves no plaintext, and the bootstrap is not retried on another node" {
-  STUB_BOOTSTRAP_FAILS=1 run "${ETCD}" recover "${SNAP}"
+  STUB_BOOTSTRAP_FAILS=1 run "${ETCD}" recover --snapshot-file "${SNAP}"
   [ "${status}" -ne 0 ]
   [ "$(tcalls | grep -c ' bootstrap')" -eq 1 ]
   no_plaintext
@@ -306,31 +306,31 @@ no_secret() {
 }
 
 @test "recover: nodes that never get Ready, or an etcd that never has all its members, time out with no plaintext left" {
-  STUB_NOT_READY=1 run "${ETCD}" recover "${SNAP}"
+  STUB_NOT_READY=1 run "${ETCD}" recover --snapshot-file "${SNAP}"
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"timed out"* ]]
   no_plaintext
-  STUB_MEMBERS=orrery-cp1 run "${ETCD}" recover "${SNAP}"
+  STUB_MEMBERS=orrery-cp1 run "${ETCD}" recover --snapshot-file "${SNAP}"
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"timed out"* ]]
   no_plaintext
 }
 
 @test "recover keeps waiting while a member is a learner, or a control plane is not a member, until it times out" {
-  STUB_LEARNER=orrery-cp2 run "${ETCD}" recover "${SNAP}"
+  STUB_LEARNER=orrery-cp2 run "${ETCD}" recover --snapshot-file "${SNAP}"
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"timed out"* && "${output}" == *"none a learner"* ]]
   no_plaintext
-  STUB_MEMBERS="orrery-cp1 orrery-cp3" run "${ETCD}" recover "${SNAP}"
+  STUB_MEMBERS="orrery-cp1 orrery-cp3" run "${ETCD}" recover --snapshot-file "${SNAP}"
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"timed out"* ]]
-  STUB_MEMBERS="orrery-cp1 orrery-cp1 orrery-cp3" run "${ETCD}" recover "${SNAP}"
+  STUB_MEMBERS="orrery-cp1 orrery-cp1 orrery-cp3" run "${ETCD}" recover --snapshot-file "${SNAP}"
   [ "${status}" -ne 0 ]
   no_plaintext
 }
 
 @test "recover: DRY_RUN=1 prints the commands, runs no reset or bootstrap, and leaves no plaintext" {
-  DRY_RUN=1 run "${ETCD}" recover "${SNAP}"
+  DRY_RUN=1 run "${ETCD}" recover --snapshot-file "${SNAP}"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"▶"* ]]
   untouched
@@ -339,11 +339,11 @@ no_secret() {
 
 # --- make -------------------------------------------------------------------------------------------------------------------
 
-@test "make etcd-recover without FILE prints the usage and exits 2; the targets are in make help" {
+@test "make etcd-recover without SNAPSHOT_FILE prints the usage and exits 2; the targets are in make help" {
   run make -C "${ROOT}" etcd-recover
   [ "${status}" -eq 2 ]
   [[ "${output}" == *"Usage: scripts/etcd.sh"* ]]
-  run make -C "${ROOT}" -n etcd-recover FILE=x.db.age
+  run make -C "${ROOT}" -n etcd-recover SNAPSHOT_FILE=x.db.age
   [[ "${output}" == *"scripts/etcd.sh recover"* ]]
   run make -C "${ROOT}" help
   [[ "${output}" == *"backup-keygen"* && "${output}" == *"etcd-snapshot"* && "${output}" == *"etcd-recover"* ]]
@@ -356,4 +356,16 @@ no_secret() {
   ORRERY_NODES_FILE="${BATS_TEST_TMPDIR}/nodes-quote.json" run "${ETCD}" snapshot
   [ "${status}" -ne 0 ]
   [[ "${output}" == *'a"b is not in '* ]]
+}
+
+@test "the old positional FILE of recover and make etcd-recover FILE= still work, each with the ⚠ once" {
+  unset ORRERY_RENAMES_WARNED
+  run --separate-stderr "${ETCD}" recover "${SNAP}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}${stderr}" == *"✓"* ]]
+  [ "$(grep -cF '⚠ recover FILE is now recover --snapshot-file FILE; recover FILE stops working on 2027-01-15' <<< "${stderr}")" -eq 1 ]
+  run --separate-stderr make -C "${ROOT}" -n etcd-recover FILE=x.db.age
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *'scripts/etcd.sh recover --snapshot-file "x.db.age"'* ]]
+  [ "$(grep -cF '⚠ FILE is now SNAPSHOT_FILE; FILE stops working on 2027-01-15' <<< "${stderr}")" -eq 1 ]
 }

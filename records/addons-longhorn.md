@@ -44,7 +44,7 @@ cleanly is not finished.
 All from the repository root, with `make up` done.
 
 ```
-GITOPS_REVISION=feat/longhorn make gitops-up
+make gitops-up REVISION=feat/longhorn
 kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd get applications
 kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system get nodes.longhorn.io
 kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system get nodes.longhorn.io orrery-w1 \

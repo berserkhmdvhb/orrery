@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # redact.sh: stdin to stdout with the values a person must not read masked (docs/operations/scripts.md, Redaction).
 set -Eeuo pipefail
+# A filter prints no ⚠ of its own: the script piped into it already printed each one (common.sh: renamed_warn, _layout_warn).
+_renames_quiet=1
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 # shellcheck source=lib/ovh-env.sh

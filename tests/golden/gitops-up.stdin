@@ -69,7 +69,7 @@ stringData:
 --- kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --force-conflicts --field-manager=orrery-gitops -f -
 # rendered
 kind: AppProject-stub
-# Both are set by the root Application (helm parameters), from `git remote get-url origin` and GITOPS_REVISION.
+# Both are set by the root Application (helm parameters), from `git remote get-url origin` and the REVISION of make gitops-up.
 # The repository URL has the owner's login in it, so it is never committed: the empty default makes the render fail.
 repoURL: ""
 targetRevision: main
@@ -80,7 +80,7 @@ env: local
 # The root Application (app of apps): it renders the chart in gitops/apps/, whose templates are the child
 # Applications. The repository URL contains the owner's login, so it is never written down here: `scripts/gitops.sh up`
 # replaces repoURL, targetRevision and the three helm parameters below from `git remote get-url origin`,
-# GITOPS_REVISION (default main) and ORRERY_ENV (local or ovh) before it applies this file. The URL lives only in the cluster.
+# REVISION (default main) and ORRERY_ENV (local or ovh) before it applies this file. The URL lives only in the cluster.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:

@@ -1,4 +1,4 @@
-# Alerts for the log pipeline. Validated by `make rules` (promtool), since the operator's admission webhook is off.
+# Alerts for the log pipeline. Validated by `make rules-check` (promtool), since the operator's admission webhook is off.
 # The metric names are the OpenTelemetry Collector's own (0.166, Prometheus names without _total, read from the live cluster): otelcol_receiver_accepted_log_records (the file_log,
 # tcp_log and OTLP receivers) and otelcol_exporter_send_failed_log_records / _send_failed_spans (the exporters).
 apiVersion: monitoring.coreos.com/v1

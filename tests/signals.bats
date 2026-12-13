@@ -189,14 +189,14 @@ run false SENTINEL-SECRET-VALUE'
   printf 'aaaa\n' >"${ORRERY_IMAGE_DIR}/schematic.id"
   stub talosctl 'case "$*" in *" reboot"*|*" upgrade "*) touch "'"${M}"'"; sleep 1; exit 0 ;; esac; exec "'"${ROOT}"'/tests/stubs/upgrade/talosctl" "$@"'
   stub_path "${BATS_TEST_TMPDIR}/bin" "${BATS_TEST_DIRNAME}/stubs/upgrade"
-  bg "${ROOT}/scripts/nodes.sh" reboot orrery-cp1
+  bg "${ROOT}/scripts/nodes.sh" reboot --node orrery-cp1
   until_marker
   stop TERM
   [ "${RC}" -eq 143 ]
   [[ "${ERR}" == *"orrery-cp1 is left cordoned"* ]]
   [[ "${ERR}" == *"stopped by SIGTERM (exit 143"* ]]
   rm -f "${M}"
-  bg "${ROOT}/scripts/upgrade.sh" talos v1.14.7
+  bg "${ROOT}/scripts/upgrade.sh" talos --to-version v1.14.7
   until_marker
   stop TERM
   [ "${RC}" -eq 143 ]

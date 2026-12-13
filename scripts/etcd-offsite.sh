@@ -10,11 +10,11 @@ usage() {
 etcd-offsite.sh: take a fresh etcd snapshot, encrypted with age, and keep it off site, in the R2 bucket of ~/.config/orrery/backup-s3.env (a lab
 script: it declines to run in CI).
 
-Usage: scripts/etcd-offsite.sh [-q]
-       scripts/etcd-offsite.sh [-q] fetch [NAME] [--build ID] [--to DIR] [--keep]
+Usage: scripts/etcd-offsite.sh [-q] [backup]
+       scripts/etcd-offsite.sh [-q] fetch [--snapshot-name NAME] [--build-id ID] [--output-dir DIR] [--keep]
        scripts/etcd-offsite.sh -h
 
-In this order:
+backup (the default, so a call with no verb still works) does, in this order:
   1. scripts/etcd.sh snapshot (make etcd-snapshot): the snapshot is taken, encrypted to the recipient of ~/.config/orrery/backup-age.key (only the
      public recipient is used) and written as ~/.local/state/orrery/<env>/etcd/<UTC yyyymmddThhmmssZ>.db.age.
   2. It refuses to go on unless that file starts with the age header (age-encryption.org/v1): a plaintext snapshot never leaves the machine.
@@ -25,53 +25,64 @@ It prints object names and sizes only; the bucket is shown as <bucket>. The clie
 through its environment (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, S3_ENDPOINT_URL), and its commands, with the bucket in them, on stdin: never
 in argv. The file backup-s3.env is read as NAME=value lines, never sourced, and must have mode 600. DRY_RUN=1 takes no snapshot and calls no client.
 
-fetch [NAME] [--build ID] [--to DIR] [--keep]  (make etcd-offsite-fetch NAME= BUILD= DIR= ARGS=--keep)
-  Downloads the newest copy under s3://<bucket>/orrery/<build id>/etcd/, or the named one (NAME: <UTC yyyymmddThhmmssZ>.db.age), into DIR
+fetch [--snapshot-name NAME] [--build-id ID] [--output-dir DIR] [--keep]  (make etcd-offsite-fetch SNAPSHOT_NAME= BUILD_ID= OUTPUT_DIR= KEEP=1)
+  Downloads the newest copy under s3://<bucket>/orrery/<build id>/etcd/, or the named one (--snapshot-name: <UTC yyyymmddThhmmssZ>.db.age), into DIR
   (default: a new mktemp -d directory; it must be outside ~/.local/state/orrery and is made with mode 700). The build id is read from the
-  running cluster, or given with --build ID (8 hex characters) when the cluster the copy came from is gone: then no cluster is needed.
+  running cluster, or given with --build-id ID (8 hex characters) when the cluster the copy came from is gone: then no cluster is needed.
   It refuses a download without the age header, decrypts it with ~/.config/orrery/backup-age.key to DIR/<NAME without .age> (mode 600), and
   prints `etcdutl snapshot status -w table` of it (hash, revision, total keys, size) and nothing else of the content. Then it deletes the
   plaintext and the download; --keep keeps both and warns: the plaintext is every Secret of the cluster. No copy, or a failed download: ✗.
+
+The old forms still work until 2027-01-15, with a ⚠: the positional NAME, --build and --to.
 
 Restoring from an off-site copy: docs/operations/operate.md, "Restore etcd from an off-site copy".
 
 Environment:
   ORRERY_BACKUP_S3_FILE  another backup-s3.env (tests)
 Examples:
-  make etcd-offsite
+  make etcd-offsite-backup
 EOS
   help_common
 }
 parse_args "$@"
 set -- "${args[@]}"
 mode=upload
+[[ "${1:-}" != backup ]] || shift
 if [[ "${1:-}" == fetch ]]; then
   mode=fetch
   shift
   want='' build='' to='' keep=0
   while [[ $# -gt 0 ]]; do
     case $1 in
-      --build)
-        [[ "${2:-}" =~ ^[0-9a-f]{8}$ ]] || usage_error "--build needs a build id: 8 hex characters"
+      --build | --build-id)
+        [[ "$1" != --build ]] || renamed_warn --build --build-id
+        [[ "${2:-}" =~ ^[0-9a-f]{8}$ ]] || usage_error "$1 needs a build id: 8 hex characters"
         build=$2
         shift
         ;;
-      --to)
-        [[ -n "${2:-}" ]] || usage_error "--to needs a directory"
+      --to | --output-dir)
+        [[ "$1" != --to ]] || renamed_warn --to --output-dir
+        [[ -n "${2:-}" ]] || usage_error "$1 needs a directory"
         to=$2
+        shift
+        ;;
+      --snapshot-name)
+        [[ -z "${want}" && "${2:-}" =~ ^[0-9]{8}T[0-9]{6}Z\.db\.age$ ]] || usage_error "--snapshot-name must be one <UTC time>.db.age, such as 20261211T101500Z.db.age"
+        want=$2
         shift
         ;;
       --keep) keep=1 ;;
       -*) usage_error "unknown option: $1" ;;
       *)
-        [[ -z "${want}" && "$1" =~ ^[0-9]{8}T[0-9]{6}Z\.db\.age$ ]] || usage_error "NAME must be one <UTC time>.db.age, such as 20261211T101500Z.db.age"
+        renamed_warn "fetch NAME" "fetch --snapshot-name NAME"
+        [[ -z "${want}" && "$1" =~ ^[0-9]{8}T[0-9]{6}Z\.db\.age$ ]] || usage_error "--snapshot-name must be one <UTC time>.db.age, such as 20261211T101500Z.db.age"
         want=$1
         ;;
     esac
     shift
   done
 else
-  [[ $# -eq 0 ]] || usage_error "etcd-offsite takes no argument (or the subcommand fetch)"
+  [[ $# -eq 0 ]] || usage_error "etcd-offsite takes no argument (or the subcommand backup or fetch)"
 fi
 need_lab cluster
 
@@ -122,14 +133,14 @@ if [[ "${mode}" == fetch ]]; then
   fi
   if [[ -z "${build}" ]]; then
     build="$(k_uid=$("${KUBECTL[@]}" get namespace kube-system -o jsonpath='{.metadata.uid}') && printf '%s' "${k_uid:0:8}")" ||
-      die "could not read the kube-system namespace UID, the source of the build id (the cluster is gone? use --build ID)"
-    [[ -n "${build}" ]] || die "the kube-system namespace UID is empty: use --build ID"
+      die "could not read the kube-system namespace UID, the source of the build id (the cluster is gone? use --build-id ID)"
+    [[ -n "${build}" ]] || die "the kube-system namespace UID is empty: use --build-id ID"
   fi
   prefix="s3://${BK[S3_BUCKET]}/orrery/${build}/etcd/"
   step "list <bucket>/orrery/${build}/etcd/"
   listing="$(s3 "ls ${prefix}*")" || die "the listing failed (the error above is masked)"
   mapfile -t names < <(awk '{n = $NF; sub(/^.*\//, "", n); if (n ~ /^[0-9]{8}T[0-9]{6}Z\.db\.age$/) print n}' <<<"${listing}" | sort)
-  [[ "${#names[@]}" -gt 0 ]] || die "no copy under <bucket>/orrery/${build}/etcd/ (a rebuilt cluster has a new build id: --build ID)"
+  [[ "${#names[@]}" -gt 0 ]] || die "no copy under <bucket>/orrery/${build}/etcd/ (a rebuilt cluster has a new build id: --build-id ID)"
   if [[ -n "${want}" ]]; then
     printf '%s\n' "${names[@]}" | grep -qx "${want}" || die "${want} is not under <bucket>/orrery/${build}/etcd/ (newest: ${names[-1]})"
     name=${want}
@@ -141,11 +152,11 @@ if [[ "${mode}" == fetch ]]; then
     to="$(mktemp -d)"
     made=1
   else
-    [[ "${to}" != *[[:space:]\"\'\\]* ]] || die "--to must not hold spaces or quotes"
+    [[ "${to}" != *[[:space:]\"\'\\]* ]] || die "--output-dir must not hold spaces or quotes"
     real="$(realpath -m "${to}")"
-    sreal="${state_dir%/ovh}" # the root of every environment's state, so a --to under any of them is refused
+    sreal="${state_dir%/ovh}" # the root of every environment's state, so an --output-dir under any of them is refused
     sreal="$(realpath -m "${sreal%/local}")"
-    [[ "${real}/" != "${sreal}/"* ]] || die "--to must be outside the state directory ${sreal}"
+    [[ "${real}/" != "${sreal}/"* ]] || die "--output-dir must be outside the state directory ${sreal}"
     if [[ -d "${real}" ]]; then
       [[ -z "$(ls -A "${real}")" ]] || die "${real} is not empty"
     fi

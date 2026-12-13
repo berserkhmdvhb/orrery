@@ -10,17 +10,17 @@ usage() {
   cat <<'EOS'
 upgrade.sh: upgrade Talos node by node, or Kubernetes, with the app serving (a lab script: it needs the cluster and declines to run in CI).
 
-Usage: scripts/upgrade.sh [-q] talos VERSION
-       scripts/upgrade.sh [-q] kubernetes VERSION
+Usage: scripts/upgrade.sh [-q] talos --to-version VERSION
+       scripts/upgrade.sh [-q] kubernetes --to-version VERSION
        scripts/upgrade.sh -h
 
-VERSION must be vX.Y.Z (anything else is refused with ✗, exit 1, before the cluster is read). Both subcommands first refuse (✗,
+VERSION must be vX.Y.Z (the old positional VERSION works until 2027-01-15, with a ⚠; anything else is refused with ✗, exit 1, before the cluster is read). Both subcommands first refuse (✗,
 exit 1, nothing changed) when a Node is NotReady, when an etcd member is unhealthy, when an Argo CD Application is not Healthy, or
 when VERSION is a downgrade or more than one minor ahead of a node (its Talos version; its kubelet version for kubernetes). A node
 already at VERSION is skipped, so a re-run after a failure resumes. If a run stops after a drain, the error names the node left
 cordoned: re-run, or `kubectl uncordon NODE`.
 
-talos VERSION       for each node, in the order of the address plan (network/hosts.json), one at a time:
+talos                for each node, in the order of the address plan (network/hosts.json), one at a time:
                       1. if the node holds the primary of app-db, kubectl cnpg promote a ready instance on another node and wait until it
                          is the primary, app-db-rw has its address and the Cluster is healthy;
                       2. label the node orrery.lab/maintenance (the L2 policy excludes it) and wait, at most 30 s, until another node holds
@@ -30,7 +30,7 @@ talos VERSION       for each node, in the order of the address plan (network/hos
                       5. wait for the Node to be Ready, every etcd member healthy and `talosctl version` of the node to show VERSION;
                       6. kubectl uncordon, then remove the label.
                     It ends with ✓ only when all the nodes show VERSION. (--preserve is deprecated in Talos v1.14 and not needed.)
-kubernetes VERSION  talosctl upgrade-k8s --to VERSION --dry-run (the plan), then the same command for real. It ends with ✓ when every
+kubernetes          talosctl upgrade-k8s --to VERSION --dry-run (the plan), then the same command for real. It ends with ✓ when every
                     Node reports VERSION.
 
 It asks you to type yes first (ORRERY_YES=1 answers). Every output line, stdout and stderr, starts with the UTC time (HH:MM:SSZ). DRY_RUN=1 prints the commands that change something (the ▶ lines), runs none and
@@ -42,8 +42,8 @@ Environment:
   ORRERY_UPGRADE_POLL_SECONDS    seconds between polls (default 5)
   ORRERY_IMAGE_DIR       the image/ directory with schematic.id (default: <repo>/image)
 Examples:
-  scripts/upgrade.sh talos v1.14.7
-  ORRERY_YES=1 scripts/upgrade.sh kubernetes v1.36.7
+  scripts/upgrade.sh talos --to-version v1.14.7
+  ORRERY_YES=1 scripts/upgrade.sh kubernetes --to-version v1.36.7
 EOS
   help_common
 }
@@ -51,7 +51,14 @@ parse_args "$@"
 set -- "${args[@]}"
 sub="${1:-}"
 case "${sub}" in
-  talos | kubernetes) [[ $# -eq 2 ]] || usage_error "${sub} takes one VERSION (vX.Y.Z)" ;;
+  talos | kubernetes)
+    if [[ $# -eq 3 && "$2" == --to-version ]]; then
+      set -- "${sub}" "$3"
+    else
+      [[ $# -eq 2 && "$2" != -* ]] || usage_error "${sub} takes --to-version VERSION (vX.Y.Z)"
+      renamed_warn "${sub} VERSION" "${sub} --to-version VERSION"
+    fi
+    ;;
   '') usage_error "a subcommand is required" ;;
   *) usage_error "unknown subcommand: ${sub}" ;;
 esac
@@ -118,7 +125,7 @@ step_ok() {
   [[ $(($(minor_of "${version}") - $(minor_of "$3"))) -le 1 ]] ||
     decline "$1 runs $2$3: ${version} $([[ -n "$2" ]] && echo 'skips a minor' || echo 'is more than one minor ahead')"
 }
-rerun_hint="scripts/upgrade.sh ${sub} ${version}"
+rerun_hint="scripts/upgrade.sh ${sub} --to-version ${version}"
 exit_hook_add rolling::left_cordoned # sees the run's status in $?; a signal runs it too
 
 rolling::precheck_cluster

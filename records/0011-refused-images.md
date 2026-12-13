@@ -2,13 +2,13 @@
 
 ## Goal
 
-Prove, with one command and nothing created, that the admission policy of namespace `app` (`app-images`, Kyverno's ImageValidatingPolicy) refuses the images it must and admits the template's own. Exercise 10 of step 6: `make admission-check`.
+Prove, with one command and nothing created, that the admission policy of namespace `app` (`app-images`, Kyverno's ImageValidatingPolicy) refuses the images it must and admits the template's own. Exercise 10 of step 6: `make drill-check-images`.
 
 ## Commands
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-make admission-check
+make drill-check-images
 ```
 
 The script sends five server-side dry runs (`kubectl create --dry-run=server`, in namespace `app`); a dry run never pulls an image and never creates an object. The Pod meets the restricted Pod Security level, so only the image policy can refuse it.
@@ -56,4 +56,4 @@ Each live run: 6 s (four cases) and 13 s (five). The time to write the check was
 - The allowlist is the gate for everything outside the template's path; the signature rule only ever sees the template's own images. A test of "signed by someone else" must be inside the template's path.
 - A dry run is a complete test of an admission policy: the webhooks run, the image is never pulled, nothing is created.
 - Read the refusal's own words: Kyverno names the rule and the identity it found, which is also the first thing to read when a legitimate image is refused.
-- `make admission-check` needs the cluster, the network (ghcr.io, Rekor) and a healthy Kyverno admission webhook; if Kyverno is down, `app` creates are refused as well (see [07](0007-dead-nodes.md)).
+- `make drill-check-images` needs the cluster, the network (ghcr.io, Rekor) and a healthy Kyverno admission webhook; if Kyverno is down, `app` creates are refused as well (see [07](0007-dead-nodes.md)).

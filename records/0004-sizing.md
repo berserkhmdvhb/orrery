@@ -10,14 +10,14 @@ From the repository root. The exercise uses the upgrade start (Talos v1.14.6, Ku
 
 ```
 export PATH="${PWD}/.tools/bin:${PATH}"
-make host-watch OUT=/path/to/watch.tsv                          # sample the laptop every 5 s; stop with Ctrl-C
-make host-report FILE=/path/to/watch.tsv                        # the budget for the VMs, and the host checks
+make host-watch OUTPUT_FILE=/path/to/watch.tsv                          # sample the laptop every 5 s; stop with Ctrl-C
+make host-report WATCH_FILE=/path/to/watch.tsv                        # the budget for the VMs, and the host checks
 ORRERY_YES=1 bash -c "yes yes | make up UPGRADE_START=1"       # nodes of memory_mib from nodes.json
-GITOPS_REVISION=feat/sizing make gitops-up && make ca-cert
+make gitops-up REVISION=feat/sizing && make ca-export
 scripts/probe.sh run 2400 &                                     # the app's view, in a second terminal
-make upgrade-talos VERSION=v1.14.7
-make upgrade-k8s VERSION=v1.36.7
-make capacity                                                   # fit with one node down, and requests against the 24 h p95
+make talos-upgrade TO_VERSION=v1.14.7
+make k8s-upgrade TO_VERSION=v1.36.7
+make capacity-check                                                   # fit with one node down, and requests against the 24 h p95
 ```
 
 The node size is `memory_mib` in `nodes.json` (11264 at the end). `make host-report` prints the budget as RAM minus the host's own peak, minus the scratch peak, minus a margin (7 GiB here), shared over three nodes. The runbooks: [operate](../docs/operations/operate.md) (the host's budget, capacity, the request formula) and [troubleshooting](../docs/operations/troubleshooting.md) (the control-plane VIP).
@@ -25,7 +25,7 @@ The node size is `memory_mib` in `nodes.json` (11264 at the end). `make host-rep
 ## Expected
 
 - `make host-report`: both host checks pass (swap-in near zero, memory pressure low), and the peak VM memory fits the budget.
-- `make capacity`: `✓ all requests fit with orrery-cpN down` three times, and no container whose 24 h memory p95 is above its request.
+- `make capacity-check`: `✓ all requests fit with orrery-cpN down` three times, and no container whose 24 h memory p95 is above its request.
 - `upgrade-talos`: at most 10 failed seconds per node, all at the database switchover, none with curl code 000.
 - `upgrade-k8s`: 0 failed seconds. No agent's "Fallback node addresses updated" line names the VIP.
 
@@ -38,7 +38,7 @@ The node size is `memory_mib` in `nodes.json` (11264 at the end). `make host-rep
 **Phase C2: Cilium's default map sizing.** With the ratio back at 0.0025 and distributed LRU off, the agent's working set was 252 to 464 MiB (p95 492 MiB) and its kernel memory about 100 MiB. The peak map fill was 7.4 % (`ct4_global`), and a map-pressure alert now exists. The agent's request became 544Mi (1.1 times 492, rounded up to 16 MiB): a re-baseline, not a lowering, because the old 1664Mi had measured the fixed allocation that the change removed. Talos passed (4 s each on two nodes, all 503s at the database switchover, no 000). `upgrade-k8s` still failed 1 second. Cilium's L2 announcement lease renew deadline (10 s instead of 5 s) removed the lease gap but not that second.
 
 **Phases C3a and C3b: raises, one verdict per container, the VIP.**
-- The formula: a memory request is 1.1 times the highest replica's 24 h p95 (working set), rounded up to 16 MiB. Every long-running container also got a CPU request. `make capacity` now fails a container whose p95 is above its request at any size (the old 100 MiB floor hid three of them) and warns when a request is above 1.5 times the use.
+- The formula: a memory request is 1.1 times the highest replica's 24 h p95 (working set), rounded up to 16 MiB. Every long-running container also got a CPU request. `make capacity-check` now fails a container whose p95 is above its request at any size (the old 100 MiB floor hid three of them) and warns when a request is above 1.5 times the use.
 - The check takes the highest series per container, so a restarted container is judged once. First suspected as double counting, this was withdrawn: the old series were real use (kube-controller-manager at 122 and 173 MiB on the old version). Its request went to 192Mi, kube-scheduler's to 96Mi.
 - The upgrade output now carries a UTC time on every line.
 - **The failed second.** Talos releases the control-plane VIP whenever the holder's kube-apiserver Pod is destroyed, so the kubelet step moves it once per node. Cilium gives the VIP an address row, and picks its "fallback" node address as the lowest address on the device. Our VIP sat just below the node IPs, so on the holder the fallback flipped from the node IP to the VIP and back. Any change in those rows forces Cilium to re-initialise the datapath. On the node holding the gateway's L2 address, the one failed request fell inside that re-initialisation (its log lines span about 10 s); the exact step that drops the request was not isolated. The VIP now sits above every node IP (a test enforces it), so it never becomes the fallback.
@@ -56,7 +56,7 @@ The node size is `memory_mib` in `nodes.json` (11264 at the end). `make host-rep
 
 **Phase D2: the last run.** A rebuild at the final values, no upgrades, 65 minutes idle. Host: peak VM RSS 33.2 GiB against 38.5 GiB; lowest MemAvailable 16.9 GiB. The three one-node-down lines pass (worst 17113 of 19112 MiB), and the five new requests pass. CoreDNS dropped to about 21 MiB (p95; 94 in D): the same page-cache effect in the other direction. One check failed: the kube-apiserver on cp1 asked 1728 MiB, p95 1750 MiB (RSS 1704, cache 174, peak 1806). In D its p95 per node had been 1701, 1574 and 1674 MiB, so the request sat at the edge everywhere.
 
-**Phase C3d: kube-apiserver 1936Mi.** This use is anonymous memory, not page cache, so the rule that cache-only failures wait for the 24 h review does not apply. The formula gave 1936Mi (1.1 times 1750, rounded up to 16 MiB). No further run was needed: the one-node-down fit is arithmetic over requests (17113 + 3 x 208 = 17737 of 19112 MiB, a margin of 1.34 GiB), and 1936 is above the measured peak of 1806. The first `make capacity` after the next rebuild confirms it.
+**Phase C3d: kube-apiserver 1936Mi.** This use is anonymous memory, not page cache, so the rule that cache-only failures wait for the 24 h review does not apply. The formula gave 1936Mi (1.1 times 1750, rounded up to 16 MiB). No further run was needed: the one-node-down fit is arithmetic over requests (17113 + 3 x 208 = 17737 of 19112 MiB, a margin of 1.34 GiB), and 1936 is above the measured peak of 1806. The first `make capacity-check` after the next rebuild confirms it.
 
 ### Open items carried forward
 
@@ -67,7 +67,7 @@ The node size is `memory_mib` in `nodes.json` (11264 at the end). `make host-rep
 
 ## Time taken
 
-Phase D, from a clean host: `make up` 175 s, `gitops-up` 490 s, `upgrade-talos` 807 s, `upgrade-k8s` 430 s. Phase D2: a 65-minute idle before `make capacity` and `make host-report`.
+Phase D, from a clean host: `make up` 175 s, `gitops-up` 490 s, `upgrade-talos` 807 s, `upgrade-k8s` 430 s. Phase D2: a 65-minute idle before `make capacity-check` and `make host-report`.
 
 ## What to remember
 
@@ -79,9 +79,9 @@ Phase D, from a clean host: `make up` 175 s, `gitops-up` 490 s, `upgrade-talos` 
 
 ## The 24 h review (2026-12-10)
 
-The lowering review that "Open items" promised ran after a full day. The first run of `make capacity` over 24 h failed 13 of 27 containers: each had a working set p95 above its memory request.
+The lowering review that "Open items" promised ran after a full day. The first run of `make capacity-check` over 24 h failed 13 of 27 containers: each had a working set p95 above its memory request.
 
-**Method.** `make capacity` after a day, then, for each failing container, three Prometheus queries through the API server's proxy: `container_memory_working_set_bytes`, `container_memory_rss` and `container_memory_cache` (the p95 over 24 h, and over the last 11 h). Values in MiB, the highest among a workload's Pods (current and replaced):
+**Method.** `make capacity-check` after a day, then, for each failing container, three Prometheus queries through the API server's proxy: `container_memory_working_set_bytes`, `container_memory_rss` and `container_memory_cache` (the p95 over 24 h, and over the last 11 h). Values in MiB, the highest among a workload's Pods (current and replaced):
 
 | Container | Request | WS p95, 24 h | WS p95, last 11 h | RSS p95, 24 h | WS now | RSS now |
 |---|---|---|---|---|---|---|
@@ -102,7 +102,7 @@ The lowering review that "Open items" promised ran after a full day. The first r
 
 Summed over the cluster the working set is about 10.9 GiB (cp1 1298, cp2 3944, cp3 5619 MiB) against 20.8 GiB of requests (allocatable 9556 MiB per node). Raising every request to its working set p95 would add about 1.75 GiB, and the cluster would no longer fit with one node down (about 19.4 GiB of 19.1).
 
-**What changed.** A request covers the container's RSS, the anonymous memory the kernel cannot reclaim without swap. So `make capacity` now fails on the RSS p95 and only warns when the working set alone is over the request (a container with no RSS series is judged on its working set).
+**What changed.** A request covers the container's RSS, the anonymous memory the kernel cannot reclaim without swap. So `make capacity-check` now fails on the RSS p95 and only warns when the working set alone is over the request (a container with no RSS series is judged on its working set).
 - Prometheus is the exception: its cache is its own TSDB and an eviction costs a WAL replay, so its request covers its working set: 896Mi to 1408Mi, limit 1400Mi to 2096Mi (1.5 x the 1395 MiB peak, rounded up to 16). It holds 177,974 head series, half from the API server job.
 - Argo CD application-controller: CPU request 115m to 215m (p95 194 m, in the drill's reconciles), limit 1528Mi to 1552Mi (RSS peak 1028 MiB x 1.5).
 - CPU requests, from the 24 h p95: app database 50m to 80m (70 m), otel-agent 35m to 45m (37 m), cilium-agent 150m to 210m (186 m), longhorn-global-manager 10m to 15m (10 m).

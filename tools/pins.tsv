@@ -21,7 +21,7 @@
 # its .sha256sum file, equal to the sha256 of the downloaded tarball.
 # Task 3 pin (published at least 7 days before 2026-12-09): age and age-keygen, from the one archive of age v1.4.0 of 2026-12-01 (the newest release; v1.3.2
 # of 2026-08-29 is the one before it); the sha256 is the GitHub release-asset digest, equal to the sha256 of the downloaded archive.
-# Task 8 pins (step 7): s5cmd v2.3.0 of 2024-12-16, the newest release (its s5cmd_checksums.txt), the S3 client of `make etcd-offsite` (configured through its
+# Task 8 pins (step 7): s5cmd v2.3.0 of 2024-12-16, the newest release (its s5cmd_checksums.txt), the S3 client of `make etcd-offsite-backup` (configured through its
 # environment only); etcdutl from the etcd v3.7.4 release of 2026-11-19 (its SHA256SUMS), the etcd version Talos v1.14.7 ships
 # (DefaultEtcdVersion in pkg/machinery/constants), for `etcdutl snapshot status` on a downloaded off-site copy.
 # Rows with url uv:<pkg> are Python tools installed from hash-pinned tools/requirements/<name>.txt.

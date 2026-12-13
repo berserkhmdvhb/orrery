@@ -358,7 +358,7 @@ check that the document is there and that the render is current:
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-make render-check
+make cilium-check
 scripts/tofu.sh talos plan -detailed-exitcode
 ```
 
@@ -388,7 +388,7 @@ cluster built from the render has no `GatewayClass` named `cilium`.
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-make render-check
+make cilium-check
 .tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/local/kubeconfig" get gatewayclass
 ```
 
@@ -398,7 +398,7 @@ make render-check
 GatewayClass has a different cause: the chart renders it only if it sees the Gateway API CRDs in the cluster,
 which `helm template` never does (`gatewayAPI.gatewayClass.create: auto`).
 
-**Fix.** `make render-cilium`, review the diff, commit. The values set `gatewayAPI.gatewayClass.create: "true"`
+**Fix.** `make cilium-render`, review the diff, commit. The values set `gatewayAPI.gatewayClass.create: "true"`
 so that the render always holds the GatewayClass.
 
 
@@ -726,7 +726,7 @@ kubectl --kubeconfig "${HOME}/.local/state/orrery/local/kubeconfig" -n argocd lo
 **Likely causes.**
 
 - `Unable to resolve` or `authentication required` in the repo-server log: the deploy key is not on the repository
-  (see [setup](setup.md#5-the-argo-cd-deploy-key)), or the branch named by `GITOPS_REVISION` is not pushed.
+  (see [setup](setup.md#5-the-argo-cd-deploy-key)), or the branch named by `REVISION` is not pushed.
 - `sha256 differs from the lock` before anything is applied: the chart archive changed upstream or the lock line is
   wrong; find out why (do not edit the lock to pass).
 - `app is not allowed in project` or `destination ... not permitted`: a new Application needs its namespace or source
@@ -1126,7 +1126,7 @@ kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n cert-manager logs
 
 - The issuer `orrery-ca` is not Ready: its Secret `orrery-ca` does not exist yet (the CA Certificate is not Ready). Wait for the `gateway` Application's sync waves, or look at the controller's log.
 - The first apply of an Issuer was refused (`failed calling webhook`): the cert-manager webhook had no CA bundle yet. The `gateway` Application retries; a sync after a minute fixes it.
-- The CA was made again (a new install): a client that trusts the old file fails verification. Run `make ca-cert` again.
+- The CA was made again (a new install): a client that trusts the old file fails verification. Run `make ca-export` again.
 
 ## `gitops-down` fails: a webhook configuration remains
 
@@ -1176,40 +1176,40 @@ kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n kyverno logs depl
 - `kubectl -n app get pods,jobs`, then `kubectl -n app logs job/app-your-service-name-migrate-r1 -c wait-for-db` (and `-c migrate`): the Job waits for the database. `kubectl cnpg status app-db -n app --kubeconfig ~/.local/state/orrery/local/kubeconfig` must be healthy.
 - A Pod missing with `denied the request` in `kubectl -n app get events`: Kyverno refused an image (see the entry on the policy `app-images`); only the images by digest of the allowlist run in `app`.
 - `certificate verify failed` or `hostname ... doesn't match` in the backend log: `DB_SSLMODE: verify-full` reads the CA from `app-db-ca`; the host must be one of the server certificate's names (`app-db-rw.app.svc`). Do not weaken `DB_SSLMODE`.
-- A timeout through the Gateway while the Pods are Ready: the CiliumNetworkPolicy `app-from-gateway` must exist (`kubectl -n app get ciliumnetworkpolicy`); the Gateway's Envoy is the reserved identity `ingress`, which the chart's NetworkPolicies cannot select. `make ca-cert`, and the name and address in `--resolve`, are the other usual causes.
+- A timeout through the Gateway while the Pods are Ready: the CiliumNetworkPolicy `app-from-gateway` must exist (`kubectl -n app get ciliumnetworkpolicy`); the Gateway's Envoy is the reserved identity `ingress`, which the chart's NetworkPolicies cannot select. `make ca-export`, and the name and address in `--resolve`, are the other usual causes.
 - No traces in Tempo: `app-backend-to-otlp` allows the entity `host` on 4318, and the Service `otel-agent` in `monitoring` must exist (`service.enabled` in `gitops/values/otel-agent.yaml`).
 - Many 429 answers under a fast loop are the app's rate limiter, not a fault.
 - The migration Job disappears after 24 h and Argo CD recreates it, running the migration again: expected until the template release with `migration.ttlSecondsAfterFinished` and `migration.jobName: checksum`.
 
 ## probe: every request fails with curl 60
 
-**Symptom.** `make probe DURATION=N` prints `✗ HH:MM:SS 0/5 (000 ×5: curl 60 ×5)` for every second and ends with `the CA file does not match the cluster's CA (curl 60): run make ca-cert`.
+**Symptom.** `make probe-run DURATION_SECONDS=N` prints `✗ HH:MM:SS 0/5 (000 ×5: curl 60 ×5)` for every second and ends with `the CA file does not match the cluster's CA (curl 60): run make ca-export`.
 
 **Cause.** `~/.local/state/orrery/local/orrery-ca.crt` (ORRERY_ENV=ovh: `.../ovh/orrery-ca.crt`) is the lab CA of an earlier build. Every install makes a new CA, and the file is not renewed with it. `make gitops-up` now exports the CA when it ends; a file from before that change, or from a `gitops-up` that failed before its end, is stale.
 
 **Fix.**
 
 ```
-make ca-cert
-make probe DURATION=10
+make ca-export
+make probe-run DURATION_SECONDS=10
 ```
 
 *Expected:* `✓ wrote the CA certificate to ~/.local/state/orrery/local/orrery-ca.crt`, then `✓ ... 5/5` lines.
 
 ## The probe shows ✗, or a drain blocks
 
-**Symptom.** `make probe DURATION=N` prints `✗ HH:MM:SS 3/5 (503 ×3)` or `000`, or `kubectl drain` repeats `Cannot evict pod ... would violate the pod's disruption budget`.
+**Symptom.** `make probe-run DURATION_SECONDS=N` prints `✗ HH:MM:SS 3/5 (503 ×3)` or `000`, or `kubectl drain` repeats `Cannot evict pod ... would violate the pod's disruption budget`.
 
 **Cause and fix.**
 
-- `000 ×N` is a timeout or no connection; the line's tail says which (`: curl 7 ×1, curl 28 ×2`): 7 connect failed (nothing answered at the address), 28 timeout (the 1 s limit), 52 empty reply, 56 receive failure (the connection broke). Look at the Gateway's address (`PROBE_ADDR`), the CA (`make ca-cert`, a new one after every `gitops-up`), or a Pod of the Gateway moving. `429 ×N` is the app's rate limiter: the probe's five requests a second stay under it, so look for another client.
+- `000 ×N` is a timeout or no connection; the line's tail says which (`: curl 7 ×1, curl 28 ×2`): 7 connect failed (nothing answered at the address), 28 timeout (the 1 s limit), 52 empty reply, 56 receive failure (the connection broke). Look at the Gateway's address (`PROBE_ADDR`), the CA (`make ca-export`, a new one after every `gitops-up`), or a Pod of the Gateway moving. `429 ×N` is the app's rate limiter: the probe's five requests a second stay under it, so look for another client.
 - `503 ×3` out of five (the `/api/v1/health` requests) means the backend reports the database unreachable: `kubectl -n app logs deploy/app-your-service-name-backend | grep Readiness`, `kubectl cnpg status app-db -n app`. After a switchover the first measurement saw 503 for 88 s although the new primary served after 4 s ([records/app-disruption.md](../../records/app-disruption.md)).
 - A drain blocked on `app/app-db-N` waits for the switchover: CloudNativePG starts it when the node is cordoned; if it does not, `kubectl cnpg promote app-db <other instance> -n app`.
 - A drain blocked on `longhorn-system/instance-manager-...` is Longhorn's `node-drain-policy` (`block-if-contains-last-replica`: the database volumes have one replica each). `gitops/values/longhorn.yaml` sets `allow-if-replica-is-stopped`; `kubectl -n longhorn-system get settings.longhorn.io node-drain-policy -o jsonpath='{.value}'` shows what the cluster has (a default setting applies on the first install only).
 
 ## After a drain the app answers 503 for about a minute
 
-**Symptom.** `make probe` shows `✗ ... (503 ×3)` (the `/api/v1/health` requests) for much longer than the database switchover (about 7 s), and `kubectl -n app get endpoints app-db-rw` shows no address while `kubectl cnpg status app-db -n app` already shows a new primary.
+**Symptom.** `make probe-run` shows `✗ ... (503 ×3)` (the `/api/v1/health` requests) for much longer than the database switchover (about 7 s), and `kubectl -n app get endpoints app-db-rw` shows no address while `kubectl cnpg status app-db -n app` already shows a new primary.
 
 **Cause and fix.** The Service selects the Pod labelled `cnpg.io/instanceRole=primary`, and only the CloudNativePG operator sets that label, with a Pod update that Kyverno's mutating webhook `ivpol.mutate.kyverno.svc-fail` (failurePolicy Fail) sees. If the operator or Kyverno's admission controller was on the drained node, the label waits for them.
 
@@ -1251,35 +1251,35 @@ make probe DURATION=10
 
 ## A node reboot causes a long outage
 
-**Symptom.** After a reboot (or a Talos upgrade) of the node that held the database primary, `make probe` shows ✗ for 60 to 100 seconds, not the 5 to 10 seconds of a switchover. A bare `talosctl reboot` is the usual cause: nothing is drained first. `make reboot NODE=` and `make upgrade-talos` drain first (0 s of failures on a node without the primary, at most 10 s with it).
+**Symptom.** After a reboot (or a Talos upgrade) of the node that held the database primary, `make probe-run` shows ✗ for 60 to 100 seconds, not the 5 to 10 seconds of a switchover. A bare `talosctl reboot` is the usual cause: nothing is drained first. `make nodes-reboot NODE=` and `make talos-upgrade` drain first (0 s of failures on a node without the primary, at most 10 s with it).
 
 **Check.** `.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" -n <ip> get kubeletspec -o yaml | grep -A12 shutdownGracePeriod`: `shutdownGracePeriod` and `shutdownGracePeriodCriticalPods` must be `0s` and four `shutdownGracePeriodByPodPriority` tiers must be listed (0:20, 1000000000:10, 2000000000:5, 2000001000:10). During a reboot, the old primary Pod must be `Succeeded` or `Failed` before the node goes down: `kubectl -n app get pods -w`.
 
 **Cause.** The kubelet stops Pods in groups. With the old pair (30 s, critical 10 s) Longhorn's instance manager stopped together with the database, the database's volume returned I/O errors or stalled, the primary never terminated, and the node powered off with it Running and Ready: the replica waited for the old primary's lease. The tiers in `talos/patches/kubelet.yaml` stop Longhorn after its consumers (`tests/shutdown-budget.bats` keeps the order). Other causes seen: both CoreDNS Pods on the rebooted node (`kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide`; the alert `CoreDNSReplicasColocated` says so after 10 minutes; fix `kubectl -n kube-system rollout restart deployment/coredns`), and the node freezing (next entry).
 
-**Fix.** Use `make reboot NODE=<node>`. If the tiers are missing, `make up` applies `talos/patches/kubelet.yaml`. Full chain: [records/0003-upgrades.md](../../records/0003-upgrades.md).
+**Fix.** Use `make nodes-reboot NODE=<node>`. If the tiers are missing, `make up` applies `talos/patches/kubelet.yaml`. Full chain: [records/0003-upgrades.md](../../records/0003-upgrades.md).
 
 ## A node freezes under memory pressure
 
 **Symptom.** A node stops answering for minutes (`kubectl get nodes` shows NotReady, every Pod on it fails its probes, `talosctl` times out), then recovers by itself, often after a Pod is OOM-killed (an Argo CD controller restart is typical).
 
-**Check.** `make capacity`: a ✗ on "all requests fit" or a node near 100 % of its allocatable by requests. The pressure on the node: `.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" -n <ip> read /proc/pressure/memory` (`full avg10` above 0.10 for more than 10 s is a squeeze; the lab's normal is 0.00) and `read /proc/meminfo | grep -E 'MemAvailable|MemFree'`.
+**Check.** `make capacity-check`: a ✗ on "all requests fit" or a node near 100 % of its allocatable by requests. The pressure on the node: `.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" -n <ip> read /proc/pressure/memory` (`full avg10` above 0.10 for more than 10 s is a squeeze; the lab's normal is 0.00) and `read /proc/meminfo | grep -E 'MemAvailable|MemFree'`.
 
 **Cause.** Memory requests that understate use (the Cilium agent asked for 0 and used 1.6 GiB; kube-apiserver asked for 512Mi and used 1.7 GiB) let the scheduler pack a node to its limit; when the page cache that holds the running binaries is squeezed, the kernel's reclaim burned about 2 of 4 cores and starved containerd, the kubelet and the Pods. Evidence: [records/0003-upgrades.md](../../records/0003-upgrades.md) and [records/0004-sizing.md](../../records/0004-sizing.md).
 
-**Fix.** Keep requests at the p95 of the working set (the rule and the table are in [records/0003-upgrades.md](../../records/0003-upgrades.md)), the reserves in `talos/patches/kubelet.yaml` (`kubeReserved`, `systemReserved`), and run `make capacity` after any change. A component that cannot carry a request goes in `capacity/unrequested.tsv`. Eviction thresholds are Task 9's.
+**Fix.** Keep requests at the p95 of the working set (the rule and the table are in [records/0003-upgrades.md](../../records/0003-upgrades.md)), the reserves in `talos/patches/kubelet.yaml` (`kubeReserved`, `systemReserved`), and run `make capacity-check` after any change. A component that cannot carry a request goes in `capacity/unrequested.tsv`. Eviction thresholds are Task 9's.
 
 ## A node runs an older Talos than the pin
 
-**Symptom.** `make up` ends with `✗ <node> runs Talos vX, older than the pin vY (...): make upgrade-talos VERSION=vY`.
+**Symptom.** `make up` ends with `✗ <node> runs Talos vX, older than the pin vY (...): make talos-upgrade TO_VERSION=vY`.
 
 **Cause.** The pinned image (`image/talos-version`) is used when a node is created; a later change of the pin does not touch a running node (`machines/main.tf` ignores it on purpose, so `make up` never replaces a disk). Nodes built with `UPGRADE_START=1` start one patch behind on purpose.
 
-**Fix.** `make upgrade-talos VERSION=<the pin>`: one node at a time, drained, the app serving. Read the version of every node: `.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" -n 10.231.0.11,10.231.0.12,10.231.0.13 version | grep -E 'Tag|NODE'`.
+**Fix.** `make talos-upgrade TO_VERSION=<the pin>`: one node at a time, drained, the app serving. Read the version of every node: `.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" -n 10.231.0.11,10.231.0.12,10.231.0.13 version | grep -E 'Tag|NODE'`.
 
 ## A node is stuck unmounting EPHEMERAL during a reboot
 
-**Symptom.** After `make reboot` or an upgrade the node never comes back; its console shows `failed to unmount "EPHEMERAL"`.
+**Symptom.** After `make nodes-reboot` or an upgrade the node never comes back; its console shows `failed to unmount "EPHEMERAL"`.
 
 **Cause.** A `talosctl logs -k -f` stream of a static Pod (kube-apiserver) keeps the Pod's log file open in Talos's init, so the volume stays busy ([records/0003-upgrades.md](../../records/0003-upgrades.md)).
 
@@ -1289,7 +1289,7 @@ make probe DURATION=10
 
 ## The L2 handoff fails: `the L2 lease ... is still held by <node>`
 
-**Symptom.** `make reboot`, `make upgrade-talos` or `nodes.sh remove` stops before the drain with ✗ naming a lease `cilium-l2announce-...` still held by the node.
+**Symptom.** `make nodes-reboot`, `make talos-upgrade` or `nodes.sh remove` stops before the drain with ✗ naming a lease `cilium-l2announce-...` still held by the node.
 
 **Meaning.** The node was labelled `orrery.lab/maintenance`, and no other node took over the Gateway's address within `ORRERY_L2_TIMEOUT_SECONDS` (30 s). Nothing was drained.
 
@@ -1313,7 +1313,7 @@ make probe DURATION=10
 
 ## The Gateway stalls for seconds while a node drains (000 in the probe)
 
-**Symptom.** `make probe` or the probe during `make upgrade-talos` shows runs of ✗ with `000` (slower than 1 s) for 5 to 8 seconds, a few seconds after a node returns Ready or at the start of a drain; the app Pods stay Ready and Hubble shows no drops.
+**Symptom.** `make probe-run` or the probe during `make talos-upgrade` shows runs of ✗ with `000` (slower than 1 s) for 5 to 8 seconds, a few seconds after a node returns Ready or at the start of a drain; the app Pods stay Ready and Hubble shows no drops.
 
 **Check.** The CPU pressure of the node that serves the Gateway's address (the holder of the lease `cilium-l2announce-...`): `.tools/bin/talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n <node-ip> read /proc/pressure/cpu` (a `some` total rising by seconds per second), and, in Prometheus, `container_pressure_cpu_waiting_seconds_total{container="cilium-envoy"}`. Which container has CPU requests: `kubectl -n kube-system get ds cilium cilium-envoy -o jsonpath='{..resources}'`.
 
@@ -1349,11 +1349,11 @@ make probe DURATION=10
 
 **Check.** The cgroup's kernel and vmalloc lines. The Pod UID and the container ID: `kubectl -n kube-system get pod <cilium pod> -o jsonpath='{.metadata.uid}'` and `kubectl -n kube-system get pod <cilium pod> -o jsonpath='{.status.containerStatuses[?(@.name=="cilium-agent")].containerID}'` (drop the `containerd://` prefix). Talos uses the cgroupfs layout, and the agent Pod is Burstable (`kubectl -n kube-system get pod <cilium pod> -o jsonpath='{.status.qosClass}'`), so the path is `/sys/fs/cgroup/kubepods/burstable/pod<UID, with its dashes>/<container ID>/memory.stat` (a Guaranteed Pod sits directly under `kubepods`, a BestEffort one under `besteffort`): `.tools/bin/talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n <node-ip> read /sys/fs/cgroup/kubepods/burstable/pod<UID>/<container ID>/memory.stat | grep -E '^(anon|file|kernel|vmalloc) '` (`talosctl ls` on the same directories shows the layout). With the old ratio the `vmalloc` line was about 1.36 GiB; with the defaults it is far smaller. The settings: `kubectl -n kube-system get cm cilium-config -o jsonpath='{.data.bpf-map-dynamic-size-ratio} {.data.bpf-distributed-lru}'`. How full the maps are: `max by (map_name) (cilium_bpf_map_pressure)` in Prometheus (the lab's was under 0.6 %); the alerts `CiliumBPFMapPressureHigh` and `CiliumCTMapInsertFailed` say when a map is nearly full.
 
-**Fix.** The chart's default ratio (0.0025) and no distributed LRU, as `addons/cilium/values.yaml` has them; re-render with `make render-cilium` and reach a built cluster with `make up`, then `talosctl upgrade-k8s --from <current> --to <current>`. Raise the ratio, or turn distributed LRU on, only with a measured need (a map pressure near 0.9, or kernel lock contention). Changing the ratio or distributed LRU recreates the BPF maps and disrupts in-flight connections (Cilium's tuning guide), so do it with a rebuild or in a maintenance window. Then set the agent's memory request from the new p95.
+**Fix.** The chart's default ratio (0.0025) and no distributed LRU, as `addons/cilium/values.yaml` has them; re-render with `make cilium-render` and reach a built cluster with `make up`, then `talosctl upgrade-k8s --from <current> --to <current>`. Raise the ratio, or turn distributed LRU on, only with a measured need (a map pressure near 0.9, or kernel lock contention). Changing the ratio or distributed LRU recreates the BPF maps and disrupts in-flight connections (Cilium's tuning guide), so do it with a rebuild or in a maintenance window. Then set the agent's memory request from the new p95.
 
-## One request fails near the end of `make upgrade-k8s`
+## One request fails near the end of `make k8s-upgrade`
 
-**Symptom.** `make probe` during `make upgrade-k8s` shows one ✗ second of 000 (a few seconds) near the end, at the kubelet step; the app Pods stay Ready.
+**Symptom.** `make probe-run` during `make k8s-upgrade` shows one ✗ second of 000 (a few seconds) near the end, at the kubelet step; the app Pods stay Ready.
 
 **Cause.** Two mechanisms, the first the main one.
 
@@ -1362,7 +1362,7 @@ make probe DURATION=10
 
 **Check.** For the VIP: on the node holding the Gateway's L2 lease, `kubectl -n kube-system logs <its cilium Pod> --since-time=<RFC3339 time of the upgrade start> | grep -E 'Fallback node addresses updated|Compiled new BPF template'` names the control-plane VIP in the fallback addresses, followed by the compile. The VIP moves: `talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n <node IP> -e <node IP> logs controller-runtime | grep 'shared IP'` on each control plane. For the lease: the agent logs around the time: `kubectl -n kube-system logs <the cilium Pod of each node> --since=30m | grep -E 'Failed to renew lease|Successfully acquired lease'`, and the static Pods' start times: `kubectl -n kube-system get pods -l component=kube-apiserver -o custom-columns=N:.metadata.name,S:.status.startTime`.
 
-**Fix.** Keep `var.vip` above every node IP (the default is; `tests/topology.bats` and the tofu test fail otherwise); a lab built before the change takes it at the next `make down` and `make up`. For the lease tolerance: `l2announcements.leaseDuration: 15s`, `leaseRenewDeadline: 10s` and `leaseRetryPeriod: 2s` in `addons/cilium/values.yaml` (the client-go defaults; a dead holder still fails over after 15 s); `make render-cilium`, then as above.
+**Fix.** Keep `var.vip` above every node IP (the default is; `tests/topology.bats` and the tofu test fail otherwise); a lab built before the change takes it at the next `make down` and `make up`. For the lease tolerance: `l2announcements.leaseDuration: 15s`, `leaseRenewDeadline: 10s` and `leaseRetryPeriod: 2s` in `addons/cilium/values.yaml` (the client-go defaults; a dead holder still fails over after 15 s); `make cilium-render`, then as above.
 
 ## A replaced system disk changed nothing
 
@@ -1400,7 +1400,7 @@ make probe DURATION=10
 
 **Cause.** The saved plan of the talos root wants more than the config applies, the bootstrap's client configuration and the kubeconfig resource. The usual cause is the provider's import default: `talos_machine_secrets` updated in place (see below).
 
-**Check.** `make certs` (the rotation's CA is already in place) and `scripts/tofu.sh talos plan`: read which resources it names. Nothing was applied.
+**Check.** `make certs-check` (the rotation's CA is already in place) and `scripts/tofu.sh talos plan`: read which resources it names. Nothing was applied.
 
 **Fix.** Do not apply by hand. If the secrets or the bootstrap are named, `make talos-secrets-import` again and re-plan. If a node config is replaced or destroyed, stop and read the plan: the rotation itself already worked, and the new configs are installed. Then `make certs-restart` if the restarts did not run.
 
@@ -1412,7 +1412,7 @@ make probe DURATION=10
 
 **Check.** `talosctl --talosconfig ~/.local/state/orrery/local/talosconfig.new version` (the file written by `rotate-ca`, if it exists) and the same with `talosconfig.pre-rotate`. The one that works is the cluster's current CA.
 
-**Fix.** If `talosconfig.new` works, `mv ~/.local/state/orrery/local/talosconfig.new ~/.local/state/orrery/local/talosconfig`, then `make certs-restart SINCE=<start of the rotation>`, `make talos-bundle` and `make talos-secrets-import`. If the `.pre-rotate` one works, nothing changed: run `make certs-rotate` again. **Never run `talosctl rotate-ca` by hand without redirecting its output:** it prints the old and new CA certificates and private keys on stdout. If you did, treat both CAs as exposed and rotate again.
+**Fix.** If `talosconfig.new` works, `mv ~/.local/state/orrery/local/talosconfig.new ~/.local/state/orrery/local/talosconfig`, then `make certs-restart SINCE=<start of the rotation>`, `make talos-secrets-export` and `make talos-secrets-import`. If the `.pre-rotate` one works, nothing changed: run `make certs-rotate` again. **Never run `talosctl rotate-ca` by hand without redirecting its output:** it prints the old and new CA certificates and private keys on stdout. If you did, treat both CAs as exposed and rotate again.
 
 ## The talos plan shows `talos_machine_secrets` updated after an import
 
@@ -1424,15 +1424,15 @@ make probe DURATION=10
 
 **Fix.** `ignore_changes = [talos_version]` on that resource (the secrets are generated once, so the field never matters). With it, the plan after an import shows only config applies, or `No changes`. Do not apply an update of the secrets.
 
-## `make talos-bundle` refuses
+## `make talos-secrets-export` refuses
 
 **Symptom.** `the bundle made from <node> is incomplete or does not match the talosconfig's CA: nothing was written (<field or reason>)`.
 
 **Cause.** A field of the 14 is missing, or the Talos CA in the machine config differs from your talosconfig's. The second means your talosconfig is from before a rotation, or the cluster was rotated by hand.
 
-**Check.** `make certs`: the Talos CA's issue date against the rotation you did. `talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n 10.231.0.11 -e 10.231.0.11 get machineconfig v1alpha1 -o yaml | yq -r .spec | grep -c '^---'` prints only the number of documents (31 on a built cluster); never remove the `grep -c`, because the output holds the CA keys.
+**Check.** `make certs-check`: the Talos CA's issue date against the rotation you did. `talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n 10.231.0.11 -e 10.231.0.11 get machineconfig v1alpha1 -o yaml | yq -r .spec | grep -c '^---'` prints only the number of documents (31 on a built cluster); never remove the `grep -c`, because the output holds the CA keys.
 
-**Fix.** A missing field: the machine config is not the cluster's (a node in maintenance mode, a blank disk): try again when the control plane is up. A CA mismatch: use the talosconfig that matches the cluster (`.pre-rotate` or `.new` files), then run `make talos-bundle` again. Nothing was written, and the old bundle stays.
+**Fix.** A missing field: the machine config is not the cluster's (a node in maintenance mode, a blank disk): try again when the control plane is up. A CA mismatch: use the talosconfig that matches the cluster (`.pre-rotate` or `.new` files), then run `make talos-secrets-export` again. Nothing was written, and the old bundle stays.
 
 ## After a control-plane node dies, the API through the VIP is down for about a minute
 
@@ -1452,7 +1452,7 @@ make probe DURATION=10
 
 ## Requests to Pods on a dead node fail until it is NotReady
 
-**Symptom.** After a node is lost, `make probe` shows `✗ ... (000 ×N: curl 28 ×N)` for about half the requests, and `make writer` shows failed seconds, for about 50 s (up to 105 s with the first settings). A node that went down cleanly does not do this.
+**Symptom.** After a node is lost, `make probe-run` shows `✗ ... (000 ×N: curl 28 ×N)` for about half the requests, and `make writer-run` shows failed seconds, for about 50 s (up to 105 s with the first settings). A node that went down cleanly does not do this.
 
 **Cause.** Until the node is marked NotReady, its Pods stay Ready in every Service's EndpointSlice, and CoreDNS's Pod on it stays in `kube-dns`. A request or a DNS lookup that picks one times out. NotReady comes one `node-monitor-grace-period` (the 50 s default) after the controller-manager leader's takeover, which is 15 to 17 s after the loss (a new leader restarts every node's clock). Total failure for the first 17 s means the Gateway's L2 lease is moving.
 
@@ -1477,7 +1477,7 @@ kubectl --kubeconfig "$K" -n kube-system get lease cilium-l2announce-gateway-sys
 
 **Check.** `echo "${KUBECONFIG:-unset}"` prints `unset` or another file.
 
-**Fix.** Export the file for that command: `KUBECONFIG=~/.local/state/orrery/local/kubeconfig kubectl cnpg psql app-db -n app`. Or avoid the plugin: `kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n app exec <the primary's Pod> -c postgres -- psql -d <database> -qAt -c '<sql>'`, which is what `make writer-verify` does. The scripts export `KUBECONFIG` themselves, with a test.
+**Fix.** Export the file for that command: `KUBECONFIG=~/.local/state/orrery/local/kubeconfig kubectl cnpg psql app-db -n app`. Or avoid the plugin: `kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n app exec <the primary's Pod> -c postgres -- psql -d <database> -qAt -c '<sql>'`, which is what `make writer-check` does. The scripts export `KUBECONFIG` themselves, with a test.
 
 ## Argo CD ComparisonError: minAvailable and maxUnavailable cannot be both set
 
@@ -1499,7 +1499,7 @@ kubectl --kubeconfig "$K" -n kube-system get pdb coredns -o jsonpath='{.spec}{"\
 
 ## `talosctl upgrade-k8s --dry-run` lists Pruned objects for CoreDNS
 
-**Symptom.** The dry run (and `make upgrade-k8s`'s plan) prints six `< Pruned ...` lines: the Service `kube-dns`, the ServiceAccount, the ClusterRole, the ConfigMap, the ClusterRoleBinding and the Deployment `coredns`.
+**Symptom.** The dry run (and `make k8s-upgrade`'s plan) prints six `< Pruned ...` lines: the Service `kube-dns`, the ServiceAccount, the ClusterRole, the ConfigMap, the ClusterRoleBinding and the Deployment `coredns`.
 
 **Cause.** Talos no longer renders CoreDNS (`KubeCoreDNSConfig` `enabled: false`), but its inventory ConfigMap `kube-system/talos-bootstrap-manifests-inventory` still has a key for each object. `upgrade-k8s` deletes every inventory object it no longer renders. **Never run a real `upgrade-k8s` in this state: it deletes DNS.**
 
@@ -1803,7 +1803,7 @@ kubectl --kubeconfig "$K" get node <node>
 
 ## capacity: a container's working set is over its request, but its memory in use is not
 
-**Symptom.** `make capacity` prints `warning: NAMESPACE/POD CONTAINER: working set p95 W MiB is over its request R MiB, but its memory in use (RSS p95 X MiB) is not: the rest is page cache ...`. It does not fail. (A `✗ requests cover the p95 of use ... its memory in use (RSS p95) is X MiB` line is a different case: see the Fix.)
+**Symptom.** `make capacity-check` prints `warning: NAMESPACE/POD CONTAINER: working set p95 W MiB is over its request R MiB, but its memory in use (RSS p95 X MiB) is not: the rest is page cache ...`. It does not fail. (A `✗ requests cover the p95 of use ... its memory in use (RSS p95) is X MiB` line is a different case: see the Fix.)
 
 **Check.** Read the three series for one Pod from Prometheus through the API server (replace `POD`; add `[24h]` and `quantile_over_time(0.95, ...)` for the p95):
 
@@ -1891,13 +1891,13 @@ The message and the log name the S3 error code (`XAmzContentSHA256Mismatch` or `
 
 ## etcd-offsite fails or lists nothing
 
-**Symptom.** `make etcd-offsite` ends in `✗`, or `make etcd-offsite-fetch` finds no copy after a successful run.
+**Symptom.** `make etcd-offsite-backup` ends in `✗`, or `make etcd-offsite-fetch` finds no copy after a successful run.
 
-**Cause.** The message says which step failed, with the bucket as `<bucket>` and every value of the file masked. `backup-s3.env` is missing or has a mode other than 600 (named, no value shown); the kube-system namespace UID could not be read (the cluster is down, or `~/.local/state/orrery/local/kubeconfig` is missing: the build id comes from it); the snapshot step failed (no control plane answered etcd: [make etcd-snapshot](operate.md#back-up-and-recover-etcd)); the file lacked the age header (refused, nothing uploaded); or the client's error (`InvalidAccessKeyId`, `AccessDenied`, `NoSuchBucket`, a network error). A listing under the wrong build id shows nothing: a rebuilt cluster has a new id (`make etcd-offsite-fetch BUILD=<id>` names it).
+**Cause.** The message says which step failed, with the bucket as `<bucket>` and every value of the file masked. `backup-s3.env` is missing or has a mode other than 600 (named, no value shown); the kube-system namespace UID could not be read (the cluster is down, or `~/.local/state/orrery/local/kubeconfig` is missing: the build id comes from it); the snapshot step failed (no control plane answered etcd: [make etcd-snapshot](operate.md#back-up-and-recover-etcd)); the file lacked the age header (refused, nothing uploaded); or the client's error (`InvalidAccessKeyId`, `AccessDenied`, `NoSuchBucket`, a network error). A listing under the wrong build id shows nothing: a rebuilt cluster has a new id (`make etcd-offsite-fetch BUILD_ID=<id>` names it).
 
-**Check.** The build id: `kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig get namespace kube-system -o jsonpath='{.metadata.uid}' | cut -c1-8`. The copies under a build id: `make etcd-offsite-fetch BUILD=<id>` ([the off-site restore](operate.md#keep-etcd-off-site-and-restore-from-the-off-site-copy)).
+**Check.** The build id: `kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig get namespace kube-system -o jsonpath='{.metadata.uid}' | cut -c1-8`. The copies under a build id: `make etcd-offsite-fetch BUILD_ID=<id>` ([the off-site restore](operate.md#keep-etcd-off-site-and-restore-from-the-off-site-copy)).
 
-**Fix.** Correct the named cause and run `make etcd-offsite` again; it is safe to repeat (each run uploads one new copy and keeps the newest 7). The local encrypted snapshot from the failed run stays in `~/.local/state/orrery/local/etcd/`.
+**Fix.** Correct the named cause and run `make etcd-offsite-backup` again; it is safe to repeat (each run uploads one new copy and keeps the newest 7). The local encrypted snapshot from the failed run stays in `~/.local/state/orrery/local/etcd/`.
 
 ## OVH: x509: certificate is valid for ..., not <address>
 
@@ -2113,19 +2113,19 @@ talosctl --nodes <ip> --endpoints <node listener> services | grep ext-qemu-guest
 
 **Fix.** Read the real value from the file it came from (`~/.config/orrery/ovh.env`, `ovh-openstack.env`, `backup-s3.env`; never paste it). If you need data, use a command whose stdout is data (`scripts/tofu.sh ovh output -raw NAME`, `show -json`): those are not masked. Create the missing file ([setup.md](setup.md)) and run the filter again.
 
-## `make scripts` runs for minutes and memory climbs (shellcheck)
+## `make scripts-check` runs for minutes and memory climbs (shellcheck)
 
-**Symptom.** `make scripts` (or `shellcheck -x` on one file) does not finish, and shellcheck's memory grows by gigabytes until the kernel kills processes.
+**Symptom.** `make scripts-check` (or `shellcheck -x` on one file) does not finish, and shellcheck's memory grows by gigabytes until the kernel kills processes.
 
 **Cause.** A source cycle. `.shellcheckrc` has `source-path=SCRIPTDIR`, which resolves a `# shellcheck source=NAME` directive from the directory of the top-level script. If a library in `scripts/lib/` has the same file name as a script in `scripts/` or `scripts/check/`, the directive names that script, which sources the library again, and `shellcheck -x` follows the loop without end.
 
 **Fix.** Find the file under a memory cap, one file at a time: `for f in scripts/*.sh scripts/lib/*.sh scripts/check/*.sh; do systemd-run --user --scope --quiet -p MemoryMax=2G -p MemorySwapMax=0 .tools/bin/shellcheck -x "$f" || echo "$f"; done` (a killed run prints the file). Rename the library so no file name in `scripts/lib/` equals one in `scripts/` or `scripts/check/` (`tests/redact.bats` checks this). Always run lint suites under such a cap.
 
-## A bats file passes under `make scripts` but fails alone
+## A bats file passes under `make scripts-check` but fails alone
 
-**Symptom.** A test file passes in `make scripts` and fails (or waits for minutes) when run as `.tools/bin/bats tests/<file>.bats`.
+**Symptom.** A test file passes in `make scripts-check` and fails (or waits for minutes) when run as `.tools/bin/bats tests/<file>.bats`.
 
-**Cause.** `scripts/lib/common.sh` puts `.tools/bin` (the real kubectl, tofu, talosctl) ahead of `PATH` unless the exact same string is already there. A test that spells that directory differently puts the real tools before the stubs. `make scripts` hides it, because the Makefile exports the right spelling.
+**Cause.** `scripts/lib/common.sh` puts `.tools/bin` (the real kubectl, tofu, talosctl) ahead of `PATH` unless the exact same string is already there. A test that spells that directory differently puts the real tools before the stubs. `make scripts-check` hides it, because the Makefile exports the right spelling.
 
 **Fix.** The `setup()` of the file must call `stub_path "${BATS_TEST_DIRNAME}/stubs"` (after `load lib/stub-path`), never set `PATH` by hand; `tests/stub-path.bats` fails on a hand-written stubs `PATH`. Stop a run that waits: a test over 60 s fails by itself (`BATS_TEST_TIMEOUT`).
 
@@ -2171,7 +2171,7 @@ talosctl --nodes <ip> --endpoints <node listener> services | grep ext-qemu-guest
 
 ## `names: <RULE> <subject>: <why>`
 
-**Symptom.** `make scripts` ends with lines like `names: N2.7 nodes.ovh.json: an environment variant is <name>.<env>.<ext>, not -ovh before the extension`, then `names: N violations, M excepted (report only)`. Or `tools/naming-exceptions.txt:<n>: stale exception` or `malformed`, and exit 1.
+**Symptom.** `make scripts-check` ends with lines like `names: N2.7 nodes.ovh.json: an environment variant is <name>.<env>.<ext>, not -ovh before the extension`, then `names: N violations, M excepted (report only)`. Or `tools/naming-exceptions.txt:<n>: stale exception` or `malformed`, and exit 1.
 
 **Cause.** The names gate (`scripts/check/names.sh`, see "The names gate" in `scripts.md`) found a name that breaks `NAMING.md`. `<RULE>` is the id of `NAMING.md` (convention 2.0.1): N1 glossary, N2.4 file-name case, N2.6 sequenced docs, N2.7 and N2.8 environment variants (N2.8: "a program for one environment puts it first: ovh-<name>.sh"), N3.3, N3.4, N3.6 and N3.8 environment variables ("a duration names its unit", "a boolean name is positive"), N4.1 and N4.3 make targets and script names against the area words, N5.3, N5.4 and N5.5 shell names ("a global that changes is lower_snake", "no global of one or two letters"), N6.1, N6.3 and N6.6 OpenTofu ("the terraform block lives in terraform.tf"), N7.3 label prefix, N8.2 workflows, N11.4 fixtures, N17 the copy; `<subject>` is a path, `path:name` or `Makefile:target`. In report-only mode the line is a to-do and the exit is 0. A `stale exception` is a line of `tools/naming-exceptions.txt` that matches no violation (the name was renamed or the glob is wrong); `malformed` is a line that is not `<RULE> <subject-glob>  # <reason>`.
 

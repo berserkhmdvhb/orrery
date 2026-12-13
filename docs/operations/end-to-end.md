@@ -264,13 +264,13 @@ Details and real output: [records/app.md](../../records/app.md). The template's 
 ```
 kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd get applications
 kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n app get pods,jobs
-make ca-cert
+make ca-export
 curl --cacert ~/.local/state/orrery/local/orrery-ca.crt --resolve app.orrery.test:443:10.231.0.210 https://app.orrery.test/api/v1/health
 ```
 
 *Expected:* `app` Synced and Healthy, the Job `app-your-service-name-migrate-r1` Complete, and `{"status":"ok"}`. Create and read an item (the smoke flow), then find its request in Loki and its trace in Tempo ([operate.md](operate.md#the-app)). The upgrade to a newer template release is not run yet: it waits for the template release with `migration.jobName: checksum` and `migration.ttlSecondsAfterFinished` (orrery then sets `checksum` and `null`).
 
-The probe: `make probe DURATION=30` prints thirty `✓ HH:MM:SS 5/5` lines and `✓ 150 requests, 0 failed; 200 ×150; longest failed run 0 s`. To prove the app under a worker drain, run it for 300 s and drain the worker that holds the database primary ([operate.md](operate.md#the-request-probe-and-draining-a-worker-safely), measured in [records/app-disruption.md](../../records/app-disruption.md)).
+The probe: `make probe-run DURATION_SECONDS=30` prints thirty `✓ HH:MM:SS 5/5` lines and `✓ 150 requests, 0 failed; 200 ×150; longest failed run 0 s`. To prove the app under a worker drain, run it for 300 s and drain the worker that holds the database primary ([operate.md](operate.md#the-request-probe-and-draining-a-worker-safely), measured in [records/app-disruption.md](../../records/app-disruption.md)).
 
 ### Step 6's checks: admission, certificates, etcd, backups, capacity
 
@@ -278,12 +278,12 @@ The probe: `make probe DURATION=30` prints thirty `✓ HH:MM:SS 5/5` lines and `
 K=~/.local/state/orrery/local/kubeconfig
 kubectl --kubeconfig "$K" get imagevalidatingpolicies
 kubectl --kubeconfig "$K" -n kyverno get pods
-make admission-check
-make certs
+make drill-check-images
+make certs-check
 make etcd-snapshot
 ```
 
-*Expected:* `app-images` with `READY true` and six Kyverno Pods Running (three admission controllers, one each of background, cleanup and reports); `make admission-check` five `✓` lines and `✓ 5 checks passed`; `make certs` five `✓` lines (the Talos CA, the talosconfig client certificate, the Kubernetes CA, the kubeconfig client certificate and the API server serving certificate); `make etcd-snapshot` `✓ snapshot encrypted (mode 600), the plaintext removed` and the path `~/.local/state/orrery/local/etcd/<UTC time>.db.age`. More: [Kyverno](operate.md#kyverno-only-signed-or-allowlisted-images-run-in-app), [certificate expiry](operate.md#check-certificate-expiry), [etcd](operate.md#back-up-and-recover-etcd).
+*Expected:* `app-images` with `READY true` and six Kyverno Pods Running (three admission controllers, one each of background, cleanup and reports); `make drill-check-images` five `✓` lines and `✓ 5 checks passed`; `make certs-check` five `✓` lines (the Talos CA, the talosconfig client certificate, the Kubernetes CA, the kubeconfig client certificate and the API server serving certificate); `make etcd-snapshot` `✓ snapshot encrypted (mode 600), the plaintext removed` and the path `~/.local/state/orrery/local/etcd/<UTC time>.db.age`. More: [Kyverno](operate.md#kyverno-only-signed-or-allowlisted-images-run-in-app), [certificate expiry](operate.md#check-certificate-expiry), [etcd](operate.md#back-up-and-recover-etcd).
 
 The database backups ([operate.md](operate.md#back-up-and-restore-the-database-cloudflare-r2)): the build id equals the last part of the ObjectStore's path, archiving is on, and a manual Backup completes.
 
@@ -306,7 +306,7 @@ kubectl --kubeconfig "$K" -n app get backups.postgresql.cnpg.io app-db-manual-1 
 *Expected:* the 8 characters equal the last part of the path (`.../orrery/<id>`); `ContinuousArchiving` has `status: "True"`; the Backup goes `started`, then `completed` (10 s in the rebuild, on a standby). Stop the watch with Ctrl-C.
 
 ```
-make capacity
+make capacity-check
 ```
 
 *Expected:* three `✓ all requests fit with orrery-cpN down` and `✓ requests cover the p95 of use` (the worst one node down: 18239 of 19112 MiB). On a fresh build, containers under 1 h old are not judged: run it again after a day ([operate.md](operate.md#capacity-do-the-requests-fit-with-one-node-down)).
@@ -331,7 +331,7 @@ section 5.
 - **A chart or pin bump:** take the newest stable release that is at least 7 days old (check the `created` date in the chart
   repository's `index.yaml`; orrery has no Renovate, so this is by hand). Edit the version (`addons/cilium/Chart.yaml`, or `targetRevision` in `gitops/apps/templates/<app>.yaml`),
   then `make addons-lock` (appends the new sha256; never edit an existing line), `make addons-verify` and `make gitops-lint`.
-  For Cilium also `make render-cilium` and `make render-check`. A tool pin changes in `tools/pins.tsv` with its sha256, then
+  For Cilium also `make cilium-render` and `make cilium-check`. A tool pin changes in `tools/pins.tsv` with its sha256, then
   `make tools`. Detail: [setup, section 4](setup.md#4-the-tools-and-the-checks).
 - **A Talos patch** (`talos/patches/*.yaml`): edit, `scripts/tofu.sh talos plan` and read it, then `make cluster-up`. The Talos
   provider applies in its default `auto` mode: a change that can apply live does, and Talos reboots the node for one that can't,
@@ -359,7 +359,7 @@ scripts/status.sh --check
 *Expected after all three:* nothing from `scripts/virt.sh list --all | grep orrery-`, the same for `net-list` and `pool-list`;
 the `default` network as before; `scripts/tofu.sh talos state list | wc -l` prints `0` (its init lines go to stderr, above the number); `~/.local/state/orrery/local` has no
 `talosconfig` or `kubeconfig`. Kept on purpose: the encrypted state files, `~/.cache/orrery`, the files under
-`~/.config/orrery` (the age key `backup-age.key`, `backup-s3.env`, the secrets bundle and its `.prev` among them), the etcd snapshots (`~/.local/state/orrery/local/etcd/`), the database backups in R2 (each build archives under its own `orrery/<build id>` prefix and nothing is deleted from the bucket: [operate.md](operate.md#back-up-and-restore-the-database-cloudflare-r2)), and `~/.local/state/orrery/local/orrery-ca.crt` (the old cluster's lab CA: `make ca-cert` replaces it on the next build). Detail: [teardown.md](teardown.md#verify). Time: 245 s in all (`make gitops-down` 237 s, `make down` 8 s).
+`~/.config/orrery` (the age key `backup-age.key`, `backup-s3.env`, the secrets bundle and its `.prev` among them), the etcd snapshots (`~/.local/state/orrery/local/etcd/`), the database backups in R2 (each build archives under its own `orrery/<build id>` prefix and nothing is deleted from the bucket: [operate.md](operate.md#back-up-and-restore-the-database-cloudflare-r2)), and `~/.local/state/orrery/local/orrery-ca.crt` (the old cluster's lab CA: `make ca-export` replaces it on the next build). Detail: [teardown.md](teardown.md#verify). Time: 245 s in all (`make gitops-down` 237 s, `make down` 8 s).
 
 ## 9. When something fails
 
@@ -394,13 +394,13 @@ ORRERY_ENV=ovh make ovh-allowlist-check   # once, before the first servers: prov
 ORRERY_ENV=ovh make machines-up           # ORRERY_OVH_SECURITY_GROUP_ENABLED=0 if the preflight says the security group quota has no room
 ORRERY_ENV=ovh make up        # renders the ovh configs from endpoints.json and applies them (scripts.md, ovh/)
 ORRERY_ENV=ovh make gitops-up   # the root Application gets env=ovh (scripts.md, "The add-ons and the app on ovh")
-ORRERY_ENV=ovh make ca-cert
-ORRERY_ENV=ovh make probe DURATION=60   # through the load balancer's floating IP, port 443
+ORRERY_ENV=ovh make ca-export
+ORRERY_ENV=ovh make probe-run DURATION_SECONDS=60   # through the load balancer's floating IP, port 443
 # your address changed: edit OWNER_CIDRS in ovh.env, then
 ORRERY_ENV=ovh make ovh-firewall
 ORRERY_ENV=ovh make gitops-down
 ORRERY_ENV=ovh make down
-ORRERY_ENV=ovh make ovh-check          # read-only: nothing billable left (ARGS=--keep-image keeps the Talos image)
+ORRERY_ENV=ovh make ovh-check          # read-only: nothing billable left (KEEP_IMAGE=1 keeps the Talos image)
 ```
 
 The owner's one-time steps (account, project, vRack, quota, OpenStack user, the two files, the EUR 20 alert) are in [setup.md, section 7](setup.md#7-ovhcloud-the-account-the-project-and-the-two-files-owner-once-step-7); the build in [build.md](build.md#8b-ovhcloud-the-machines-and-the-cluster-step-7); a changed address, the cost center and the teardown in [operate.md](operate.md#ovhcloud-your-address-changed), [operate.md](operate.md#ovhcloud-reading-the-cost) and [teardown.md](teardown.md#ovhcloud-teardown-and-the-empty-check); the failures in [troubleshooting.md](troubleshooting.md#ovh-the-preflight-says-a-flavor-the-qos-policy-ext-net-or-the-quota-is-missing).
@@ -422,12 +422,12 @@ The timed rebuild, 2026-12-10, from a fresh clone of main with the 20-minute wai
 | second plan, machines / talos | 5 s / 3 s, `No changes` | - |
 | `make gitops-up` (plain, no override; a second run takes about 10 s) | 775 s | 449 s |
 | section 5's checks (all of them, one script) | 235 s | - |
-| `make probe DURATION=30` | 30 s, 150 requests, 0 failed | same |
-| `make admission-check` | 17 s, ✓ 5 | - |
-| `make certs` | 1 s, ✓ 5 | - |
+| `make probe-run DURATION_SECONDS=30` | 30 s, 150 requests, 0 failed | same |
+| `make drill-check-images` | 17 s, ✓ 5 | - |
+| `make certs-check` | 1 s, ✓ 5 | - |
 | `make etcd-snapshot` | under 1 s, encrypted | - |
 | a manual database backup | completed in 10 s (on a standby) | - |
-| `make capacity` | 1 s, ✓ 4 (worst one node down: 18239 of 19112 MiB) | - |
+| `make capacity-check` | 1 s, ✓ 4 (worst one node down: 18239 of 19112 MiB) | - |
 | `make gitops-down` | 237 s | 215 s |
 | `make down` | 8 s | 8 s |
 | `scripts/status.sh --check` | 0 s | 0 s |

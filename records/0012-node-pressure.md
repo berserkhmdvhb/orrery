@@ -29,8 +29,8 @@ kubectl --kubeconfig "$K" get --raw /api/v1/nodes/$NODE/proxy/configz | python3 
 **1. Start the probe, the writer and a watcher** (a watcher outside the node that deletes the drill Pod if the node is NotReady for 60 s, etcd answers with fewer than 3 members twice in a row, or an API server on another node fails for 30 s):
 
 ```
-make probe DURATION=1500 > "$D/probe-np.txt" &
-make writer DURATION=1500 AVOID=$NODE > "$D/writer-np.txt" &
+make probe-run DURATION_SECONDS=1500 > "$D/probe-np.txt" &
+make writer-run DURATION_SECONDS=1500 AVOID_NODES=$NODE > "$D/writer-np.txt" &
 cat > "$D/watch-np.sh" <<'EOS'
 #!/usr/bin/env bash
 # usage: watch-np.sh LOG POD ; stop it with: touch LOG.stop
@@ -157,7 +157,7 @@ kubectl --kubeconfig "$K" -n drill get pod hog -o jsonpath='{.status.containerSt
 touch "$D/watch-disk.log.stop" "$D/watch-mem.log.stop"
 kubectl --kubeconfig "$K" delete namespace drill
 # after the probe and the writer end, read the writer's .acks path on its last line:
-make writer-verify FILE=<the .acks file>
+make writer-check ACKS_FILE=<the .acks file>
 ```
 
 ## Expected
@@ -204,11 +204,11 @@ Run on 2026-12-10 (times UTC; the probe and the writer print CET, UTC+1) on `orr
 - **etcd and the API server were not touched.** No `etcd` warning in 05:52 to 05:54, the static Pods stayed at 0 restarts, the watcher saw 3 etcd members and both other API servers `ok` in every sample, and it never fired. Two containers on `orrery-cp1` did stop at 05:53:29, `longhorn-csi-plugin` (`Error`) and the `otel-agent` collector (`Completed`); both restarted.
 - **The app did not keep serving cleanly.** The probe failed 23 seconds (05:53:05 to 05:53:29), each one partial (1 to 4 of 5 requests, all `000` with curl 28, a timeout at 1 s), the writer 21 seconds (3/5 and 4/5 mostly; one second 1/5). The requests the stalled node held (its backend and frontend Pods) timed out while the Gateway still counted them ready, because the node was `Ready`. The other nodes' Pods answered every time. Totals are in Expected.
 
-**Totals for the whole 25 minutes** (both drills): the probe sent 7500 requests and 52 failed (all `000`, curl 28), 23 failed seconds, longest run 21 s, 05:53:05 to 05:53:29 (every one of them in the memory drill; the disk drill had none). The writer acknowledged 7459 inserts and 41 failed, 21 failed seconds, longest run 14 s from 05:53:14; `make writer-verify` found all 7459 acknowledged numbers in the table (no acknowledged write lost). The VM's disk file after both drills: 10.48 GiB allocated (10.42 before), the host's free space 570.83 GB (571.20 before).
+**Totals for the whole 25 minutes** (both drills): the probe sent 7500 requests and 52 failed (all `000`, curl 28), 23 failed seconds, longest run 21 s, 05:53:05 to 05:53:29 (every one of them in the memory drill; the disk drill had none). The writer acknowledged 7459 inserts and 41 failed, 21 failed seconds, longest run 14 s from 05:53:14; `make writer-check` found all 7459 acknowledged numbers in the table (no acknowledged write lost). The VM's disk file after both drills: 10.48 GiB allocated (10.42 before), the host's free space 570.83 GB (571.20 before).
 
 ## What happened
 
-Both drills ran on `orrery-cp1` the same day, 05:39 to 05:57 UTC, with the probe and the writer through both. The writer's `AVOID` kept it off the target; it ran on `orrery-cp2`.
+Both drills ran on `orrery-cp1` the same day, 05:39 to 05:57 UTC, with the probe and the writer through both. The writer's `AVOID_NODES` kept it off the target; it ran on `orrery-cp2`.
 
 - **The disk threshold that fired was 15 %, not 10 %.** Both rules are in `configz`, but the Pod was evicted at 8.4 GiB free by `imagefs.available<15 %`. With one filesystem for images and the node's data, the stricter rule is the one that counts.
 - **A privileged debug Pod is useless during the pressure it is meant to examine.** The kubelet evicted it in under a second. A second try with a priority class that bypasses the kubelet's eviction admission (`system-node-critical`) and a third `kubectl debug` after the pressure cleared were not run here: the agent's permission system denied both, so the "look at the disk from a privileged Pod" step was done with `talosctl usage`, `get mounts` and `read /proc/...`, which need no Pod.

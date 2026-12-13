@@ -26,7 +26,7 @@ On branch `feat/app-db` (pushed first: Argo CD reads the branch from GitHub). `$
 make check
 make gitops-lint
 ORRERY_YES=1 bash -c 'yes yes | make up'
-GITOPS_REVISION=feat/app-db make gitops-up
+make gitops-up REVISION=feat/app-db
 kubectl $K -n argocd get applications
 kubectl $K get validatingwebhookconfigurations,mutatingwebhookconfigurations -o name | grep cnpg
 kubectl $K -n app get cluster,pods,pdb -o wide
@@ -69,7 +69,7 @@ psql -qc "create table if not exists sw(t timestamptz)"; for i in $(seq 1 400); 
 kubectl cnpg promote app-db app-db-2 -n app --kubeconfig ~/.local/state/orrery/kubeconfig
 ```
 
-A second `GITOPS_REVISION=feat/app-db make gitops-up` on the same cluster, then the `c-ok` Pod again; then:
+A second `make gitops-up REVISION=feat/app-db` on the same cluster, then the `c-ok` Pod again; then:
 
 ```
 ORRERY_YES=1 make gitops-down

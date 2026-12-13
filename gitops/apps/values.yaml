@@ -1,4 +1,4 @@
-# Both are set by the root Application (helm parameters), from `git remote get-url origin` and GITOPS_REVISION.
+# Both are set by the root Application (helm parameters), from `git remote get-url origin` and the REVISION of make gitops-up.
 # The repository URL has the owner's login in it, so it is never committed: the empty default makes the render fail.
 repoURL: ""
 targetRevision: main

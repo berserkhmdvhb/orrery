@@ -8,14 +8,14 @@ This record is the first run (2026-12-08, the branch before the Longhorn change)
 
 ## Commands
 
-From the repository root, in zsh, with the cluster up (`make up`, `GITOPS_REVISION=main make gitops-up`):
+From the repository root, in zsh, with the cluster up (`make up`, `make gitops-up REVISION=main`):
 
 ```
 export PATH="${PWD}/.tools/bin:${PATH}"
 export KUBECONFIG=~/.local/state/orrery/kubeconfig
-make ca-cert                                              # the lab CA the probe trusts
+make ca-export                                              # the lab CA the probe trusts
 kubectl cnpg status app-db -n app                         # who is the primary, and on which worker
-make probe DURATION=300 > /tmp/probe.out &                # the probe: 5 requests a second for 300 s, one line per second
+make probe-run DURATION_SECONDS=300 > /tmp/probe.out &                # the probe: 5 requests a second for 300 s, one line per second
 sleep 30
 kubectl drain orrery-w2 --ignore-daemonsets --delete-emptydir-data --timeout=10m   # w2 held the primary app-db-1
 kubectl uncordon orrery-w2                                # after the drain finished or timed out
@@ -269,4 +269,4 @@ Memory after the run (kubelet working set at the node root, and the sum of memor
 - A worker drain on this platform needs three things to agree: the app's PodDisruptionBudgets (they hold), CloudNativePG's switchover (it works within 4 s), and Longhorn's drain policy (it must be `allow-if-replica-is-stopped` because the volumes have one replica).
 - The database switching over is not the same as the app recovering: measure with a probe through the Gateway, not with `kubectl cnpg status`.
 - Anything on the path of a switchover must survive the drain too: the label patch of the operator goes through Kyverno's webhook (failurePolicy Fail), so both need two replicas on two nodes and a PodDisruptionBudget.
-- `make probe DURATION=300` prints one line per real second; its result line gives the longest failed run, the window.
+- `make probe-run DURATION_SECONDS=300` prints one line per real second; its result line gives the longest failed run, the window.

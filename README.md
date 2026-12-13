@@ -38,7 +38,7 @@ Keep a copy somewhere safe: without it the encrypted state cannot be read.
 |---|---|
 | `make tools` | Installs the pinned tools into `.tools/bin`, verifying every sha256 |
 | `make check` | Runs every gate: gitleaks, actionlint, zizmor, shellcheck, bats, version pins, OpenTofu fmt, validate and test |
-| `make image` | Makes the Talos Image Factory schematic and downloads the qcow2 into `~/.cache/orrery`, verified against `image/image.sha256` |
+| `make image-fetch` | Makes the Talos Image Factory schematic and downloads the qcow2 into `~/.cache/orrery`, verified against `image/image.sha256` |
 | `make machines-up` | Preflight, then `tofu apply` of the `machines/` root (network, pool, volumes, three VMs); asks you to confirm |
 | `make machines-down` | `tofu destroy` of the `machines/` root; asks you to confirm |
 | `make cluster-up` | `tofu apply` of the `talos/` root, then writes `talosconfig` and `kubeconfig` (mode 600) to `~/.local/state/orrery/local`; asks you to confirm |
@@ -48,27 +48,27 @@ Keep a copy somewhere safe: without it the encrypted state cannot be read.
 | `make start` | Starts the node VMs that are not running; runs the preflight first only if one needs starting |
 | `make status` | Lists the `orrery-` domains and any leftover network, pool or volume |
 | `make addons-lock`, `make addons-verify` | Append the sha256 of new chart archives to `addons/charts.lock`; check every chart reference against it (network) |
-| `make render-cilium`, `make render-check` | Re-render `talos/manifests/cilium.yaml`; fail when it is stale (network) |
+| `make cilium-render`, `make cilium-check` | Re-render `talos/manifests/cilium.yaml`; fail when it is stale (network) |
 | `make gitops-lint` | `kubeconform -strict` over the rendered charts and manifests, the collector configs and the StatefulSet retention (network) |
 | `make gitops-keygen` | Writes the read-only Argo CD deploy key pair to `~/.config/orrery` (never overwrites) |
 | `make gitops-up` | Creates the database credentials once, installs Argo CD and the root Application, then waits until every Application is Synced and Healthy (`ORRERY_GITOPS_TIMEOUT_SECONDS`, default 1200 s; a fresh cluster needs about 13 minutes) |
 | `make gitops-status` | Lists the Argo CD Applications |
 | `make gitops-down` | Asks you to confirm, then removes the Applications, Argo CD, their namespaces, CRDs and webhook configurations |
-| `make ca-cert` | Writes the lab CA certificate to `~/.local/state/orrery/local/orrery-ca.crt`, for `curl --cacert` against `https://app.orrery.test` |
-| `make probe DURATION=30` | Sends five requests a second through the Gateway and prints one line per second; exits 1 on any failure |
-| `make writer DURATION=30` | Starts a Pod in `app` that inserts five rows a second into the database and prints one line per second and a result line; saves the acknowledged numbers under `~/.local/state/orrery/local/drills/`; exits 1 on any failed insert |
-| `make writer-verify FILE=<.acks>` | Read-only: counts the acknowledged writes of a writer run that the table `writer_drill` lacks; exits 1 if any |
+| `make ca-export` | Writes the lab CA certificate to `~/.local/state/orrery/local/orrery-ca.crt`, for `curl --cacert` against `https://app.orrery.test` |
+| `make probe-run DURATION_SECONDS=30` | Sends five requests a second through the Gateway and prints one line per second; exits 1 on any failure |
+| `make writer-run DURATION_SECONDS=30` | Starts a Pod in `app` that inserts five rows a second into the database and prints one line per second and a result line; saves the acknowledged numbers under `~/.local/state/orrery/local/drills/`; exits 1 on any failed insert |
+| `make writer-check ACKS_FILE=<.acks>` | Read-only: counts the acknowledged writes of a writer run that the table `writer_drill` lacks; exits 1 if any |
 | `make backup-keygen` | Writes the age key for the etcd snapshots and the secrets bundle to `~/.config/orrery` (never overwrites) |
-| `make etcd-snapshot`, `make etcd-recover FILE=<.db.age>` | Take an encrypted etcd snapshot; recover every control plane from one (asks you to confirm) |
-| `make etcd-offsite` | Take a fresh encrypted etcd snapshot, upload it to the R2 bucket, keep the newest 7 (prints names and sizes only) |
-| `make certs` | Read-only: the expiry of the Talos and Kubernetes CAs, the client certificates and the API server certificate |
-| `make talos-bundle`, `make talos-secrets-import` | Write the encrypted Talos secrets bundle; import it into the state |
+| `make etcd-snapshot`, `make etcd-recover SNAPSHOT_FILE=<.db.age>` | Take an encrypted etcd snapshot; recover every control plane from one (asks you to confirm) |
+| `make etcd-offsite-backup` | Take a fresh encrypted etcd snapshot, upload it to the R2 bucket, keep the newest 7 (prints names and sizes only) |
+| `make certs-check` | Read-only: the expiry of the Talos and Kubernetes CAs, the client certificates and the API server certificate |
+| `make talos-secrets-export`, `make talos-secrets-import` | Write the encrypted Talos secrets bundle; import it into the state |
 | `make certs-rotate`, `make certs-restart`, `make talosconfig-regain` | Rotate the CAs; restart the API clients after it; make a lost talosconfig again from the bundle |
-| `make admission-check` | Five server-side dry runs that show which rule of the image policy refuses each image |
-| `make upgrade-talos VERSION=<v>`, `make upgrade-k8s VERSION=<v>`, `make reboot NODE=<name>` | Rolling Talos and Kubernetes upgrades, and a drained reboot of one node |
-| `make capacity` | Read-only: whether the requests fit with any one node down, and cover the p95 of use |
-| `make host-watch`, `make host-report FILE=<file>` | Sample the host while a lab runs, then report its budget |
-| `make secrets`, `actions`, `scripts`, `rules`, `tofu` | The individual gates |
+| `make drill-check-images` | Five server-side dry runs that show which rule of the image policy refuses each image |
+| `make talos-upgrade TO_VERSION=<v>`, `make k8s-upgrade TO_VERSION=<v>`, `make nodes-reboot NODE=<name>` | Rolling Talos and Kubernetes upgrades, and a drained reboot of one node |
+| `make capacity-check` | Read-only: whether the requests fit with any one node down, and cover the p95 of use |
+| `make host-watch`, `make host-report WATCH_FILE=<file>` | Sample the host while a lab runs, then report its budget |
+| `make secrets-check`, `actions-check`, `scripts-check`, `rules-check`, `tofu-check` | The individual gates |
 
 CI runs the same through `make tools check`. Pins are in `tools/pins.tsv`; `image/talos-version` and
 `image/kubernetes-version` are checked against the `talosctl` and `kubectl` pins. Kubernetes is v1.36.7:
@@ -78,7 +78,7 @@ the newest minor that both Talos v1.14 and Cilium 1.20 list as supported (see `d
 
 The template app now runs on the lab: its chart (4.5.2) is the Application `app`, behind a Gateway at `https://app.orrery.test`, with its
 database in CloudNativePG (`app-db`, two instances), cert-manager for the lab CA, and Kyverno allowing only signed or allowlisted images in
-`app`. `make gitops-up` makes the database credentials once; `make probe` measures the app, and a worker drain proves it
+`app`. `make gitops-up` makes the database credentials once; `make probe-run` measures the app, and a worker drain proves it
 ([records/app-disruption.md](records/app-disruption.md)). `make gitops-up` installs 19 Applications.
 
 ## Status

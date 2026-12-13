@@ -19,7 +19,7 @@ Three checks, one ✓ or ✗ line each, then the result line:
 Exit 0 when all agree, 1 naming the problem.
 
 Examples:
-  make scripts
+  make scripts-check
   scripts/check/versions.sh -q
 EOS
   help_common

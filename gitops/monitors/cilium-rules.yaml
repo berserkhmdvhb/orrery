@@ -1,4 +1,4 @@
-# Two alerts for the Cilium agent's BPF maps. Validated by `make rules` (promtool), since the operator's admission webhook is off.
+# Two alerts for the Cilium agent's BPF maps. Validated by `make rules-check` (promtool), since the operator's admission webhook is off.
 # cilium_bpf_map_pressure is the agent's own gauge (0 to 1, per map); the drop reason is Cilium's text for DROP_CT_MAP_INSERTION_FAILED
 # (pkg/monitor/api/drop.go at v1.20.5: 155: "CT: Map insertion failed").
 apiVersion: monitoring.coreos.com/v1

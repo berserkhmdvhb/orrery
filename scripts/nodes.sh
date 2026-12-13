@@ -12,7 +12,7 @@ usage() {
 nodes.sh: take a node out of the running cluster, or reboot one (a lab script: it needs libvirt and declines to run in CI).
 
 Usage: scripts/nodes.sh [-q] remove NODE
-       scripts/nodes.sh [-q] reboot NODE
+       scripts/nodes.sh [-q] reboot --node NODE
        scripts/nodes.sh -h
 
 remove NODE   NODE is an orrery- node of the cluster. In this order:
@@ -30,7 +30,7 @@ remove NODE   NODE is an orrery- node of the cluster. In this order:
               member, when another etcd member is unhealthy, or when another Node is NotReady.
               The VM stays: remove it with `make up NODES_FILE=<a nodes file without NODE>`.
 
-reboot NODE   the planned reboot, the same per-node sequence as a Talos upgrade (scripts/lib/rolling.sh): the same pre-checks (every
+reboot --node NODE   the planned reboot (the old positional NODE works until 2027-01-15, with a ⚠), the same per-node sequence as a Talos upgrade (scripts/lib/rolling.sh): the same pre-checks (every
               node Ready, every etcd member healthy, every Application Healthy; ✗ and nothing changed otherwise), then
                 1. if NODE holds the primary of app-db, kubectl cnpg promote a ready instance on another node, and wait until it is the
                    primary, app-db-rw has its address and the Cluster is healthy;
@@ -52,7 +52,7 @@ Environment:
   ORRERY_NODE_POLL_SECONDS    seconds between polls (default 5)
 Examples:
   scripts/nodes.sh remove orrery-cp2
-  scripts/nodes.sh reboot orrery-cp1
+  scripts/nodes.sh reboot --node orrery-cp1
   ORRERY_YES=1 scripts/nodes.sh remove orrery-cp3
 EOS
   help_common
@@ -61,7 +61,15 @@ parse_args "$@"
 set -- "${args[@]}"
 sub="${1:-}"
 case "${sub}" in
-  remove | reboot) [[ $# -eq 2 ]] || usage_error "${sub} takes one NODE" ;;
+  remove) [[ $# -eq 2 ]] || usage_error "${sub} takes one NODE" ;;
+  reboot)
+    if [[ $# -eq 3 && "$2" == --node ]]; then
+      set -- reboot "$3"
+    else
+      [[ $# -eq 2 && "$2" != -* ]] || usage_error "reboot takes --node NODE"
+      renamed_warn "reboot NODE" "reboot --node NODE"
+    fi
+    ;;
   '') usage_error "a subcommand is required" ;;
   *) usage_error "unknown subcommand: ${sub}" ;;
 esac
@@ -107,7 +115,7 @@ need_cluster
 if [[ "${sub}" == reboot ]]; then
   rolling::load_cluster
   [[ -n "$(rolling::ip_of "${node}")" ]] || decline "${node} is not a node of this cluster"
-  rerun_hint="scripts/nodes.sh reboot ${node}"
+  rerun_hint="scripts/nodes.sh reboot --node ${node}"
   exit_hook_add rolling::left_cordoned # sees the run's status in $?; a signal runs it too
   rolling::precheck_cluster
   confirm "This reboots ${node}: it is drained (the database primary moves off it first), rebooted, and uncordoned when it is back."

@@ -41,7 +41,7 @@ On branch `feat/policies` (pushed first: Argo CD reads the branch from GitHub).
 make check
 make gitops-lint
 make up
-GITOPS_REVISION=feat/policies make gitops-up
+make gitops-up REVISION=feat/policies
 kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get validatingwebhookconfigurations,mutatingwebhookconfigurations -o name
 kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get imagevalidatingpolicies
 ```

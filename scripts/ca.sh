@@ -19,7 +19,7 @@ Usage: scripts/ca.sh [-q] export
 Environment:
   ORRERY_KUBECONFIG_FILE  the kubeconfig (default ~/.local/state/orrery/<env>/kubeconfig)
 Examples:
-  make ca-cert
+  make ca-export
   curl --cacert ~/.local/state/orrery/local/orrery-ca.crt https://app.orrery.test/
 EOS
   help_common

@@ -39,7 +39,7 @@ with the RSS p95, like a request, or with the working set when there is no RSS s
 Pods that are not Running or Pending hold no room and are left out. An init container counts only when it is larger than all the
 containers together (the Kubernetes rule for a Pod's effective request).
 Examples:
-  make capacity
+  make capacity-check
   scripts/capacity.sh -q
 EOS
   help_common

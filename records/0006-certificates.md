@@ -11,8 +11,8 @@ Two CAs sign everything. The Talos CA signs the `talosctl` client certificate an
 From the repository root. The bundle is encrypted with age, to the key made by `make backup-keygen` (record [05](0005-etcd-recovery.md)).
 
 ```
-make certs                                # read-only: each certificate's subject, issue date, expiry date and days left; ✗ under 30 days
-make talos-bundle                         # write ~/.config/orrery/talos-secrets.yaml.age (mode 600) from a control plane; cluster-up runs it
+make certs-check                                # read-only: each certificate's subject, issue date, expiry date and days left; ✗ under 30 days
+make talos-secrets-export                         # write ~/.config/orrery/talos-secrets.yaml.age (mode 600) from a control plane; cluster-up runs it
 make talos-secrets-import                 # put the bundle into the talos root's state (asks to confirm)
 make certs-rotate                         # rotate both CAs, restart the Pods, refresh the bundle, apply the gated plan (asks to confirm)
 make certs-restart SINCE=<RFC3339 UTC>    # only the restart step (asks to confirm)
@@ -21,8 +21,8 @@ make talosconfig-regain                   # a new talosconfig from the bundle; r
 
 What each target runs (`scripts/certs.sh`; `ORRERY_YES=1` answers a confirmation; `DRY_RUN=1` prints the `▶` lines and runs none):
 
-- **`make certs`** reads five certificates: the talosconfig's CA and client certificate, the kubeconfig's CA and client certificate, and the API server's serving certificate through the VIP (`openssl s_client`). It prints only a subject and dates, never a key or a body.
-- **`make talos-bundle`** reads the machine config of the first control plane that answers (`talosctl get machineconfig v1alpha1 -o yaml`, its `.spec`), makes the secrets with `talosctl gen secrets --from-controlplane-config`, checks 14 non-empty fields and that its Talos CA equals the talosconfig's, and encrypts it with age. Plaintext exists only under `$XDG_RUNTIME_DIR` and is removed on every exit. The previous bundle becomes `.prev`. The bundle is never read from the tofu state.
+- **`make certs-check`** reads five certificates: the talosconfig's CA and client certificate, the kubeconfig's CA and client certificate, and the API server's serving certificate through the VIP (`openssl s_client`). It prints only a subject and dates, never a key or a body.
+- **`make talos-secrets-export`** reads the machine config of the first control plane that answers (`talosctl get machineconfig v1alpha1 -o yaml`, its `.spec`), makes the secrets with `talosctl gen secrets --from-controlplane-config`, checks 14 non-empty fields and that its Talos CA equals the talosconfig's, and encrypts it with age. Plaintext exists only under `$XDG_RUNTIME_DIR` and is removed on every exit. The previous bundle becomes `.prev`. The bundle is never read from the tofu state.
 - **`make talos-secrets-import`** copies the encrypted state to `talos.tfstate.pre-import`, then runs `tofu state rm` and `tofu import` of `talos_machine_secrets.this` from the decrypted bundle.
 - **`make certs-rotate`**, in order:
   1. keeps `talosconfig.pre-rotate` and `kubeconfig.pre-rotate`;
@@ -36,20 +36,20 @@ What each target runs (`scripts/certs.sh`; `ORRERY_YES=1` answers a confirmation
 - **`make certs-restart`** restarts every Pod that mounts a service-account token and started before `SINCE` (default: the issue date of the API server's serving certificate). It skips static Pods, Longhorn's instance-manager, engine-image and share-manager Pods, finished Job Pods and Pods with no owner.
 - **`make talosconfig-regain`** decrypts the bundle, makes a talosconfig with `talosctl gen config ... --with-secrets`, checks that a control plane accepts it, and installs it with mode 600.
 
-The drill ran the rotation with the request probe (`make probe`) in a second terminal, and wrote the old configs' fingerprints down first. After the rotation it tried the `.pre-rotate` configs (refused), then moved the talosconfig away and ran the regain.
+The drill ran the rotation with the request probe (`make probe-run`) in a second terminal, and wrote the old configs' fingerprints down first. After the rotation it tried the `.pre-rotate` configs (refused), then moved the talosconfig away and ran the regain.
 
 The runbook: [operate](../docs/operations/operate.md#check-certificate-expiry) and [troubleshooting](../docs/operations/troubleshooting.md#x509-certificate-signed-by-unknown-authority-in-pods-after-a-ca-rotation).
 
 ## Expected
 
-- `make certs`: five `✓` lines, each with `issued YYYY-MM-DD HH:MM UTC, not after YYYY-MM-DD (N days)`, and no key or certificate body.
-- `make talos-bundle`: the bundle exists with mode 600 and starts with `age-encryption.org/v1`; no plaintext is left.
+- `make certs-check`: five `✓` lines, each with `issued YYYY-MM-DD HH:MM UTC, not after YYYY-MM-DD (N days)`, and no key or certificate body.
+- `make talos-secrets-export`: the bundle exists with mode 600 and starts with `age-encryption.org/v1`; no plaintext is left.
 - `make certs-rotate`: exit 0 with no `✗`. The gate allows only: `talos_machine_secrets.this` unchanged; `talos_machine_bootstrap.this` unchanged or updated in `client_configuration` only; the config applies unchanged or updated; the kubeconfig resource unchanged, updated or replaced; data sources read. The drill's plan was 0 to add, 5 to change, 0 to destroy, and the apply rebooted no node. The second plan, and an independent `scripts/tofu.sh talos plan`, say `No changes`.
 - A leak check on the rotate output (any run of 60 or more base64 characters) finds only public values: the age recipient and the installer image path.
 - The old talosconfig fails with a TLS handshake error and the old kubeconfig with `x509: certificate signed by unknown authority`; the new ones work, and the CA fingerprints changed.
 - Two counts of `x509` and `unknown authority` lines in every Pod's log of the last 2 minutes, 1 and 4 minutes after the rotation, find none.
 - `make talosconfig-regain`: exit 0 in about a second, a mode 600 talosconfig, and `talosctl version` and `etcd members` work (3 members, none a learner).
-- After: 17 of 17 Applications Synced and Healthy, three etcd members, no plaintext, the bundle at mode 600, `make capacity` still fits with any one node down.
+- After: 17 of 17 Applications Synced and Healthy, three etcd members, no plaintext, the bundle at mode 600, `make capacity-check` still fits with any one node down.
 - The probe: see below. The plan expected 0 failed seconds. That was not met.
 
 ## What happened
@@ -102,7 +102,7 @@ The first two groups are 9 seconds and come from the rotation and the restarts o
 
 Six entries in [findings.md](findings.md#certificates-talos-and-kubernetes-cas): the Talos 1.14 config location, `rotate-ca` printing keys, Pods keeping the old CA, the provider's import default, CloudNativePG's primary update, and the CA's validity.
 
-One more fact: the new CAs have `notBefore` equal to the rotation time and `notAfter` 87600 h later, which is 3650 days, so leap days end it 3 days before the anniversary. The CAs they replaced were issued the same day, so the `notAfter` date did not change. `make certs` therefore prints the issue date: the dates alone cannot show that a same-day rotation happened.
+One more fact: the new CAs have `notBefore` equal to the rotation time and `notAfter` 87600 h later, which is 3650 days, so leap days end it 3 days before the anniversary. The CAs they replaced were issued the same day, so the `notAfter` date did not change. `make certs-check` therefore prints the issue date: the dates alone cannot show that a same-day rotation happened.
 
 ## Time taken
 

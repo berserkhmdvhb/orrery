@@ -31,7 +31,7 @@ jobs:
         with:
           enable-cache: false
       - run: make tools
-      - run: make secrets
+      - run: make secrets-check
 
   workflows:
     name: Workflows (actionlint, zizmor)
@@ -49,7 +49,7 @@ jobs:
       # Installs the full toolset (not just actionlint and zizmor) on purpose: the same `make tools` as the
       # other jobs keeps this job on the same pinned, checksum-verified install path (parity with local runs).
       - run: make tools
-      - run: make actions
+      - run: make actions-check
 
   scripts:
     name: Scripts (shellcheck, shfmt, bats)
@@ -64,7 +64,7 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: false
-      - run: make tools scripts
+      - run: make tools scripts-check
 
   tofu:
     name: OpenTofu (fmt, validate, test)
@@ -80,7 +80,7 @@ jobs:
         with:
           enable-cache: false
       # No OpenTofu roots exist yet: the target says so and passes. It checks them once they land.
-      - run: make tools tofu
+      - run: make tools tofu-check
 
   addons:
     name: Add-ons (chart lock, Cilium render, gitops lint)
@@ -96,7 +96,7 @@ jobs:
         with:
           enable-cache: false
       # These need the network (they pull charts, the Gateway API file and the kubeconform schemas), so they are not part of `make check`.
-      - run: make tools addons-verify render-check gitops-lint
+      - run: make tools addons-verify cilium-check gitops-lint
 
   # The single required check: it fails unless every job above succeeded (a skipped or cancelled job fails it).
   ci-ok:

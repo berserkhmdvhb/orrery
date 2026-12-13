@@ -16,7 +16,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
   - The kube-apiserver requested 512Mi and used 1.7 GiB.
   - The scheduler packed the node, and its kernel spent about 2 of 4 cores reclaiming page cache.
   - containerd and the kubelet starved, and the node stalled for about 3 minutes.
-- **Lesson:** every long-running container gets memory and CPU requests from its measured use: 1.1 × the p95 of its working set. A check (`make capacity`) proves the requests still fit with any one node down.
+- **Lesson:** every long-running container gets memory and CPU requests from its measured use: 1.1 × the p95 of its working set. A check (`make capacity-check`) proves the requests still fit with any one node down.
 - **Record:** [03](0003-upgrades.md), [04](0004-sizing.md).
 - **Lodestar:** partly. The template sets CPU and memory requests on every container, but as fixed defaults (backend and frontend 1Gi each), not measured. Neither the infra repo nor GKE has a capacity check. **Open:** measure the app on GKE and add a one-node-down capacity check for Lodestar clusters (new OPEN item) (since 2026-12-10, from the RSS p95: see 'Working set counts page cache charged to the first reader').
 
@@ -138,7 +138,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Lodestar:** open (P3 policies).
 
 ### The Argo CD root was left on a merged feature branch
-- **Happened:** the root Application still tracked `feat/sizing`, a branch already squash-merged, so a merge to `main` would not have reached the cluster. Found when planning a handover; `GITOPS_REVISION=main make gitops-up` re-pointed it.
+- **Happened:** the root Application still tracked `feat/sizing`, a branch already squash-merged, so a merge to `main` would not have reached the cluster. Found when planning a handover; `make gitops-up REVISION=main` re-pointed it.
 - **Lesson:** after a merge, check the root's `targetRevision`. Merging is not deploying.
 - **Record:** [07](0007-dead-nodes.md).
 - **Lodestar:** **open** for the deploy repos and infra: a runbook step or a pipeline check that the GitOps root tracks the default branch after a merge.
@@ -269,7 +269,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 
 ### A Talos CA ends 3 days before its anniversary
 - **Happened:** a CA lasts 87600 h, which is 3650 days, so leap days make it end 3 days before the 10-year anniversary. A same-day rotation therefore keeps the same NotAfter.
-- **Lesson:** to prove a rotation, compare the fingerprint or the issue date. `make certs` prints the issue date.
+- **Lesson:** to prove a rotation, compare the fingerprint or the issue date. `make certs-check` prints the issue date.
 - **Record:** [06](0006-certificates.md).
 - **Lodestar:** n/a (a Talos detail).
 
@@ -459,13 +459,13 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Lodestar:** a cardinality budget for the platform's Prometheus; drop histogram buckets no rule or dashboard uses.
 
 ### A stale CA file after a rebuild failed every probe request
-- **Happened:** the 2026-12-11 rebuild made a new lab CA, but `~/.local/state/orrery/orrery-ca.crt` still held the 2026-12-10 one (subject key ID `78:11...` against the served certificate's authority key ID `33:62...`). `make probe` failed all requests with curl 60 until `make ca-cert`.
-- **Fix:** PR #57: `gitops-up` exports the CA at its end, and the probe hints at `make ca-cert` on curl 60.
+- **Happened:** the 2026-12-11 rebuild made a new lab CA, but `~/.local/state/orrery/orrery-ca.crt` still held the 2026-12-10 one (subject key ID `78:11...` against the served certificate's authority key ID `33:62...`). `make probe-run` failed all requests with curl 60 until `make ca-export`.
+- **Fix:** PR #57: `gitops-up` exports the CA at its end, and the probe hints at `make ca-export` on curl 60.
 - **Record:** [14](0014-offsite-restore.md).
 - **Lodestar:** **applied (PR #57).** Export trust anchors as part of every rebuild, and make probes name the stale-trust case.
 
 ### A drill that ignored a step's exit code ran without its probe
-- **Happened:** the first drill run called `make probe` without `DURATION`, which exits 2 at usage. The drill went on; the probe ran in the second run.
+- **Happened:** the first drill run called `make probe-run` without `DURATION`, which exits 2 at usage. The drill went on; the probe ran in the second run.
 - **Lesson:** a drill script checks each step's exit code, not only its output.
 - **Record:** [14](0014-offsite-restore.md).
 - **Lodestar:** **applied** in the second drill run (the script checks the probe's exit code). Drill scripts check each step's exit code, not only its output.
@@ -580,15 +580,15 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 
 
 ### A library and a script with one name made shellcheck follow a source cycle until the laptop ran out of memory
-- **Happened:** on 2026-12-13 `make scripts` grew shellcheck to 17.4 GiB and the kernel OOM-killed processes on the laptop. The new library was a file named `redact.sh` in `scripts/lib/` and the new filter was `scripts/redact.sh`.
+- **Happened:** on 2026-12-13 `make scripts-check` grew shellcheck to 17.4 GiB and the kernel OOM-killed processes on the laptop. The new library was a file named `redact.sh` in `scripts/lib/` and the new filter was `scripts/redact.sh`.
 - **Cause:** `common.sh` named its library with `# shellcheck source=redact.sh`, and `.shellcheckrc` has `source-path=SCRIPTDIR`, which resolves from the directory of the top-level script. For every `scripts/*.sh` the directive therefore named the filter, which sources `lib/common.sh` again, and `shellcheck -x` followed that cycle without end.
 - **Fix:** PR #77. The library is `scripts/lib/redaction.sh`; `tests/redact.bats` fails when a file name in `scripts/lib/` equals one in `scripts/` or `scripts/check/`; lint suites run under a memory cap (`systemd-run --user --scope -p MemoryMax=6G -p MemorySwapMax=0`).
 - **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
 - **Lodestar:** applied. The shell standard draft 5 adds S92 (no library file shares a name with a script that sources it) and C11 (capped local check runs); the lodestar-infra and template plans apply both.
 
 ### A bats file run alone called the real kubectl for 15 minutes
-- **Happened:** on 2026-12-13 a single `tests/gitops.bats` run sat 15 minutes in the readiness wait: the real kubectl polled `/readyz` against a fixture kubeconfig. `tofu.bats` and `nodes.bats` failed 17 tests alone and `gitops.bats` 7; all passed under `make scripts`.
-- **Cause:** `common.sh` prepends `${ORRERY_ROOT}/.tools/bin` to `PATH` unless that exact string is already there. `make scripts` exports the absolute form; the tests spelled the directory differently (`${BATS_TEST_DIRNAME}/../.tools/bin`) or not at all, so alone `common.sh` put the real tools ahead of `tests/stubs`.
+- **Happened:** on 2026-12-13 a single `tests/gitops.bats` run sat 15 minutes in the readiness wait: the real kubectl polled `/readyz` against a fixture kubeconfig. `tofu.bats` and `nodes.bats` failed 17 tests alone and `gitops.bats` 7; all passed under `make scripts-check`.
+- **Cause:** `common.sh` prepends `${ORRERY_ROOT}/.tools/bin` to `PATH` unless that exact string is already there. `make scripts-check` exports the absolute form; the tests spelled the directory differently (`${BATS_TEST_DIRNAME}/../.tools/bin`) or not at all, so alone `common.sh` put the real tools ahead of `tests/stubs`.
 - **Fix:** PR #78: `tests/lib/stub-path.bash` (`stub_path DIR...`) puts the stubs first and the tools dir in `common.sh`'s own spelling; every bats file uses it and `tests/stub-path.bats` forbids a hand-written stubs `PATH`; the 1200 s default test also asserts the stub kubectl answered; `BATS_TEST_TIMEOUT=60` caps every test.
 - **Record:** scripts hardening, task 0f.
 - **Lodestar:** applied — the shell standard adds S94 (tests reach only stubs however they are run; a per-test timeout), and the lodestar-infra and template plans apply it in their gap analysis.
@@ -625,7 +625,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 
 ### Names drifted because nothing checked them
 - **Happened:** the 2026-12-13 naming inventory found one concept under two or three names (`mask`, `redact` and `scrub`; `-ovh` suffixes and `ovh/` folders; `do_*` handlers; `KC` and `TC` globals; fixture cases `ok` and `bad`). `NAMING.md` states the convention, but an agent or a person copies whatever pattern it sees first, so the old names kept spreading.
-- **Fix:** PR #85 (scripts hardening, task 10a), against convention 2.0.1 (the shared Lodestar `NAMING.md`, copied by `scripts/naming-sync.sh` and checked against its line-1 sha256). `scripts/check/names.sh` reads the tracked files and prints one `names: <RULE> <subject>: <why>` line per name that breaks `NAMING.md` (file-name case, environment variants, make targets, workflows, environment variables, shell functions and globals, the glossary's "Not" words, OpenTofu identifiers, our label prefix, fixture cases). `make scripts` runs it report-only; tasks 10b to 10d rename and task 10e makes it blocking. `tools/naming-exceptions.txt` holds the accepted names with a reason, and the gate fails on an exception that matches nothing. `tests/names.bats`, the names-gate and naming-sync sections of `scripts.md` and a troubleshooting entry.
+- **Fix:** PR #85 (scripts hardening, task 10a), against convention 2.0.1 (the shared Lodestar `NAMING.md`, copied by `scripts/naming-sync.sh` and checked against its line-1 sha256). `scripts/check/names.sh` reads the tracked files and prints one `names: <RULE> <subject>: <why>` line per name that breaks `NAMING.md` (file-name case, environment variants, make targets, workflows, environment variables, shell functions and globals, the glossary's "Not" words, OpenTofu identifiers, our label prefix, fixture cases). `make scripts-check` runs it report-only; tasks 10b to 10d rename and task 10e makes it blocking. `tools/naming-exceptions.txt` holds the accepted names with a reason, and the gate fails on an exception that matches nothing. `tests/names.bats`, the names-gate and naming-sync sections of `scripts.md` and a troubleshooting entry.
 - **Record:** PR #85 (scripts hardening, task 10a).
 - **Lodestar:** applied in plans: the same gate is in each repository's plan (infra adds tflint's `terraform_naming_convention`, the template a pytest); the exceptions file with a reason per line and the stale check bind all three.
 
@@ -653,3 +653,9 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** PR #89 (scripts hardening, task 10c2). The gate also reads `${NAME:-x}`, `${NAME-x}`, `${NAME:?x}`, `${NAME:+x}`, `${NAME:=x}` and `[[ -n|-z "${NAME}" ]]` (N3.4) and checks that a whole-number default ends in a unit (N3.8). `is_on NAME [DEFAULT]` (`scripts/lib/common.sh`) reads every boolean setting: `1`, `true`, `yes`, `on` are on; `0`, `false`, `no`, `off`, empty or unset are off; anything else is `✗ NAME=<value>: use 1 or 0` and exit 2. Timing values end in `_SECONDS` (the unprefixed ones gain `ORRERY_`), paths end in `_FILE` or `_DIR`, `ORRERY_LOG` is `ORRERY_LOG_ENABLED` and `OVH_SECURITY_GROUP=on|off` is `ORRERY_OVH_SECURITY_GROUP_ENABLED=1|0`. The names the docs mention keep working with a `⚠` until 2027-01-15 (`env_rename`); the others (test seams, `tools.sh`'s `PINS`, `REQS`, `TOOLS_DIR`) were renamed with no alias. `redaction::run --stderr-only` replaces `REDACT_STDOUT=0`. `orrery_backup_s3_file` is the one reader of the R2 file. `env_rename` now unsets the old name, so a child script that gets another value under the new name sees no conflict.
 - **Record:** PR #89 (scripts hardening, task 10c2).
 - **Lodestar:** applied in plans: `is_on` and the N3.5 values bind infra's scripts and the template's, and the gate's read forms and unit check bind all three gates.
+
+### The make targets and the values a person gives them moved to the convention
+- **Happened:** after the environment variables moved, the names gate still listed 20 names a person types: bare gate targets (`scripts`, `tofu`, ...), targets with a bare area (`certs`, `capacity`, `image`, `probe`, `writer`, `reboot`), `upgrade-talos` and `upgrade-k8s` with no area word, `admission-check`, and per-target values passed as variables with no option behind them (`DURATION`, `AVOID` with spaces, one `FILE` for three meanings, `ARGS=--keep`) or as environment variables (`CERT_MIN_DAYS`, `PROBE_HOST`, `PROBE_CACERT`, `PROBE_ADDR`, `GITOPS_REVISION`).
+- **Fix:** PR #90 (scripts hardening, task 10c3). Targets are `<area>-<verb>` (`scripts-check`, `capacity-check`, `image-fetch`, `probe-run`, `writer-run`, `writer-check`, `nodes-reboot`, `talos-upgrade`, `k8s-upgrade`, `ca-export`, `cilium-render`, `cilium-check`, `drill-check-images`, `etcd-offsite-backup`, `talos-secrets-export`). A make variable is the script's long option in UPPER_SNAKE and the Makefile passes it as that option (`DURATION_SECONDS`, `AVOID_NODES`, `SNAPSHOT_FILE`, `ACKS_FILE`, `WATCH_FILE`, `TO_VERSION`, `MIN_DAYS`, `HOST`, `CA_CERT_FILE`, `ADDRESS`, `REVISION`, ...). Every old target, variable, option and sub-command works until 2027-01-15 with one `⚠` line; `make help` lists the old targets under "Renamed". `UPGRADE_START` and `KEEP` read `0`, `false`, `no`, `off` as off. `scripts/redact.sh` no longer prints the `⚠` lines a second time. The table is in docs/operations/scripts.md, "Renamed names".
+- **Record:** PR #90 (scripts hardening, task 10c3).
+- **Lodestar:** applied in plans: N4.1 to N4.4 and the alias pattern bind infra's Makefile and the template's.

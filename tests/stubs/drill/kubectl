@@ -1,5 +1,5 @@
 #!/bin/bash
-# kubectl stub for scripts/drill.sh images: records argv (calls) and the manifest of each dry run (stdin), answers the two reads and the five
+# kubectl stub for scripts/drill.sh check-images: records argv (calls) and the manifest of each dry run (stdin), answers the two reads and the five
 # dry runs with the wording Kyverno 1.20 gave live (2026-12-10). STUB_WRONG=unsigned|other|signature|tag|backend flips that case's answer
 # (tag: the returned image stays a tag); STUB_SWAP=1 gives the first case the signature rule's message; STUB_REASON=other makes the
 # refusals carry another message; STUB_NO_BACKEND / STUB_NO_KYVERNO make a read fail.

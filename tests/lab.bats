@@ -142,7 +142,7 @@ no_temp() { if compgen -G "${HOME}/.local/state/orrery/local/*.??????" >/dev/nul
   STUB_TALOS_AT="10.231.0.12=v1.13.0" run "${ROOT}/scripts/cluster.sh" up
   echo "${output}"
   [ "${status}" -ne 0 ]
-  [[ "${output}" == *"✗"*"orrery-cp2"*"v1.13.0"*"make upgrade-talos VERSION=${pin}"* ]]
+  [[ "${output}" == *"✗"*"orrery-cp2"*"v1.13.0"*"make talos-upgrade TO_VERSION=${pin}"* ]]
   [[ "${output}" != *"the cluster is up"* ]]
 }
 
@@ -348,7 +348,7 @@ banner_first() {
 }
 
 @test "the banner comes before the first ▶ line: machines.sh up, cluster.sh up and down.sh" {
-  unset ORRERY_BANNER_SHOWN # set when this run is itself under make scripts
+  unset ORRERY_BANNER_SHOWN # set when this run is itself under make scripts-check
   ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" up
   banner_first "${output}"
   run "${ROOT}/scripts/cluster.sh" up

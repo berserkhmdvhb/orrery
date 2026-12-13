@@ -120,3 +120,14 @@ sum_of() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
   [ "${status}" -eq 1 ]
   [[ "${stderr}" == *"sha256 mismatch"* ]]
 }
+
+@test "the subcommand fetch is the same as no verb; make image prints the ⚠ once and runs image-fetch" {
+  run --separate-stderr "${IMAGE}" fetch
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "${ORRERY_CACHE_DIR}/${NAME1}" ]
+  run --separate-stderr "${IMAGE}" bogus
+  [ "${status}" -eq 2 ]
+  run make -C "${BATS_TEST_DIRNAME}/.." -n image
+  [ "$(grep -cF '⚠ make image is now make image-fetch' <<<"${output}")" -eq 1 ]
+  [[ "${output}" == *"scripts/image.sh fetch"* ]]
+}

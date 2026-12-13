@@ -9,14 +9,14 @@ Run every check below inside a memory cap (rule 1):
 ```bash
 cap() { systemd-run --user --scope --quiet -p MemoryMax=6G -p MemorySwapMax=0 "$@"; }
 cap make tools          # the pinned tools into .tools/bin
-cap make scripts        # shellcheck, shfmt, bats, versions
+cap make scripts-check        # shellcheck, shfmt, bats, versions
 cap make check          # every gate (some need tofu or the network)
 BATS_TEST_TIMEOUT=60 cap .tools/bin/bats tests/<file>.bats   # one file, as it is; a test over 60 s fails instead of hanging
 ```
 
 ## Mandatory rules (each with a why)
 
-1. **Every local check run is memory-capped** (Lodestar shell standard C11). On 2026-12-13 an uncapped `make scripts` grew one shellcheck process to 17.4 GiB and the laptop ran out of memory. A run the cap kills is a finding: find the file with a capped `shellcheck -x` per file. Never rerun it uncapped.
+1. **Every local check run is memory-capped** (Lodestar shell standard C11). On 2026-12-13 an uncapped `make scripts-check` grew one shellcheck process to 17.4 GiB and the laptop ran out of memory. A run the cap kills is a finding: find the file with a capped `shellcheck -x` per file. Never rerun it uncapped.
 2. **No file in `scripts/lib/` shares its name with a script in `scripts/` or `scripts/check/`** (standard S92). `.shellcheckrc` has `source-path=SCRIPTDIR`, so a `# shellcheck source=` directive resolves from the top-level script's directory. A clash points it at the script, which sources the library again, an endless cycle (the 2026-12-13 incident). `tests/redact.bats` enforces it ("no file name in scripts/lib/ equals a file name in scripts/ or scripts/check/").
 3. **Per-environment paths come only from `scripts/lib/common.sh`** (`orrery_state_dir`, `orrery_nodes_file`, `orrery_hosts_file`, `orrery_endpoints_file`, `orrery_secrets_bundle`, `orrery_state_root`, `orrery_config_dir`, and the credential files `orrery_ovh_openstack_env_file`, `orrery_ovh_owner_file`, `orrery_backup_s3_file`), and local-only scripts call `need_local`. Four live stops in step 7 were a missed per-environment input. `tests/env-contract.bats` enforces both.
 4. **Tests make no live calls.** Use the stubs in `tests/stubs/`; a new stub goes in a per-test directory, put on `PATH` only through `stub_path` (`load lib/stub-path`; `tests/stub-path.bats` enforces it); a shared stub only gains opt-in variables, off by default. Fixtures with secret-shaped names (`backup-s3.env`, `ovh-openstack.env`, `ovh.env`) live under the test's own `HOME` in `BATS_TEST_TMPDIR`, never in `~/.config`.

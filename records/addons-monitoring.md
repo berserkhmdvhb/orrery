@@ -35,7 +35,7 @@ make check
 make gitops-lint
 make addons-verify
 make up
-GITOPS_REVISION=feat/monitoring make gitops-up
+make gitops-up REVISION=feat/monitoring
 kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd get applications
 kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring get pods,pvc
 kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/monitoring-kube-prometheus-prometheus 9090:9090
@@ -72,7 +72,7 @@ Branch `feat/monitoring`, three lab VMs (1 control plane, 2 workers, 5.9 GiB eac
 
 ```
 make up                                                  # 21 s
-GITOPS_REVISION=feat/monitoring make gitops-up           # about 7.5 min
+make gitops-up REVISION=feat/monitoring           # about 7.5 min
 ```
 
 First attempts failed three ways, each now a bats test and a troubleshooting entry: the hook-Job sync loop, the missing operator TLS

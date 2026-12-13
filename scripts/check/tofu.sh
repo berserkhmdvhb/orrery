@@ -7,7 +7,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 
 usage() {
   cat <<'EOS'
-tofu.sh (check): tofu fmt, validate and test per OpenTofu root. A check script (CI runs it through `make tofu`).
+tofu.sh (check): tofu fmt, validate and test per OpenTofu root. A check script (CI runs it through `make tofu-check`).
 
 Usage: scripts/check/tofu.sh [-q]
        scripts/check/tofu.sh -h
@@ -20,7 +20,7 @@ use scripts/tofu.sh.
 Environment:
   TF_PLUGIN_CACHE_DIR  the provider cache (default .tools/tf-plugin-cache)
 Examples:
-  make tofu
+  make tofu-check
 EOS
   help_common
 }

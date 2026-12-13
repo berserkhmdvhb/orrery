@@ -25,10 +25,10 @@ make check
 make gitops-lint
 make addons-verify
 ORRERY_YES=1 bash -c 'yes yes | make up'
-GITOPS_REVISION=feat/app make gitops-up
+make gitops-up REVISION=feat/app
 kubectl $K -n argocd get applications
 kubectl $K -n app get pods,jobs
-make ca-cert
+make ca-export
 curl --cacert ~/.local/state/orrery/orrery-ca.crt --resolve app.orrery.test:443:10.231.0.210 https://app.orrery.test/api/v1/health
 curl --cacert ~/.local/state/orrery/orrery-ca.crt --resolve app.orrery.test:443:10.231.0.210 -X POST -H 'content-type: application/json' -d '{"name":"smoke","description":"orrery"}' https://app.orrery.test/api/v1/items
 curl --cacert ~/.local/state/orrery/orrery-ca.crt --resolve app.orrery.test:443:10.231.0.210 https://app.orrery.test/api/v1/items

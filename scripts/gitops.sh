@@ -34,12 +34,12 @@ usage() {
 gitops.sh: Argo CD, installed once from here, then it manages itself and the add-ons from this repository (a lab script: it
 needs the cluster and refuses to run in CI).
 
-Usage: scripts/gitops.sh [-q] keygen | up | down | status
+Usage: scripts/gitops.sh [-q] keygen | up [--revision REV] | down | status
        scripts/gitops.sh -h
 
 Subcommands:
   keygen   write the read-only deploy key pair (ed25519, mode 600) to ~/.config/orrery; never overwrites
-  up       install Argo CD, create the repository Secret, apply the root Application, make the backup Secret and ObjectStore when
+  up       (--revision REV: the git revision Argo CD follows, default main) install Argo CD, create the repository Secret, apply the root Application, make the backup Secret and ObjectStore when
            ~/.config/orrery/backup-s3.env exists, wait for Synced and Healthy
   down     ask to confirm, then delete the root Application (cascade), wait for the children, then Argo CD and its namespace
   status   list the Applications
@@ -48,14 +48,14 @@ DRY_RUN=1 prints each command that changes the cluster (the ▶ lines) and runs 
 `down` do not wait. `down` asks you to type yes (ORRERY_YES=1 answers for an unattended run).
 
 Environment:
-  GITOPS_REVISION   git revision Argo CD follows (default main)
+  GITOPS_REVISION   the old name of --revision: works until 2027-01-15, with a ⚠
   ORRERY_GITOPS_TIMEOUT_SECONDS    seconds to wait (default 1200)
   ORRERY_GITOPS_POLL_SECONDS       seconds between checks (default 5)
   ORRERY_YES=1      answer the confirmation of `down`
   For the tests: ORRERY_GITOPS_DIR, ORRERY_KUBECONFIG_FILE, ORRERY_DEPLOY_KEY_FILE, ORRERY_GRAFANA_PASSWORD_FILE, ORRERY_BACKUP_S3_FILE
 Examples:
   make gitops-keygen
-  GITOPS_REVISION=my-branch make gitops-up
+  make gitops-up REVISION=my-branch
   ORRERY_YES=1 make gitops-down
 EOS
   help_common
@@ -72,7 +72,7 @@ GRAFANA_PW="${ORRERY_GRAFANA_PASSWORD_FILE:-${HOME}/.config/orrery/grafana-admin
 backup_s3_file="$(orrery_backup_s3_file)"
 readonly backup_s3_file
 KUBECONFIG_FILE="${ORRERY_KUBECONFIG_FILE:-$(orrery_state_dir)/kubeconfig}"
-REVISION="${GITOPS_REVISION:-main}"
+revision=main
 TIMEOUT="${ORRERY_GITOPS_TIMEOUT_SECONDS:-1200}"
 POLL="${ORRERY_GITOPS_POLL_SECONDS:-5}"
 readonly NAMESPACE=argocd
@@ -432,24 +432,24 @@ bootstrap_coredns() {
   ok "bootstrapped CoreDNS: ${ready} ready kube-dns endpoint(s); Argo CD adopts the objects through the coredns Application"
 }
 
-# export_ca: the lab CA certificate to the state dir, by scripts/ca.sh export (the same code as make ca-cert), once the issuer exists: a rebuild
+# export_ca: the lab CA certificate to the state dir, by scripts/ca.sh export (the same code as make ca-export), once the issuer exists: a rebuild
 # makes a new CA, so the file from the last build would fail every client. Under DRY_RUN it only says so.
 export_ca() {
   k get clusterissuer orrery-ca >/dev/null 2>&1 || {
-    info "no ClusterIssuer orrery-ca yet: the CA file is not refreshed (make ca-cert, once the gateway Application is Healthy)"
+    info "no ClusterIssuer orrery-ca yet: the CA file is not refreshed (make ca-export, once the gateway Application is Healthy)"
     return 0
   }
   if dry; then
     info "DRY_RUN: would write the lab CA certificate (scripts/ca.sh export)"
     return 0
   fi
-  ORRERY_ENV="${ORRERY_ENV}" ORRERY_KUBECONFIG_FILE="${KUBECONFIG_FILE}" "${here}/ca.sh" export || warn "the CA file was not refreshed: run make ca-cert"
+  ORRERY_ENV="${ORRERY_ENV}" ORRERY_KUBECONFIG_FILE="${KUBECONFIG_FILE}" "${here}/ca.sh" export || warn "the CA file was not refreshed: run make ca-export"
 }
 
 cmd_up() {
   run_banner "gitops up"
   env_lock gitops-up
-  banner "gitops up" "Argo CD, then the root Application (revision ${REVISION})"
+  banner "gitops up" "Argo CD, then the root Application (revision ${revision})"
   check_key
   check_grafana_pw
   need_kubeconfig
@@ -463,7 +463,7 @@ cmd_up() {
   done
   bootstrap_coredns
   fetch_chart
-  step "installing Argo CD $(chart_ref | cut -d' ' -f3), following revision ${REVISION}"
+  step "installing Argo CD $(chart_ref | cut -d' ' -f3), following revision ${revision}"
   printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: %s\n' "${NAMESPACE}" | apply_ssa
   argocd_render | kc apply --server-side --field-manager="${FIELD_MANAGER}" -f -
   kc wait --for=condition=Established --timeout="${TIMEOUT}s" crd/applications.argoproj.io
@@ -475,8 +475,8 @@ cmd_up() {
   app_secrets
   # The AppProjects first: the root Application is in the platform project, which must exist before it.
   helm template root "${GITOPS_DIR}/gitops/apps" --show-only templates/projects.yaml \
-    --set-string "repoURL=${url}" --set-string "targetRevision=${REVISION}" | apply_ssa_force
-  root="$(U="${url}" R="${REVISION}" E="${ORRERY_ENV}" yq '
+    --set-string "repoURL=${url}" --set-string "targetRevision=${revision}" | apply_ssa_force
+  root="$(U="${url}" R="${revision}" E="${ORRERY_ENV}" yq '
     .spec.source.repoURL = strenv(U) | .spec.source.targetRevision = strenv(R) |
     .spec.source.helm.parameters = [{"name": "repoURL", "value": strenv(U)}, {"name": "targetRevision", "value": strenv(R)}, {"name": "env", "value": strenv(E)}]' "${GITOPS_DIR}/gitops/root.yaml")"
   apply_ssa <<<"${root}"
@@ -650,6 +650,15 @@ sub="${1:-}"
 case "${sub}" in
   keygen) cmd_keygen ;;
   up | down | status)
+    if [[ "${sub}" == up ]]; then
+      rev=''
+      if [[ $# -eq 3 && "$2" == --revision ]]; then rev="$3"; elif [[ $# -ne 1 ]]; then usage_error "up takes only --revision REV"; fi
+      [[ $# -ne 3 || -n "${rev}" ]] || usage_error "--revision needs a git revision"
+      # GITOPS_REVISION was the value of --revision until 2027-01-15.
+      env_rename GITOPS_REVISION rev --revision
+      export -n rev
+      revision="${rev:-main}"
+    fi
     need_lab cluster
     [[ "${sub}" == status ]] || run_log_start "gitops-${sub}"
     "cmd_${sub}"

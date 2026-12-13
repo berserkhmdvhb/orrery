@@ -48,7 +48,8 @@ unexcused() {
 @test "no per-environment file name outside lib/common.sh" {
   hits=$(scan '/nodes(-ovh)?\.json|hosts(-ovh)?\.json|talos-secrets|endpoints\.json|ovh-openstack\.env|config\/orrery\/ovh\.env|backup-s3\.env/' | unexcused \
     'capacity.sh|${work}/nodes.json|a temp file of kubectl get nodes, not the environment nodes file' \
-    'certs.sh|talos-secrets-import|the name of a make target in a message, not a path')
+    'certs.sh|talos-secrets-import|the name of a make target in a message, not a path' \
+    'certs.sh|talos-secrets-export|the name of a make target in a message, not a path')
   [ -z "${hits}" ] || {
     echo "${hits}"
     false

@@ -10,7 +10,7 @@ usage() {
   cat <<'EOS'
 certs.sh: certificate dates, the encrypted Talos secrets bundle, CA rotation, and a lost talosconfig (a lab script: it declines to run in CI).
 
-Usage: scripts/certs.sh [-q] check
+Usage: scripts/certs.sh [-q] check [--min-days N]
        scripts/certs.sh [-q] bundle
        scripts/certs.sh [-q] check-bundle
        scripts/certs.sh [-q] import
@@ -19,8 +19,7 @@ Usage: scripts/certs.sh [-q] check
        scripts/certs.sh [-q] regain
        scripts/certs.sh -h
 
-check    read-only. One line per certificate: its subject, its issue date and time, its expiry date and the days left (✓), or ✗ when fewer than CERT_MIN_DAYS
-         (default 30) are left, and exit 1 if any is ✗. The Talos CA and client certificate (the talosconfig's current context), the
+check    read-only. One line per certificate: its subject, its issue date and time, its expiry date and the days left (✓), or ✗ when fewer than N days (--min-days N, default 30) are left, and exit 1 if any is ✗. The Talos CA and client certificate (the talosconfig's current context), the
          Kubernetes CA and client certificate (the kubeconfig), and the API server's serving certificate (openssl s_client to the
          kubeconfig's server). A key field is never read; no certificate's body is printed.
 bundle   write ~/.config/orrery/<env>/talos-secrets.yaml.age (mode 600) from the machine config of the first control plane that answers
@@ -57,12 +56,12 @@ Needs ~/.local/state/orrery/<env>/talosconfig and kubeconfig (not regain). DRY_R
 and runs none; reads still run.
 
 Environment:
-  CERT_MIN_DAYS  days left below which check says ✗ (default 30)
+  CERT_MIN_DAYS  the old name of --min-days: works until 2027-01-15, with a ⚠
   ORRERY_CERT_TIMEOUT_SECONDS   seconds the API server may take to answer check (default 10)
   ORRERY_YES=1   answer the confirmation
 Examples:
-  make certs
-  make talos-bundle
+  make certs-check
+  make talos-secrets-export
   make certs-rotate
   make certs-restart SINCE=2026-12-10T09:30:00Z
   make talosconfig-regain
@@ -75,7 +74,16 @@ env_rename CERT_TIMEOUT ORRERY_CERT_TIMEOUT_SECONDS
 set -- "${args[@]}"
 sub="${1:-}"
 case "${sub}" in
-  check | bundle | check-bundle | import | rotate | regain) [[ $# -eq 1 ]] || usage_error "${sub} takes no argument" ;;
+  check)
+    min_days=''
+    if [[ $# -eq 3 && "$2" == --min-days ]]; then
+      min_days="$3"
+      [[ "${min_days}" =~ ^[0-9]+$ ]] || usage_error "--min-days takes a whole number of days"
+    elif [[ $# -ne 1 ]]; then
+      usage_error "check takes only --min-days N"
+    fi
+    ;;
+  bundle | check-bundle | import | rotate | regain) [[ $# -eq 1 ]] || usage_error "${sub} takes no argument" ;;
   restart)
     since=""
     if [[ $# -eq 3 && "$2" == --since ]]; then
@@ -88,6 +96,13 @@ case "${sub}" in
   '') usage_error "a subcommand is required" ;;
   *) usage_error "unknown subcommand: $1" ;;
 esac
+# CERT_MIN_DAYS was the value of --min-days until 2027-01-15; the other subcommands do not read it.
+if [[ "${sub}" == check ]]; then
+  env_rename CERT_MIN_DAYS min_days --min-days
+  export -n min_days
+  [[ "${min_days}" =~ ^[0-9]*$ ]] || usage_error "--min-days takes a whole number of days"
+  min_days="${min_days:-30}"
+fi
 need_lab cluster
 [[ "${sub}" != rotate ]] || run_log_start certs-rotate
 
@@ -124,7 +139,7 @@ print_command() { _print_cmd "$@"; }
 # --- check ------------------------------------------------------------------------------------------------------------------
 # report NAME: a certificate (PEM) on stdin: one ✓ or ✗ line with its subject, issue date, expiry date and days left. Nothing else of it is printed.
 report() {
-  local name="$1" min="${CERT_MIN_DAYS:-30}" out subj start end days line
+  local name="$1" min="${min_days}" out subj start end days line
   if ! out=$(openssl x509 -noout -subject -startdate -enddate 2>/dev/null) || [[ -z "${out}" ]]; then
     fail "${name}: no certificate to read"
     return 0
@@ -212,7 +227,7 @@ need_runtime() {
   [[ -n "${XDG_RUNTIME_DIR:-}" && -d "${XDG_RUNTIME_DIR}" ]] || decline "XDG_RUNTIME_DIR is unset or not a directory: the bundle is plaintext, and it never goes anywhere but a per-user tmpfs"
 }
 need_bundle() {
-  [[ -f "${BUNDLE}" ]] || decline "${BUNDLE} is missing: make talos-bundle writes it from the running cluster"
+  [[ -f "${BUNDLE}" ]] || decline "${BUNDLE} is missing: make talos-secrets-export writes it from the running cluster"
   need_secret_file "${BUNDLE}"
 }
 
@@ -280,7 +295,7 @@ cmd_bundle() {
 # cmd_check_bundle: read-only and offline: does this environment's bundle hold the CA of this environment's talosconfig?
 cmd_check_bundle() {
   need_cmd age yq openssl base64
-  [[ -f "${BUNDLE}" ]] || decline "${BUNDLE} is missing: ORRERY_ENV=${ORRERY_ENV} make talos-bundle writes it from the running cluster"
+  [[ -f "${BUNDLE}" ]] || decline "${BUNDLE} is missing: ORRERY_ENV=${ORRERY_ENV} make talos-secrets-export writes it from the running cluster"
   need_secret_file "${BUNDLE}"
   [[ -f "${TALOSCONFIG_FILE}" ]] || decline "${TALOSCONFIG_FILE} is missing: there is no CA to compare the bundle with"
   [[ -f "${BACKUP_KEY_FILE}" ]] || decline "${BACKUP_KEY_FILE} is missing: run make backup-keygen"

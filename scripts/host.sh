@@ -9,8 +9,8 @@ usage() {
   cat <<'EOS'
 host.sh: what the laptop can give the VMs, measured. Read-only (it reads /proc and runs df; it touches no VM).
 
-Usage: scripts/host.sh watch [--interval S] [--count N] [--out FILE]
-       scripts/host.sh report FILE [--margin-gib N] [--scratch-gib N]
+Usage: scripts/host.sh watch [--interval-seconds S] [--count N] [--output-file FILE]
+       scripts/host.sh report --watch-file FILE [--margin-gib N] [--scratch-gib N]
        scripts/host.sh -h
 
   watch    one TSV line every S seconds (default 5) until SIGINT or SIGTERM (the file is complete) or N samples. The columns:
@@ -28,10 +28,11 @@ Usage: scripts/host.sh watch [--interval S] [--count N] [--out FILE]
            and the scratch reserve is the tmp peak (0 when the scratch is not a tmpfs). --scratch-gib N sets the reserve instead.
            A file shorter than a window is judged over its whole span. Fewer than 2 samples is an error.
 
+The old forms work until 2027-01-15, with a ⚠: watch --interval and --out, and the positional FILE of report.
 Environment: ORRERY_PROC_DIR (default /proc), ORRERY_HOST_TMP_DIR (the scratch filesystem, default /tmp).
 Examples:
-  scripts/host.sh watch --interval 5 &  echo $!
-  scripts/host.sh report ~/.local/state/orrery/local/host/watch-20261209-101500.tsv --margin-gib 8
+  scripts/host.sh watch --interval-seconds 5 &  echo $!
+  scripts/host.sh report --watch-file ~/.local/state/orrery/local/host/watch-20261209-101500.tsv --margin-gib 8
 EOS
   help_common
 }
@@ -73,16 +74,17 @@ cmd_watch() {
   local interval=5 count=0 out='' n=0 stop=0 spid=''
   while [[ $# -gt 0 ]]; do
     case $1 in
-      --interval | --count | --out)
+      --interval | --interval-seconds | --count | --out | --output-file)
         [[ $# -ge 2 ]] || usage_error "$1 needs a value"
-        case $1 in --interval) interval=$2 ;; --count) count=$2 ;; *) out=$2 ;; esac
+        case $1 in --interval) renamed_warn --interval --interval-seconds ;; --out) renamed_warn --out --output-file ;; esac
+        case $1 in --interval | --interval-seconds) interval=$2 ;; --count) count=$2 ;; *) out=$2 ;; esac
         shift
         ;;
       *) usage_error "unknown option: $1" ;;
     esac
     shift
   done
-  [[ "${interval}" =~ ^[0-9]+$ ]] || usage_error "--interval takes whole seconds, got: ${interval}"
+  [[ "${interval}" =~ ^[0-9]+$ ]] || usage_error "--interval-seconds takes whole seconds, got: ${interval}"
   [[ "${count}" =~ ^[0-9]+$ ]] || usage_error "--count takes a number, got: ${count}"
   [[ -n "${out}" ]] || out="$(orrery_state_dir)/host/watch-$(date +%Y%m%d-%H%M%S).tsv"
   run_banner "host watch"
@@ -122,16 +124,22 @@ cmd_report() {
         scratch=$2
         shift
         ;;
+      --watch-file)
+        [[ $# -ge 2 && -z "${file}" ]] || usage_error "--watch-file needs one FILE"
+        file=$2
+        shift
+        ;;
       -*) usage_error "unknown option: $1" ;;
       *)
         [[ -z "${file}" ]] || usage_error "one FILE only"
+        renamed_warn "report FILE" "report --watch-file FILE"
         file=$1
         ;;
     esac
     shift
   done
   [[ -z "${scratch}" || "${scratch}" =~ ^[0-9]+$ ]] || usage_error "--scratch-gib takes whole GiB, got: ${scratch}"
-  [[ -n "${file}" ]] || usage_error "report needs the FILE of a watch"
+  [[ -n "${file}" ]] || usage_error "report needs --watch-file FILE (the file of a watch)"
   [[ -f "${file}" ]] || die "${file} is not a file"
   [[ -z "${margin}" || "${margin}" =~ ^[0-9]+$ ]] || usage_error "--margin-gib takes whole GiB, got: ${margin}"
   [[ "$(awk 'NR > 1 && NF >= 16 { n++ } END { print n + 0 }' FS=$'\t' "${file}")" -ge 2 ]] || die "${file} has fewer than 2 samples: let the watch run longer"

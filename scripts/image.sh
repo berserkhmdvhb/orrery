@@ -8,10 +8,10 @@ usage() {
   cat <<'EOS'
 image.sh: make the Talos disk image: schematic -> ID -> qcow2 download, pinned by sha256.
 
-Usage: scripts/image.sh
+Usage: scripts/image.sh [fetch]
        scripts/image.sh -h
 
-stdout: the image path only (make machines-up reads it). Progress and notices go to stderr. A cached file whose sha256 matches
+fetch (the default, so a call with no verb still works) downloads the image. stdout: the image path only (make machines-up reads it). Progress and notices go to stderr. A cached file whose sha256 matches
 image/image.sha256 is reused; a download that differs from the pin is refused. image/talos-version and image/schematic.yaml
 say what to fetch; image/schematic.id and image/image.sha256 are written on the first run and when the schematic changes.
 With ORRERY_PINS_DIR (make up UPGRADE_START=1) talos-version and image.sha256 are read from, and written to, that directory.
@@ -21,12 +21,13 @@ Environment:
   ORRERY_PINS_DIR   the directory of talos-version and image.sha256 (default: the image/ directory)
   ORRERY_CACHE_DIR  where the qcow2 is cached (default: ${XDG_CACHE_HOME:-~/.cache}/orrery)
 Examples:
-  scripts/image.sh
+  scripts/image.sh fetch
   img=$(scripts/image.sh) && echo "$img"
 EOS
   help_common
 }
 parse_args "$@"
+[[ ${#args[@]} -eq 0 || (${#args[@]} -eq 1 && "${args[0]}" == fetch) ]] || usage_error "unexpected argument: ${args[0]} (the only subcommand is fetch)"
 need_cmd curl python3 sha256sum
 
 repo="${REPO_ROOT}"
