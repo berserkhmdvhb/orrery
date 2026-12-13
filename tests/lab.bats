@@ -370,3 +370,13 @@ banner_first() {
   [[ "${output}" == *"✗ orrery-cp2: ext-qemu-guest-agent"*"not running"* ]]
   [ "$(grep -cF '⚠ ORRERY_SERVICES_TIMEOUT is now ORRERY_SERVICES_TIMEOUT_SECONDS; ORRERY_SERVICES_TIMEOUT stops working on 2027-01-15' <<<"${output}")" -eq 1 ]
 }
+
+# The first plan after the 2026-12-14 rename holds only moves: no-op with previous_address. It is no change.
+MOVES='{"resource_changes":[{"address":"libvirt_network.this","previous_address":"libvirt_network.net","type":"libvirt_network","change":{"actions":["no-op"]}},{"address":"libvirt_domain.this[\"orrery-cp1\"]","previous_address":"libvirt_domain.node[\"orrery-cp1\"]","type":"libvirt_domain","change":{"actions":["no-op"]}}]}'
+
+@test "machines.sh up: a plan of only moved resources passes the network guard with running VMs and counts no change" {
+  ORRERY_YES=1 STUB_LIST="${RUNNING}" STUB_PLAN_JSON="${MOVES}" run "${ROOT}/scripts/machines.sh" up
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"Plan: 0 to add, 0 to change, 0 to destroy."* ]]
+  [[ "${output}" != *"✗"* ]]
+}

@@ -352,3 +352,18 @@ EOS
   [[ "${output}" == *"ORRERY_ALLOWLIST_RESTORE_PAUSE_SECONDS must be a non-negative integer"* ]]
   [ "$(grep -cF '⚠ ORRERY_ALLOWLIST_RESTORE_PAUSE is now ORRERY_ALLOWLIST_RESTORE_PAUSE_SECONDS; ORRERY_ALLOWLIST_RESTORE_PAUSE stops working on 2027-01-15' <<<"${output}")" -eq 1 ]
 }
+
+@test "ovh-allowlist-check: the read-back finds the listeners whether the state names them api (before the move) or this" {
+  STUB_LISTENER_NAME=api ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"not proven"* ]]
+}
+
+@test "ovh-allowlist-check: a plan of only moved resources (no-op with previous_address) is no change, not 'also changes'" {
+  export STUB_PLAN_JSON='{"resource_changes":[{"address":"openstack_networking_network_v2.this","previous_address":"openstack_networking_network_v2.net","type":"openstack_networking_network_v2","change":{"actions":["no-op"]}},{"address":"openstack_lb_listener_v2.this[\"80\"]","previous_address":"openstack_lb_listener_v2.api[\"80\"]","type":"openstack_lb_listener_v2","change":{"actions":["no-op"]}}]}'
+  # Every plan of the run is the moves-only one, so the stub state never gets the TEST-NET list and phase 3 cannot pass: only phases 1 and 2 are asserted.
+  ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [[ "${output}" == *"==> phase 2"*"phase 2: port 50003 answers"* ]]
+  [[ "${output}" != *"also changes"* && "${output}" != *"refus"* ]]
+  [ "$(calls | grep -c '/ovh apply ')" -ge 1 ]
+}

@@ -845,3 +845,10 @@ plain_bundle() { printf 'certs:\n  os:\n    crt: %s\n    key: SENTINEL-NOT-A-KEY
   [ "$(grep -cF '⚠ make certs is now make certs-check' <<<"${output}")" -eq 1 ]
   [ "$(grep -cF '⚠ CERT_MIN_DAYS is now MIN_DAYS' <<<"${stderr}")" -eq 1 ]
 }
+
+@test "plan gate: a plan holding only moved resources (no-op with previous_address) is no change: passes, applies nothing" {
+  gate moves-only
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓ talos plan after the rotation: 0 to add, 0 to change, 0 to destroy"* ]]
+  not_applied
+}
