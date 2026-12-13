@@ -56,7 +56,7 @@ find_orrery() {
 find_orrery dom list --all
 find_orrery net net-list --all
 find_orrery pool pool-list --all
-case "${pool}" in *orrery-pool*) find_orrery vol vol-list --pool=orrery-pool ;; esac
+if awk '$1=="orrery-pool"{f=1} END{exit !f}' <<<"${pool}"; then find_orrery vol vol-list --pool=orrery-pool; fi
 
 if [ -n "${dom}" ]; then printf '%s\n' "${dom}"; elif [ "${broken}" -eq 0 ]; then pass 'no orrery- domains'; fi
 left=0

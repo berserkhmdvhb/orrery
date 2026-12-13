@@ -57,3 +57,10 @@ setup() {
   [ "${status}" -eq 0 ]
   [ "$(grep -c 'vol-list' "${BATS_TEST_TMPDIR}/calls")" -eq 0 ]
 }
+
+@test "a pool named orrery-pool-old is a leftover but does not trigger a volume listing" {
+  STUB_POOLS=$' orrery-pool-old   active   yes\n' run "${STATUS}" --check
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"leftover pool:"*"orrery-pool-old"* ]]
+  [ "$(grep -c 'vol-list' "${BATS_TEST_TMPDIR}/calls")" -eq 0 ]
+}
