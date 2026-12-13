@@ -41,6 +41,6 @@ else
   printf '%s\n' "${out}" >&2
   fail "shfmt: the scripts are not formatted (run: shfmt -w -i 2 -ci scripts)"
 fi
-if bats tests/ >&2; then pass "bats tests/"; else fail "bats tests/ (see above)"; fi
+if BATS_TEST_TIMEOUT=60 bats tests/ >&2; then pass "bats tests/"; else fail "bats tests/ (see above)"; fi
 if "${here}/versions.sh" -q; then pass "versions.sh"; else fail "versions.sh (see above)"; fi
 summary

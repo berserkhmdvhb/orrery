@@ -585,3 +585,10 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** PR #77. The library is `scripts/lib/redaction.sh`; `tests/redact.bats` fails when a file name in `scripts/lib/` equals one in `scripts/` or `scripts/check/`; lint suites run under a memory cap (`systemd-run --user --scope -p MemoryMax=6G -p MemorySwapMax=0`).
 - **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
 - **Lodestar:** applied. The shell standard draft 5 adds S92 (no library file shares a name with a script that sources it) and C11 (capped local check runs); the lodestar-infra and template plans apply both.
+
+### A bats file run alone called the real kubectl for 15 minutes
+- **Happened:** on 2026-12-13 a single `tests/gitops.bats` run sat 15 minutes in the readiness wait: the real kubectl polled `/readyz` against a fixture kubeconfig. `tofu.bats` and `nodes.bats` failed 17 tests alone and `gitops.bats` 7; all passed under `make scripts`.
+- **Cause:** `common.sh` prepends `${ORRERY_ROOT}/.tools/bin` to `PATH` unless that exact string is already there. `make scripts` exports the absolute form; the tests spelled the directory differently (`${BATS_TEST_DIRNAME}/../.tools/bin`) or not at all, so alone `common.sh` put the real tools ahead of `tests/stubs`.
+- **Fix:** this PR: `tests/lib/stub-path.bash` (`stub_path DIR...`) puts the stubs first and the tools dir in `common.sh`'s own spelling; every bats file uses it and `tests/stub-path.bats` forbids a hand-written stubs `PATH`; the 1200 s default test also asserts the stub kubectl answered; `BATS_TEST_TIMEOUT=60` caps every test.
+- **Record:** scripts hardening, task 0f.
+- **Lodestar:** **open: check in their plans.** lodestar-infra and the template run bats too; their test setups need the same check (a file run alone must reach only stubs).

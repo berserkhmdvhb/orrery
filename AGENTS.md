@@ -11,7 +11,7 @@ cap() { systemd-run --user --scope --quiet -p MemoryMax=6G -p MemorySwapMax=0 "$
 cap make tools          # the pinned tools into .tools/bin
 cap make scripts        # shellcheck, shfmt, bats, versions
 cap make check          # every gate (some need tofu or the network)
-PATH="$PWD/.tools/bin:$PATH" cap .tools/bin/bats tests/<file>.bats   # one file: the absolute tools path first
+BATS_TEST_TIMEOUT=60 cap .tools/bin/bats tests/<file>.bats   # one file, as it is; a test over 60 s fails instead of hanging
 ```
 
 ## Mandatory rules (each with a why)

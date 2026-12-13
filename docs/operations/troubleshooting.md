@@ -2085,3 +2085,11 @@ talosctl --nodes <ip> --endpoints <node listener> services | grep ext-qemu-guest
 **Cause.** A source cycle. `.shellcheckrc` has `source-path=SCRIPTDIR`, which resolves a `# shellcheck source=NAME` directive from the directory of the top-level script. If a library in `scripts/lib/` has the same file name as a script in `scripts/` or `scripts/check/`, the directive names that script, which sources the library again, and `shellcheck -x` follows the loop without end.
 
 **Fix.** Find the file under a memory cap, one file at a time: `for f in scripts/*.sh scripts/lib/*.sh scripts/check/*.sh; do systemd-run --user --scope --quiet -p MemoryMax=2G -p MemorySwapMax=0 .tools/bin/shellcheck -x "$f" || echo "$f"; done` (a killed run prints the file). Rename the library so no file name in `scripts/lib/` equals one in `scripts/` or `scripts/check/` (`tests/redact.bats` checks this). Always run lint suites under such a cap.
+
+## A bats file passes under `make scripts` but fails alone
+
+**Symptom.** A test file passes in `make scripts` and fails (or waits for minutes) when run as `.tools/bin/bats tests/<file>.bats`.
+
+**Cause.** `scripts/lib/common.sh` puts `.tools/bin` (the real kubectl, tofu, talosctl) ahead of `PATH` unless the exact same string is already there. A test that spells that directory differently puts the real tools before the stubs. `make scripts` hides it, because the Makefile exports the right spelling.
+
+**Fix.** The `setup()` of the file must call `stub_path "${BATS_TEST_DIRNAME}/stubs"` (after `load lib/stub-path`), never set `PATH` by hand; `tests/stub-path.bats` fails on a hand-written stubs `PATH`. Stop a run that waits: a test over 60 s fails by itself (`BATS_TEST_TIMEOUT`).
