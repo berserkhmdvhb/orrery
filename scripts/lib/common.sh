@@ -36,6 +36,19 @@ else
 fi
 
 _gha() { [[ "${GITHUB_ACTIONS:-}" == true ]]; }
+# is_on NAME [DEFAULT]: the boolean setting NAME (NAMING.md N3.5): 0 for 1, true, yes or on; 1 for 0, false, no, off or empty; unset is DEFAULT (empty
+# unless given). Anything else is `✗ NAME=<value>: use 1 or 0`, exit 2. Every boolean environment read goes through it.
+is_on() {
+  case "${!1-${2:-}}" in
+    1 | true | yes | on) return 0 ;;
+    0 | false | no | off | '') return 1 ;;
+    *)
+      err "✗ $1=${!1}: use 1 or 0"
+      _SUMMARIZED=1
+      exit 2
+      ;;
+  esac
+}
 
 # --- logging: all of it on stderr, with the script's name -----------------------------------------------------------------
 info() { [[ "${quiet}" == 1 ]] || printf '%s: %s\n' "${_ME}" "$*" >&2; }
@@ -148,9 +161,9 @@ _RUN_ARGV=() # the argv of the run in progress: _on_err prints it (the trap sees
 run() {
   _RUN_ARGV=("$@")
   _print_cmd "$@"
-  [[ "${DRY_RUN:-}" == 1 ]] || "$@"
+  is_on DRY_RUN || "$@"
 }
-dry() { [[ "${DRY_RUN:-}" == 1 ]]; }
+dry() { is_on DRY_RUN; }
 # _redact_api TEXT: TEXT with the load balancer's address shown as <api> (ORRERY_ENV=ovh, endpoints.json present); for printing only.
 _redact_api() {
   local f api
@@ -241,7 +254,7 @@ backup_read() {
 # confirm PROMPT: type yes. ORRERY_YES=1 answers for you; with no terminal and no ORRERY_YES it refuses.
 confirm() {
   local ans=''
-  if [[ "${ORRERY_YES:-}" == 1 ]]; then
+  if is_on ORRERY_YES; then
     info "ORRERY_YES=1: confirmed: $1"
     return 0
   fi
@@ -353,7 +366,7 @@ data_script() {
 # registered after this call, or by a child, is masked too. The EXIT trap closes the streams, waits for the logger and removes the directory.
 _LOG_DIR='' _LOG_FILE='' _LOG_OUT='' _LOG_ERR='' _LOG_LW='' _LOG_TO='' _LOG_TE='' _LOG_FO='' _LOG_FE='' _LOG_LG=''
 run_log_start() {
-  [[ "${ORRERY_LOG:-1}" != 0 && -z "${ORRERY_LOG_ACTIVE:-}" ]] || return 0
+  { is_on ORRERY_LOG 1 && [[ -z "${ORRERY_LOG_ACTIVE:-}" ]]; } || return 0
   local d ldir f v fs n base ovh=0
   base="$(_log_base)"
   _log_sweep "${base}"

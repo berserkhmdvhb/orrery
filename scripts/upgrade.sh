@@ -88,7 +88,7 @@ wait_for() {
 }
 
 # Every output line gets a UTC time; with a prompt to come (a terminal and no ORRERY_YES) it starts after the confirmation instead.
-[[ -t 0 && "${ORRERY_YES:-}" != 1 ]] || stamp_output
+{ [[ -t 0 ]] && ! is_on ORRERY_YES; } || stamp_output
 run_banner "upgrade ${sub}"
 env_lock "upgrade-${sub}"
 banner "upgrade ${sub}" "${version}"
