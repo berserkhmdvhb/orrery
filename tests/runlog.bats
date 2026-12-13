@@ -11,13 +11,15 @@ setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   LIB="${ROOT}/scripts/lib/common.sh"
   stub_path "${BATS_TEST_DIRNAME}/stubs"
-  unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES ORRERY_BANNER ORRERY_BANNER_SHOWN ORRERY_RUN_ID ORRERY_MAKE_TARGET ORRERY_LOG ORRERY_LOG_ACTIVE ORRERY_LOG_REGS ORRERY_TTY2 ORRERY_ENV
+  unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES ORRERY_BANNER ORRERY_BANNER_SHOWN ORRERY_RUN_ID ORRERY_MAKE_TARGET ORRERY_LOG ORRERY_LOG_ACTIVE ORRERY_LOG_REGS ORRERY_TTY2 ORRERY_ENV XDG_RUNTIME_DIR
   export HOME="${BATS_TEST_TMPDIR}/home" TMPDIR="${BATS_TEST_TMPDIR}/tmp" ORRERY_BANNER=off
   mkdir -p "${HOME}" "${TMPDIR}"
   LOGS="${HOME}/.local/state/orrery/logs"
   T="${BATS_TEST_TMPDIR}/t.sh"
   C="${BATS_TEST_TMPDIR}/child.sh"
 }
+
+teardown() { [ -z "${SLEEPER:-}" ] || kill "${SLEEPER}" 2>/dev/null || true; }
 
 # mk BODY: a scratch script that sources the library, parses its arguments, starts the log, then runs BODY.
 mk() {
@@ -221,4 +223,44 @@ for p in /proc/[0-9]*; do ! tr "\0" "\n" <"${p}/environ" 2>/dev/null | grep -q S
   while IFS= read -r f; do
     [ "$(grep -c run_log_start "${f}")" -eq 0 ]
   done < <(grep -l '^data_script' ./*.sh check/*.sh)
+}
+
+@test "a start sweeps the private directory of a killed run (its pid is dead), and only that" {
+  local dead
+  sleep 0.05 &
+  dead=$!
+  wait "${dead}"
+  sleep 30 &
+  SLEEPER=$!
+  mkdir -p "${TMPDIR}/orrery-run.dead" "${TMPDIR}/orrery-run.live" "${TMPDIR}/orrery-run.nopid" "${TMPDIR}/elsewhere"
+  printf '%s\n' "${dead}" >"${TMPDIR}/orrery-run.dead/pid"
+  printf '%s\n' "${SLEEPER}" >"${TMPDIR}/orrery-run.live/pid"
+  printf '%s\n' "${dead}" >"${TMPDIR}/elsewhere/pid"
+  ln -s "${TMPDIR}/elsewhere" "${TMPDIR}/orrery-run.link"
+  mk 'run_log_start demo'
+  run --separate-stderr "${T}"
+  [ "${status}" -eq 0 ]
+  [ ! -e "${TMPDIR}/orrery-run.dead" ]
+  [ -d "${TMPDIR}/orrery-run.live" ]
+  [ -d "${TMPDIR}/orrery-run.nopid" ]
+  [ -L "${TMPDIR}/orrery-run.link" ]
+  [ -f "${TMPDIR}/elsewhere/pid" ]
+}
+
+@test "the private directory is under XDG_RUNTIME_DIR when it is a mode-700 directory of ours, else under TMPDIR; it holds the owner's pid" {
+  local x="${BATS_TEST_TMPDIR}/xdg"
+  mkdir -p "${x}"
+  chmod 700 "${x}"
+  mk 'run_log_start demo; echo "${ORRERY_LOG_REGS}"; cat "${ORRERY_LOG_REGS%/*}/pid"'
+  XDG_RUNTIME_DIR="${x}" run --separate-stderr "${T}"
+  [[ "${lines[0]}" == "${x}/orrery-run."*"/regs" ]]
+  [[ "${lines[1]}" =~ ^[0-9]+$ ]]
+  [ -z "$(ls -A "${x}")" ]
+  chmod 755 "${x}"
+  XDG_RUNTIME_DIR="${x}" run --separate-stderr "${T}"
+  [[ "${lines[0]}" == "${TMPDIR}/orrery-run."*"/regs" ]]
+  run --separate-stderr "${T}"
+  [[ "${lines[0]}" == "${TMPDIR}/orrery-run."*"/regs" ]]
+  XDG_RUNTIME_DIR="${BATS_TEST_TMPDIR}/missing" run --separate-stderr "${T}"
+  [[ "${lines[0]}" == "${TMPDIR}/orrery-run."*"/regs" ]]
 }

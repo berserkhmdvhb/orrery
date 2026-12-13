@@ -38,9 +38,15 @@ runbooks then show only what is specific to a step.
   writes `~/...`, never the expanded home). The newest 30 logs are kept. `ORRERY_LOG=0` writes none. A child script of a logging run writes into the
   same log (`ORRERY_LOG_ACTIVE`) and opens no second one; a state directory that cannot be written is a warning, not a failure.
   Secrets: a value registered with `redact_add` (or the API address) at any point of the run, also by a child script, is masked from its next line on.
-  The logger reads them from a registrations file in the run's private directory (`mktemp -d` under `${TMPDIR:-/tmp}`, mode 700; the file mode 600). It holds
-  the values in plain text for the life of the run, on `/tmp` (tmpfs on most systems), and the exit path removes it, also after exit 1 and on SIGINT (exit 130).
-  Only a SIGKILL leaves it behind. No value is on a command line or in an environment.
+  The logger reads them from a registrations file in the run's private directory (`orrery-run.XXXXXX`, mode 700, the file mode 600). The directory is
+  under `$XDG_RUNTIME_DIR` when that is a directory of yours with mode 700 (a user-only tmpfs, cleared at logout), otherwise under `${TMPDIR:-/tmp}`.
+  The file holds the values in plain text, from the start of the run until its exit path removes the directory, also after exit 1 and on SIGINT (exit 130).
+  A run killed by SIGKILL (or the OOM killer) skips every trap and leaves the directory, with its values, until the next orrery run that starts a log
+  (it removes the directories of dead runs: yours, not symlinks, with a `pid` file naming a process that is gone; any other directory is left alone) or
+  until logout (`$XDG_RUNTIME_DIR`) or reboot (`/tmp`). No value is on a command line or in an environment.
+  At the end of a run the shell waits for the log's filters to drain, at most 5 s each: a background process the run started that keeps stdout or stderr
+  open (a port-forward left running) makes the run's last line, `log: ...`, appear up to a few seconds late, and the filter is then stopped, so the last lines of that
+  process's output may be missing from the log.
 - **`-q`** keeps only the failures and the result line.
 - **Commands that change something are printed first**, with `▶`, quoted so you can paste them:
   `▶ kubectl --kubeconfig /home/you/.local/state/orrery/kubeconfig delete namespace monitoring --ignore-not-found --timeout=600s`.

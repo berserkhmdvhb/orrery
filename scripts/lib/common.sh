@@ -315,14 +315,17 @@ data_script() {
 _LOG_DIR='' _LOG_FILE='' _LOG_OUT='' _LOG_ERR='' _LOG_LW='' _LOG_TO='' _LOG_TE='' _LOG_FO='' _LOG_FE='' _LOG_LG=''
 run_log_start() {
   [[ "${ORRERY_LOG:-1}" != 0 && -z "${ORRERY_LOG_ACTIVE:-}" ]] || return 0
-  local d ldir f v fs n ovh=0
+  local d ldir f v fs n base ovh=0
+  base="$(_log_base)"
+  _log_sweep "${base}"
   ldir="$(orrery_state_dir)/logs"
   f="${ldir}/$(TZ=UTC printf '%(%Y%m%dT%H%M%SZ)T' -1)-${ORRERY_RUN_ID}-$1.log"
-  if ! d=$(umask 077 && mkdir -p "${ldir}" && chmod 700 "${ldir}" && : >>"${f}" && mktemp -d "${TMPDIR:-/tmp}/orrery-run.XXXXXX" 2>/dev/null); then
+  if ! d=$(umask 077 && mkdir -p "${ldir}" && chmod 700 "${ldir}" && : >>"${f}" && mktemp -d "${base}/orrery-run.XXXXXX" 2>/dev/null); then
     warn "no run log: cannot write ${ldir}"
     return 0
   fi
   chmod 600 "${f}"
+  printf '%s\n' "$$" >"${d}/pid" # the owner, for _log_sweep
   fs=("${ldir}"/*.log)
   n=${#fs[@]}
   [[ "${n}" -le 30 ]] || rm -f -- "${fs[@]:0:n-30}"
@@ -348,6 +351,23 @@ run_log_start() {
   _LOG_TE=$!
   exec > >(tee "${d}/out" {_LOG_LW}>&-)
   _LOG_TO=$!
+}
+# _log_base: where the private directory goes: XDG_RUNTIME_DIR (a user-only tmpfs, cleared at logout) when it is a real directory of this user
+# with mode 700, else ${TMPDIR:-/tmp}.
+_log_base() {
+  local x="${XDG_RUNTIME_DIR:-}"
+  if [[ -n "${x}" && -d "${x}" && ! -L "${x}" && -O "${x}" && "$(stat -c %a "${x}")" == 700 ]]; then printf '%s\n' "${x}"; else printf '%s\n' "${TMPDIR:-/tmp}"; fi
+}
+# _log_sweep BASE: remove the private directories of runs that were killed (SIGKILL skips every trap): owned by this user, not a symlink, with a
+# pid file naming a process that is gone. A directory without a pid file, or with a live pid, is never touched.
+_log_sweep() {
+  local p pid
+  for p in "$1"/orrery-run.*; do
+    [[ -d "${p}" && ! -L "${p}" && -O "${p}" && -f "${p}/pid" ]] || continue
+    pid=$(<"${p}/pid") || continue
+    [[ "${pid}" =~ ^[0-9]+$ ]] || continue
+    kill -0 "${pid}" 2>/dev/null || rm -rf -- "${p}"
+  done
 }
 # _log_wait PID: wait for a log process to end, at most 5 s (a background process of the run can still hold a stream open); then stop it.
 _log_wait() {

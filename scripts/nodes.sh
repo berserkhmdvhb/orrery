@@ -106,6 +106,7 @@ if [[ "${sub}" == reboot ]]; then
   load_cluster
   [[ -n "$(ip_of "${node}")" ]] || decline "${node} is not a node of this cluster"
   rerun_hint="scripts/nodes.sh reboot ${node}"
+  # left_cordoned returns the status it was called with, so _on_exit sees the run's status on either branch; a plain `left_cordoned; _on_exit` ends under errexit before _on_exit.
   trap 'left_cordoned && _on_exit || _on_exit' EXIT
   precheck_cluster
   confirm "This reboots ${node}: it is drained (the database primary moves off it first), rebooted, and uncordoned when it is back."

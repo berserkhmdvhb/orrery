@@ -20,7 +20,7 @@ df -h ~/.local/state/orrery "${TMPDIR:-/tmp}"
 
 *Expected:* both directories are yours, mode 700, with free space; `/tmp` is writable.
 
-**Cause.** The state directory or `logs/` is not writable (a file in the way, wrong owner, a full disk), or `mktemp -d` cannot make the run's private directory under `${TMPDIR:-/tmp}`.
+**Cause.** The state directory or `logs/` is not writable (a file in the way, wrong owner, a full disk), or `mktemp -d` cannot make the run's private directory (under `$XDG_RUNTIME_DIR` or `${TMPDIR:-/tmp}`).
 
 **Fix.** Make the directory writable (`chmod 700`), free the space, then rerun. The output of the run that warned is only on the terminal.
 
