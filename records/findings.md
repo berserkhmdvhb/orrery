@@ -378,6 +378,12 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Record:** [troubleshooting](../docs/operations/troubleshooting.md).
 - **Lodestar:** already safe. The template renders to files with a `.yaml` suffix. A floor on the resource count: **applied**, template PR #68 (its render-floor check, floor 27).
 
+### A read-back reported "clean" when libvirt could not be listed
+- **Happened:** `status.sh --check` swallowed every virsh error, so an unreachable libvirt printed "no orrery- leftovers" and exited 0.
+- **Cause:** `|| true` around each listing turned an error into an empty answer.
+- **Fix:** a failed `list`, `net-list` or `pool-list` is a `✗ libvirt could not be listed` with exit 1; volumes are listed only when `orrery-pool` exists (a missing pool is still the clean case). PR #71.
+- **Lodestar:** applies as a review rule for every repo: a check that hides its tool's errors cannot fail. No code change.
+
 ### Evidence that cannot fail proves nothing
 - **Happened:**
   - A test file "survived" a restart because the Pod rewrote it at every start.

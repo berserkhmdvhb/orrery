@@ -171,6 +171,14 @@ TF_VAR_image_path="$(scripts/image.sh)" scripts/tofu.sh machines apply "${HOME}/
 
 If the image or its pin changed since the plan, make a new plan.
 
+## `status.sh --check` says "libvirt could not be listed"
+
+**Symptom.** `✗ libvirt could not be listed (virsh net-list --all)` and exit 1.
+
+**Cause.** libvirt is unreachable (`libvirtd` stopped, no access to `qemu:///system`), or `list`, `net-list` or `pool-list` failed. Nothing was checked, so the host is not known to be clean.
+
+**Fix.** Run the named command by hand (`scripts/virt.sh net-list --all`), fix what it prints (start `libvirtd`, check the `libvirt` group), then run `scripts/status.sh --check` again.
+
 ## `virt.sh` refuses a command
 
 *Exit code 2, a message starting `virt.sh:`.*

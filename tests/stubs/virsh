@@ -1,6 +1,8 @@
 #!/bin/bash
 printf 'virsh %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
 [ -z "${STUB_VIRSH_FAIL:-}" ] || { echo "error: failed to connect" >&2; exit 1; }
+# STUB_VIRSH_FAIL_ON=net-list (a subcommand): only that subcommand fails.
+case " $* " in *" ${STUB_VIRSH_FAIL_ON:-@none@} "*) echo "error: failed to list" >&2; exit 1 ;; esac
 # Per-node state files in $BATS_TEST_TMPDIR/state/<node> ("running" or "shut off").
 # STUB_SHUTDOWN_WORKS=1 makes `shutdown` power the node off; otherwise it is ignored.
 # STUB_SHUTDOWN_SLEEP=N makes `shutdown` block for N seconds first (a slow guest-agent call).
