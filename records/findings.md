@@ -637,6 +637,6 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 
 ### The file names moved to the convention
 - **Happened:** after the shell names moved, the names gate still listed file names: `-ovh` before the extension (`nodes-ovh.json`, `hosts-ovh.json`, `values-ovh.yaml`, `cilium-ovh.yaml`), `preflight-ovh.sh`, records numbered with two digits, `TEMPLATE.md`, `compare-configs.py`, `versions.tf`, the variable `image_path`, and fixture cases named `ok`, `bad`, `fits` and `nofit`. A path built from parts (`cilium${env}`, a two-digit record link) hid some references.
-- **Fix:** scripts hardening, task 10b2. Variants are `<name>.ovh.<ext>`, the script is `ovh-preflight.sh`, records are `00NN-<slug>.md`, `terraform.tf` replaces `versions.tf`, the variable is `image_file`, and cases are `pass-<case>` / `fail-<case>`. `git grep -E 'records/[0-9]{2}-'` prints nothing.
-- **Record:** scripts hardening, task 10b2.
+- **Fix:** PR #87 (scripts hardening, task 10b2). Variants are `<name>.ovh.<ext>`, the script is `ovh-preflight.sh`, records are `00NN-<slug>.md`, `terraform.tf` replaces `versions.tf`, the variable is `image_file`, and cases are `pass-<case>` / `fail-<case>`. `git grep -E 'records/[0-9]{2}-'` prints nothing.
+- **Record:** PR #87 (scripts hardening, task 10b2).
 - **Lodestar:** applied in plans: the same file rules (N2.4 to N2.8, N6.6, N11.4) bind infra and the template.
