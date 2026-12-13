@@ -4,11 +4,12 @@
 # ("class D, next rebuild"); and the few names that hold a glossary "Not" word for a different concept, only with a reason that names the
 # glossary row. Everything else stays a reported violation until its rename lands (NAMING.md, "This repository").
 
-K3 gitops/app-db/network-policy.yaml:orrery.io/db-client  # class D, next rebuild: the live label prefix orrery.io/ moves to lodestar-platform.github.io/
-E3 scripts/check/render.sh:OTEL_K8S_*  # upstream name: the opentelemetry-collector chart sets it in the pod (gitops/values/otel-agent.yaml only reads it); render.sh stands in for the pod
-E4 scripts/check/render.sh:MY_POD_IP  # upstream name: the opentelemetry-collector chart sets it in the pod; render.sh stands in for the pod
-E4 scripts/check/render.sh:HOST_IP  # a pod environment name from gitops/values/otel-agent.yaml, not a script knob; render.sh stands in for the pod
-R4 tests/fixtures/schemas/*_*.json  # kubeconform's schema file form <kind>_<version>.json (tests/gitops.bats -schema-location)
-GLOSSARY scripts/lib/common.sh:info  # a log-level printer beside warn and fail; the glossary row is about read-only reports
-GLOSSARY records/TEMPLATE.md  # a document template (a noun); the glossary row is the "fill templates" verb
-GLOSSARY tests/talos-validate.bats  # upstream command name (talosctl validate)
+N7.3 gitops/app-db/network-policy.yaml:orrery.io/db-client  # class D, next rebuild: the live label prefix orrery.io/ moves to lodestar-platform.github.io/
+N3.3 scripts/check/render.sh:OTEL_K8S_*  # upstream name: the opentelemetry-collector chart sets it in the pod (gitops/values/otel-agent.yaml only reads it); render.sh stands in for the pod
+N3.4 scripts/check/render.sh:MY_POD_IP  # upstream name: the opentelemetry-collector chart sets it in the pod; render.sh stands in for the pod
+N3.4 scripts/check/render.sh:HOST_IP  # a pod environment name from gitops/values/otel-agent.yaml, not a script knob; render.sh stands in for the pod
+N2.4 tests/fixtures/schemas/*_*.json  # kubeconform's schema file form <kind>_<version>.json (tests/gitops.bats -schema-location)
+N1 scripts/lib/common.sh:info  # a log-level printer beside warn and fail; the glossary row is about read-only reports
+N1 records/TEMPLATE.md  # a document template (a noun); the glossary row is the "fill templates" verb
+N1 tests/talos-validate.bats  # upstream command name (talosctl validate)
+N1 docs/operations/setup.md  # a runbook category, not the verb: NAMING.md N10.1 names setup as a category of docs/operations/; the glossary row is "one-time foundation a later step needs" (bootstrap)

@@ -14,8 +14,10 @@ Usage: scripts/check/names.sh [--report] [-q]
   --report   list the violations and exit 0 (make scripts uses it); without it, any violation exits 1
 
 One line per violation on stdout, `names: <RULE> <subject>: <why>`, then a count line. The subject is a path or `path:name`, never a line number.
-Rules: R4 (file-name case), R7 (environment variants), M1 (make targets), G2 (workflows), E3 and E4 (environment variables we assign),
-S-N2, S-N3 and S-N4 (shell functions and globals), GLOSSARY (the "Not" words of NAMING.md section 1), T1 (OpenTofu), K3 (label prefix), X4 (fixtures).
+Rules are the ids of NAMING.md (convention 2.0.0): N1 (the glossary's "Not" words), N2.4 (file-name case), N2.6 (sequenced docs), N2.7 and N2.8
+(environment variants), N3.3, N3.4, N3.6 and N3.8 (environment variables we assign), N4.1 and N4.3 (make targets and script names against the
+area words), N5.3, N5.4 and N5.5 (shell libraries, handlers, variables), N6.1, N6.3 and N6.6 (OpenTofu), N7.3 (label prefix), N8.2 (workflows),
+N11.4 (fixtures), N17 (the shared part's checksum).
 tools/naming-exceptions.txt holds one `<RULE> <subject-glob>  # <reason>` per line; blank lines and lines starting with # are allowed.
 A malformed line, or one that matches no violation (stale), exits 1 in both modes.
 
@@ -25,10 +27,10 @@ Examples:
 EOS
   help_common
 }
-REPORT=0
+report_only=0
 script_opt() {
   case "$1" in
-    --report) REPORT=1 ;;
+    --report) report_only=1 ;;
     *) return 1 ;;
   esac
 }
@@ -43,12 +45,12 @@ NAMING="NAMING.md"
 [[ -f "${NAMING}" ]] || die "${NAMING} is missing: the gate reads the convention from it" 2
 
 # --- the violations: rule, subject, why (one entry per rule and subject) ------------------------------------------------------------
-VR=() VS=() VW=()
+viol_rules=() viol_subjects=() viol_whys=()
 declare -A SEEN=()
 viol() {
   [[ -z "${SEEN["$1|$2"]:-}" ]] || return 0
   SEEN["$1|$2"]=1
-  VR+=("$1") VS+=("$2") VW+=("$3")
+  viol_rules+=("$1") viol_subjects+=("$2") viol_whys+=("$3")
 }
 
 # awk that skips here-document bodies, shared by the code scans (POSIX awk: it also runs on mawk).
@@ -81,51 +83,72 @@ for f in "${FILES[@]}"; do
   case "${f}" in *.yaml | *.yml) YAML_FILES+=("${f}") ;; esac
 done
 
-# --- the glossary: the "Not" words come from the table of NAMING.md section 1 (the one source) ---------------------------------------
-# Lines `all<TAB>word` (any name) and `target<TAB>word` (a make target only: the cell says "as target names"). A word that is also a "Write"
-# word in another row (verify, check, test) is not a "Not" word; capitals (env variables, KC) belong to E4 and S-N4.
+# --- the area words and the glossary: both come from NAMING.md (the one source) ----------------------------------------------------------
+# The line `Area words: a, b, c` of "This repository": the only first segments of make targets and script names.
+AREA_LINE="$(grep -m1 '^Area words:' "${NAMING}" || true)"
+[[ -n "${AREA_LINE}" ]] || die "${NAMING} has no 'Area words:' line: the gate reads the areas from it" 2
+AREAS=" $(sed -e 's/^Area words:[[:space:]]*//' -e 's/\.[[:space:]]*$//' -e 's/[[:space:],]\+/ /g' <<<"${AREA_LINE}") "
+# The "Not" column of the table of section 1. An entry in backticks is one of three kinds: lowercase word(s) (a whole - _ :: segment run of a
+# function, file stem or make target), UPPER_SNAKE (a whole variable name), or anything else (`<...>` or a space: not machine-checked).
+# Text in parentheses is not an entry. A word that is also a "Write" word in another row (verify, check, test) is not a "Not" word.
+# Lines `all<TAB>word`, `target<TAB>word` (the cell says "as target names": a make target only) and `var<TAB>NAME`.
 GLOSS="$(awk '
   /^## 1\./ { on = 1; next }
   /^## 2\./ { on = 0 }
   on && /^\|/ && !/^\|[- |]*$/ {
     n = split($0, c, "|")
     w = c[3]; gsub(/\([^)]*\)/, "", w)
-    while (match(w, /`[a-z]+`/)) { writes[substr(w, RSTART + 1, RLENGTH - 2)] = 1; w = substr(w, RSTART + RLENGTH) }
+    while (match(w, /`[^`]+`/)) { writes[substr(w, RSTART + 1, RLENGTH - 2)] = 1; w = substr(w, RSTART + RLENGTH) }
     nt = c[4]; kind = (nt ~ /target names/) ? "target" : "all"
     gsub(/\([^)]*\)/, "", nt)
-    while (match(nt, /`[a-z]+`/)) { m++; word[m] = substr(nt, RSTART + 1, RLENGTH - 2); kd[m] = kind; nt = substr(nt, RSTART + RLENGTH) }
+    while (match(nt, /`[^`]+`/)) { m++; word[m] = substr(nt, RSTART + 1, RLENGTH - 2); kd[m] = kind; nt = substr(nt, RSTART + RLENGTH) }
   }
-  END { for (i = 1; i <= m; i++) if (!(word[i] in writes)) print kd[i] "\t" word[i] }
+  END {
+    for (i = 1; i <= m; i++) {
+      if (word[i] in writes) continue
+      if (word[i] ~ /^[A-Z][A-Z0-9_]*$/) print "var\t" word[i]
+      else if (word[i] ~ /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/) print kd[i] "\t" word[i]
+    }
+  }
 ' "${NAMING}")"
-GLOSS_ALL=() GLOSS_TARGET=()
+GLOSS_ALL=() GLOSS_TARGET=() GLOSS_VAR=()
 while IFS=$'\t' read -r kind word; do
   [[ -n "${word}" ]] || continue
-  if [[ "${kind}" == target ]]; then GLOSS_TARGET+=("${word}"); else GLOSS_ALL+=("${word}"); fi
+  case "${kind}" in
+    target) GLOSS_TARGET+=("${word//-/ }") ;;
+    var) GLOSS_VAR+=("${word}") ;;
+    *) GLOSS_ALL+=("${word//-/ }") ;;
+  esac
 done <<<"${GLOSS}"
-# gloss_hit NAME KIND: the "Not" word NAME holds as a whole word (split on - _ . and case), KIND all or target; prints the word.
+# gloss_hit NAME KIND: the "Not" word NAME holds as a whole segment run (split on - _ . / and ::), KIND all or target; prints the word.
 gloss_hit() {
-  local lower="${1,,}" w word list=("${GLOSS_ALL[@]}")
+  local name="${1,,}" word list=("${GLOSS_ALL[@]}")
   [[ "$2" != target ]] || list+=("${GLOSS_TARGET[@]}")
-  local -a parts
-  IFS='-_./ ' read -r -a parts <<<"${lower}"
+  name="${name//::/ }"
+  name=" ${name//[-_.\/]/ } "
   for word in "${list[@]}"; do
-    for w in "${parts[@]}"; do
-      if [[ "${w}" == "${word}" ]]; then
-        printf '%s\n' "${word}"
-        return 0
-      fi
-    done
+    if [[ "${name}" == *" ${word} "* ]]; then
+      printf '%s\n' "${word// /-}"
+      return 0
+    fi
   done
   return 1
 }
 # glossary NAME SUBJECT KIND: report SUBJECT when NAME holds a "Not" word.
 glossary() {
   local hit
-  if hit="$(gloss_hit "$1" "$3")"; then viol GLOSSARY "$2" "'${hit}' is a \"Not\" word of NAMING.md section 1"; fi
+  if hit="$(gloss_hit "$1" "$3")"; then viol N1 "$2" "'${hit}' is a \"Not\" word of NAMING.md section 1"; fi
+}
+# glossary_var NAME SUBJECT: report SUBJECT when NAME is an UPPER_SNAKE "Not" name (a whole variable name).
+glossary_var() {
+  local w
+  for w in "${GLOSS_VAR[@]}"; do
+    [[ "$1" != "${w}" ]] || viol N1 "$2" "'${w}' is a \"Not\" name of NAMING.md section 1"
+  done
 }
 
-# --- R4, R7, X4, GLOSSARY: file names ---------------------------------------------------------------------------------------------
-KEBAB='^[a-z0-9]+(-[a-z0-9]+)*(\.(ovh|laptop|dev|qa|prod|preview))?$'
+# --- N2.4, N2.6, N2.7, N2.8, N11.4, N1: file names ----------------------------------------------------------------------------------
+KEBAB='^[a-z0-9]+(-[a-z0-9]+)*(\.(ovh|local|laptop|dev|qa|prod|preview))?$'
 SNAKE='^[a-z0-9]+(_[a-z0-9]+)*$'
 X4_WORDS=" ok bad allow allowance fits nofit off-use "
 check_file_names() {
@@ -134,11 +157,17 @@ check_file_names() {
     [[ -f "${f}" ]] || continue
     base="${f##*/}"
     glossary "${base%.*}" "${f}" all
-    # R7: an environment part before the extension
-    if [[ "${base}" =~ -(ovh|laptop)(\.[A-Za-z0-9]+){0,2}$ ]]; then
-      viol R7 "${f}" "an environment variant is <name>.<env>.<ext>, not -${BASH_REMATCH[1]} before the extension"
+    # N2.8 and N2.7: an environment part before the extension (a program puts the environment first; a data file is <name>.<env>.<ext>)
+    if [[ "${base}" =~ -(ovh|laptop)\.(sh|py)$ ]]; then
+      viol N2.8 "${f}" "a program for one environment puts it first: ${BASH_REMATCH[1]}-<name>.${BASH_REMATCH[2]}"
+    elif [[ "${base}" =~ -(ovh|laptop)(\.[A-Za-z0-9]+){0,2}$ ]]; then
+      viol N2.7 "${f}" "an environment variant is <name>.<env>.<ext>, not -${BASH_REMATCH[1]} before the extension"
     fi
-    # X4: fixture case names
+    # N2.6: a sequenced doc has exactly four digits and a dash
+    if [[ "${f}" == records/*.md || "${f}" == docs/adr/*.md ]] && [[ "${base}" =~ ^[0-9] && ! "${base}" =~ ^[0-9]{4}- ]]; then
+      viol N2.6 "${f}" "a sequenced doc starts with exactly four digits and a dash (NNNN-<slug>.md)"
+    fi
+    # N11.4: fixture case names
     if [[ "${f}" == tests/fixtures/* ]]; then
       rest="${f#tests/fixtures/}"
       acc="tests/fixtures"
@@ -147,37 +176,37 @@ check_file_names() {
         acc+="/${part}"
         [[ "${rest}" == */* ]] && rest="${rest#*/}" || rest=""
         stem="${part%%.*}"
-        [[ "${X4_WORDS}" != *" ${stem} "* ]] || viol X4 "${acc}" "a fixture case is pass-<case> or fail-<case>, not '${stem}'"
+        [[ "${X4_WORDS}" != *" ${stem} "* ]] || viol N11.4 "${acc}" "a fixture case is pass-<case> or fail-<case>, not '${stem}'"
       done
     fi
-    # R4: case by extension; the dotfiles, the workflows (G2) and the ecosystem's own forms are not checked here
+    # N2.4: case by extension; the dotfiles, the workflows (N8.1) and the ecosystem's own forms are not checked here
     [[ "${base}" != .* && "${f}" != .github/workflows/* ]] || continue
     case "${base}" in
-      README.md | AGENTS.md | CLAUDE.md | CHANGELOG.md | CONTRIBUTING.md | SECURITY.md | CODE_OF_CONDUCT.md | LICENSE | Makefile | Chart.yaml | Chart.lock) continue ;; # R5: the files GitHub, agents, make and Helm look for
+      README.md | AGENTS.md | CLAUDE.md | CHANGELOG.md | CONTRIBUTING.md | SECURITY.md | CODE_OF_CONDUCT.md | LICENSE | Makefile | Chart.yaml | Chart.lock) continue ;; # N2.5: the files GitHub, agents, make and Helm look for
     esac
     root_upper=0
-    [[ "${f}" != */* && "${base}" =~ ^[A-Z][A-Z0-9_]*(\.md)?$ ]] && root_upper=1 # R5: an UPPERCASE file at the root
+    [[ "${f}" != */* && "${base}" =~ ^[A-Z][A-Z0-9_]*(\.md)?$ ]] && root_upper=1 # N2.5: an UPPERCASE file at the root
     [[ "${root_upper}" == 0 ]] || continue
     case "${base}" in
       *.tftest.hcl) stem="${base%.tftest.hcl}" ext=tftest.hcl ;;
-      *.test.yaml) stem="${base%.test.yaml}" ext=test.yaml ;; # promtool (X1)
+      *.test.yaml) stem="${base%.test.yaml}" ext=test.yaml ;; # promtool (N11.1)
       *.*) stem="${base%.*}" ext="${base##*.}" ;;
       *) continue ;;
     esac
     case "${ext}" in
       sh | bats | md | yaml | yml | json | tf | tftest.hcl | test.yaml)
-        [[ "${stem}" =~ ${KEBAB} ]] || viol R4 "${f}" "a .${ext} file name is lowercase kebab-case (NAMING.md R4)"
+        [[ "${stem}" =~ ${KEBAB} ]] || viol N2.4 "${f}" "a .${ext} file name is lowercase kebab-case (NAMING.md N2.4)"
         ;;
       py)
-        [[ "${stem}" =~ ${SNAKE} ]] || viol R4 "${f}" "a .py file name is snake_case (NAMING.md R4)"
+        [[ "${stem}" =~ ${SNAKE} ]] || viol N2.4 "${f}" "a .py file name is snake_case (NAMING.md N2.4)"
         ;;
     esac
   done
 }
 
-# --- M1: make targets -------------------------------------------------------------------------------------------------------------
-# Whole-system verbs stand alone (M1); any other target has two or more kebab-case segments, <area>-<verb>[-<variant>]. Which word a verb is
-# is the GLOSSARY rule's business, not M1's.
+# --- N4.1, N4.3: make targets and script names ------------------------------------------------------------------------------------
+# A target is <area>-<verb>[-<variant>] with its area from the area words; the whole-system verbs stand alone. Which word a verb is is the
+# glossary's business (N1), not N4.1's. A script's file stem (scripts/*.sh, scripts/check/*.sh) follows the same first-segment rule.
 BARE=" help tools up down start stop check status plan apply render fmt lint test "
 check_make() {
   [[ -f Makefile ]] || return 0
@@ -186,29 +215,40 @@ check_make() {
     [[ -n "${t}" && "${t}" != .* ]] || continue
     glossary "${t}" "Makefile:${t}" target
     if [[ ! "${t}" =~ ^[a-z][a-z0-9]*(-[a-z0-9]+)*$ ]]; then
-      viol M1 "Makefile:${t}" "a make target is lowercase kebab-case"
-      continue
-    fi
-    if [[ "${t}" != *-* ]]; then
-      [[ "${BARE}" == *" ${t} "* ]] || viol M1 "Makefile:${t}" "a bare target is a whole-system verb (up, down, start, stop, check, status, plan, apply, render, fmt, lint, test, help, tools); use <area>-<verb>"
-      continue
+      viol N4.1 "Makefile:${t}" "a make target is lowercase kebab-case"
+    elif [[ "${t}" == test-* ]]; then
+      viol N4.3 "Makefile:${t}" "one suite's test target is <suite>-test, not test-<suite>"
+    elif [[ "${t}" != *-* ]]; then
+      [[ "${BARE}" == *" ${t} "* ]] || viol N4.1 "Makefile:${t}" "a bare target is a whole-system verb (up, down, start, stop, check, status, plan, apply, render, fmt, lint, test, help, tools); use <area>-<verb>"
+    else
+      [[ "${AREAS}" == *" ${t%%-*} "* ]] || viol N4.1 "Makefile:${t}" "'${t%%-*}' is not an area word of NAMING.md"
     fi
   done < <(awk '
     /^\.PHONY[ \t]*:/ { s = $0; sub(/^[^:]*:/, "", s); n = split(s, a, /[ \t]+/); for (i = 1; i <= n; i++) if (a[i] != "") print a[i]; next }
     /^[A-Za-z0-9_.%-]+([ \t]+[A-Za-z0-9_.%-]+)*[ \t]*:([^=]|$)/ { s = $0; sub(/:.*/, "", s); n = split(s, a, /[ \t]+/); for (i = 1; i <= n; i++) if (a[i] != "") print a[i] }
   ' Makefile | sort -u)
 }
+check_script_names() {
+  local f stem
+  for f in "${SH_FILES[@]}"; do
+    [[ "${f}" != scripts/lib/* ]] || continue
+    stem="${f##*/}"
+    stem="${stem%.sh}"
+    if [[ "${stem}" != *-* && "${BARE}" == *" ${stem} "* ]]; then continue; fi
+    [[ "${AREAS}" == *" ${stem%%-*} "* ]] || viol N4.1 "${f}" "'${stem%%-*}' is not an area word of NAMING.md (nor a whole-system verb)"
+  done
+}
 
-# --- G2: workflows ----------------------------------------------------------------------------------------------------------------
+# --- N8.2: workflows --------------------------------------------------------------------------------------------------------------
 check_workflows() {
   local f base job name
   for f in "${WF_FILES[@]}"; do
     base="${f##*/}"
-    [[ "${base%.*}" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || viol G2 "${f}" "a workflow file name is lowercase kebab-case"
+    [[ "${base%.*}" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || viol N8.2 "${f}" "a workflow file name is lowercase kebab-case"
     glossary "${base%.*}" "${f}" all
     while IFS=$'\t' read -r job name; do
-      [[ "${job}" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || viol G2 "${f}:${job}" "a job id is lowercase kebab-case"
-      if [[ "${job}" == ci-ok && "${name}" != "CI OK" ]]; then viol G2 "${f}:${job}" "the aggregate job ci-ok is named \"CI OK\""; fi
+      [[ "${job}" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || viol N8.2 "${f}:${job}" "a job id is lowercase kebab-case"
+      if [[ "${job}" == ci-ok && "${name}" != "CI OK" ]]; then viol N8.2 "${f}:${job}" "the aggregate job ci-ok is named \"CI OK\""; fi
     done < <(awk '
       /^jobs:/ { on = 1; next }
       on && /^[^ \t#]/ { on = 0 }
@@ -216,14 +256,14 @@ check_workflows() {
       on && j != "" && /^    name:/ { nm = $0; sub(/^    name:[ \t]*/, "", nm); gsub(/^["'"'"']|["'"'"']$/, "", nm) }
       END { if (j != "") print j "\t" nm }
     ' "${f}")
-    if [[ "${base}" == ci.yml ]] && ! grep -q '^  ci-ok:' "${f}"; then viol G2 "${f}:ci-ok" "the workflow has no aggregate job ci-ok"; fi
+    if [[ "${base}" == ci.yml ]] && ! grep -q '^  ci-ok:' "${f}"; then viol N8.2 "${f}:ci-ok" "the workflow has no aggregate job ci-ok"; fi
   done
 }
 
-# --- E3, E4: environment variables we assign --------------------------------------------------------------------------------------
-# E3's reserved prefixes: read from the rule's cell in NAMING.md (one source), plus TALOS, which the ruling adds.
-RESERVED=" $(awk -F'|' '/^\| E3 /{ s = $3; while (match(s, /`[A-Z_]+`/)) { printf "%s ", substr(s, RSTART + 1, RLENGTH - 2); s = substr(s, RSTART + RLENGTH) } }' "${NAMING}")TALOS "
-# The names a tool or platform documents (E2): each may be assigned. One line of source each.
+# --- N3.3, N3.4, N3.6, N3.8: environment variables we assign --------------------------------------------------------------------------------------
+# N3.3's reserved prefixes: read from the rule's cell in NAMING.md (one source), plus TALOS, which the ruling adds.
+RESERVED=" $(awk -F'|' '/^\| N3\.3 /{ s = $3; while (match(s, /`[A-Z_]+`/)) { printf "%s ", substr(s, RSTART + 1, RLENGTH - 2); s = substr(s, RSTART + RLENGTH) } }' "${NAMING}")TALOS "
+# The names a tool or platform documents (N3.2): each may be assigned. One line of source each.
 # shellcheck disable=SC2034 # read through compgen-style globbing in tool_name
 read -r -d '' TOOL_NAMES <<'EOS' || true
 KUBECONFIG TALOSCONFIG
@@ -238,7 +278,7 @@ AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_DEFAULT_REGION AWS
 PATH HOME USER SHELL TERM TZ LANG TMPDIR PWD EDITOR IFS CI NO_COLOR DRY_RUN
 EOS
 # tool_name NAME: 0 when NAME is one the tools or the system define (sources: OpenTofu, OpenStack, Talos, kubectl, GitHub Actions, bats, the XDG
-# base directory specification, the AWS CLI, uv, POSIX), or the two shared bare names of NAMING.md E4 (DRY_RUN, NO_COLOR).
+# base directory specification, the AWS CLI, uv, POSIX), or the two shared bare names of NAMING.md N3.4 (DRY_RUN, NO_COLOR).
 tool_name() {
   local g
   # shellcheck disable=SC2086 # the list is words and globs on purpose
@@ -258,15 +298,22 @@ check_env() {
       tool_name "${name}" && continue
       rule=""
       for p in ${RESERVED}; do
-        if [[ "${name}" == "${p}"* ]]; then rule=E3; fi
+        if [[ "${name}" == "${p}"* ]]; then rule=N3.3; fi
       done
-      if [[ "${rule}" == E3 ]]; then
-        viol E3 "${f}:${name}" "${name} sits under a prefix a tool reserves and is not one of that tool's documented names"
-      elif [[ "${name}" != ORRERY_* && "${name}" != STUB_* ]]; then
-        # E4 skips a one-command prefix on a tool (plumbing for that call) and a workflow env name no script reads
-        [[ "${kind}" != inline-tool ]] || continue
-        if [[ "${kind}" == env ]] && ! git grep -q -E -e "\\\$\\{?${name}([^A-Za-z0-9_]|\$)" -- scripts; then continue; fi
-        viol E4 "${f}:${name}" "an environment variable of ours starts ORRERY_ (or is DRY_RUN, NO_COLOR or STUB_*)"
+      if [[ "${rule}" == N3.3 ]]; then
+        viol N3.3 "${f}:${name}" "${name} sits under a prefix a tool reserves and is not one of that tool's documented names"
+        continue
+      fi
+      # N3.4's scope: a name of ours. A one-command prefix on a tool (plumbing for that call) and a workflow env name no script reads are out of it
+      [[ "${kind}" != inline-tool ]] || continue
+      if [[ "${kind}" == env ]] && ! git grep -q -E -e "\\\$\{?${name}([^A-Za-z0-9_]|\$)" -- scripts; then continue; fi
+      glossary_var "${name}" "${f}:${name}"
+      [[ "${name}" != *_TIMEOUT ]] || viol N3.8 "${f}:${name}" "a duration names its unit: ${name}_SECONDS"
+      if [[ "${name#ORRERY_}" =~ ^(ENABLE|DISABLE)_ || "${name}" =~ _(ENABLE|ON)$ ]]; then
+        viol N3.6 "${f}:${name}" "a boolean name is positive: <FEATURE>_ENABLED, not ENABLE_, DISABLE_, _ENABLE or _ON"
+      fi
+      if [[ "${name}" != ORRERY_* && "${name}" != STUB_* ]]; then
+        viol N3.4 "${f}:${name}" "an environment variable of ours starts ORRERY_ (or is DRY_RUN, NO_COLOR or STUB_*)"
       fi
     done < <(env_names "${f}" | sort -u)
   done
@@ -346,44 +393,90 @@ env_names() {
   ' "$1"
 }
 
-# --- S-N: shell functions and globals -----------------------------------------------------------------------------------------------
-OLD_GLOBALS=" KC KCFG TC PLAIN KEY BACKUP_S3 " # NAMING.md "old patterns" (KC, KCFG, TC) and the rename plan's PLAIN, KEY, BACKUP_S3
+# --- N5.3, N5.4, N5.5: shell functions and variables ---------------------------------------------------------------------------------
+OLD_GLOBALS=" KC KCFG TC PLAIN KEY BACKUP_S3 ORRERY_ROOT " # NAMING.md's old names still to move
+# shell_assigns FILE: `NAME<TAB>bare` for each UPPER_SNAKE assignment at the start of a statement (NAME= or NAME+=, no command after it: not a
+# one-command prefix) and `NAME<TAB>readonly` for readonly NAME=. local, export and declare statements are not read.
+shell_assigns() {
+  awk "${AWKLIB}"'
+    function skipval(s) {
+      if (match(s, /^"[^"]*"/) || match(s, /^'"'"'[^'"'"']*'"'"'/) || match(s, /^\$\([^)]*\)/) || match(s, /^[^ \t;&|()]*/)) return substr(s, RLENGTH + 1)
+      return s
+    }
+    skiphd() { next }
+    /^[ \t]*#/ { next }
+    {
+      s = $0
+      if (match(s, /^[ \t]*readonly[ \t]+[A-Z][A-Z0-9_]*=/)) { nm = substr(s, RSTART, RLENGTH); sub(/^[ \t]*readonly[ \t]+/, "", nm); sub(/=$/, "", nm); print nm "\treadonly"; next }
+      if (match(s, /^[ \t]*[A-Z][A-Z0-9_]*\+?=/)) {
+        nm = substr(s, RSTART, RLENGTH); t = substr(s, RSTART + RLENGTH)
+        sub(/^[ \t]+/, "", nm); sub(/\+?=$/, "", nm)
+        t = skipval(t)
+        if (t ~ /^[ \t]+[^ \t;&|)#]/) next
+        print nm "\tbare"
+      }
+    }
+  ' "$1"
+}
 check_shell() {
-  local f fn used g
-  declare -A libfn=()
+  local f fn lib g name kind n
+  declare -A count=() seen_var=()
   for f in "${SH_FILES[@]}"; do
+    lib=""
+    if [[ "${f}" == scripts/lib/*.sh && "${f}" != scripts/lib/common.sh ]]; then
+      lib="${f##*/}"
+      lib="${lib%.sh}"
+      lib="${lib//-/_}"
+    fi
     while IFS= read -r fn; do
       [[ -n "${fn}" ]] || continue
       glossary "${fn}" "${f}:${fn}" all
       case "${fn}" in
-        do_*) viol S-N3 "${f}:${fn}" "a subcommand handler is cmd_<verb>, not do_<verb>" ;;
-        require_*) viol S-N3 "${f}:${fn}" "a guard that exits is need_<thing>, not require_<thing>" ;;
+        do_*) viol N5.4 "${f}:${fn}" "a subcommand handler is cmd_<verb>, not do_<verb>" ;;
+        require_*) viol N5.4 "${f}:${fn}" "a guard that exits is need_<thing>, not require_<thing>" ;;
       esac
-      if [[ "${f}" == scripts/lib/* && "${fn}" != _* ]]; then libfn["${f}|${fn}"]=1; fi
+      if [[ -n "${lib}" && "${fn}" != "${lib}::"* && "${fn}" != "_${lib}::"* ]]; then
+        viol N5.3 "${f}:${fn}" "a function of scripts/lib/${f##*/} is ${lib}::<name> (public) or _${lib}::<name> (private)"
+      fi
     done < <(awk "${AWKLIB}"'
       skiphd() { next }
       /^[ \t]*#/ { next }
-      match($0, /^[ \t]*(function[ \t]+)?[A-Za-z_][A-Za-z0-9_]*[ \t]*\(\)/) { s = substr($0, RSTART, RLENGTH); sub(/^[ \t]*(function[ \t]+)?/, "", s); sub(/[ \t]*\(\)$/, "", s); print s }
+      match($0, /^[ \t]*(function[ \t]+)?[A-Za-z_][A-Za-z0-9_:]*[ \t]*\(\)/) { s = substr($0, RSTART, RLENGTH); sub(/^[ \t]*(function[ \t]+)?/, "", s); sub(/[ \t]*\(\)$/, "", s); print s }
     ' "${f}")
     for g in ${OLD_GLOBALS}; do
-      if grep -qE "(^|[^A-Za-z0-9_])${g}\+?=" "${f}"; then viol S-N4 "${f}:${g}" "${g} is on NAMING.md's old-patterns list: a global is a spelled-out UPPER_SNAKE name"; fi
+      if grep -qE "(^|[^A-Za-z0-9_])${g}\+?=" "${f}"; then viol N5.5 "${f}:${g}" "${g} is on NAMING.md's old-names list: a constant is spelled-out UPPER_SNAKE, a global that changes is lower_snake"; fi
     done
-  done
-  # a library function that nothing outside its own file uses is private: it starts with _ (S-N2)
-  for g in "${!libfn[@]}"; do
-    f="${g%%|*}" fn="${g#*|}"
-    used="$(git grep -l -w -F -e "${fn}" -- scripts tests Makefile .github | grep -vxF "${f}" || true)"
-    [[ -n "${used}" ]] || viol S-N2 "${f}:${fn}" "only its own library uses it, so it is private and starts with _"
+    count=() seen_var=()
+    while IFS=$'\t' read -r name kind; do
+      [[ -n "${name}" ]] || continue
+      [[ "${kind}" != bare ]] || count["${name}"]=$((${count["${name}"]:-0} + 1))
+      if [[ "${#name}" -le 2 ]]; then viol N5.5 "${f}:${name}" "no global of one or two letters: spell ${name} out"; fi
+      [[ -z "${seen_var["${name}"]:-}" ]] || continue
+      seen_var["${name}"]=1
+      case "${OLD_GLOBALS}" in *" ${name} "*) ;; *) glossary_var "${name}" "${f}:${name}" ;; esac
+    done < <(shell_assigns "${f}")
+    for name in "${!count[@]}"; do
+      n="${count["${name}"]}"
+      [[ "${n}" -lt 2 ]] || viol N5.5 "${f}:${name}" "a global that changes is lower_snake (${name} is assigned ${n} times)"
+    done
   done
 }
 
-# --- T1: OpenTofu identifiers -------------------------------------------------------------------------------------------------------
+# --- N6.1, N6.3, N3.8, N6.6: OpenTofu -------------------------------------------------------------------------------------------------
 check_tofu() {
-  local f kind name
+  local f kind name base
   for f in "${TF_FILES[@]}"; do
+    base="${f##*/}"
+    [[ "${base}" != versions.tf ]] || viol N6.6 "${f}" "the terraform block lives in terraform.tf"
     while IFS=$'\t' read -r kind name; do
       [[ -n "${name}" ]] || continue
-      [[ "${name}" =~ ^[a-z][a-z0-9]*(_[a-z0-9]+)*$ ]] || viol T1 "${f}:${kind}.${name}" "an OpenTofu identifier is snake_case (NAMING.md T1)"
+      [[ "${name}" =~ ^[a-z][a-z0-9]*(_[a-z0-9]+)*$ ]] || viol N6.1 "${f}:${kind}.${name}" "an OpenTofu identifier is snake_case (NAMING.md N6.1)"
+      if [[ "${kind}" == variable ]]; then
+        [[ "${name}" != *_timeout ]] || viol N3.8 "${f}:variable.${name}" "a duration names its unit: ${name}_seconds"
+        [[ "${name}" != enable_* ]] || viol N6.3 "${f}:variable.${name}" "a boolean variable is <feature>_enabled, not enable_<feature>"
+        [[ "${base}" == variables.tf ]] || viol N6.6 "${f}:variable.${name}" "a variable block lives in variables.tf"
+      fi
+      if [[ "${kind}" == output && "${base}" != outputs.tf ]]; then viol N6.6 "${f}:output.${name}" "an output block lives in outputs.tf"; fi
     done < <(
       awk '
         /^[ \t]*#|^[ \t]*\/\// { next }
@@ -401,13 +494,13 @@ check_tofu() {
   done
 }
 
-# --- K3: our own label and annotation prefix ----------------------------------------------------------------------------------------
+# --- N7.3: our own label and annotation prefix ---------------------------------------------------------------------------------------
 check_labels() {
   local f key
   for f in "${YAML_FILES[@]}"; do
     while IFS= read -r key; do
       [[ -n "${key}" ]] || continue
-      viol K3 "${f}:${key}" "our own label prefix is lodestar-platform.github.io/ (NAMING.md K3)"
+      viol N7.3 "${f}:${key}" "our own label prefix is lodestar-platform.github.io/ (NAMING.md N7.3)"
     done < <(awk '
       /^[ \t]*#/ { next }
       match($0, /^[ \t-]*"?[a-z0-9][-a-z0-9.]*\/[A-Za-z0-9_.-]+"?[ \t]*:/) {
@@ -419,22 +512,35 @@ check_labels() {
   done
 }
 
+# --- N17: the shared part of NAMING.md must match the checksum in its line 1 ------------------------------------------------------------
+check_copy() {
+  local line1 want got
+  line1="$(head -n 1 "${NAMING}")"
+  got="$(awk '$0 == "<!-- naming:shared:end -->" { on = 0 } on { print } $0 == "<!-- naming:shared:start -->" { on = 1 }' "${NAMING}" | sha256sum | cut -d' ' -f1)"
+  if [[ "${line1}" =~ ^'<!-- lodestar-naming '[0-9]+\.[0-9]+\.[0-9]+' sha256='([0-9a-f]{64})' -->'$ ]]; then
+    want="${BASH_REMATCH[1]}"
+    [[ "${want}" == "${got}" ]] || viol N17 "${NAMING}" "NAMING.md's shared part was edited by hand; run make naming-sync"
+  else
+    viol N17 "${NAMING}" "NAMING.md's line 1 is not '<!-- lodestar-naming X.Y.Z sha256=<hex> -->' (the shared part's checksum); run make naming-sync"
+  fi
+}
+
 # --- the exceptions ---------------------------------------------------------------------------------------------------------------
-ER=() EG=() EL=() EUSED=()
-BAD_EXC=0
+exc_rules=() exc_globs=() exc_lines=() exc_used=()
+bad_exc=0
 load_exceptions() {
   [[ -f "${EXC_FILE}" ]] || return 0
   local n=0 line rule glob
-  local re='^([A-Za-z0-9-]+)[[:space:]]+([^[:space:]#]+)[[:space:]]+#[[:space:]]*([^[:space:]].*)$'
+  local re='^([A-Za-z0-9.-]+)[[:space:]]+([^[:space:]#]+)[[:space:]]+#[[:space:]]*([^[:space:]].*)$'
   while IFS= read -r line || [[ -n "${line}" ]]; do
     n=$((n + 1))
     [[ "${line}" =~ ^[[:space:]]*(#.*)?$ ]] && continue
     if [[ "${line}" =~ ${re} ]]; then
       rule="${BASH_REMATCH[1]}" glob="${BASH_REMATCH[2]}"
-      ER+=("${rule}") EG+=("${glob}") EL+=("${n}") EUSED+=(0)
+      exc_rules+=("${rule}") exc_globs+=("${glob}") exc_lines+=("${n}") exc_used+=(0)
     else
       fail "${EXC_FILE}:${n}: malformed (want: <RULE> <subject-glob>  # <reason>)"
-      BAD_EXC=$((BAD_EXC + 1))
+      bad_exc=$((bad_exc + 1))
     fi
   done <"${EXC_FILE}"
 }
@@ -443,19 +549,21 @@ load_exceptions() {
 check_file_names
 check_make
 check_workflows
+check_script_names
 check_env
 check_shell
 check_tofu
 check_labels
+check_copy
 load_exceptions
 
 nviol=0 nexc=0
-for i in "${!VR[@]}"; do
+for i in "${!viol_rules[@]}"; do
   excepted=0
-  for j in "${!ER[@]}"; do
+  for j in "${!exc_rules[@]}"; do
     # shellcheck disable=SC2053 # the exception's subject is a glob on purpose
-    if [[ "${ER[j]}" == "${VR[i]}" && "${VS[i]}" == ${EG[j]} ]]; then
-      EUSED[j]=1
+    if [[ "${exc_rules[j]}" == "${viol_rules[i]}" && "${viol_subjects[i]}" == ${exc_globs[j]} ]]; then
+      exc_used[j]=1
       excepted=1
     fi
   done
@@ -463,18 +571,18 @@ for i in "${!VR[@]}"; do
     nexc=$((nexc + 1))
   else
     nviol=$((nviol + 1))
-    printf 'names: %s %s: %s\n' "${VR[i]}" "${VS[i]}" "${VW[i]}"
+    printf 'names: %s %s: %s\n' "${viol_rules[i]}" "${viol_subjects[i]}" "${viol_whys[i]}"
   fi
 done
-for j in "${!ER[@]}"; do
-  if [[ "${EUSED[j]}" == 0 ]]; then
-    fail "${EXC_FILE}:${EL[j]}: stale exception, ${ER[j]} ${EG[j]} matches no violation"
-    BAD_EXC=$((BAD_EXC + 1))
+for j in "${!exc_rules[@]}"; do
+  if [[ "${exc_used[j]}" == 0 ]]; then
+    fail "${EXC_FILE}:${exc_lines[j]}: stale exception, ${exc_rules[j]} ${exc_globs[j]} matches no violation"
+    bad_exc=$((bad_exc + 1))
   fi
 done
 mode="blocking"
-[[ "${REPORT}" == 0 ]] || mode="report only"
+[[ "${report_only}" == 0 ]] || mode="report only"
 printf 'names: %s violations, %s excepted (%s)\n' "${nviol}" "${nexc}" "${mode}"
-if [[ "${BAD_EXC}" -gt 0 ]]; then exit 1; fi
-if [[ "${REPORT}" == 0 && "${nviol}" -gt 0 ]]; then exit 1; fi
+if [[ "${bad_exc}" -gt 0 ]]; then exit 1; fi
+if [[ "${report_only}" == 0 && "${nviol}" -gt 0 ]]; then exit 1; fi
 exit 0
