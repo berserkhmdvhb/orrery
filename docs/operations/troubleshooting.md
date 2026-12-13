@@ -189,7 +189,7 @@ If the image or its pin changed since the plan, make a new plan.
 
 ## `cluster-up` or `machines-up` says "tofu output ... failed"
 
-**Symptom.** After `make up`, `make cluster-up` or `ORRERY_ENV=ovh make machines-up`: `tofu output talosconfig failed; <state dir>/talosconfig is unchanged` (or `kubeconfig`), or `tofu output failed; endpoints.json is unchanged`, with exit 1. tofu's own error is printed just above.
+**Symptom.** After `make up`, `make cluster-up` or `ORRERY_ENV=ovh make machines-up`: `tofu output talosconfig failed; <state dir>/talosconfig is unchanged` (or `kubeconfig`), or `tofu output failed; <state dir>/endpoints.json is unchanged`, with exit 1. tofu's own error is printed just above.
 
 **Cause.** `tofu output` could not read the output from the root's state (for example the apply before it did not finish, or the state cannot be read). Read tofu's error above the line; it names the reason.
 

@@ -7,7 +7,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 usage() {
   cat <<'EOS'
-down.sh: tear the lab down: `cluster.sh down`, then `machines.sh down` (a lab script: it needs libvirt and refuses to run in CI).
+down.sh: tear the lab down: `cluster.sh down`, then `machines.sh down` (a lab script: it needs libvirt (laptop) or the OVHcloud credentials (ovh), and refuses to run in CI).
 
 Usage: scripts/down.sh [-q]
        scripts/down.sh -h
