@@ -568,7 +568,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 
 ### A laptop-only script ran under ORRERY_ENV=ovh, and one wrapper after another lacked an environment input
 - **Happened:** four live stops (#66, #67, #69 twice) were each a per-environment input (a nodes file, an address plan, a bundle path) missing from one wrapper, fixed with its own test. `require_lab` also accepted `ORRERY_ENV=ovh`, so `ORRERY_ENV=ovh make stop` would have run virsh against the nodes of `nodes.json`, and `down.sh` said "libvirt machines" on ovh.
-- **Fix:** this PR: `orrery_endpoints_file`, `orrery_machines_desc` and `orrery_env_label` join the other `lib/common.sh` functions; `require_laptop` makes `virt.sh`, `stop.sh`, `start.sh` and `status.sh` exit 2 under ovh; `tests/env-contract.bats` fails when a script outside `common.sh` names an environment's file, when ovh can print libvirt wording, or when a dry run names the other environment's files.
+- **Fix:** PR #76: `orrery_endpoints_file`, `orrery_machines_desc` and `orrery_env_label` join the other `lib/common.sh` functions; `require_laptop` makes `virt.sh`, `stop.sh`, `start.sh` and `status.sh` exit 2 under ovh; `tests/env-contract.bats` fails when a script outside `common.sh` names an environment's file, when ovh can print libvirt wording, or when a dry run names the other environment's files.
 - **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
 - **Lodestar:** **applied (PR #76.)** The orrery repo's rule: one function per per-environment value and a static test that no other script names it; a script of one environment refuses the other before it runs a command.
 
