@@ -104,6 +104,7 @@ With no terminal and no `ORRERY_YES=1` it refuses with exit 2 and changes nothin
 | `confirm PROMPT` | Type `yes`; `ORRERY_YES=1` answers; no terminal and no `ORRERY_YES`: exit 2; any other answer: exit 1. |
 | `require_lab [cluster]` | Refuse (exit 2) under CI or when libvirt is not reachable; `cluster` skips the libvirt check. |
 | `cleanup_add PATH...` | An EXIT trap removes each path, whatever the exit. |
+| `write_private FILE CMD...` | CMD's stdout becomes FILE (mode 600), atomically: a temp file in the same directory, renamed only when CMD (every stage of a pipeline) succeeded; on failure the old FILE stays, or none. Returns 1 on failure. |
 | `pass TEXT`, `fail TEXT`, `summary [TEXT]` | The `✓`/`✗` lines, and the result line with the time taken (exit 1 if any `fail`). |
 | `parse_args "$@"` | The leading `-h` and `-q`; other leading options go to the script's `script_opt`; the rest is in `ARGS`. |
 | `talos_endpoint IP` | Where talosctl connects for the node at IP; assign it first: `ep=$(talos_endpoint "${ip}")`, then `--nodes "${ip}" --endpoints "${ep}"`. Laptop: the IP. `ovh`: `<api_address>:<talos_port>` from `endpoints.json` (see below). |

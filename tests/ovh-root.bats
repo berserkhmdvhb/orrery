@@ -136,6 +136,37 @@ nodes_json() { printf '{"orrery-ovh-cp1":{"private_ip":"10.232.0.11","talos_port
   [[ "${output}" != *"10.232.0.1"* && "${output}" != *"198.51.100"* && "${output}" != *"fa:16:3e"* && "${output}" != *"192.0.2.7"* ]]
 }
 
+# state_files DIR: the files in DIR except tofu.sh's tf-data directory
+state_files() { find "$1" -mindepth 1 -maxdepth 1 ! -name tf-data -printf '%f\n'; }
+
+@test "machines.sh up ovh: a failing tofu output keeps the previous endpoints.json byte for byte (mode 600)" {
+  STUB_NODES_JSON="$(nodes_json)"
+  export STUB_NODES_JSON STUB_API_JSON='"198.51.100.9"'
+  d="${HOME}/.local/state/orrery/ovh"
+  mkdir -p "${d}"
+  printf 'OLD-ENDPOINTS\n' > "${d}/endpoints.json"
+  chmod 600 "${d}/endpoints.json"
+  for a in 'output -json api_address' 'output -json nodes'; do
+    STUB_FAIL_ARGS="${a}" ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" up
+    [ "${status}" -ne 0 ]
+    [ "$(cat "${d}/endpoints.json")" = OLD-ENDPOINTS ]
+    [ "$(stat -c %a "${d}/endpoints.json")" = 600 ]
+    [ "$(state_files "${d}")" = endpoints.json ]
+  done
+}
+
+@test "machines.sh up ovh: a failing tofu output with no previous file leaves no endpoints.json and no temp file" {
+  STUB_NODES_JSON="$(nodes_json)"
+  export STUB_NODES_JSON STUB_API_JSON='"198.51.100.9"'
+  d="${HOME}/.local/state/orrery/ovh"
+  mkdir -p "${d}"
+  for a in 'output -json api_address' 'output -json nodes'; do
+    STUB_FAIL_ARGS="${a}" ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" up
+    [ "${status}" -ne 0 ]
+    [ -z "$(state_files "${d}")" ]
+  done
+}
+
 @test "machines.sh up ovh refuses under CI but needs no libvirt socket" {
   CI=true run "${ROOT}/scripts/machines.sh" up
   [ "${status}" -eq 2 ]

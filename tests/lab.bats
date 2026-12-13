@@ -75,6 +75,45 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [[ "${output}" == *"mode 600"* ]]
 }
 
+# no_temp: no mktemp leftover (<file>.XXXXXX) in the state directory (a bare ! does not fail a bats test)
+no_temp() { if compgen -G "${HOME}/.local/state/orrery/*.??????" >/dev/null; then echo "temp file left"; return 1; fi; }
+
+# The client files are written to a temp file in the same directory and renamed only when `tofu output` succeeded.
+@test "cluster.sh up: the client files hold the tofu output, mode 600, and no temp file stays" {
+  printf 'KUBE-CONTENT\n' > "${BATS_TEST_TMPDIR}/kc"
+  STUB_KUBECONFIG_FILE="${BATS_TEST_TMPDIR}/kc" run "${ROOT}/scripts/cluster.sh" up
+  [ "${status}" -eq 0 ]
+  cmp "${HOME}/.local/state/orrery/talosconfig" "${STUB_TALOSCONFIG_FILE}"
+  [ "$(cat "${HOME}/.local/state/orrery/kubeconfig")" = KUBE-CONTENT ]
+  [ "$(stat -c %a "${HOME}/.local/state/orrery/talosconfig")" = 600 ]
+  [ "$(stat -c %a "${HOME}/.local/state/orrery/kubeconfig")" = 600 ]
+  no_temp
+}
+
+@test "cluster.sh up: a failing tofu output keeps the previous client file byte for byte (mode 600)" {
+  for f in talosconfig kubeconfig; do
+    d="${HOME}/.local/state/orrery/${f}"
+    printf 'OLD-%s\n' "${f}" > "${d}"
+    chmod 600 "${d}"
+    STUB_FAIL_ARGS="output -raw ${f}" run "${ROOT}/scripts/cluster.sh" up
+    [ "${status}" -ne 0 ]
+    [ "$(cat "${d}")" = "OLD-${f}" ]
+    [ "$(stat -c %a "${d}")" = 600 ]
+    no_temp
+    rm -f "${HOME}/.local/state/orrery/talosconfig" "${HOME}/.local/state/orrery/kubeconfig"
+  done
+}
+
+@test "cluster.sh up: a failing tofu output with no previous file leaves no file, empty or temp" {
+  for f in talosconfig kubeconfig; do
+    STUB_FAIL_ARGS="output -raw ${f}" run "${ROOT}/scripts/cluster.sh" up
+    [ "${status}" -ne 0 ]
+    [ ! -e "${HOME}/.local/state/orrery/${f}" ]
+    no_temp
+    rm -f "${HOME}/.local/state/orrery/talosconfig" "${HOME}/.local/state/orrery/kubeconfig"
+  done
+}
+
 @test "cluster.sh up: waits for /readyz, then for every node, before the check mark" {
   run "${ROOT}/scripts/cluster.sh" up
   [ "${status}" -eq 0 ]
