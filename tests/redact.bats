@@ -10,7 +10,7 @@ load lib/stub-path
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   stub_path "${BATS_TEST_DIRNAME}/stubs"
-  unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES ORRERY_ENV ORRERY_NODES REDACT_STDOUT
+  unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES ORRERY_ENV ORRERY_NODES_FILE REDACT_STDOUT
   export HOME="${BATS_TEST_TMPDIR}/home"
   mkdir -p "${HOME}/.config/orrery" "${HOME}/.local/state/orrery/ovh"
   cd "${ROOT}" || return 1

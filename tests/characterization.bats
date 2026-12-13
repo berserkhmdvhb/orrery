@@ -61,7 +61,7 @@ golden() {
 }
 
 nodes_are() {
-  export ORRERY_NODES="${BATS_TEST_DIRNAME}/fixtures/nodes-main.json" # the old topology: workers first, then the control plane
+  export ORRERY_NODES_FILE="${BATS_TEST_DIRNAME}/fixtures/nodes-main.json" # the old topology: workers first, then the control plane
   for n in orrery-cp1 orrery-w1 orrery-w2; do echo "$1" > "${BATS_TEST_TMPDIR}/state/${n}"; done
 }
 

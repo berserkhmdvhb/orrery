@@ -10,7 +10,7 @@ load lib/stub-path
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   stub_path "${BATS_TEST_DIRNAME}/stubs"
-  unset CI GITHUB_ACTIONS DRY_RUN ORRERY_ENV ORRERY_NODES
+  unset CI GITHUB_ACTIONS DRY_RUN ORRERY_ENV ORRERY_NODES_FILE
   export NO_COLOR=1 HOME="${BATS_TEST_TMPDIR}/home"
   mkdir -p "${HOME}/.local/state/orrery/ovh"
   # a virsh that only records that it ran (this test's own, not the shared stub)

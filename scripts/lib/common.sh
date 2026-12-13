@@ -725,11 +725,15 @@ need_local() {
   _SUMMARIZED=1
   exit 2
 }
-# The nodes file: ORRERY_NODES (make up NODES=<file>) or the environment's (nodes.json for local). NODES_VAR hands a given file to tofu as -var nodes_file=<abs path>.
-[[ -z "${ORRERY_NODES:-}" || "${ORRERY_NODES}" == /* ]] || ORRERY_NODES="${PWD}/${ORRERY_NODES}"
-export NODES_FILE="${ORRERY_NODES:-${REPO_ROOT}/$(orrery_nodes_file)}"
+# The nodes file: ORRERY_NODES_FILE (make up NODES_FILE=<file>; the old ORRERY_NODES and NODES= still work until RENAMES_END) or the environment's
+# (nodes.json for local). NODES_FILE is the path in use, set here from orrery_nodes_file and the variable, never read from the environment.
+# NODES_VAR hands a given file to tofu as -var nodes_file=<abs path>.
+env_rename ORRERY_NODES ORRERY_NODES_FILE
+[[ -z "${ORRERY_NODES_FILE:-}" || "${ORRERY_NODES_FILE}" == /* ]] || ORRERY_NODES_FILE="${PWD}/${ORRERY_NODES_FILE}"
+# shellcheck disable=SC2034 # read by the scripts that source this file
+NODES_FILE="${ORRERY_NODES_FILE:-${REPO_ROOT}/$(orrery_nodes_file)}"
 # shellcheck disable=SC2034 # an array cannot be exported; machines.sh and cluster.sh read it
-if [[ -n "${ORRERY_NODES:-}" ]]; then NODES_VAR=(-var "nodes_file=${ORRERY_NODES}"); else NODES_VAR=(); fi
+if [[ -n "${ORRERY_NODES_FILE:-}" ]]; then NODES_VAR=(-var "nodes_file=${ORRERY_NODES_FILE}"); else NODES_VAR=(); fi
 # HOSTS_FILE: the address plan of the environment (an absolute path).
 # shellcheck disable=SC2034 # read by the scripts that source this file
 HOSTS_FILE="${REPO_ROOT}/$(orrery_hosts_file)"

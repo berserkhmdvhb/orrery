@@ -35,16 +35,17 @@ endef
 RENAMED_TARGETS :=
 define renamed_target
 RENAMED_TARGETS += $(1)
-.PHONY: $(1)
+$$(eval .PHONY: $(1))
 $(1):
 	@printf '%s\n' '⚠ make $(1) is now make $(2); make $(1) stops working on $(RENAMES_END)' >&2
 	@$$(MAKE) --no-print-directory $(2)
 endef
 # renames:end
 
-# make up NODES=<file> (and machines-up, cluster-up, down and their parts) builds from another nodes file; unset, nodes.json.
-ifdef NODES
-export ORRERY_NODES := $(abspath $(NODES))
+$(eval $(call renamed_var,NODES,NODES_FILE))
+# make up NODES_FILE=<file> (and machines-up, cluster-up, down and their parts) builds from another nodes file; unset, nodes.json.
+ifdef NODES_FILE
+export ORRERY_NODES_FILE := $(abspath $(NODES_FILE))
 endif
 
 # make up UPGRADE_START=1 builds from the older pins of image/upgrade-start (the upgrade exercise's start); the main pins are not touched.

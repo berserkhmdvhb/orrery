@@ -39,7 +39,7 @@ closing() { grep -E '^(.*Z )?✗ .* failed \(exit [0-9]+' <<<"${stderr}" || true
   : > "${STATE}/talosconfig"
   # etcd status answers (the node is chosen), the snapshot itself fails
   stub talosctl 'case "$*" in *"etcd snapshot"*) exit 7 ;; esac; exec "'"${ROOT}"'/tests/stubs/etcd/talosctl" "$@"'
-  ORRERY_NODES="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json" run --separate-stderr "${ROOT}/scripts/etcd.sh" snapshot
+  ORRERY_NODES_FILE="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json" run --separate-stderr "${ROOT}/scripts/etcd.sh" snapshot
   [ "${status}" -eq 7 ]
   [[ "${stderr}" == *"command failed (exit 7): "* ]]
   [[ "$(closing)" =~ ^✗\ (etcd|certs)\.sh\ failed\ \(exit\ 7,\ [0-9]+s\)$ ]]
@@ -54,7 +54,7 @@ closing() { grep -E '^(.*Z )?✗ .* failed \(exit [0-9]+' <<<"${stderr}" || true
   : > "${STATE}/talosconfig"
   # version answers (the first control plane is chosen), the machine config read fails
   stub talosctl 'case "$*" in *"get machineconfig"*) exit 7 ;; esac; exec "'"${ROOT}"'/tests/stubs/certs/talosctl" "$@"'
-  ORRERY_NODES="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json" run --separate-stderr "${ROOT}/scripts/certs.sh" bundle
+  ORRERY_NODES_FILE="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json" run --separate-stderr "${ROOT}/scripts/certs.sh" bundle
   [ "${status}" -eq 7 ]
   [[ "${stderr}" == *"command failed (exit 7): "* ]]
   [[ "$(closing)" =~ ^✗\ (etcd|certs)\.sh\ failed\ \(exit\ 7,\ [0-9]+s\)$ ]]

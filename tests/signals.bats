@@ -157,7 +157,7 @@ run false SENTINEL-SECRET-VALUE'
   : >"${HOME}/.local/state/orrery/local/talosconfig"
   stub talosctl 'case "$*" in *"etcd snapshot"*) touch "'"${M}"'"; sleep 1; exit 0 ;; esac; exec "'"${ROOT}"'/tests/stubs/etcd/talosctl" "$@"'
   stub_path "${BATS_TEST_TMPDIR}/bin" "${BATS_TEST_DIRNAME}/stubs/etcd"
-  export ORRERY_YES=1 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh" ORRERY_NODES="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json" ORRERY_LOG=0
+  export ORRERY_YES=1 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh" ORRERY_NODES_FILE="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json" ORRERY_LOG=0
   bg "${ROOT}/scripts/etcd.sh" snapshot
   until_marker
   stop TERM
@@ -173,7 +173,7 @@ run false SENTINEL-SECRET-VALUE'
   : >"${HOME}/.local/state/orrery/local/talosconfig"
   stub talosctl 'case "$*" in *"get machineconfig"*) touch "'"${M}"'"; sleep 1; exit 0 ;; esac; exec "'"${ROOT}"'/tests/stubs/certs/talosctl" "$@"'
   stub_path "${BATS_TEST_TMPDIR}/bin" "${BATS_TEST_DIRNAME}/stubs/certs"
-  export ORRERY_YES=1 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh" ORRERY_NODES="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json" ORRERY_LOG=0
+  export ORRERY_YES=1 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh" ORRERY_NODES_FILE="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json" ORRERY_LOG=0
   bg "${ROOT}/scripts/certs.sh" bundle
   until_marker
   stop TERM

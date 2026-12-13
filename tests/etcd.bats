@@ -16,7 +16,7 @@ setup() {
   stub_path "${BATS_TEST_DIRNAME}/stubs/etcd"
   unset CI GITHUB_ACTIONS DRY_RUN NO_COLOR
   export ORRERY_YES=1 ORRERY_NODE_POLL=0 ORRERY_NODE_TIMEOUT=2 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
-  export ORRERY_NODES="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json" STUB_NODE_COUNT=5
+  export ORRERY_NODES_FILE="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json" STUB_NODE_COUNT=5
   export HOME="${BATS_TEST_TMPDIR}/home"
   export XDG_RUNTIME_DIR="${BATS_TEST_TMPDIR}/run"
   KEY="${HOME}/.config/orrery/backup-age.key"
@@ -353,7 +353,7 @@ no_secret() {
 
 @test "etcd: a node name with a quote reaches yq intact (strenv), not as yq syntax" {
   printf '{"a\\"b": {"role": "controlplane"}}\n' > "${BATS_TEST_TMPDIR}/nodes-quote.json"
-  ORRERY_NODES="${BATS_TEST_TMPDIR}/nodes-quote.json" run "${ETCD}" snapshot
+  ORRERY_NODES_FILE="${BATS_TEST_TMPDIR}/nodes-quote.json" run "${ETCD}" snapshot
   [ "${status}" -ne 0 ]
   [[ "${output}" == *'a"b is not in '* ]]
 }

@@ -205,28 +205,28 @@ no_temp() { if compgen -G "${HOME}/.local/state/orrery/local/*.??????" >/dev/nul
   [ "$(calls | grep -n 'talos destroy' | cut -d: -f1)" -lt "$(calls | grep -n 'machines destroy' | cut -d: -f1)" ]
 }
 
-# make up NODES=<file>: the Makefile exports ORRERY_NODES (absolute); every tofu apply and destroy then gets -var nodes_file=<file>.
-@test "ORRERY_NODES: machines up and down, cluster up and down pass -var nodes_file= to tofu; unset, they pass none" {
+# make up NODES_FILE=<file>: the Makefile exports ORRERY_NODES_FILE (absolute); every tofu apply and destroy then gets -var nodes_file=<file>.
+@test "ORRERY_NODES_FILE: machines up and down, cluster up and down pass -var nodes_file= to tofu; unset, they pass none" {
   f="${ROOT}/tests/fixtures/nodes-grow.json"
-  ORRERY_YES=1 ORRERY_NODES="${f}" run "${ROOT}/scripts/machines.sh" up
+  ORRERY_YES=1 ORRERY_NODES_FILE="${f}" run "${ROOT}/scripts/machines.sh" up
   [ "${status}" -eq 0 ]
   calls | grep -qF "machines plan -input=false -out="
   calls | grep -qF -- "-var nodes_file=${f}"
   calls | grep -q 'machines apply .*/plan$'
-  ORRERY_NODES="${f}" ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" down
+  ORRERY_NODES_FILE="${f}" ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" down
   calls | grep -qF "machines destroy -var nodes_file=${f}"
-  ORRERY_NODES="${f}" STUB_NODE_COUNT=4 run "${ROOT}/scripts/cluster.sh" up
+  ORRERY_NODES_FILE="${f}" STUB_NODE_COUNT=4 run "${ROOT}/scripts/cluster.sh" up
   [ "${status}" -eq 0 ]
   calls | grep -qF "talos apply -var nodes_file=${f}"
-  ORRERY_NODES="${f}" ORRERY_YES=1 run "${ROOT}/scripts/cluster.sh" down
+  ORRERY_NODES_FILE="${f}" ORRERY_YES=1 run "${ROOT}/scripts/cluster.sh" down
   calls | grep -qF "talos destroy -var nodes_file=${f}"
   : > "${BATS_TEST_TMPDIR}/calls"
   ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" up
   [[ "$(calls)" != *nodes_file* ]]
 }
 
-@test "ORRERY_NODES: cluster.sh up waits for the node count of that file (4), not of nodes.json (3)" {
-  ORRERY_NODES="${ROOT}/tests/fixtures/nodes-grow.json" ORRERY_READY_TIMEOUT=3 ORRERY_READY_POLL=1 STUB_NODE_COUNT=3 run "${ROOT}/scripts/cluster.sh" up
+@test "ORRERY_NODES_FILE: cluster.sh up waits for the node count of that file (4), not of nodes.json (3)" {
+  ORRERY_NODES_FILE="${ROOT}/tests/fixtures/nodes-grow.json" ORRERY_READY_TIMEOUT=3 ORRERY_READY_POLL=1 STUB_NODE_COUNT=3 run "${ROOT}/scripts/cluster.sh" up
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"only 3 of 4 nodes registered"* ]]
 }

@@ -19,7 +19,7 @@ one node to a running cluster: that node). Each check prints a ✓ or ✗ line; 
 Environment:
   ORRERY_MIN_FREE_GIB  overrides the memory floor (a positive integer)
   ORRERY_MEMINFO       the meminfo file to read (tests; default /proc/meminfo)
-  ORRERY_NODES         the nodes file (make up NODES=<file>; default nodes.json)
+  ORRERY_NODES_FILE    the nodes file (make up NODES_FILE=<file>; default nodes.json)
 Examples:
   scripts/preflight.sh
   scripts/preflight.sh orrery-cp2

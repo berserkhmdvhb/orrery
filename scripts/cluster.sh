@@ -26,7 +26,7 @@ DRY_RUN=1 prints the commands (the ▶ lines) and runs none of them; no file is 
 
 Environment:
   ORRERY_YES=1  answer the confirmation of `down`
-  ORRERY_NODES  the nodes file (make up NODES=<file>; default nodes.json): tofu gets -var nodes_file=<file>
+  ORRERY_NODES_FILE  the nodes file (make up NODES_FILE=<file>; default nodes.json): tofu gets -var nodes_file=<file>
   ORRERY_READY_TIMEOUT  seconds `up` waits for the API and the nodes (default 300)
   ORRERY_SERVICES_TIMEOUT  seconds `up` waits for every Talos service to run (default 300)
 Examples:

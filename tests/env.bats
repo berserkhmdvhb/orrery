@@ -133,8 +133,35 @@ state() { bash -c 'source "$1"; orrery_state_dir' _ "${COMMON}"; }
   [ "${lines[0]}" = network/hosts.json ] && [ "${lines[1]}" = nodes.json ] && [ "${lines[2]}" = nodes.json ]
   ORRERY_ENV=ovh run bash -c 'source "$1"; orrery_hosts_file; orrery_nodes_file; echo "${NODES_FILE#"${REPO_ROOT}"/}"' _ "${COMMON}"
   [ "${lines[0]}" = network/hosts.ovh.json ] && [ "${lines[1]}" = nodes.ovh.json ] && [ "${lines[2]}" = nodes.ovh.json ]
-  ORRERY_ENV=ovh ORRERY_NODES=/x/n.json run bash -c 'source "$1"; echo "${NODES_FILE}"' _ "${COMMON}"
+  ORRERY_ENV=ovh ORRERY_NODES_FILE=/x/n.json run bash -c 'source "$1"; echo "${NODES_FILE}"' _ "${COMMON}"
   [ "${output}" = /x/n.json ]
+}
+
+@test "ORRERY_NODES still works as ORRERY_NODES_FILE, with the ⚠ once, also across a child script" {
+  printf '#!/bin/bash\nsource "%s"\necho "child ${NODES_FILE} ${NODES_VAR[*]}"\n' "${COMMON}" >"${BATS_TEST_TMPDIR}/child.sh"
+  printf '#!/bin/bash\nsource "%s"\necho "parent ${NODES_FILE}"; "$1"\n' "${COMMON}" >"${BATS_TEST_TMPDIR}/parent.sh"
+  chmod +x "${BATS_TEST_TMPDIR}/child.sh" "${BATS_TEST_TMPDIR}/parent.sh"
+  ORRERY_NODES=/x/n.json run --separate-stderr "${BATS_TEST_TMPDIR}/parent.sh" "${BATS_TEST_TMPDIR}/child.sh"
+  [ "${status}" -eq 0 ]
+  [ "${lines[0]}" = "parent /x/n.json" ]
+  [ "${lines[1]}" = "child /x/n.json -var nodes_file=/x/n.json" ]
+  [ "$(grep -cF '⚠ ORRERY_NODES is now ORRERY_NODES_FILE; ORRERY_NODES stops working on 2027-01-15' <<<"${stderr}")" -eq 1 ]
+}
+
+@test "ORRERY_NODES and ORRERY_NODES_FILE with different values: ✗ naming both, exit 2" {
+  ORRERY_NODES=/a.json ORRERY_NODES_FILE=/b.json run --separate-stderr bash -c 'source "$1"' _ "${COMMON}"
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"✗ ORRERY_NODES and ORRERY_NODES_FILE are both set, to different values; set only ORRERY_NODES_FILE"* ]]
+}
+
+@test "make: NODES=<file> still works as NODES_FILE=<file>, with the ⚠ once; both with different values: ✗ exit 2" {
+  run --separate-stderr make -s -n -C "${ROOT}" --no-print-directory -p NODES=tests/fixtures/nodes-grow.json help
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"ORRERY_NODES_FILE := ${ROOT}/tests/fixtures/nodes-grow.json"* ]]
+  [ "$(grep -cF '⚠ NODES is now NODES_FILE; NODES stops working on 2027-01-15' <<<"${stderr}")" -eq 1 ]
+  run --separate-stderr make -s -n -C "${ROOT}" --no-print-directory NODES=a.json NODES_FILE=b.json help
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"✗ NODES and NODES_FILE are both set, to different values; set only NODES_FILE"* ]]
 }
 
 # The guard: only scripts/lib/common.sh names the state directory. It matches any line of a file under scripts/ (except common.sh)

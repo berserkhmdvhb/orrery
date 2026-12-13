@@ -20,7 +20,7 @@ setup() {
   stub_path "${BATS_TEST_DIRNAME}/stubs/certs" "${BATS_TEST_DIRNAME}/stubs"
   unset CI GITHUB_ACTIONS DRY_RUN NO_COLOR CERT_MIN_DAYS
   export ORRERY_YES=1 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
-  export ORRERY_NODES="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json"
+  export ORRERY_NODES_FILE="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json"
   export HOME="${BATS_TEST_TMPDIR}/home"
   export XDG_RUNTIME_DIR="${BATS_TEST_TMPDIR}/run"
   STATE="${HOME}/.local/state/orrery/local"
@@ -637,7 +637,7 @@ order() { # TEXT1 TEXT2: the first call matching TEXT1 comes before the first ma
 # ovh_env: the ovh environment's fixtures: its own state directory, talosconfig (its own CA), endpoints.json and nodes file.
 ovh_env() {
   export ORRERY_ENV=ovh
-  unset ORRERY_NODES
+  unset ORRERY_NODES_FILE
   OSTATE="${HOME}/.local/state/orrery/ovh"
   OBUNDLE="${CONF}/ovh/talos-secrets.yaml.age"
   mkdir -p "${OSTATE}" "${CONF}/ovh"

@@ -80,7 +80,7 @@ state_dir=$(orrery_state_dir)
 TF_VAR_hosts_file="../$(orrery_hosts_file)"
 export TF_VAR_env="${ORRERY_ENV}" TF_VAR_hosts_file # relative to the talos root: the local value is the variable default
 # The nodes file of the environment, for every root (relative to it). The talos root is shared, and its default is local's
-# nodes.json: without this, talos under ovh keyed the ovh hosts by the local names ("Invalid index"). make up NODES=<file>
+# nodes.json: without this, talos under ovh keyed the ovh hosts by the local names ("Invalid index"). make up NODES_FILE=<file>
 # still wins: NODES_VAR passes -var nodes_file, which OpenTofu ranks above TF_VAR_.
 TF_VAR_nodes_file="../$(orrery_nodes_file)"
 export TF_VAR_nodes_file
