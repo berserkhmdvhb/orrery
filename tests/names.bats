@@ -80,7 +80,7 @@ miss() { ! hit "$1" "$2"; }
   put data/Camel.json
   put machines/Main.tf
   put scripts/foo-bar.py
-  put records/template.md
+  put records/TEMPLATE.md
   put scripts/kebab-ok.sh
   put tests/kebab-ok.bats
   put docs/some-doc.md
@@ -94,11 +94,11 @@ miss() { ! hit "$1" "$2"; }
   put addons/cilium/Chart.yaml
   put gitops/values.prod.yaml
   put talos/cilium.tftest.hcl
-  put 'records/0012-node-pressure.md'
+  put 'records/12-node-pressure.md'
   put 'docs/2026-12-13-some-plan.md'
   gate --report
-  for f in scripts/foo_bar.sh tests/FooBar.bats docs/Some-Doc.md data/Camel.json machines/Main.tf scripts/foo-bar.py records/template.md; do hit N2.4 "${f}"; done
-  for f in scripts/kebab-ok.sh tests/kebab-ok.bats docs/some-doc.md scripts/snake_ok.py README.md NAMING.md CHANGELOG.md docs/operations/README.md Makefile .gitignore addons/cilium/Chart.yaml gitops/values.prod.yaml talos/cilium.tftest.hcl records/0012-node-pressure.md docs/2026-12-13-some-plan.md; do miss N2.4 "${f}"; done
+  for f in scripts/foo_bar.sh tests/FooBar.bats docs/Some-Doc.md data/Camel.json machines/Main.tf scripts/foo-bar.py records/TEMPLATE.md; do hit N2.4 "${f}"; done
+  for f in scripts/kebab-ok.sh tests/kebab-ok.bats docs/some-doc.md scripts/snake_ok.py README.md NAMING.md CHANGELOG.md docs/operations/README.md Makefile .gitignore addons/cilium/Chart.yaml gitops/values.prod.yaml talos/cilium.tftest.hcl records/12-node-pressure.md docs/2026-12-13-some-plan.md; do miss N2.4 "${f}"; done
 }
 
 @test "N2.7 and N2.8: -ovh before the extension is reported (a program: ovh-<name>.sh); <name>.<env>.<ext> and a directory are not" {
@@ -121,7 +121,7 @@ miss() { ! hit "$1" "$2"; }
 }
 
 @test "N2.6: a sequenced doc under records/ or docs/adr/ has exactly four digits and a dash" {
-  put records/0012-node-pressure.md
+  put records/12-node-pressure.md
   put docs/adr/123-bar.md
   put docs/adr/00123-x.md
   put records/0012-node-pressure.md
@@ -129,7 +129,7 @@ miss() { ! hit "$1" "$2"; }
   put docs/adr/2026-12-13-dated.md
   put docs/12-elsewhere.md
   gate --report
-  hit N2.6 records/0012-node-pressure.md
+  hit N2.6 records/12-node-pressure.md
   hit N2.6 docs/adr/123-bar.md
   hit N2.6 docs/adr/00123-x.md
   miss N2.6 records/0012-node-pressure.md
