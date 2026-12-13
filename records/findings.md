@@ -393,7 +393,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 ### A failed `tofu output` left an empty client file
 - **Happened:** `cluster.sh up` and `machines.sh up` (ovh) wrote `talosconfig`, `kubeconfig` and `endpoints.json` straight to their final paths; a failing `tofu output` (or `jq`) truncated the file to an empty mode-600 file, and the old one was gone.
 - **Cause:** the shell redirection opens (and empties) the target before the command runs, and a pipeline's status was the last command's.
-- **Fix:** `write_private FILE CMD...` in `scripts/lib/common.sh` writes a mode-600 temp file in the same directory and renames it only when every stage succeeded; on failure the temp file is removed, the old file stays (or none), and the script dies naming the file. PR: this PR.
+- **Fix:** `write_private FILE CMD...` in `scripts/lib/common.sh` writes a mode-600 temp file in the same directory and renames it only when every stage succeeded; on failure the temp file is removed, the old file stays (or none), and the script dies naming the file. PR #73.
 - **Lodestar:** applies as a rule for every script: write generated files to a temp file in the same directory and rename on success. No code change.
 
 ### Evidence that cannot fail proves nothing
