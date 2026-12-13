@@ -14,7 +14,7 @@ setup() {
   unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES ORRERY_BANNER ORRERY_BANNER_SHOWN ORRERY_RUN_ID ORRERY_MAKE_TARGET ORRERY_LOG ORRERY_LOG_ACTIVE ORRERY_LOG_REGS ORRERY_TTY2 ORRERY_ENV XDG_RUNTIME_DIR
   export HOME="${BATS_TEST_TMPDIR}/home" TMPDIR="${BATS_TEST_TMPDIR}/tmp" ORRERY_BANNER=off
   mkdir -p "${HOME}" "${TMPDIR}"
-  LOGS="${HOME}/.local/state/orrery/logs"
+  LOGS="${HOME}/.local/state/orrery/local/logs"
   T="${BATS_TEST_TMPDIR}/t.sh"
   C="${BATS_TEST_TMPDIR}/child.sh"
 }
@@ -58,7 +58,7 @@ no_private_dir() { [ -z "$(ls -A "${TMPDIR}")" ]; }
   [ "${output}" = data ]
   [ "${#stderr_lines[@]}" -eq 2 ]
   [ "${stderr_lines[0]}" = msg ]
-  [[ "${stderr_lines[1]}" =~ ^log:\ ~/\.local/state/orrery/logs/[0-9]{8}T[0-9]{6}Z-[0-9a-f]{6}-demo\.log$ ]]
+  [[ "${stderr_lines[1]}" =~ ^log:\ ~/\.local/state/orrery/local/logs/[0-9]{8}T[0-9]{6}Z-[0-9a-f]{6}-demo\.log$ ]]
   [[ "${stderr}" != *"${HOME}"* ]]
 }
 
@@ -71,7 +71,7 @@ no_private_dir() { [ -z "$(ls -A "${TMPDIR}")" ]; }
     run --separate-stderr "${T}"
     [ "${status}" -eq "${rc}" ]
     one_log
-    [[ "$(tail -n 1 "${LOG}")" =~ ^[0-9:]{8}Z\ log:\ ~/\.local/state/orrery/logs/ ]]
+    [[ "$(tail -n 1 "${LOG}")" =~ ^[0-9:]{8}Z\ log:\ ~/\.local/state/orrery/local/logs/ ]]
     [ "$(grep -c 'log: ' "${LOG}")" -eq 1 ]
     [ "$(wc -l <"${LOG}")" -ge 3 ]
     no_private_dir
@@ -173,8 +173,8 @@ for p in /proc/[0-9]*; do ! tr "\0" "\n" <"${p}/environ" 2>/dev/null | grep -q S
 }
 
 @test "a state directory that cannot be written is a warning, not a failure" {
-  mkdir -p "${HOME}/.local/state"
-  : >"${HOME}/.local/state/orrery"
+  mkdir -p "${HOME}/.local/state/orrery"
+  : >"${HOME}/.local/state/orrery/local"
   mk 'run_log_start demo; echo out'
   run --separate-stderr "${T}"
   [ "${status}" -eq 0 ]
@@ -184,7 +184,7 @@ for p in /proc/[0-9]*; do ! tr "\0" "\n" <"${p}/environ" 2>/dev/null | grep -q S
 }
 
 @test "an unknown subcommand or --help opens no log" {
-  mkdir -p "${HOME}/.local/state/orrery"
+  mkdir -p "${HOME}/.local/state/orrery/local"
   run --separate-stderr "${ROOT}/scripts/machines.sh" bogus
   [ "${status}" -eq 2 ]
   run --separate-stderr "${ROOT}/scripts/machines.sh" --help

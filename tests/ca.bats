@@ -16,7 +16,7 @@ setup() {
   : > "${ORRERY_KUBECONFIG}"
   unset CI GITHUB_ACTIONS
   : > "${BATS_TEST_TMPDIR}/calls"
-  OUT="${HOME}/.local/state/orrery/orrery-ca.crt"
+  OUT="${HOME}/.local/state/orrery/local/orrery-ca.crt"
 }
 
 @test "export writes the CA certificate, mode 644, and no key" {

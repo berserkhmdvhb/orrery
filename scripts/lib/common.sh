@@ -640,19 +640,25 @@ if [[ "${ORRERY_ENV}" == laptop ]]; then
   renamed_warn ORRERY_ENV=laptop ORRERY_ENV=local
   export ORRERY_ENV=local
 fi
-# orrery_state_dir: kubeconfig, talosconfig, tfstate and saved plans (local: unchanged). orrery_machines_root: the tofu root of the machines.
+# orrery_state_dir: ~/.local/state/orrery/<env>: kubeconfig, talosconfig, tfstate and saved plans. orrery_machines_root: the tofu root of the machines.
 # orrery_hosts_file (the address plan) and orrery_nodes_file (the nodes) are repo-relative paths.
 # orrery_endpoints_file: the API address, Talos ports and private MACs machines.sh writes (ovh; read by talos_endpoint, probe.sh, tofu.sh).
 # orrery_machines_desc: what machines.sh down destroys, for a confirmation. orrery_env_label: local or ovh, for a banner.
 # need_local [HINT]: a local-only script (it talks to libvirt) refuses ORRERY_ENV=ovh: ✗ and exit 2, before anything runs.
-# orrery_secrets_bundle: the age-encrypted Talos secrets bundle of the environment's cluster (local: unchanged); one path per cluster, so one never overwrites another.
+# orrery_secrets_bundle: the age-encrypted Talos secrets bundle of the environment's cluster ~/.config/orrery/<env>/talos-secrets.yaml.age; one path per cluster, so one never overwrites another.
+# Until `make state-move` (scripts/state.sh) ran, local's files may still sit in the old places (the state at the root of ~/.local/state/orrery,
+# the bundles as ~/.config/orrery/talos-secrets.yaml.age and talos-secrets-ovh.yaml.age): then the old place is used, with one warning per run.
+# The files local's state had at the root of ~/.local/state/orrery before the per-environment layout (globs); scripts/state.sh moves exactly these,
+# and .lock last. Anything else there (ovh/, what the owner put) is not local's.
+LOCAL_STATE_ROOT_NAMES=(kubeconfig 'kubeconfig.*' talosconfig 'talosconfig.*' talos.tfstate 'talos.tfstate.*' machines.tfstate 'machines.tfstate.*' orrery-ca.crt logs host etcd drills)
+_STATE_LEGACY=0 _BUNDLE_LEGACY=0
 case "${ORRERY_ENV}" in
   local)
-    orrery_state_dir() { printf '%s\n' "${HOME}/.local/state/orrery"; }
+    orrery_state_dir() { if [[ "${_STATE_LEGACY}" == 1 ]]; then printf '%s\n' "${HOME}/.local/state/orrery"; else printf '%s\n' "${HOME}/.local/state/orrery/local"; fi; }
     orrery_machines_root() { printf 'machines\n'; }
     orrery_hosts_file() { printf 'network/hosts.json\n'; }
     orrery_nodes_file() { printf 'nodes.json\n'; }
-    orrery_secrets_bundle() { printf '%s\n' "${HOME}/.config/orrery/talos-secrets.yaml.age"; }
+    orrery_secrets_bundle() { if [[ "${_BUNDLE_LEGACY}" == 1 ]]; then printf '%s\n' "${HOME}/.config/orrery/talos-secrets.yaml.age"; else printf '%s\n' "${HOME}/.config/orrery/local/talos-secrets.yaml.age"; fi; }
     orrery_machines_desc() { printf 'the libvirt VMs, their disks and the network\n'; }
     orrery_env_label() { printf 'local\n'; }
     ;;
@@ -661,7 +667,7 @@ case "${ORRERY_ENV}" in
     orrery_machines_root() { printf 'ovh\n'; }
     orrery_hosts_file() { printf 'network/hosts.ovh.json\n'; }
     orrery_nodes_file() { printf 'nodes.ovh.json\n'; }
-    orrery_secrets_bundle() { printf '%s\n' "${HOME}/.config/orrery/talos-secrets-ovh.yaml.age"; }
+    orrery_secrets_bundle() { if [[ "${_BUNDLE_LEGACY}" == 1 ]]; then printf '%s\n' "${HOME}/.config/orrery/talos-secrets-ovh.yaml.age"; else printf '%s\n' "${HOME}/.config/orrery/ovh/talos-secrets.yaml.age"; fi; }
     orrery_machines_desc() { printf 'the OVHcloud servers, their data volumes, the load balancer, the router and the network\n'; }
     orrery_env_label() { printf 'ovh\n'; }
     ;;
@@ -671,6 +677,38 @@ case "${ORRERY_ENV}" in
     exit 2
     ;;
 esac
+# orrery_state_root: the folder that holds every environment's state directory (and, until make state-move, local's files). orrery_config_dir: the
+# owner's folder (credentials, keys, passphrase) and the per-environment bundle folders. orrery_legacy_bundle ENV: where ENV's bundle was before them.
+orrery_state_root() { printf '%s\n' "${HOME}/.local/state/orrery"; }
+orrery_config_dir() { printf '%s\n' "${HOME}/.config/orrery"; }
+orrery_legacy_bundle() { if [[ "$1" == local ]]; then printf '%s\n' "${HOME}/.config/orrery/talos-secrets.yaml.age"; else printf '%s\n' "${HOME}/.config/orrery/talos-secrets-$1.yaml.age"; fi; }
+# _layout_check: the per-environment layout, or the old place when the files are still there, with one ⚠ per run (a function that prints cannot
+# remember it: orrery_state_dir runs in $(...)), so it is decided once, here, when the library is sourced.
+_layout_check() {
+  local root conf g old
+  [[ -n "${HOME:-}" ]] || return 0 # no home (a bare environment): the new layout, nothing to look for
+  root="$(orrery_state_root)" conf="$(orrery_config_dir)"
+  if [[ "${ORRERY_ENV}" == local && ! -d "${root}/local" ]]; then
+    for g in "${LOCAL_STATE_ROOT_NAMES[@]}" .lock; do
+      compgen -G "${root}/${g}" >/dev/null || continue
+      _STATE_LEGACY=1
+      _layout_warn state-layout "the local state is still in ~/.local/state/orrery; make state-move moves it to ~/.local/state/orrery/local"
+      break
+    done
+  fi
+  old="$(orrery_legacy_bundle "${ORRERY_ENV}")"
+  if [[ ! -e "${conf}/${ORRERY_ENV}/talos-secrets.yaml.age" && -e "${old}" ]]; then
+    _BUNDLE_LEGACY=1
+    _layout_warn bundle-layout "the ${ORRERY_ENV} Talos secrets bundle is still ~/.config/orrery/${old##*/}; make state-move moves it to ~/.config/orrery/${ORRERY_ENV}/talos-secrets.yaml.age"
+  fi
+}
+# _layout_warn KEY TEXT: a ⚠ line once per run (the marker is shared with renamed_warn, so a child script stays quiet).
+_layout_warn() {
+  [[ "${ORRERY_RENAMES_WARNED:-}" != *":$1:"* ]] || return 0
+  printf '%s: %s⚠ %s%s\n' "${_ME}" "${C_YEL}" "$2" "${C_OFF}" >&2
+  export ORRERY_RENAMES_WARNED="${ORRERY_RENAMES_WARNED:-}:$1:"
+}
+_layout_check
 orrery_endpoints_file() { printf '%s/endpoints.json\n' "$(orrery_state_dir)"; }
 # The owner's three credential files, each with its override (the tests and other paths): the OVHcloud OpenStack credentials, the owner file
 # (OWNER_CIDRS) and the R2 file. One place, so scripts/redact.sh loads exactly what the other scripts load.

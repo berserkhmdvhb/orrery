@@ -20,8 +20,8 @@ setup() {
   export HOME="${BATS_TEST_TMPDIR}/home"
   export XDG_RUNTIME_DIR="${BATS_TEST_TMPDIR}/run"
   KEY="${HOME}/.config/orrery/backup-age.key"
-  OUTDIR="${HOME}/.local/state/orrery/etcd"
-  mkdir -p "${HOME}/.local/state/orrery" "${HOME}/.config/orrery" "${XDG_RUNTIME_DIR}"
+  OUTDIR="${HOME}/.local/state/orrery/local/etcd"
+  mkdir -p "${HOME}/.local/state/orrery/local" "${HOME}/.config/orrery" "${XDG_RUNTIME_DIR}"
   chmod 700 "${XDG_RUNTIME_DIR}"
   printf '# created: stub\nAGE-SECRET-KEY-STUBSECRET\n' > "${KEY}"
   chmod 600 "${KEY}"
@@ -101,7 +101,7 @@ no_secret() {
   [ "$(head -n 1 "${output}")" = "age-encryption.org/v1" ]
   [ "$(find "${OUTDIR}" -type f | wc -l)" -eq 1 ]
   no_plaintext
-  tcalls | grep -q "^talosctl --talosconfig ${HOME}/.local/state/orrery/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 etcd snapshot ${XDG_RUNTIME_DIR}/orrery-etcd\."
+  tcalls | grep -q "^talosctl --talosconfig ${HOME}/.local/state/orrery/local/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 etcd snapshot ${XDG_RUNTIME_DIR}/orrery-etcd\."
   tcalls | grep -q '^age -r age1stubrecipient -o '
   no_call '^age -d'
   output="${stderr}" no_secret
@@ -217,8 +217,8 @@ no_secret() {
 @test "recover: every talosctl call names --talosconfig and every kubectl call --kubeconfig, never the default files" {
   run "${ETCD}" recover "${SNAP}"
   [ "${status}" -eq 0 ]
-  every '^talosctl ' "--talosconfig ${HOME}/.local/state/orrery/talosconfig "
-  every '^kubectl ' "--kubeconfig ${HOME}/.local/state/orrery/kubeconfig "
+  every '^talosctl ' "--talosconfig ${HOME}/.local/state/orrery/local/talosconfig "
+  every '^kubectl ' "--kubeconfig ${HOME}/.local/state/orrery/local/kubeconfig "
   calls | grep -q '^kubectl '
 }
 

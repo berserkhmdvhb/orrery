@@ -31,9 +31,9 @@ fixture() { printf 'fixture-pass\n' > "${HOME}/.config/orrery/state-passphrase";
   fixture
   run "${TOFU}" machines apply
   [ "${status}" -eq 0 ]
-  grep -q -- "init -input=false -backend-config=path=${HOME}/.local/state/orrery/machines.tfstate" "${BATS_TEST_TMPDIR}/calls"
+  grep -q -- "init -input=false -backend-config=path=${HOME}/.local/state/orrery/local/machines.tfstate" "${BATS_TEST_TMPDIR}/calls"
   grep -q -- "machines apply" "${BATS_TEST_TMPDIR}/calls"
-  [ "$(stat -c %a "${HOME}/.local/state/orrery")" = 700 ]
+  [ "$(stat -c %a "${HOME}/.local/state/orrery/local")" = 700 ]
 }
 
 @test "the passphrase reaches tofu through the environment and is never printed" {

@@ -75,18 +75,18 @@ help:
 	  gitops-down "Ask to confirm, then delete the root Application, then Argo CD and its namespace" \
 	  gitops-status "List the Argo CD Applications" \
 	  backup-keygen "Write the age key that encrypts etcd snapshots to ~/.config/orrery (never overwrites)" \
-	  etcd-snapshot "Take an etcd snapshot, encrypted with age, into ~/.local/state/orrery/etcd (ORRERY_ENV=ovh: ~/.local/state/orrery/ovh/etcd); prints its path" \
+	  etcd-snapshot "Take an etcd snapshot, encrypted with age, into ~/.local/state/orrery/<env>/etcd; prints its path" \
 	  etcd-offsite "Take a fresh etcd snapshot, encrypt it with age, upload it to the R2 bucket under orrery/<build id>/etcd/ and keep the newest 7 (prints names and sizes only)" \
 	  etcd-offsite-fetch "Download the newest (or NAME=<UTC time>.db.age) off-site etcd copy, decrypt it, print its etcdutl status table, delete both (BUILD=<id> when the cluster is gone, DIR= where, ARGS=--keep keeps the plaintext)" \
 	  etcd-recover "Ask to confirm, then reset etcd on every control plane and recover it from a snapshot (make etcd-recover FILE=<.db.age>)" \
 	  certs "Read-only: each certificate's subject, issue date and expiry (✗ under CERT_MIN_DAYS, default 30); never a key or a body" \
-	  talos-bundle "Write the Talos secrets bundle (the CAs) from a control plane, age-encrypted, to ~/.config/orrery/talos-secrets.yaml.age (ORRERY_ENV=ovh: talos-secrets-ovh.yaml.age)" \
+	  talos-bundle "Write the Talos secrets bundle (the CAs) from a control plane, age-encrypted, to ~/.config/orrery/<env>/talos-secrets.yaml.age" \
 	  talos-secrets-check "Read-only, no live call: does this environment's bundle hold the CA of this environment's talosconfig? (✓ or ✗; never prints a key or certificate)" \
 	  talos-secrets-import "Ask to confirm, then replace talos_machine_secrets.this in the talos root's state with the bundle" \
 	  certs-rotate "Ask to confirm, then rotate the Talos and Kubernetes CAs, restart the Pods that use the API, re-import the bundle, and apply the talos root's plan only if it passes the gate" \
 	  certs-restart "Ask to confirm, then restart the Pods that started before SINCE (RFC3339 UTC; default: the API serving certificate's notBefore) and use the API's token" \
 	  talosconfig-regain "Ask to confirm, then make a new talosconfig from the encrypted bundle (refuses when one exists)" \
-	  ca-cert "Write the lab CA certificate (public only) to ~/.local/state/orrery/orrery-ca.crt (ORRERY_ENV=ovh: ~/.local/state/orrery/ovh)" \
+	  ca-cert "Write the lab CA certificate (public only) to ~/.local/state/orrery/<env>/orrery-ca.crt" \
 	  probe "Send five requests a second through the Gateway for DURATION seconds and show each second (make probe DURATION=300)" \
 	  writer "Insert five rows a second into the app database from a Pod for DURATION seconds and show each second; AVOID=<nodes, space separated> keeps it off those nodes (make writer DURATION=300)" \
 	  writer-verify "Read-only: count the acknowledged writes of a writer run that the table lacks (make writer-verify FILE=<.acks>)" \

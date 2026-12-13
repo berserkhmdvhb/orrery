@@ -18,8 +18,8 @@ Usage: scripts/tofu.sh ROOT TOFU-ARGS...      ROOT is machines, talos or ovh
 
 It runs `tofu init` first (the init output goes to stderr, so `output -raw` can be redirected into a file), then
 `tofu -chdir=ROOT TOFU-ARGS`. The state passphrase goes in the environment only (never argv, never echoed); it is read from
-~/.config/orrery/state-passphrase, which must exist with mode 600. The state is ~/.local/state/orrery/ROOT.tfstate
-(~/.local/state/orrery/ovh/ROOT.tfstate with ORRERY_ENV=ovh). It runs
+~/.config/orrery/state-passphrase, which must exist with mode 600. The state is ~/.local/state/orrery/<env>/ROOT.tfstate
+(<env> is local or ovh). It runs
 through the libvirt group, because the libvirt provider needs the socket (the ovh root does not). The ovh root also reads the
 credentials file (the OS_* keys; TF_VAR_region is OS_REGION_NAME) and the owner file (OWNER_CIDRS, as TF_VAR_owner_cidrs): as data,
 and a failure names the key or the line, never a value. On ovh the output of init, validate, plan, apply and destroy is masked
@@ -36,7 +36,7 @@ Environment:
   ORRERY_PINS_DIR    the directory of the Talos and Kubernetes pins (make up UPGRADE_START=1); tofu gets it as TF_VAR_pins_dir
 Examples:
   scripts/tofu.sh machines plan
-  scripts/tofu.sh talos output -raw kubeconfig > ~/.local/state/orrery/kubeconfig   (ORRERY_ENV=ovh: ~/.local/state/orrery/ovh/kubeconfig)
+  scripts/tofu.sh talos output -raw kubeconfig > ~/.local/state/orrery/<env>/kubeconfig
 EOS
   help_common
 }
@@ -93,9 +93,9 @@ mkdir -p "${state_dir}"
 chmod 700 "${state_dir}"
 # Each environment but local keeps its own OpenTofu data directory, inside its state directory. The talos root is shared, and
 # one .terraform/ holds one backend path: initializing it for a second path stops with "Backend configuration changed". Never
-# -reconfigure instead: it would follow any wrong path into an empty state (for talos, new cluster secrets). Local keeps the
-# root's own .terraform/, unchanged.
-if [[ "${ORRERY_ENV:-local}" != local ]]; then
+# -reconfigure instead: it would follow any wrong path into an empty state (for talos, new cluster secrets). Local, while its state is
+# still at the root of ~/.local/state/orrery (before make state-move), keeps the root's own .terraform/, whose backend path is that one.
+if [[ "${ORRERY_ENV:-local}" != local || "${_STATE_LEGACY}" != 1 ]]; then
   export TF_DATA_DIR="${state_dir}/tf-data/${root}"
   mkdir -p "${TF_DATA_DIR}"
   chmod 700 "${state_dir}/tf-data"

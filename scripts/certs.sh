@@ -23,7 +23,7 @@ check    read-only. One line per certificate: its subject, its issue date and ti
          (default 30) are left, and exit 1 if any is ✗. The Talos CA and client certificate (the talosconfig's current context), the
          Kubernetes CA and client certificate (the kubeconfig), and the API server's serving certificate (openssl s_client to the
          kubeconfig's server). A key field is never read; no certificate's body is printed.
-bundle   write ~/.config/orrery/talos-secrets.yaml.age (ORRERY_ENV=ovh: ~/.config/orrery/talos-secrets-ovh.yaml.age; mode 600) from the machine config of the first control plane that answers
+bundle   write ~/.config/orrery/<env>/talos-secrets.yaml.age (mode 600) from the machine config of the first control plane that answers
          (talosctl get machineconfig v1alpha1 -o yaml, its .spec, then talosctl gen secrets --from-controlplane-config; it is checked for
          14 non-empty fields and for a certs.os.crt equal to the talosconfig's CA before anything is written), age-encrypted to the recipient
          of ~/.config/orrery/backup-age.key (make backup-keygen). A bundle already there is kept as <bundle>.prev. Never
@@ -53,7 +53,7 @@ restart  restart what holds the old Kubernetes CA in memory: every Pod in phase 
 regain   a new talosconfig from the bundle (talosctl gen config orrery https://<vip>:6443 --with-secrets), its endpoints (talos_endpoint of each control plane) and node set,
          checked with talosctl version, then installed with mode 600. Refuses when a talosconfig exists (move it away first). Asks to confirm.
 
-Needs ~/.local/state/orrery/talosconfig (ORRERY_ENV=ovh: ~/.local/state/orrery/ovh) and kubeconfig (not regain). DRY_RUN=1 prints the commands that change something (the ▶ lines)
+Needs ~/.local/state/orrery/<env>/talosconfig and kubeconfig (not regain). DRY_RUN=1 prints the commands that change something (the ▶ lines)
 and runs none; reads still run.
 
 Environment:
@@ -259,8 +259,8 @@ cmd_bundle() {
   run talosctl gen secrets --from-controlplane-config "${plaintext_dir}/machine.yaml" -o "${plaintext_dir}/secrets.yaml"
   dry || check_bundle
   step "encrypt"
-  (umask 077 && mkdir -p "${conf_dir}")
-  if dry; then part_file="${BUNDLE}.part"; else part_file=$(mktemp "${conf_dir}/.${BUNDLE##*/}.XXXXXX"); fi
+  (umask 077 && mkdir -p "${BUNDLE%/*}")
+  if dry; then part_file="${BUNDLE}.part"; else part_file=$(mktemp "${BUNDLE%/*}/.${BUNDLE##*/}.XXXXXX"); fi
   run age -r "${recipient}" -o "${part_file}" "${plaintext_dir}/secrets.yaml"
   run chmod 600 "${part_file}"
   if [[ -f "${BUNDLE}" ]]; then

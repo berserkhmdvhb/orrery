@@ -14,7 +14,7 @@ setup() {
   stub_path "${BATS_TEST_DIRNAME}/stubs"
   unset CI GITHUB_ACTIONS DRY_RUN NO_COLOR
   export HOME="${BATS_TEST_TMPDIR}/home"
-  mkdir -p "${HOME}/.local/state/orrery"
+  mkdir -p "${HOME}/.local/state/orrery/local"
   : > "${BATS_TEST_TMPDIR}/calls"
 }
 

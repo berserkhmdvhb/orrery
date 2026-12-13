@@ -15,7 +15,7 @@ setup() {
   stub_path "${BATS_TEST_DIRNAME}/stubs"
   unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES ORRERY_BANNER_SHOWN ORRERY_RUN_ID ORRERY_MAKE_TARGET ORRERY_LOG ORRERY_LOG_ACTIVE ORRERY_LOG_REGS ORRERY_TTY2 ORRERY_ENV
   export HOME="${BATS_TEST_TMPDIR}/home" TMPDIR="${BATS_TEST_TMPDIR}/tmp" XDG_RUNTIME_DIR="${BATS_TEST_TMPDIR}/run" ORRERY_BANNER=off
-  mkdir -p "${HOME}/.local/state/orrery" "${TMPDIR}" "${XDG_RUNTIME_DIR}"
+  mkdir -p "${HOME}/.local/state/orrery/local" "${TMPDIR}" "${XDG_RUNTIME_DIR}"
   chmod 700 "${XDG_RUNTIME_DIR}"
   T="${BATS_TEST_TMPDIR}/t.sh"
   M="${BATS_TEST_TMPDIR}/marker"
@@ -112,7 +112,7 @@ kill -TERM $$
 sleep 5'
   run --separate-stderr "${T}"
   [ "${status}" -eq 143 ]
-  f=("${HOME}/.local/state/orrery/logs/"*.log)
+  f=("${HOME}/.local/state/orrery/local/logs/"*.log)
   [ "${#f[@]}" -eq 1 ]
   mapfile -t L <"${f[0]}"
   n=${#L[@]}
@@ -154,7 +154,7 @@ run false SENTINEL-SECRET-VALUE'
   mkdir -p "${HOME}/.config/orrery"
   printf '# c\nAGE-SECRET-KEY-STUBSECRET\n' >"${HOME}/.config/orrery/backup-age.key"
   chmod 600 "${HOME}/.config/orrery/backup-age.key"
-  : >"${HOME}/.local/state/orrery/talosconfig"
+  : >"${HOME}/.local/state/orrery/local/talosconfig"
   stub talosctl 'case "$*" in *"etcd snapshot"*) touch "'"${M}"'"; sleep 1; exit 0 ;; esac; exec "'"${ROOT}"'/tests/stubs/etcd/talosctl" "$@"'
   stub_path "${BATS_TEST_TMPDIR}/bin" "${BATS_TEST_DIRNAME}/stubs/etcd"
   export ORRERY_YES=1 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh" ORRERY_NODES="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json" ORRERY_LOG=0
@@ -170,7 +170,7 @@ run false SENTINEL-SECRET-VALUE'
   mkdir -p "${HOME}/.config/orrery"
   printf '# c\nAGE-SECRET-KEY-STUBSECRET\n' >"${HOME}/.config/orrery/backup-age.key"
   chmod 600 "${HOME}/.config/orrery/backup-age.key"
-  : >"${HOME}/.local/state/orrery/talosconfig"
+  : >"${HOME}/.local/state/orrery/local/talosconfig"
   stub talosctl 'case "$*" in *"get machineconfig"*) touch "'"${M}"'"; sleep 1; exit 0 ;; esac; exec "'"${ROOT}"'/tests/stubs/certs/talosctl" "$@"'
   stub_path "${BATS_TEST_TMPDIR}/bin" "${BATS_TEST_DIRNAME}/stubs/certs"
   export ORRERY_YES=1 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh" ORRERY_NODES="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json" ORRERY_LOG=0

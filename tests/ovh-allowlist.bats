@@ -15,7 +15,7 @@ setup() {
   export ORRERY_ALLOWLIST_PAUSE=0 ORRERY_ALLOWLIST_SETTLE=0 ORRERY_ALLOWLIST_RESTORE_PAUSE=0
   export ORRERY_ENV=ovh
   export HOME="${BATS_TEST_TMPDIR}/home"
-  mkdir -p "${HOME}/.config/orrery" "${HOME}/.local/state/orrery"
+  mkdir -p "${HOME}/.config/orrery" "${HOME}/.local/state/orrery/local"
   printf 'fixture-pass\n' > "${HOME}/.config/orrery/state-passphrase"
   chmod 600 "${HOME}/.config/orrery/state-passphrase"
   export ORRERY_OVH_OPENSTACK_ENV="${BATS_TEST_TMPDIR}/ovh-openstack.env" ORRERY_OVH_ENV="${BATS_TEST_TMPDIR}/ovh.env"

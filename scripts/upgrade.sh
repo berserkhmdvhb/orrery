@@ -34,7 +34,7 @@ kubernetes VERSION  talosctl upgrade-k8s --to VERSION --dry-run (the plan), then
                     Node reports VERSION.
 
 It asks you to type yes first (ORRERY_YES=1 answers). Every output line, stdout and stderr, starts with the UTC time (HH:MM:SSZ). DRY_RUN=1 prints the commands that change something (the ▶ lines), runs none and
-does not wait. Reads still run. It uses ~/.local/state/orrery/kubeconfig (ORRERY_ENV=ovh: ~/.local/state/orrery/ovh) and talosconfig.
+does not wait. Reads still run. It uses ~/.local/state/orrery/<env>/kubeconfig and talosconfig.
 
 Environment:
   ORRERY_YES=1           answer the confirmation

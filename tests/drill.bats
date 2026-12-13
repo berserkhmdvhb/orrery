@@ -13,8 +13,8 @@ setup() {
   D="${ROOT}/scripts/drill.sh"
   stub_path "${ROOT}/tests/stubs/drill"
   export HOME="${BATS_TEST_TMPDIR}/home"
-  mkdir -p "${HOME}/.local/state/orrery"
-  : > "${HOME}/.local/state/orrery/kubeconfig"
+  mkdir -p "${HOME}/.local/state/orrery/local"
+  : > "${HOME}/.local/state/orrery/local/kubeconfig"
   : > "${BATS_TEST_TMPDIR}/calls"
   export NO_COLOR=1
   unset CI GITHUB_ACTIONS DRY_RUN STUB_WRONG STUB_SWAP STUB_REASON STUB_NO_BACKEND STUB_NO_KYVERNO ORRERY_SIGNATURE_CASE_DIGEST
@@ -35,7 +35,7 @@ setup() {
   run --separate-stderr "${D}" images
   [ "${status}" -eq 0 ]
   [ "$(grep -c -- '--dry-run=server' "${BATS_TEST_TMPDIR}/calls")" -eq 5 ]
-  run ! grep -q -v -- "--kubeconfig ${HOME}/.local/state/orrery/kubeconfig" "${BATS_TEST_TMPDIR}/calls"
+  run ! grep -q -v -- "--kubeconfig ${HOME}/.local/state/orrery/local/kubeconfig" "${BATS_TEST_TMPDIR}/calls"
   run ! grep -E 'kubectl .*(apply|delete|patch)' "${BATS_TEST_TMPDIR}/calls"
   # the digests come from the live cluster, and every dry run targets namespace app
   grep -q 'image: ghcr.io/lodestar-platform/fullstack_template/backend@sha256:ee72e2e7' "${BATS_TEST_TMPDIR}/stdin"

@@ -24,8 +24,8 @@ EOS
   chmod +x "${BATS_TEST_TMPDIR}/bin/curl"
   export PATH="${BATS_TEST_TMPDIR}/bin:${ROOT}/.tools/bin:${PATH}"
   export HOME="${BATS_TEST_TMPDIR}/home"
-  mkdir -p "${HOME}/.local/state/orrery"
-  : > "${HOME}/.local/state/orrery/orrery-ca.crt"
+  mkdir -p "${HOME}/.local/state/orrery/local"
+  : > "${HOME}/.local/state/orrery/local/orrery-ca.crt"
   : > "${BATS_TEST_TMPDIR}/calls"
   export NO_COLOR=1
   unset CI GITHUB_ACTIONS PROBE_ADDR PROBE_HOST PROBE_CACERT
@@ -84,7 +84,7 @@ EOS
   PROBE_ADDR=192.0.2.7 PROBE_HOST=h.test run "${ROOT}/scripts/probe.sh" run 1
   [ "${status}" -eq 0 ]
   c="${BATS_TEST_TMPDIR}/calls"
-  grep -qF -- "--cacert ${HOME}/.local/state/orrery/orrery-ca.crt" "${c}"
+  grep -qF -- "--cacert ${HOME}/.local/state/orrery/local/orrery-ca.crt" "${c}"
   grep -qF -- "--resolve h.test:443:192.0.2.7" "${c}"
   grep -qF -- "--max-time 1" "${c}"
   [ "$(grep -c 'https://h.test/api/v1/health' "${c}")" -eq 3 ]
@@ -133,7 +133,7 @@ EOS
 }
 
 @test "a missing CA file dies and says run make ca-cert" {
-  rm "${HOME}/.local/state/orrery/orrery-ca.crt"
+  rm "${HOME}/.local/state/orrery/local/orrery-ca.crt"
   run "${ROOT}/scripts/probe.sh" run 1
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"make ca-cert"* ]]

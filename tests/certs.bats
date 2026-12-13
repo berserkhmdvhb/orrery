@@ -23,11 +23,11 @@ setup() {
   export ORRERY_NODES="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json"
   export HOME="${BATS_TEST_TMPDIR}/home"
   export XDG_RUNTIME_DIR="${BATS_TEST_TMPDIR}/run"
-  STATE="${HOME}/.local/state/orrery"
+  STATE="${HOME}/.local/state/orrery/local"
   CONF="${HOME}/.config/orrery"
   KEY="${CONF}/backup-age.key"
-  BUNDLE="${CONF}/talos-secrets.yaml.age"
-  mkdir -p "${STATE}" "${CONF}" "${XDG_RUNTIME_DIR}"
+  BUNDLE="${CONF}/local/talos-secrets.yaml.age"
+  mkdir -p "${STATE}" "${CONF}/local" "${XDG_RUNTIME_DIR}"
   chmod 700 "${XDG_RUNTIME_DIR}"
   printf '# created: stub\nAGE-SECRET-KEY-STUBSECRET\n' > "${KEY}"
   printf 'fixture-pass\n' > "${CONF}/state-passphrase"
@@ -46,7 +46,7 @@ setup() {
 
 calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 norm() {
-  sed -e "s#${XDG_RUNTIME_DIR}/orrery-certs\.[A-Za-z0-9]*#<PLAIN>#g" -e "s#${CONF}/\.talos-secrets[a-z.-]*\.[A-Za-z0-9]\{6\}#<PART>#g" \
+  sed -e "s#${XDG_RUNTIME_DIR}/orrery-certs\.[A-Za-z0-9]*#<PLAIN>#g" -e "s#${CONF}/[a-z]*/\.talos-secrets[a-z.-]*\.[A-Za-z0-9]\{6\}#<PART>#g" \
     -e "s#${BATS_TEST_TMPDIR}#<TMP>#g" -e "s#${ROOT}#<REPO>#g"
 }
 golden() {
@@ -638,9 +638,9 @@ order() { # TEXT1 TEXT2: the first call matching TEXT1 comes before the first ma
 ovh_env() {
   export ORRERY_ENV=ovh
   unset ORRERY_NODES
-  OSTATE="${STATE}/ovh"
-  OBUNDLE="${CONF}/talos-secrets-ovh.yaml.age"
-  mkdir -p "${OSTATE}"
+  OSTATE="${HOME}/.local/state/orrery/ovh"
+  OBUNDLE="${CONF}/ovh/talos-secrets.yaml.age"
+  mkdir -p "${OSTATE}" "${CONF}/ovh"
   "${BATS_TEST_DIRNAME}/stubs/certs/mkca" "${BATS_TEST_TMPDIR}/ovhca"
   cp "${BATS_TEST_TMPDIR}/ovhca/talosconfig" "${OSTATE}/talosconfig"
   chmod 600 "${OSTATE}/talosconfig"
@@ -654,11 +654,11 @@ plain_bundle() { printf 'certs:\n  os:\n    crt: %s\n    key: SENTINEL-NOT-A-KEY
 @test "orrery_secrets_bundle: the local path when unset or local, the ovh path under ovh, ✗ for any other value" {
   run secrets_bundle
   [ "${status}" -eq 0 ]
-  [ "${output}" = "${CONF}/talos-secrets.yaml.age" ]
+  [ "${output}" = "${CONF}/local/talos-secrets.yaml.age" ]
   ORRERY_ENV=local run secrets_bundle
-  [ "${output}" = "${CONF}/talos-secrets.yaml.age" ]
+  [ "${output}" = "${CONF}/local/talos-secrets.yaml.age" ]
   ORRERY_ENV=ovh run secrets_bundle
-  [ "${output}" = "${CONF}/talos-secrets-ovh.yaml.age" ]
+  [ "${output}" = "${CONF}/ovh/talos-secrets.yaml.age" ]
   ORRERY_ENV=prod run secrets_bundle
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"✗"*"ORRERY_ENV"*prod* ]]
@@ -678,12 +678,13 @@ plain_bundle() { printf 'certs:\n  os:\n    crt: %s\n    key: SENTINEL-NOT-A-KEY
 }
 
 @test "bundle on local leaves an ovh bundle untouched, with no ovh .prev" {
-  printf 'OVHCIPHERTEXT\n' > "${CONF}/talos-secrets-ovh.yaml.age"
-  cp -p "${CONF}/talos-secrets-ovh.yaml.age" "${BATS_TEST_TMPDIR}/ovh.before"
+  mkdir -p "${CONF}/ovh"
+  printf 'OVHCIPHERTEXT\n' > "${CONF}/ovh/talos-secrets.yaml.age"
+  cp -p "${CONF}/ovh/talos-secrets.yaml.age" "${BATS_TEST_TMPDIR}/ovh.before"
   run "${CERTS}" bundle
   [ "${status}" -eq 0 ]
-  cmp "${CONF}/talos-secrets-ovh.yaml.age" "${BATS_TEST_TMPDIR}/ovh.before"
-  [ ! -e "${CONF}/talos-secrets-ovh.yaml.age.prev" ]
+  cmp "${CONF}/ovh/talos-secrets.yaml.age" "${BATS_TEST_TMPDIR}/ovh.before"
+  [ ! -e "${CONF}/ovh/talos-secrets.yaml.age.prev" ]
 }
 
 @test "import under ovh decrypts only the ovh bundle; on local only the local environment's" {
@@ -695,7 +696,7 @@ plain_bundle() { printf 'certs:\n  os:\n    crt: %s\n    key: SENTINEL-NOT-A-KEY
   echo "${output}"
   [ "${status}" -eq 0 ]
   calls | grep -q "^age -d -i ${KEY} -o .* ${OBUNDLE}$"
-  no_call "talos-secrets.yaml.age"
+  no_call "local/talos-secrets.yaml.age"
 }
 
 @test "regain under ovh sets the talos_endpoint endpoints, never the private IPs; local keeps the private IPs" {
@@ -818,5 +819,5 @@ plain_bundle() { printf 'certs:\n  os:\n    crt: %s\n    key: SENTINEL-NOT-A-KEY
 @test "restart: kubectl-cnpg, which shells out to a plain kubectl, sees the orrery KUBECONFIG and TALOSCONFIG, not the caller's" {
   KUBECONFIG=/some/other/cluster TALOSCONFIG=/some/other/talos restart
   [ "${status}" -eq 0 ]
-  [ "$(sort -u "${BATS_TEST_TMPDIR}/cnpg-env")" = "KUBECONFIG=${HOME}/.local/state/orrery/kubeconfig TALOSCONFIG=${HOME}/.local/state/orrery/talosconfig" ]
+  [ "$(sort -u "${BATS_TEST_TMPDIR}/cnpg-env")" = "KUBECONFIG=${HOME}/.local/state/orrery/local/kubeconfig TALOSCONFIG=${HOME}/.local/state/orrery/local/talosconfig" ]
 }

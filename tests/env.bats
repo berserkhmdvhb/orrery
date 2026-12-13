@@ -18,16 +18,16 @@ setup() {
 
 state() { bash -c 'source "$1"; orrery_state_dir' _ "${COMMON}"; }
 
-@test "ORRERY_ENV unset gives today's state directory" {
+@test "ORRERY_ENV unset gives the local state directory" {
   run state
   [ "${status}" -eq 0 ]
-  [ "${output}" = "${HOME}/.local/state/orrery" ]
+  [ "${output}" = "${HOME}/.local/state/orrery/local" ]
 }
 
-@test "ORRERY_ENV=local gives today's state directory" {
+@test "ORRERY_ENV=local gives the local state directory" {
   ORRERY_ENV=local run state
   [ "${status}" -eq 0 ]
-  [ "${output}" = "${HOME}/.local/state/orrery" ]
+  [ "${output}" = "${HOME}/.local/state/orrery/local" ]
 }
 
 @test "ORRERY_ENV=ovh gives the ovh state directory" {
@@ -62,7 +62,7 @@ state() { bash -c 'source "$1"; orrery_state_dir' _ "${COMMON}"; }
 @test "tofu.sh keeps the local state path" {
   ORRERY_ENV=local run "${TOFU}" machines plan
   [ "${status}" -eq 0 ]
-  grep -q -- "path=${HOME}/.local/state/orrery/machines.tfstate" "${BATS_TEST_TMPDIR}/calls"
+  grep -q -- "path=${HOME}/.local/state/orrery/local/machines.tfstate" "${BATS_TEST_TMPDIR}/calls"
 }
 
 @test "tofu.sh accepts the root ovh under ORRERY_ENV=ovh: with no credentials file it stops before any tofu call" {
@@ -90,7 +90,7 @@ state() { bash -c 'source "$1"; orrery_state_dir' _ "${COMMON}"; }
 @test "tofu.sh talos plan works under both environments, with the hosts file of each" {
   run "${TOFU}" talos plan
   [ "${status}" -eq 0 ]
-  grep -q "path=${HOME}/.local/state/orrery/talos.tfstate" "${BATS_TEST_TMPDIR}/calls"
+  grep -q "path=${HOME}/.local/state/orrery/local/talos.tfstate" "${BATS_TEST_TMPDIR}/calls"
   grep -q '^env=local$' "${BATS_TEST_TMPDIR}/calls"
   grep -q '^hosts_file=../network/hosts.json$' "${BATS_TEST_TMPDIR}/calls"
   grep -q '^nodes_file=../nodes.json$' "${BATS_TEST_TMPDIR}/calls"
@@ -104,8 +104,10 @@ state() { bash -c 'source "$1"; orrery_state_dir' _ "${COMMON}"; }
   grep -q '^nodes_file=../nodes.ovh.json$' "${BATS_TEST_TMPDIR}/calls"
 }
 
-@test "tofu.sh gives ovh its own OpenTofu data directory per root; local keeps the root's .terraform" {
+@test "tofu.sh gives every environment its own OpenTofu data directory per root, except local while its state is still at the root" {
   # talos is shared by both environments, and one .terraform/ holds one backend path: a second is "Backend configuration changed"
+  mkdir -p "${HOME}/.local/state/orrery"
+  : > "${HOME}/.local/state/orrery/kubeconfig" # the old layout: local keeps the root's .terraform, whose path is that one
   run "${TOFU}" talos plan
   [ "${status}" -eq 0 ]
   run ! grep -q '^tf_data_dir=' "${BATS_TEST_TMPDIR}/calls"
@@ -113,6 +115,11 @@ state() { bash -c 'source "$1"; orrery_state_dir' _ "${COMMON}"; }
   ORRERY_ENV=local run "${TOFU}" machines plan
   [ "${status}" -eq 0 ]
   run ! grep -q '^tf_data_dir=' "${BATS_TEST_TMPDIR}/calls"
+  : > "${BATS_TEST_TMPDIR}/calls"
+  rm "${HOME}/.local/state/orrery/kubeconfig" # the new layout: a fresh data directory, whose path is the new state path
+  run "${TOFU}" talos plan
+  [ "${status}" -eq 0 ]
+  grep -qx "tf_data_dir=${HOME}/.local/state/orrery/local/tf-data/talos" "${BATS_TEST_TMPDIR}/calls"
   : > "${BATS_TEST_TMPDIR}/calls"
   ORRERY_ENV=ovh run "${TOFU}" talos plan
   [ "${status}" -eq 0 ]

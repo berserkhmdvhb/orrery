@@ -16,7 +16,7 @@ Usage: scripts/etcd-offsite.sh [-q]
 
 In this order:
   1. scripts/etcd.sh snapshot (make etcd-snapshot): the snapshot is taken, encrypted to the recipient of ~/.config/orrery/backup-age.key (only the
-     public recipient is used) and written as ~/.local/state/orrery/etcd/<UTC yyyymmddThhmmssZ>.db.age (ORRERY_ENV=ovh: under .../ovh).
+     public recipient is used) and written as ~/.local/state/orrery/<env>/etcd/<UTC yyyymmddThhmmssZ>.db.age.
   2. It refuses to go on unless that file starts with the age header (age-encryption.org/v1): a plaintext snapshot never leaves the machine.
   3. It reads the build id (the first 8 characters of the kube-system UID, as gitops.sh up does) and uploads the file as
      s3://<bucket>/orrery/<build id>/etcd/<UTC time>.db.age.
@@ -143,7 +143,8 @@ if [[ "${mode}" == fetch ]]; then
   else
     [[ "${to}" != *[[:space:]\"\'\\]* ]] || die "--to must not hold spaces or quotes"
     real="$(realpath -m "${to}")"
-    sreal="$(realpath -m "${state_dir%/ovh}")"
+    sreal="${state_dir%/ovh}" # the root of every environment's state, so a --to under any of them is refused
+    sreal="$(realpath -m "${sreal%/local}")"
     [[ "${real}/" != "${sreal}/"* ]] || die "--to must be outside the state directory ${sreal}"
     if [[ -d "${real}" ]]; then
       [[ -z "$(ls -A "${real}")" ]] || die "${real} is not empty"

@@ -11,7 +11,7 @@ setup() {
   stub_path "${BATS_TEST_DIRNAME}/stubs"
   unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES
   export HOME="${BATS_TEST_TMPDIR}/home"
-  mkdir -p "${HOME}/.config/orrery" "${HOME}/.local/state/orrery"
+  mkdir -p "${HOME}/.config/orrery" "${HOME}/.local/state/orrery/local"
   printf 'fixture-pass\n' > "${HOME}/.config/orrery/state-passphrase"
   chmod 600 "${HOME}/.config/orrery/state-passphrase"
   export ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
@@ -72,29 +72,29 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   calls | grep -q 'talos apply'
   calls | grep -q 'talos output -raw talosconfig'
   calls | grep -q 'talos output -raw kubeconfig'
-  [ "$(stat -c %a "${HOME}/.local/state/orrery/talosconfig")" = 600 ]
-  [ "$(stat -c %a "${HOME}/.local/state/orrery/kubeconfig")" = 600 ]
+  [ "$(stat -c %a "${HOME}/.local/state/orrery/local/talosconfig")" = 600 ]
+  [ "$(stat -c %a "${HOME}/.local/state/orrery/local/kubeconfig")" = 600 ]
   [[ "${output}" == *"mode 600"* ]]
 }
 
 # no_temp: no mktemp leftover (<file>.XXXXXX) in the state directory (a bare ! does not fail a bats test)
-no_temp() { if compgen -G "${HOME}/.local/state/orrery/*.??????" >/dev/null; then echo "temp file left"; return 1; fi; }
+no_temp() { if compgen -G "${HOME}/.local/state/orrery/local/*.??????" >/dev/null; then echo "temp file left"; return 1; fi; }
 
 # The client files are written to a temp file in the same directory and renamed only when `tofu output` succeeded.
 @test "cluster.sh up: the client files hold the tofu output, mode 600, and no temp file stays" {
   printf 'KUBE-CONTENT\n' > "${BATS_TEST_TMPDIR}/kc"
   STUB_KUBECONFIG_FILE="${BATS_TEST_TMPDIR}/kc" run "${ROOT}/scripts/cluster.sh" up
   [ "${status}" -eq 0 ]
-  cmp "${HOME}/.local/state/orrery/talosconfig" "${STUB_TALOSCONFIG_FILE}"
-  [ "$(cat "${HOME}/.local/state/orrery/kubeconfig")" = KUBE-CONTENT ]
-  [ "$(stat -c %a "${HOME}/.local/state/orrery/talosconfig")" = 600 ]
-  [ "$(stat -c %a "${HOME}/.local/state/orrery/kubeconfig")" = 600 ]
+  cmp "${HOME}/.local/state/orrery/local/talosconfig" "${STUB_TALOSCONFIG_FILE}"
+  [ "$(cat "${HOME}/.local/state/orrery/local/kubeconfig")" = KUBE-CONTENT ]
+  [ "$(stat -c %a "${HOME}/.local/state/orrery/local/talosconfig")" = 600 ]
+  [ "$(stat -c %a "${HOME}/.local/state/orrery/local/kubeconfig")" = 600 ]
   no_temp
 }
 
 @test "cluster.sh up: a failing tofu output keeps the previous client file byte for byte (mode 600)" {
   for f in talosconfig kubeconfig; do
-    d="${HOME}/.local/state/orrery/${f}"
+    d="${HOME}/.local/state/orrery/local/${f}"
     printf 'OLD-%s\n' "${f}" > "${d}"
     chmod 600 "${d}"
     STUB_FAIL_ARGS="output -raw ${f}" run "${ROOT}/scripts/cluster.sh" up
@@ -102,7 +102,7 @@ no_temp() { if compgen -G "${HOME}/.local/state/orrery/*.??????" >/dev/null; the
     [ "$(cat "${d}")" = "OLD-${f}" ]
     [ "$(stat -c %a "${d}")" = 600 ]
     no_temp
-    rm -f "${HOME}/.local/state/orrery/talosconfig" "${HOME}/.local/state/orrery/kubeconfig"
+    rm -f "${HOME}/.local/state/orrery/local/talosconfig" "${HOME}/.local/state/orrery/local/kubeconfig"
   done
 }
 
@@ -110,9 +110,9 @@ no_temp() { if compgen -G "${HOME}/.local/state/orrery/*.??????" >/dev/null; the
   for f in talosconfig kubeconfig; do
     STUB_FAIL_ARGS="output -raw ${f}" run "${ROOT}/scripts/cluster.sh" up
     [ "${status}" -ne 0 ]
-    [ ! -e "${HOME}/.local/state/orrery/${f}" ]
+    [ ! -e "${HOME}/.local/state/orrery/local/${f}" ]
     no_temp
-    rm -f "${HOME}/.local/state/orrery/talosconfig" "${HOME}/.local/state/orrery/kubeconfig"
+    rm -f "${HOME}/.local/state/orrery/local/talosconfig" "${HOME}/.local/state/orrery/local/kubeconfig"
   done
 }
 
@@ -180,20 +180,20 @@ no_temp() { if compgen -G "${HOME}/.local/state/orrery/*.??????" >/dev/null; the
 @test "cluster.sh up under DRY_RUN=1 writes no client file" {
   DRY_RUN=1 run "${ROOT}/scripts/cluster.sh" up
   [ "${status}" -eq 0 ]
-  [ ! -e "${HOME}/.local/state/orrery/talosconfig" ]
+  [ ! -e "${HOME}/.local/state/orrery/local/talosconfig" ]
   [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
 }
 
 @test "cluster.sh down asks first, then destroys and removes the two client files" {
-  touch "${HOME}/.local/state/orrery/talosconfig" "${HOME}/.local/state/orrery/kubeconfig"
+  touch "${HOME}/.local/state/orrery/local/talosconfig" "${HOME}/.local/state/orrery/local/kubeconfig"
   run "${ROOT}/scripts/cluster.sh" down < /dev/null
   [ "${status}" -ne 0 ]
-  [ -e "${HOME}/.local/state/orrery/talosconfig" ]
+  [ -e "${HOME}/.local/state/orrery/local/talosconfig" ]
   ORRERY_YES=1 run "${ROOT}/scripts/cluster.sh" down
   [ "${status}" -eq 0 ]
   calls | grep -q 'talos destroy'
-  [ ! -e "${HOME}/.local/state/orrery/talosconfig" ]
-  [ ! -e "${HOME}/.local/state/orrery/kubeconfig" ]
+  [ ! -e "${HOME}/.local/state/orrery/local/talosconfig" ]
+  [ ! -e "${HOME}/.local/state/orrery/local/kubeconfig" ]
 }
 
 @test "down.sh asks once, then runs the cluster destroy and the machines destroy in that order" {

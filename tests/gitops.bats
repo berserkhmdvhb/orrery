@@ -348,7 +348,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 @test "up ends by exporting the lab CA through scripts/ca.sh, once the issuer exists" {
   run "${GITOPS}" up
   [ "${status}" -eq 0 ]
-  [ "$(head -n 1 "${HOME}/.local/state/orrery/orrery-ca.crt")" = "-----BEGIN CERTIFICATE-----" ]
+  [ "$(head -n 1 "${HOME}/.local/state/orrery/local/orrery-ca.crt")" = "-----BEGIN CERTIFICATE-----" ]
   [ "$(calls | grep -n 'get secret orrery-ca' | head -n 1 | cut -d: -f1)" -gt "$(calls | grep -n 'get applications' | tail -n 1 | cut -d: -f1)" ]
 }
 
@@ -356,15 +356,15 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   ORRERY_ENV=ovh run "${GITOPS}" up
   [ "${status}" -eq 0 ]
   [ -f "${HOME}/.local/state/orrery/ovh/orrery-ca.crt" ]
-  [ ! -e "${HOME}/.local/state/orrery/orrery-ca.crt" ]
+  [ ! -e "${HOME}/.local/state/orrery/local/orrery-ca.crt" ]
   rm -rf "${HOME}/.local"
   STUB_NO_ISSUER=1 run "${GITOPS}" up
   [ "${status}" -eq 0 ]
-  [ ! -e "${HOME}/.local/state/orrery/orrery-ca.crt" ]
+  [ ! -e "${HOME}/.local/state/orrery/local/orrery-ca.crt" ]
   : > "${BATS_TEST_TMPDIR}/calls"
   DRY_RUN=1 run "${GITOPS}" up
   [ "${status}" -eq 0 ]
-  [ ! -e "${HOME}/.local/state/orrery/orrery-ca.crt" ]
+  [ ! -e "${HOME}/.local/state/orrery/local/orrery-ca.crt" ]
   [ -z "$(calls | grep 'get secret orrery-ca' || true)" ]
 }
 

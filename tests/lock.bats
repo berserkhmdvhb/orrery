@@ -14,9 +14,9 @@ setup() {
   stub_path "${BATS_TEST_DIRNAME}/stubs"
   unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES ORRERY_BANNER_SHOWN ORRERY_RUN_ID ORRERY_MAKE_TARGET ORRERY_LOG ORRERY_LOG_ACTIVE ORRERY_LOG_REGS ORRERY_TTY2 ORRERY_ENV ORRERY_LOCK_HELD
   export HOME="${BATS_TEST_TMPDIR}/home" TMPDIR="${BATS_TEST_TMPDIR}/tmp" XDG_RUNTIME_DIR="${BATS_TEST_TMPDIR}/run" ORRERY_BANNER=off
-  mkdir -p "${HOME}/.local/state/orrery" "${TMPDIR}" "${XDG_RUNTIME_DIR}"
+  mkdir -p "${HOME}/.local/state/orrery/local" "${TMPDIR}" "${XDG_RUNTIME_DIR}"
   chmod 700 "${XDG_RUNTIME_DIR}"
-  STATE="${HOME}/.local/state/orrery"
+  STATE="${HOME}/.local/state/orrery/local"
   H="${BATS_TEST_TMPDIR}/holder.sh"
   S="${BATS_TEST_TMPDIR}/second.sh"
   M="${BATS_TEST_TMPDIR}/marker"
@@ -79,7 +79,7 @@ stat -c %a "$(orrery_state_dir)/.lock"'
   [[ "${ERR}" == *"another orrery run holds the local lock"* ]]
   [[ "${ERR}" == *"pid=${PID} target=holder-target run=aaa111 started="* ]]
   [[ "${ERR}" != *"${HOME}"* ]]
-  [[ "${ERR}" == *"~/.local/state/orrery/.lock"* ]]
+  [[ "${ERR}" == *"~/.local/state/orrery/local/.lock"* ]]
   [[ "${ERR}" != *second-got-it* ]]
   [[ "${ERR}" != *"a child of that run"* ]] # the holder's pid is alive
 }

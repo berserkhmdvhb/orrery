@@ -20,7 +20,7 @@ setup() {
   export NO_COLOR=1 ORRERY_YES=1 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
   export HOME="${BATS_TEST_TMPDIR}/home"
   export XDG_RUNTIME_DIR="${BATS_TEST_TMPDIR}/run"
-  STATE="${HOME}/.local/state/orrery"
+  STATE="${HOME}/.local/state/orrery/local"
   mkdir -p "${STATE}" "${HOME}/.config/orrery" "${XDG_RUNTIME_DIR}"
   chmod 700 "${XDG_RUNTIME_DIR}"
   : > "${BATS_TEST_TMPDIR}/calls"

@@ -86,7 +86,7 @@ unexcused() {
   run bash -c 'source scripts/lib/common.sh; orrery_env_label; orrery_machines_desc; orrery_endpoints_file'
   [ "${lines[0]}" = local ]
   [ "${lines[1]}" = "the libvirt VMs, their disks and the network" ]
-  [ "${lines[2]}" = "${HOME}/.local/state/orrery/endpoints.json" ]
+  [ "${lines[2]}" = "${HOME}/.local/state/orrery/local/endpoints.json" ]
   ORRERY_ENV=ovh run bash -c 'source scripts/lib/common.sh; orrery_env_label; orrery_machines_desc; orrery_endpoints_file; need_local'
   [ "${status}" -eq 2 ]
   [ "${lines[0]}" = ovh ]
@@ -99,7 +99,7 @@ unexcused() {
 # The dry runs of the scripts that differ per environment name only their own environment's files.
 @test "environment-aware dry runs never name the other environment's files" {
   export DRY_RUN=1 ORRERY_YES=1
-  S="${HOME}/.local/state/orrery"
+  S="${HOME}/.local/state/orrery/local"
   for env in local ovh; do
     out=""
     for cmd in "down.sh" "cluster.sh up" "cluster.sh down" "machines.sh down"; do
@@ -113,7 +113,7 @@ unexcused() {
           false
         }
       done
-      [[ "${out}" == *"${S}/ovh/talosconfig"* ]]
+      [[ "${out}" == *"${HOME}/.local/state/orrery/ovh/talosconfig"* ]]
       [[ "${out}" == *"the OVHcloud servers, their data volumes"* ]]
       [[ "${out}" != *libvirt* ]]
     else
