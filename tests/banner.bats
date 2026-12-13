@@ -30,7 +30,7 @@ mk() {
   [ "${output}" = data ]
   [ "${#stderr_lines[@]}" -eq 4 ]
   [ "${stderr_lines[0]}" = "orrery · cluster up" ]
-  [[ "${stderr_lines[1]}" =~ ^environment\ local\ ·\ .+@[0-9a-f]+\ \((clean|dirty)\)$ ]]
+  [[ "${stderr_lines[1]}" =~ ^environment\ local\ ·\ .+(@[0-9a-f]+\ \((clean|dirty)\)|…)$ ]] # the line is cut at 60 characters: a long branch name pushes the commit out
   [[ "${stderr_lines[2]}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9:]{8}Z\ ·\ run\ [0-9a-f]{6}$ ]]
   [[ "${stderr_lines[3]}" == "command: "* ]]
 }
@@ -71,7 +71,7 @@ mk() {
   mk 'run_banner "$(printf "t%.0s" $(seq 100))"'
   GITHUB_ACTIONS=true run --separate-stderr "${T}"
   [ "${stderr_lines[0]}" = "::group::orrery · $(printf 't%.0s' $(seq 100))" ]
-  [[ "${stderr_lines[1]}" =~ ^environment\ local\ ·\ .+@[0-9a-f]+\ \((clean|dirty)\)$ ]]
+  [[ "${stderr_lines[1]}" =~ ^environment\ local\ ·\ .+(@[0-9a-f]+\ \((clean|dirty)\)|…)$ ]] # the line is cut at 60 characters: a long branch name pushes the commit out
   [[ "${stderr_lines[2]}" =~ ^[0-9]{4}-.*\ ·\ run\ [0-9a-f]{6}$ ]]
   [[ "${stderr_lines[3]}" == "command: "* ]]
   [[ "${stderr}" == *"::endgroup::"* ]]
