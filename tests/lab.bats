@@ -4,9 +4,11 @@
 # The lab scripts that wrap what the Makefile used to do inline: machines.sh, cluster.sh and down.sh. tofu and the libvirt
 # tools are stubs; the calls they get are in $BATS_TEST_TMPDIR/calls.
 
+load lib/stub-path
+
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
-  export PATH="${BATS_TEST_DIRNAME}/stubs:${ROOT}/.tools/bin:${PATH}"
+  stub_path "${BATS_TEST_DIRNAME}/stubs"
   unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES
   export HOME="${BATS_TEST_TMPDIR}/home"
   mkdir -p "${HOME}/.config/orrery" "${HOME}/.local/state/orrery"

@@ -7,11 +7,13 @@ bats_require_minimum_version 1.5.0
 # (tests/stubs/etcd). The destructive call sequence of `recover` is pinned by tests/golden/etcd-recover.calls. Review Focus 5: a failing
 # age or talosctl leaves no plaintext (the stubbed $XDG_RUNTIME_DIR is empty afterwards) and the output never holds the snapshot or the key.
 
+load lib/stub-path
+
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   ETCD="${ROOT}/scripts/etcd.sh"
   KEYGEN="${ROOT}/scripts/backup-key.sh"
-  export PATH="${BATS_TEST_DIRNAME}/stubs/etcd:${PATH}"
+  stub_path "${BATS_TEST_DIRNAME}/stubs/etcd"
   unset CI GITHUB_ACTIONS DRY_RUN NO_COLOR
   export ORRERY_YES=1 ORRERY_NODE_POLL=0 ORRERY_NODE_TIMEOUT=2 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
   export ORRERY_NODES="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json" STUB_NODE_COUNT=5

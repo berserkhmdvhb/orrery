@@ -3,8 +3,10 @@ ID1=$(printf 'ab%.0s' {1..32})
 ID2=$(printf 'cd%.0s' {1..32})
 NAME1="talos-${ID1}-v1.14.7-metal-amd64.qcow2"
 
+load lib/stub-path
+
 setup() {
-  export PATH="${BATS_TEST_DIRNAME}/stubs:${PATH}"
+  stub_path "${BATS_TEST_DIRNAME}/stubs"
   IMAGE="${BATS_TEST_DIRNAME}/../scripts/image.sh"
   export ORRERY_IMAGE_DIR="${BATS_TEST_TMPDIR}/image"
   export ORRERY_CACHE_DIR="${BATS_TEST_TMPDIR}/cache"

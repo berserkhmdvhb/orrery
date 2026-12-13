@@ -6,10 +6,12 @@
 
 bats_require_minimum_version 1.5.0
 
+load lib/stub-path
+
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   NODES="${ROOT}/scripts/nodes.sh"
-  export PATH="${BATS_TEST_DIRNAME}/stubs/upgrade:${PATH}"
+  stub_path "${BATS_TEST_DIRNAME}/stubs/upgrade"
   unset CI GITHUB_ACTIONS DRY_RUN NO_COLOR
   export ORRERY_YES=1 ORRERY_NODE_POLL=0 ORRERY_NODE_TIMEOUT=2 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
   export HOME="${BATS_TEST_TMPDIR}/home"

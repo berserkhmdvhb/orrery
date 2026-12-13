@@ -1,9 +1,11 @@
 #!/usr/bin/env bats
 # shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
 
+load lib/stub-path
+
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
-  export PATH="${BATS_TEST_DIRNAME}/stubs:${BATS_TEST_DIRNAME}/../.tools/bin:${PATH}"
+  stub_path "${BATS_TEST_DIRNAME}/stubs"
   # A fixture repository: the real gitops/ tree, the Kubernetes version, and a fake origin.
   export GITOPS_ROOT="${BATS_TEST_TMPDIR}/repo"
   mkdir -p "${GITOPS_ROOT}/image"
@@ -339,6 +341,8 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   run "${GITOPS}" up
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"(up to 1200s)"* ]]
+  # the stub kubectl answered (a real one first on PATH would poll a fixture kubeconfig for the whole 1200 s)
+  calls | grep -F 'get --raw /readyz'
 }
 
 @test "up ends by exporting the lab CA through scripts/ca.sh, once the issuer exists" {

@@ -1,8 +1,10 @@
 # shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
 bats_require_minimum_version 1.5.0
+load lib/stub-path
+
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
-  export PATH="${ROOT}/tests/stubs:${ROOT}/.tools/bin:${PATH}"
+  stub_path "${ROOT}/tests/stubs"
   export HOME="${BATS_TEST_TMPDIR}/home"
   mkdir -p "${HOME}/.config/orrery"
   printf 'fixture-pass\n' > "${HOME}/.config/orrery/state-passphrase"

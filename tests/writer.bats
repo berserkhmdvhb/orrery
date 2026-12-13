@@ -10,10 +10,12 @@ bats_require_minimum_version 1.5.0
 URI='SENTINEL-pw-123'
 RID='20261210t101500z-ab12'
 
+load lib/stub-path
+
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   W="${ROOT}/scripts/writer.sh"
-  export PATH="${ROOT}/tests/stubs/writer:${ROOT}/.tools/bin:${PATH}"
+  stub_path "${ROOT}/tests/stubs/writer"
   export HOME="${BATS_TEST_TMPDIR}/home"
   mkdir -p "${HOME}/.local/state/orrery"
   : > "${HOME}/.local/state/orrery/kubeconfig"

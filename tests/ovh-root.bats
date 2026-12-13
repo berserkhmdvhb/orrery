@@ -4,9 +4,11 @@ bats_require_minimum_version 1.5.0
 # The ovh root's scripts (tofu.sh, machines.sh, preflight-ovh.sh, ovh-firewall.sh) with tofu and openstack stubbed, and the
 # files of the ovh root. The real openstack CLI never answers: the stubs come first and .tools/bin is by absolute path.
 
+load lib/stub-path
+
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
-  export PATH="${BATS_TEST_DIRNAME}/stubs:${ROOT}/.tools/bin:${PATH}"
+  stub_path "${BATS_TEST_DIRNAME}/stubs"
   unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES
   export ORRERY_ENV=ovh
   export HOME="${BATS_TEST_TMPDIR}/home"

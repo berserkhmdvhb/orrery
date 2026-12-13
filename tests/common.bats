@@ -5,10 +5,12 @@ bats_require_minimum_version 1.5.0
 
 # scripts/lib/common.sh: the one library every script sources, and the convention it sets (docs/operations/scripts.md).
 
+load lib/stub-path
+
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   LIB="${ROOT}/scripts/lib/common.sh"
-  export PATH="${BATS_TEST_DIRNAME}/stubs:${ROOT}/.tools/bin:${PATH}"
+  stub_path "${BATS_TEST_DIRNAME}/stubs"
   unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES
   T="${BATS_TEST_TMPDIR}/t.sh"
   : > "${BATS_TEST_TMPDIR}/calls"

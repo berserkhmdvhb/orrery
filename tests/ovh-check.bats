@@ -5,10 +5,12 @@ bats_require_minimum_version 1.5.0
 
 PROJECT=0123abcd4567ef890123abcd4567ef89
 
+load lib/stub-path
+
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   # the real CLI of make tools must never win over the stub
-  export PATH="${BATS_TEST_DIRNAME}/stubs:${ROOT}/.tools/bin:${PATH}"
+  stub_path "${BATS_TEST_DIRNAME}/stubs"
   SCRIPT="${BATS_TEST_DIRNAME}/../scripts/ovh-check.sh"
   export ORRERY_ENV=ovh
   unset CI GITHUB_ACTIONS ORRERY_OVH_CHECK_REGIONS

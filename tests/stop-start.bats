@@ -1,6 +1,8 @@
 # shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
+load lib/stub-path
+
 setup() {
-  export PATH="${BATS_TEST_DIRNAME}/stubs:${PATH}"
+  stub_path "${BATS_TEST_DIRNAME}/stubs"
   export ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
   export ORRERY_STOP_TIMEOUT=1 ORRERY_STOP_POLL=0.2
   STOP="${BATS_TEST_DIRNAME}/../scripts/stop.sh"

@@ -6,10 +6,12 @@
 
 bats_require_minimum_version 1.5.0
 
+load lib/stub-path
+
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   CAP="${ROOT}/scripts/capacity.sh"
-  export PATH="${BATS_TEST_DIRNAME}/stubs:${PATH}"
+  stub_path "${BATS_TEST_DIRNAME}/stubs"
   unset CI GITHUB_ACTIONS DRY_RUN NO_COLOR
   export HOME="${BATS_TEST_TMPDIR}/home"
   mkdir -p "${HOME}/.local/state/orrery"
