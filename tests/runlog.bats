@@ -23,7 +23,7 @@ teardown() { [ -z "${SLEEPER:-}" ] || kill "${SLEEPER}" 2>/dev/null || true; }
 
 # mk BODY: a scratch script that sources the library, parses its arguments, starts the log, then runs BODY.
 mk() {
-  printf '#!/bin/bash\nsource "%s"\nparse_args "$@"\n%s\n' "${LIB}" "$1" >"${T}"
+  printf '#!/usr/bin/env -S --default-signal=INT,TERM,HUP bash\nsource "%s"\nparse_args "$@"\n%s\n' "${LIB}" "$1" >"${T}"
   chmod +x "${T}"
 }
 

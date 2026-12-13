@@ -9,6 +9,7 @@ bats_require_minimum_version 1.5.0
 load lib/stub-path
 
 setup() {
+  env --default-signal=INT true 2>/dev/null || skip "env --default-signal is missing (coreutils 8.31+): a script started with SIGINT ignored cannot trap it"
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   LIB="${ROOT}/scripts/lib/common.sh"
   stub_path "${BATS_TEST_DIRNAME}/stubs"
@@ -23,13 +24,13 @@ setup() {
 
 # mk BODY: a scratch script that sources the library, then runs BODY.
 mk() {
-  printf '#!/bin/bash\nsource "%s"\nparse_args "$@"\n%s\n' "${LIB}" "$1" >"${T}"
+  printf '#!/usr/bin/env -S --default-signal=INT,TERM,HUP bash\nsource "%s"\nparse_args "$@"\n%s\n' "${LIB}" "$1" >"${T}"
   chmod +x "${T}"
 }
 
 # bg CMD...: start CMD in the background (its own child), output into files; then `until_marker` and `stop SIG` end it.
 bg() {
-  "$@" >"${BATS_TEST_TMPDIR}/out" 2>"${BATS_TEST_TMPDIR}/err" &
+  env --default-signal=INT,TERM,HUP "$@" >"${BATS_TEST_TMPDIR}/out" 2>"${BATS_TEST_TMPDIR}/err" &
   PID=$!
 }
 until_marker() {
