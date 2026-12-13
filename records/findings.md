@@ -640,3 +640,10 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** PR #87 (scripts hardening, task 10b2). Variants are `<name>.ovh.<ext>`, the script is `ovh-preflight.sh`, records are `00NN-<slug>.md`, `terraform.tf` replaces `versions.tf`, the variable is `image_file`, and cases are `pass-<case>` / `fail-<case>`. `git grep -E 'records/[0-9]{2}-'` prints nothing.
 - **Record:** PR #87 (scripts hardening, task 10b2).
 - **Lodestar:** applied in plans: the same file rules (N2.4 to N2.8, N6.6, N11.4) bind infra and the template.
+
+### The names a person types moved to the convention: local, the per-environment layout, the nodes file
+- **Happened:** the names gate still listed what a person types: the environment `laptop` (convention: `local`), local's state at the root of `~/.local/state/orrery` while ovh had a folder, the Talos secrets bundle as `talos-secrets.yaml.age` and `talos-secrets-ovh.yaml.age`, and `ORRERY_NODES` and `NODES=` (a path without `_FILE`).
+- **Fix:** scripts hardening, task 10c1. `ORRERY_ENV` is `local` (default) or `ovh`; `laptop` works with a `⚠` until 2027-01-15, any other value exits 2. State is `~/.local/state/orrery/<env>` and the bundle `~/.config/orrery/<env>/talos-secrets.yaml.age`; until `make state-move` the old places are used with one `⚠` per run. `scripts/state.sh move` (`make state-move`, `DRY_RUN=1` first) moves local's files and the bundles without reading them. `ORRERY_NODES_FILE` and `NODES_FILE=` replace the old names, with `env_rename` and a Makefile pattern that also serve 10c2 and 10c3. In the new layout local gets its own OpenTofu data directory (the root's `.terraform/` holds the old state path, and a changed path stops `tofu init`).
+- **Record:** scripts hardening, task 10c1.
+- **Lodestar:** applied in plans: the per-environment layout (N12.2) and the deprecation-alias pattern (one date, one `⚠` per run, exit 2 on a conflict) bind infra and the template.
+

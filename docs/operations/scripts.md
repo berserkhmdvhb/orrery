@@ -9,7 +9,7 @@ runbooks then show only what is specific to a step.
 |---|---|---|
 | `scripts/lib/` | `common.sh`, the library (it sources `redaction.sh`, the redaction library). Source it; run directly it only says so. | n/a |
 | `scripts/check/` | The check scripts: `tools`, `versions`, `rules`, `render`, `actions`, `scripts`, `names`, `tofu`, `gitops-lint`. CI calls them only through the same `make` targets you run locally, so the two cannot drift. They never call `need_lab`. | yes |
-| `scripts/` (lab) | `machines`, `cluster`, `down`, `stop`, `start`, `status`, `gitops`, `nodes`, `upgrade`, `capacity`, `etcd`, `etcd-offsite` (also `fetch`: `make etcd-offsite-fetch NAME= BUILD= DIR= ARGS=`), `certs`, `writer`. They need libvirt and the VMs (gitops and writer: the cluster). They call `need_lab`, which exits 2 under `CI` or `GITHUB_ACTIONS=true`, and when `qemu:///system` is not reachable (not with `ORRERY_ENV=ovh`: there is no libvirt, so only the CI refusal stays). | never |
+| `scripts/` (lab) | `machines`, `cluster`, `down`, `stop`, `start`, `status`, `gitops`, `nodes`, `upgrade`, `capacity`, `etcd`, `etcd-offsite` (also `fetch`: `make etcd-offsite-fetch NAME= BUILD= DIR= ARGS=`), `certs`, `writer`, `state` (`move`: the one-off move to the per-environment layout). They need libvirt and the VMs (gitops and writer: the cluster). They call `need_lab`, which exits 2 under `CI` or `GITHUB_ACTIONS=true`, and when `qemu:///system` is not reachable (not with `ORRERY_ENV=ovh`: there is no libvirt, so only the CI refusal stays). | never |
 | `scripts/` (helpers) | `host` (read-only: reads /proc), `addons` (verify and render-check run in CI), `image`, `ovh-image`, `ovh-firewall`, `ovh-allowlist-check`, `ovh-check`, `preflight`, `ovh-preflight`, `tofu`, `virt`, `redact` (a filter for people: see Redaction). Called by the others. | partly |
 
 `make` targets are one line each: `make help` lists them.
@@ -32,9 +32,9 @@ runbooks then show only what is specific to a step.
 - **A run log** (`run_log_start TARGET`) is written by every mutating target and nothing else: `machines.sh up|down`, `cluster.sh up|down`,
   `down.sh`, `gitops.sh up|down`, `certs.sh rotate`, `etcd.sh recover`, `upgrade.sh` and `nodes.sh` (so `make up` writes two logs, machines and
   cluster, with one run id). It starts right after the arguments are checked and never in a `data_script`. Stdout and stderr both still reach the
-  terminal as before; a copy goes to `<state dir>/logs/<yyyymmddThhmmssZ>-<run id>-<target>.log` (`~/.local/state/orrery/logs/`, or `.../ovh/logs/`),
+  terminal as before; a copy goes to `<state dir>/logs/<yyyymmddThhmmssZ>-<run id>-<target>.log` (`~/.local/state/orrery/local/logs/`, or `.../ovh/logs/`),
   directory mode 700, file mode 600, every line with a UTC time (`HH:MM:SSZ`) and masked like `redaction::stream`, colour codes dropped. The two streams
-  can interleave at line granularity. The last line, on the terminal and in the file, is `log: ~/.local/state/orrery/logs/<name>` (`display_path`
+  can interleave at line granularity. The last line, on the terminal and in the file, is `log: ~/.local/state/orrery/local/logs/<name>` (`display_path`
   writes `~/...`, never the expanded home). The newest 30 logs are kept. `ORRERY_LOG=0` writes none. A child script of a logging run writes into the
   same log (`ORRERY_LOG_ACTIVE`) and opens no second one; a state directory that cannot be written is a warning, not a failure.
   Secrets: a value registered with `redaction::add` (or the API address) at any point of the run, also by a child script, is masked from its next line on.
@@ -49,7 +49,7 @@ runbooks then show only what is specific to a step.
   process's output may be missing from the log.
 - **`-q`** keeps only the failures and the result line.
 - **Commands that change something are printed first**, with `▶`, quoted so you can paste them:
-  `▶ kubectl --kubeconfig /home/you/.local/state/orrery/kubeconfig delete namespace monitoring --ignore-not-found --timeout=600s`.
+  `▶ kubectl --kubeconfig /home/you/.local/state/orrery/local/kubeconfig delete namespace monitoring --ignore-not-found --timeout=600s`.
   Secrets never travel in argv (they go by stdin or the environment), so every printed line is safe to share.
 - **Strict mode** (`set -Eeuo pipefail`) and an ERR trap that prints `file:line: command failed (exit N): <command>`. The file and line are those of the first frame outside `scripts/lib/`; a command that failed inside `run` shows the expanded argv (quoted and masked like its `▶` line), never the source text `"$@"`.
 - **Colour** only on a terminal, never with `NO_COLOR` or `TERM=dumb`. Under `GITHUB_ACTIONS=true` a banner opens a `::group::`,
@@ -62,21 +62,21 @@ runbooks then show only what is specific to a step.
 | `DRY_RUN=1` | Print each command that would change something (the `▶` lines) and run none of them. **Reads still run** (kubectl get, `helm pull`, the preflight's checks are read-only): a dry run needs the cluster for `gitops`, and `gitops up` and `down` do not wait. `cluster.sh up` writes no file. |
 | `ORRERY_YES=1` | Answers `confirm` for an unattended run. |
 | `NO_COLOR=1` | No colour. |
-| `ORRERY_ENV` | The environment: `laptop` (the default, with it unset) or `ovh`; any other value fails with a `✗` line and exit 2. It picks the state directory and the machines root (see below). |
+| `ORRERY_ENV` | The environment: `local` (the default, with it unset) or `ovh`; `laptop` is accepted as `local` with a `⚠` until 2027-01-15; any other value fails with a `✗` line naming the accepted ones, exit 2. It picks the state directory and the machines root (see below). |
 
 ### Environments
 
-`orrery_state_dir` and `orrery_machines_root` (in `scripts/lib/common.sh`) hold what differs. Kubeconfig, talosconfig, the tofu state and saved plans live in the state directory. `scripts/tofu.sh` takes the roots `machines`, `talos` and `ovh`; `tofu.sh` also gives the talos root `TF_VAR_env`, and every root the environment's nodes file as `TF_VAR_nodes_file` (`nodes.json` on the laptop, `nodes.ovh.json` on ovh; `make up NODES=<file>` still wins). Under `ORRERY_ENV=ovh` it sets `TF_DATA_DIR` to `<state directory>/tf-data/<root>`, so the ovh environment keeps its own OpenTofu data directory. The `talos` root is shared, and one `.terraform/` holds only one backend path. The laptop keeps each root's own `.terraform/`. For the `ovh` root it also reads, as data and at script level, the credentials file (`ORRERY_OVH_OPENSTACK_ENV`) and the owner file (`ORRERY_OVH_ENV`, see below), exports `TF_VAR_region` (from `OS_REGION_NAME`) and `TF_VAR_owner_cidrs` (a JSON list), and runs tofu without the libvirt group; nothing prints these values.
+`orrery_state_dir` and `orrery_machines_root` (in `scripts/lib/common.sh`) hold what differs. Kubeconfig, talosconfig, the tofu state and saved plans live in the state directory. `scripts/tofu.sh` takes the roots `machines`, `talos` and `ovh`; `tofu.sh` also gives the talos root `TF_VAR_env`, and every root the environment's nodes file as `TF_VAR_nodes_file` (`nodes.json` for local, `nodes.ovh.json` on ovh; `make up NODES_FILE=<file>` still wins). Under `ORRERY_ENV=ovh`, and for local in the per-environment layout, it sets `TF_DATA_DIR` to `<state directory>/tf-data/<root>`, so the ovh environment keeps its own OpenTofu data directory. The `talos` root is shared, and one `.terraform/` holds only one backend path. Local keeps each root's own `.terraform/` only while its state is still at the root of `~/.local/state/orrery` (before `make state-move`); in the per-environment layout it has its own, like ovh. For the `ovh` root it also reads, as data and at script level, the credentials file (`ORRERY_OVH_OPENSTACK_ENV`) and the owner file (`ORRERY_OVH_ENV`, see below), exports `TF_VAR_region` (from `OS_REGION_NAME`) and `TF_VAR_owner_cidrs` (a JSON list), and runs tofu without the libvirt group; nothing prints these values.
 
 | `ORRERY_ENV` | State directory | Machines root |
 |---|---|---|
-| `laptop` (default) | `~/.local/state/orrery` | `machines/` |
+| `local` (default) | `~/.local/state/orrery/local` | `machines/` |
 | `ovh` | `~/.local/state/orrery/ovh` | `ovh/` |
 
-`orrery_secrets_bundle` names the age-encrypted Talos secrets bundle of the environment's cluster: `~/.config/orrery/talos-secrets.yaml.age` on the laptop, `~/.config/orrery/talos-secrets-ovh.yaml.age` on `ovh`. Each cluster has its own file, so one environment never writes, rotates or imports the other's. `scripts/certs.sh check-bundle` (`make talos-secrets-check`) is read-only and offline: it decrypts the environment's bundle in `$XDG_RUNTIME_DIR`, compares its `certs.os.crt` with the CA of the environment's talosconfig, prints one `✓` or `✗` line (never a key or certificate), and removes the plaintext on every exit. A test in `tests/certs.bats` fails when a script outside `lib/common.sh` names the bundle as a path.
+`orrery_secrets_bundle` names the age-encrypted Talos secrets bundle of the environment's cluster: `~/.config/orrery/local/talos-secrets.yaml.age` for local, `~/.config/orrery/ovh/talos-secrets.yaml.age` on `ovh`. Until `make state-move` has moved them, the old files (`~/.config/orrery/talos-secrets.yaml.age`, `talos-secrets-ovh.yaml.age`) are used, with a `⚠` once per run; the same holds for local's state at the root of `~/.local/state/orrery`. Each cluster has its own file, so one environment never writes, rotates or imports the other's. `scripts/certs.sh check-bundle` (`make talos-secrets-check`) is read-only and offline: it decrypts the environment's bundle in `$XDG_RUNTIME_DIR`, compares its `certs.os.crt` with the CA of the environment's talosconfig, prints one `✓` or `✗` line (never a key or certificate), and removes the plaintext on every exit. A test in `tests/certs.bats` fails when a script outside `lib/common.sh` names the bundle as a path.
 
 ```bash
-make up                      # the laptop, as always
+make up                      # local, as always
 ORRERY_ENV=ovh scripts/machines.sh up        # the ovh root, state in ~/.local/state/orrery/ovh
 ORRERY_ENV=ovh scripts/tofu.sh talos plan    # tofu state ~/.local/state/orrery/ovh/talos.tfstate
 ORRERY_ENV=ovh scripts/cluster.sh up         # talosconfig and kubeconfig in ~/.local/state/orrery/ovh
@@ -84,9 +84,9 @@ ORRERY_ENV=ovh scripts/cluster.sh up         # talosconfig and kubeconfig in ~/.
 
 `scripts/cluster.sh up` ends its checks (after `wait_ready` and `check_talos_versions`) with `check_talos_services`: on every node `talosctl get services -o json` must show every Talos service running and healthy (or with no health check). It polls until all pass or `ORRERY_SERVICES_TIMEOUT` (default 300 s), then prints one `✗` per bad service with the node name, the service and its state, and the hint `talosctl --nodes <ip> services`, and exits 1. Kubernetes can show Ready while a Talos service never starts.
 
-Every per-environment value (state directory, machines root, address plan, nodes file, secrets bundle, endpoints file, the words for what `machines down` destroys, the environment's label) comes from one function in `lib/common.sh`; no other script names those files. A laptop-only script (`virt.sh`, `stop.sh`, `start.sh`, `status.sh`) calls `need_local` and exits 2 under `ORRERY_ENV=ovh`. `tests/env-contract.bats` enforces both: a static scan for the file names, a run of each laptop-only script under ovh, a scan for libvirt wording in messages ovh can print, and a dry-run matrix of `down`, `cluster` and `machines down` in both environments.
+Every per-environment value (state directory, machines root, address plan, nodes file, secrets bundle, endpoints file, the words for what `machines down` destroys, the environment's label) comes from one function in `lib/common.sh`; no other script names those files. A local-only script (`virt.sh`, `stop.sh`, `start.sh`, `status.sh`) calls `need_local` and exits 2 under `ORRERY_ENV=ovh`. `tests/env-contract.bats` enforces both: a static scan for the file names, a run of each local-only script under ovh, a scan for libvirt wording in messages ovh can print, and a dry-run matrix of `down`, `cluster` and `machines down` in both environments.
 
-Every script takes its state directory from `orrery_state_dir`, so all of them (nodes, upgrade, etcd, gitops, ca, ...) follow `ORRERY_ENV`; the address plan and the nodes file come from `orrery_hosts_file` and `orrery_nodes_file` (`network/hosts.json` and `nodes.json`; with `ovh`, `network/hosts.ovh.json` and `nodes.ovh.json`; the ovh address plan has no `mac`, OpenStack assigns it, and every reader uses only `name` and `ip`). `tofu.sh` refuses a root of the other environment (`machines` needs `laptop`, `ovh` needs `ovh`, `talos` takes both), before it calls tofu.
+Every script takes its state directory from `orrery_state_dir`, so all of them (nodes, upgrade, etcd, gitops, ca, ...) follow `ORRERY_ENV`; the address plan and the nodes file come from `orrery_hosts_file` and `orrery_nodes_file` (`network/hosts.json` and `nodes.json`; with `ovh`, `network/hosts.ovh.json` and `nodes.ovh.json`; the ovh address plan has no `mac`, OpenStack assigns it, and every reader uses only `name` and `ip`). `tofu.sh` refuses a root of the other environment (`machines` needs `local`, `ovh` needs `ovh`, `talos` takes both), before it calls tofu.
 
 | Exit | Meaning |
 |---|---|
@@ -120,9 +120,9 @@ A guard stops a script early with one `✗` line and exit 2, before it does anyt
 
 ## The run lock
 
-One mutating run per environment. `env_lock TARGET` (`common.sh`) takes a non-blocking `flock` on `~/.local/state/orrery/.lock` (`.../orrery/ovh/.lock` on ovh), mode 600; the holder writes `pid=N target=T run=ID started=UTC` into it. It comes after `run_log_start` and `run_banner`, so a refused run still shows its banner and leaves a log that names the holder. Callers: `machines.sh up` and `down`, `cluster.sh up` and `down`, `down.sh`, `gitops.sh up` and `down`, `certs.sh rotate`, `etcd.sh recover`, `upgrade.sh`, `nodes.sh`. Read-only targets never take it.
+One mutating run per environment. `env_lock TARGET` (`common.sh`) takes a non-blocking `flock` on `~/.local/state/orrery/local/.lock` (`.../orrery/ovh/.lock` on ovh), mode 600; the holder writes `pid=N target=T run=ID started=UTC` into it. It comes after `run_log_start` and `run_banner`, so a refused run still shows its banner and leaves a log that names the holder. Callers: `machines.sh up` and `down`, `cluster.sh up` and `down`, `down.sh`, `gitops.sh up` and `down`, `certs.sh rotate`, `etcd.sh recover`, `upgrade.sh`, `nodes.sh`. Read-only targets never take it.
 
-- **Refusal:** a second run prints one `✗ another orrery run holds the <environment> lock: pid=... target=... run=... started=... (~/.local/state/orrery/.lock)` line and exits 2 (`details not written yet` when the file is still empty). When that pid is gone it adds that a child of that run may still be running, with the `ps` command to find it: the lock descriptor is inherited on purpose, so an orphaned `tofu` or `talosctl` keeps the lock while it may still write state.
+- **Refusal:** a second run prints one `✗ another orrery run holds the <environment> lock: pid=... target=... run=... started=... (~/.local/state/orrery/local/.lock)` line and exits 2 (`details not written yet` when the file is still empty). When that pid is gone it adds that a child of that run may still be running, with the `ps` command to find it: the lock descriptor is inherited on purpose, so an orphaned `tofu` or `talosctl` keeps the lock while it may still write state.
 - **Release:** the lock goes when the last process that holds the descriptor ends, SIGKILL included. The file is never deleted, so a new holder cannot race a removal.
 - **Child scripts:** a script that a locking script starts, inside the same run (`down.sh` runs `cluster.sh` and `machines.sh`), does not refuse: the holder exports `ORRERY_LOCK_HELD=<run id>` and a script whose `ORRERY_RUN_ID` equals it skips the lock, as `ORRERY_BANNER_SHOWN` does for the banner.
 - **`DRY_RUN=1`** takes no lock (it changes nothing).
@@ -171,11 +171,14 @@ With no terminal and no `ORRERY_YES=1` it refuses with exit 2 and changes nothin
 | `env_lock TARGET` | The run lock of a mutating target (see "The run lock"): exit 2 when another run holds it. |
 | `confirm PROMPT` | Type `yes`; `ORRERY_YES=1` answers; no terminal and no `ORRERY_YES`: exit 2; any other answer: exit 1. |
 | `need_lab [cluster]` | Refuse (exit 2) under CI or when libvirt is not reachable; `cluster` skips the libvirt check. |
-| `need_local [HINT]` | A laptop-only script refuses `ORRERY_ENV=ovh`: `✗ <script> works on the laptop environment only` (and HINT), exit 2. Call it before `need_lab`. |
+| `need_local [HINT]` | A local-only script refuses `ORRERY_ENV=ovh`: `✗ <script> works on the local environment only` (and HINT), exit 2. Call it before `need_lab`. |
+| `renamed_warn OLD NEW` | The line `⚠ OLD is now NEW; OLD stops working on 2027-01-15` (`RENAMES_END`), once per run: a marker, `ORRERY_RENAMES_WARNED`, is exported, so a child script and a sub-make stay quiet. A parser calls it for a renamed option or subcommand: `--old) renamed_warn --old --new; ...`. |
+| `env_rename OLD NEW` | OLD set and NEW not: exports NEW with OLD's value, with the `⚠`. Both set to different values: one `✗ OLD and NEW are both set, to different values; set only NEW` line, exit 2. |
+| `orrery_state_root`, `orrery_config_dir`, `orrery_bundle_in ENV`, `orrery_legacy_bundle ENV` | `~/.local/state/orrery` (holds every environment's state folder), `~/.config/orrery`, the bundle of ENV in its folder, and where it was before the per-environment layout. Used by `state.sh`. |
 | `orrery_endpoints_file` | The path of `endpoints.json` in the environment's state directory (written by `machines.sh up` on ovh). |
 | `orrery_ovh_openstack_env_file`, `orrery_ovh_owner_file`, `orrery_backup_s3_file` | The path of the OVHcloud credentials file, the owner file (`OWNER_CIDRS`) and the R2 file: the override (`ORRERY_OVH_OPENSTACK_ENV`, `ORRERY_OVH_ENV`, `ORRERY_BACKUP_S3_FILE`) or `~/.config/orrery/ovh-openstack.env`, `ovh.env`, `backup-s3.env`. `tofu.sh`, `ovh-check.sh`, `ovh-preflight.sh`, `ovh-image.sh`, `etcd-offsite.sh`, `gitops.sh` and `redact.sh` all read them here. |
 | `orrery_machines_desc` | What `machines down` destroys, for a confirmation: the libvirt VMs, their disks and the network; on ovh the OVHcloud servers, volumes, load balancer, router and network. |
-| `orrery_env_label` | `laptop` or `ovh`. |
+| `orrery_env_label` | `local` or `ovh`. |
 | `redaction::add VALUE...` | Register literal values to hide (`lib/redaction.sh`). Empty values and values shorter than 4 characters are ignored; a value with newlines is registered line by line. |
 | `redaction::stream` | stdin to stdout with every registered value replaced by `***`, longest first (see Redaction). |
 | `redaction::run CMD...` | Run CMD with stderr, and stdout too unless `REDACT_STDOUT=0`, through `redaction::stream`. Returns CMD's exit status, and only after both filters have flushed. |
@@ -193,6 +196,18 @@ With no terminal and no `ORRERY_YES=1` it refuses with exit 2 and changes nothin
 | `data_script` | For scripts whose stdout is data or that run in loops (`virt.sh`): no banner, no result line. |
 
 `talos_endpoint` exists because the OVHcloud nodes have only a private address (decision 10): from your computer the only way to a node is the load balancer, one Talos listener port per node (`50001` for the first, and so on). On `ovh` it finds the node by its private IP in `network/hosts.ovh.json` and reads `api_address` and that node's `talos_port` from `endpoints.json` in the state directory, so every `talosctl` call is `-e <api_address>:<port> -n <private IP>` (the form proved in Task 4b; `-n` may name another node, as apid proxies). A missing `endpoints.json` stops with "run ORRERY_ENV=ovh make machines-up first"; no message shows its content. `run` (and `show` in `certs.sh`) print the address as `<api>` on `ovh`, while the command runs with the real value. `tests/talos-endpoint.bats` fails any `--endpoints` that does not come from `talos_endpoint`.
+
+## Renamed names
+
+Task 10c renames the names a person types. Every old name keeps working until **2027-01-15** (`RENAMES_END` in `scripts/lib/common.sh` and in the `Makefile`; `tests/renames.bats` checks they match). It prints one line per run, `⚠ <old> is now <new>; <old> stops working on 2027-01-15`, and then works as the new name. If the old and the new name are both set to different values, the run stops with exit 2 and one `✗` line naming both. See the troubleshooting entries "`⚠ <name> is now <name>`" and "`✗ <name> and <name> are both set`". Each task of 10c adds its rows.
+
+| Old | New | Until |
+|---|---|---|
+| `ORRERY_ENV=laptop` | `ORRERY_ENV=local` | 2027-01-15 |
+| `ORRERY_NODES` | `ORRERY_NODES_FILE` | 2027-01-15 |
+| `make up NODES=<file>` (and the other targets that take it) | `NODES_FILE=<file>` | 2027-01-15 |
+| `~/.local/state/orrery/<files>` (local's state at the root) | `~/.local/state/orrery/local/` (`make state-move`) | 2027-01-15 |
+| `~/.config/orrery/talos-secrets.yaml.age`, `talos-secrets-ovh.yaml.age` | `~/.config/orrery/local/talos-secrets.yaml.age`, `~/.config/orrery/ovh/talos-secrets.yaml.age` (`make state-move`) | 2027-01-15 |
 
 ## Redaction
 
@@ -291,7 +306,7 @@ down.sh: ORRERY_YES=1: confirmed: This destroys the Talos cluster state and the 
 ══ cluster down ══
 ▶ .../scripts/tofu.sh talos destroy
 Destroy complete! Resources: 7 destroyed.
-▶ rm -f ~/.local/state/orrery/talosconfig ~/.local/state/orrery/kubeconfig
+▶ rm -f ~/.local/state/orrery/local/talosconfig ~/.local/state/orrery/local/kubeconfig
 ✓ the cluster state is destroyed (2s)
 ══ machines down ══
 ▶ .../scripts/tofu.sh machines destroy
@@ -322,7 +337,7 @@ Two switches. `var.private_security_group` (default `true`) is set by `OVH_SECUR
 
 `scripts/ovh-firewall.sh` (`ORRERY_ENV=ovh make ovh-firewall`) is for a changed address: edit `OWNER_CIDRS` in `ovh.env`, then run it. It plans, lists the changed resource addresses and actions (never a value), refuses unless every change is an `openstack_lb_listener_v2` (a security group rule change is refused; the guard is `ovh_env::plan_listeners_only` in `scripts/lib/ovh-env.sh`, shared with `ovh-allowlist-check`), never runs `ovh-image.sh` (it passes a placeholder image ID, which the servers ignore, so no image is downloaded or uploaded), asks to confirm and applies exactly that saved plan. With no state the plan would create everything and is refused. With no change it says so and exits 0.
 
-`ORRERY_ENV=ovh make up` renders the ovh machine configs in the `talos/` root (`scripts/tofu.sh` sets `TF_VAR_env=ovh` and `TF_VAR_endpoints_file` to the state directory's `endpoints.json`). They are the laptop's configs apart from the network, the disks and the endpoint:
+`ORRERY_ENV=ovh make up` renders the ovh machine configs in the `talos/` root (`scripts/tofu.sh` sets `TF_VAR_env=ovh` and `TF_VAR_endpoints_file` to the state directory's `endpoints.json`). They are local's configs apart from the network, the disks and the endpoint:
 
 - **Endpoint:** `cluster.controlPlane.endpoint` is `https://<api_address>:6443` (the load balancer's floating IP), and the address is in the API server's `certExtraSANs`. No `Layer2VIPConfig`. The Talos API's certificate carries it too (`machine.certSANs`, in `talos/patches/ovh/controlplane.yaml`; `talosctl validate --mode cloud` accepts it). The maintenance-mode apply and the bootstrap use endpoint `<api_address>:<talos_port>` and node = the node's private IP. The talosconfig's endpoints are the three `<api_address>:5000N` and its node is the first node's private IP. `talosctl` reaches no node directly: the node must be named by its private IP, and `-n <address>:<port>` is refused once the node is configured. In-cluster addresses are the private ones. KubePrism stays on (port 7445): the load balancer admits only your addresses, so in-cluster clients cannot use the floating IP.
 - **Network** (`talos/patches/ovh/network.yaml`, rendered per node): no interface names. One `LinkAliasConfig` picks the private link by the node's `private_mac`, with one `DHCPv4Config` at the default route metric. There is no public link: egress leaves through the router `orrery-gw`. The kubelet node IP (`KubeNodeConfig`) and etcd's advertised subnet are `10.232.0.0/24`.
@@ -335,11 +350,11 @@ Two switches. `var.private_security_group` (default `true`) is set by `OVH_SECUR
 
 ### The add-ons and the app on ovh (OVHcloud, step 7, being built)
 
-- **Cilium.** Talos installs it from a pinned render, so the ovh differences are an overlay, not an Argo CD value file: `addons/cilium/values.ovh.yaml` is merged over `values.yaml` and rendered to `talos/manifests/cilium.ovh.yaml` (`make render-cilium` writes both renders, `make render-check` fails when either is stale; the chart lock is shared). The overlay turns L2 announcements off (there is no L2 network), puts the Gateway's Envoy on the host network (`gatewayAPI.hostNetwork.enabled`) and lets it bind 80 and 443 (`envoy.securityContext.capabilities.keepCapNetBindService` and `NET_BIND_SERVICE`). Native routing and WireGuard are the laptop's. `talos/main.tf` takes `cilium.ovh.yaml` when `ORRERY_ENV=ovh`; the laptop's render and Talos configs do not change. The load balancer forwards TCP 80 and 443 to the nodes' ports 80 and 443.
-- **The environment in gitops.** `scripts/gitops.sh up` writes `ORRERY_ENV` into the root Application as the helm parameter `env` (default `laptop`); the apps chart passes it on. Each chart-backed Application reads `gitops/values/<app>.yaml`, then `gitops/values/<env>/<app>.yaml` (`ignoreMissingValueFiles: true`). `gitops/values/ovh/` holds no value file today (its README says why).
-- **Laptop-only manifests.** On ovh the `cilium-config` Application reads `gitops/cilium-config/ovh` (no manifest: no LB-IPAM pool, no L2 policy) and the `gateway` Application reads `gitops/gateway/ovh/gateway.yaml` (the laptop's `gateway.yaml` minus `spec.addresses`; `tests/ovh-gitops.bats` fails when the two differ in anything else).
+- **Cilium.** Talos installs it from a pinned render, so the ovh differences are an overlay, not an Argo CD value file: `addons/cilium/values.ovh.yaml` is merged over `values.yaml` and rendered to `talos/manifests/cilium.ovh.yaml` (`make render-cilium` writes both renders, `make render-check` fails when either is stale; the chart lock is shared). The overlay turns L2 announcements off (there is no L2 network), puts the Gateway's Envoy on the host network (`gatewayAPI.hostNetwork.enabled`) and lets it bind 80 and 443 (`envoy.securityContext.capabilities.keepCapNetBindService` and `NET_BIND_SERVICE`). Native routing and WireGuard are local's. `talos/main.tf` takes `cilium.ovh.yaml` when `ORRERY_ENV=ovh`; the laptop's render and Talos configs do not change. The load balancer forwards TCP 80 and 443 to the nodes' ports 80 and 443.
+- **The environment in gitops.** `scripts/gitops.sh up` writes `ORRERY_ENV` into the root Application as the helm parameter `env` (default `local`); the apps chart passes it on. Each chart-backed Application reads `gitops/values/<app>.yaml`, then `gitops/values/<env>/<app>.yaml` (`ignoreMissingValueFiles: true`). `gitops/values/ovh/` holds no value file today (its README says why).
+- **Local-only manifests.** On ovh the `cilium-config` Application reads `gitops/cilium-config/ovh` (no manifest: no LB-IPAM pool, no L2 policy) and the `gateway` Application reads `gitops/gateway/ovh/gateway.yaml` (local's `gateway.yaml` minus `spec.addresses`; `tests/ovh-gitops.bats` fails when the two differ in anything else).
 - **`probe.sh`.** With `ORRERY_ENV=ovh` the address is `api_address` of `~/.local/state/orrery/ovh/endpoints.json` (the load balancer's floating IP), port 443, host `app.orrery.test` through `curl --resolve`; the address is never printed. `PROBE_ADDR` still overrides it.
-- **`gitops-lint.sh`.** It renders both environments, each with its own floors (laptop 21, 44, 439; ovh 21, 42, 439), then checks that ovh has no `CiliumL2AnnouncementPolicy`, no `CiliumLoadBalancerIPPool` and a Gateway with no static address, and that `cilium.ovh.yaml` has no L2 and the host-network Gateway.
+- **`gitops-lint.sh`.** It renders both environments, each with its own floors (local 21, 44, 439; ovh 21, 42, 439), then checks that ovh has no `CiliumL2AnnouncementPolicy`, no `CiliumLoadBalancerIPPool` and a Gateway with no static address, and that `cilium.ovh.yaml` has no L2 and the host-network Gateway.
 
 ### `ovh-check.sh` (OVHcloud, step 7)
 

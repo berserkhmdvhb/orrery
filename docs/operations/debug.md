@@ -16,9 +16,9 @@ its evidence with it.
 ### Argo CD: controller logs, conditions and finalizers
 
 ```
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd logs argocd-application-controller-0 --tail=200
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd get application <name> -o jsonpath='{.status.conditions}{"\n"}{.status.operationState.message}{"\n"}{.metadata.finalizers}{"\n"}'
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd get application <name> -o yaml
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd logs argocd-application-controller-0 --tail=200
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd get application <name> -o jsonpath='{.status.conditions}{"\n"}{.status.operationState.message}{"\n"}{.metadata.finalizers}{"\n"}'
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd get application <name> -o yaml
 ```
 
 Read `status.conditions` (the error text), `status.operationState.message`, `status.sync.revision` (the commit it is on) and the
@@ -27,7 +27,7 @@ finalizers: a `resources-finalizer` or `pre-delete-finalizer` explains an Applic
 ### Events, including those of a deleted namespace
 
 ```
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get events -A --sort-by=.lastTimestamp
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig get events -A --sort-by=.lastTimestamp
 ```
 
 The cluster keeps Events for about an hour and drops those of a deleted namespace. Loki keeps them for 48 hours; port-forward
@@ -37,9 +37,9 @@ The cluster keeps Events for about an hour and drops those of a deleted namespac
 ### Talos: logs and dmesg
 
 ```
-talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.21 -e 10.231.0.21 dmesg | tail -50
-talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.21 -e 10.231.0.21 logs kubelet | tail -50
-talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.21 -e 10.231.0.21 service
+talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n 10.231.0.21 -e 10.231.0.21 dmesg | tail -50
+talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n 10.231.0.21 -e 10.231.0.21 logs kubelet | tail -50
+talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n 10.231.0.21 -e 10.231.0.21 service
 ```
 
 (the node IPs are `.11`, `.12` and `.13` for `orrery-cp1`, `orrery-cp2` and `orrery-cp3`). The same lines are in Loki as
@@ -51,9 +51,9 @@ For anything that takes minutes (a sync, a teardown), start these in separate te
 the timeline that the end state cannot.
 
 ```
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd logs -f argocd-application-controller-0 | while IFS= read -r l; do printf '%s %s\n' "$(date +%T)" "${l}"; done
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get events -A -w | while IFS= read -r l; do printf '%s %s\n' "$(date +%T)" "${l}"; done
-while true; do printf '%s ' "$(date +%T)"; kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get pv,ns --no-headers 2>&1 | tr '\n' ';'; echo; sleep 2; done
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd logs -f argocd-application-controller-0 | while IFS= read -r l; do printf '%s %s\n' "$(date +%T)" "${l}"; done
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig get events -A -w | while IFS= read -r l; do printf '%s %s\n' "$(date +%T)" "${l}"; done
+while true; do printf '%s ' "$(date +%T)"; kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig get pv,ns --no-headers 2>&1 | tr '\n' ';'; echo; sleep 2; done
 ```
 
 Stop them with Ctrl-C. Quote the timestamps in the troubleshooting entry.
@@ -67,14 +67,14 @@ is not the new one), or `OutOfSync` stays although Git is right.
 
 ```
 git rev-parse origin/main
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd get application <name> -o jsonpath='{.status.sync.revision}{"\n"}{.operation}{"\n"}'
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd get application <name> -o jsonpath='{.status.sync.revision}{"\n"}{.operation}{"\n"}'
 ```
 
 **Fix.** Terminate the stuck operation, then make Argo CD read Git again:
 
 ```
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd patch application <name> --type=merge -p '{"operation":null}'
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd annotate application <name> argocd.argoproj.io/refresh=hard --overwrite
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd patch application <name> --type=merge -p '{"operation":null}'
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd annotate application <name> argocd.argoproj.io/refresh=hard --overwrite
 ```
 
 *Expected:* within a minute the Application is on the new revision and `Synced`. In Task 6's run this was worked around with a fresh
@@ -87,7 +87,7 @@ start; the same two commands are in
 A Talos node has no shell and no SSH. Everything you would read on a Linux host is read with `talosctl`, through the Talos API, so it works even when the kubelet or the Pod network does not. Set once (the node IPs are `.11`, `.12` and `.13`):
 
 ```
-K=~/.local/state/orrery/kubeconfig; T=~/.local/state/orrery/talosconfig; NIP=10.231.0.11
+K=~/.local/state/orrery/local/kubeconfig; T=~/.local/state/orrery/local/talosconfig; NIP=10.231.0.11
 ```
 
 | You want | Command | What it shows |
@@ -122,7 +122,7 @@ Work from the node outwards.
 1. Is there an agent Pod on that node, and is it Ready?
 
    ```
-   kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring get pods -l app.kubernetes.io/instance=otel-agent -o wide
+   kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n monitoring get pods -l app.kubernetes.io/instance=otel-agent -o wide
    ```
 
    *Expected:* three Pods `1/1 Running`, one per node. A node without a Pod: the DaemonSet needs the control plane toleration
@@ -130,7 +130,7 @@ Work from the node outwards.
 2. What does the agent say?
 
    ```
-   kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring logs ds/otel-agent-agent --tail=50
+   kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n monitoring logs ds/otel-agent-agent --tail=50
    ```
 
    *Expected:* no `error`. Typical lines: `connection refused` to `loki.monitoring.svc:3100` (Loki is down: step 5), `permission denied`
@@ -138,7 +138,7 @@ Work from the node outwards.
 3. Is the agent receiving, and exporting?
 
    ```
-   kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/monitoring-kube-prometheus-prometheus 9090:9090
+   kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/monitoring-kube-prometheus-prometheus 9090:9090
    curl -sG 127.0.0.1:9090/api/v1/query --data-urlencode 'query=sum by (node) (rate(otelcol_receiver_accepted_log_records{job="monitoring/otel-agent"}[5m]))'
    curl -sG 127.0.0.1:9090/api/v1/query --data-urlencode 'query=sum by (node) (rate(otelcol_exporter_send_failed_log_records[5m]))'
    ```
@@ -149,8 +149,8 @@ Work from the node outwards.
    the node sends:
 
    ```
-   talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.21 -e 10.231.0.21 get machineconfig -o yaml | grep -A4 -E 'logging:|KmsgLogConfig'
-   talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.21 -e 10.231.0.21 get kmsglogconfig
+   talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n 10.231.0.21 -e 10.231.0.21 get machineconfig -o yaml | grep -A4 -E 'logging:|KmsgLogConfig'
+   talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n 10.231.0.21 -e 10.231.0.21 get kmsglogconfig
    ```
 
    *Expected:* the destination `tcp://127.0.0.1:54170/` (`json_lines`) and a `KmsgLogConfig` with `tcp://127.0.0.1:54171/`. Missing: re-apply the
@@ -158,19 +158,19 @@ Work from the node outwards.
 5. Does Loki have the node?
 
    ```
-   kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/loki 3100:3100
+   kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/loki 3100:3100
    curl -s 127.0.0.1:3100/ready
    curl -s 127.0.0.1:3100/loki/api/v1/label/k8s_node_name/values
    ```
 
-   *Expected:* `ready` and all three node names. Loki not ready: `kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring describe pod loki-0` (its volume:
+   *Expected:* `ready` and all three node names. Loki not ready: `kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n monitoring describe pod loki-0` (its volume:
    [a Longhorn volume is degraded](troubleshooting.md#a-longhorn-volume-is-degraded)).
 6. Are the offsets blocking a re-read? The agent keeps its read position per file in `/var/lib/otel-agent` on the node. To read a file again
    from its start, delete that directory's content on that node and restart the agent (only when you know the lines were lost, since it
    re-sends everything still on the node):
 
    ```
-   talosctl --talosconfig ~/.local/state/orrery/talosconfig -n 10.231.0.21 -e 10.231.0.21 ls -l /var/lib/otel-agent
+   talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n 10.231.0.21 -e 10.231.0.21 ls -l /var/lib/otel-agent
    ```
 
 ## Traces do not arrive
@@ -179,7 +179,7 @@ Work from the node outwards.
    From a Pod:
 
    ```
-   kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n default run nettest --rm -it --restart=Never --image=busybox:1.37 -- nc -zv 10.231.0.21 4317
+   kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n default run nettest --rm -it --restart=Never --image=busybox:1.37 -- nc -zv 10.231.0.21 4317
    ```
 
    *Expected:* `open`. A refusal: the agent on that node is not Running ([above](#a-nodes-logs-are-missing), step 1).
@@ -195,7 +195,7 @@ Work from the node outwards.
 3. Is Tempo up, and does it list the trace?
 
    ```
-   kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/tempo 3200:3200
+   kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/tempo 3200:3200
    curl -s 127.0.0.1:3200/ready
    curl -sG 127.0.0.1:3200/api/search --data-urlencode 'q={ resource.service.name = "orrery-smoke" }'
    ```
@@ -208,7 +208,7 @@ Work from the node outwards.
 Read-only. Never print `backup-s3.env`: the bucket name and the endpoint are private. For evidence on Velero, ask the cluster; for the bucket, the client with the environment of [the off-site restore](operate.md#keep-etcd-off-site-and-restore-from-the-off-site-copy) (the first three lines of its block).
 
 ```
-K=~/.local/state/orrery/kubeconfig
+K=~/.local/state/orrery/local/kubeconfig
 kubectl --kubeconfig "${K}" -n velero get backupstoragelocations.velero.io -o custom-columns=N:.metadata.name,PHASE:.status.phase,LAST:.status.lastValidationTime
 kubectl --kubeconfig "${K}" -n velero get backups.velero.io,restores.velero.io -o custom-columns=KIND:.kind,N:.metadata.name,PHASE:.status.phase,ERR:.status.errors,EXPIRES:.status.expiration
 kubectl --kubeconfig "${K}" -n velero logs deployment/velero --tail 50
@@ -228,4 +228,4 @@ openstack --os-region-name UK1 loadbalancer list -c name -c provisioning_status 
 openstack --os-region-name UK1 limits show --absolute
 ```
 
-*Expected:* three servers `ACTIVE`, one load balancer `ACTIVE` and `ONLINE`. The Talos side is the same as on the laptop: `talosctl --talosconfig ~/.local/state/orrery/ovh/talosconfig ...` and `kubectl --kubeconfig ~/.local/state/orrery/ovh/kubeconfig ...`. The nodes have no public address. The talosconfig's endpoints are `<floating IP>:50001`, `:50002` and `:50003`, one load balancer listener per node, and its node is the first node's private IP (`10.232.0.11`). To reach another node, name its listener and its private IP: `talosctl --talosconfig ~/.local/state/orrery/ovh/talosconfig -e <floating IP>:50002 -n 10.232.0.12 version`. The floating IP is `api_address` in `~/.local/state/orrery/ovh/endpoints.json` (mode 600; never paste it). If `talosctl` says `x509: certificate is valid for ..., not <address>`: [troubleshooting.md](troubleshooting.md#ovh-x509-certificate-is-valid-for--not-address).
+*Expected:* three servers `ACTIVE`, one load balancer `ACTIVE` and `ONLINE`. The Talos side is the same as on local: `talosctl --talosconfig ~/.local/state/orrery/ovh/talosconfig ...` and `kubectl --kubeconfig ~/.local/state/orrery/ovh/kubeconfig ...`. The nodes have no public address. The talosconfig's endpoints are `<floating IP>:50001`, `:50002` and `:50003`, one load balancer listener per node, and its node is the first node's private IP (`10.232.0.11`). To reach another node, name its listener and its private IP: `talosctl --talosconfig ~/.local/state/orrery/ovh/talosconfig -e <floating IP>:50002 -n 10.232.0.12 version`. The floating IP is `api_address` in `~/.local/state/orrery/ovh/endpoints.json` (mode 600; never paste it). If `talosctl` says `x509: certificate is valid for ..., not <address>`: [troubleshooting.md](troubleshooting.md#ovh-x509-certificate-is-valid-for--not-address).

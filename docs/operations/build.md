@@ -51,8 +51,8 @@ The plan is encrypted. Apply exactly what you reviewed.
 ```
 cd ~/Documents/projects/k8s/repo/orrery
 scripts/preflight.sh
-mkdir -p ~/.local/state/orrery
-TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines plan -out="${HOME}/.local/state/orrery/machines.tfplan"
+mkdir -p ~/.local/state/orrery/local
+TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines plan -out="${HOME}/.local/state/orrery/local/machines.tfplan"
 ```
 
 *Expected:* `Plan: 13 to add, 0 to change, 0 to destroy.` and `Saved the plan to: ...machines.tfplan`.
@@ -61,7 +61,7 @@ List what the plan will create:
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines show -json "${HOME}/.local/state/orrery/machines.tfplan" | tail -1 | python3 -I -c '
+TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines show -json "${HOME}/.local/state/orrery/local/machines.tfplan" | tail -1 | python3 -I -c '
 import json, sys
 for rc in json.load(sys.stdin)["resource_changes"]:
     print(",".join(rc["change"]["actions"]), rc["address"], (rc["change"]["after"] or {}).get("name", ""))
@@ -77,7 +77,7 @@ Check that every name starts with `orrery-` (this prints nothing when all is wel
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines show -json "${HOME}/.local/state/orrery/machines.tfplan" | tail -1 | python3 -I -c '
+TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines show -json "${HOME}/.local/state/orrery/local/machines.tfplan" | tail -1 | python3 -I -c '
 import json, sys
 for rc in json.load(sys.stdin)["resource_changes"]:
     n = (rc["change"]["after"] or {}).get("name")
@@ -90,7 +90,7 @@ Apply the saved plan, with the same `TF_VAR_image_file` as when you planned:
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines apply "${HOME}/.local/state/orrery/machines.tfplan"
+TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines apply "${HOME}/.local/state/orrery/local/machines.tfplan"
 ```
 
 *Expected:* `Apply complete! Resources: 13 added, 0 changed, 0 destroyed.` A different image path fails with
@@ -149,8 +149,8 @@ echo $?
 The state is encrypted, so it has no readable resources:
 
 ```
-python3 -I -c 'import json, os; print(sorted(json.load(open(os.path.expanduser("~/.local/state/orrery/machines.tfstate")))))'
-stat -c '%a %n' ~/.local/state/orrery ~/.local/state/orrery/*
+python3 -I -c 'import json, os; print(sorted(json.load(open(os.path.expanduser("~/.local/state/orrery/local/machines.tfstate")))))'
+stat -c '%a %n' ~/.local/state/orrery/local ~/.local/state/orrery/local/*
 ```
 
 *Expected:* `['encrypted_data', 'encryption_version', 'lineage', 'meta', 'serial']` with no `resources` key; the
@@ -169,7 +169,7 @@ make cluster-up
 
 OpenTofu shows the plan and asks you to type `yes`. *Expected:* `Plan: 7 to add, 0 to change, 0 to destroy.`,
 then `Apply complete! Resources: 7 added`, then the line `wrote ...talosconfig and ...kubeconfig (mode 600)`.
-The two files are written through a file, never to the terminal, into `~/.local/state/orrery/`:
+The two files are written through a file, never to the terminal, into `~/.local/state/orrery/local/`:
 
 - `talosconfig`: the `talosctl` client credentials, the three control plane IPs as endpoints (never the VIP: it needs etcd and the API server healthy, and `talosctl` is what repairs them) and the default node `10.231.0.11` already set.
 - `kubeconfig`: the Kubernetes API credentials.
@@ -180,9 +180,9 @@ content, whenever you run it. The apply takes seconds, but the nodes then instal
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" health --wait-timeout 10m
-.tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" get nodes
-stat -c '%a %n' ~/.local/state/orrery/talosconfig ~/.local/state/orrery/kubeconfig
+.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" health --wait-timeout 10m
+.tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/local/kubeconfig" get nodes
+stat -c '%a %n' ~/.local/state/orrery/local/talosconfig ~/.local/state/orrery/local/kubeconfig
 ```
 
 *Expected:* the same checks as Part A step 8 (`waiting for all k8s nodes to report schedulable: OK` last), three
@@ -196,8 +196,8 @@ The talos root needs no image path. Plan, read the addresses, then apply that pl
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-scripts/tofu.sh talos plan -out="${HOME}/.local/state/orrery/talos.tfplan"
-scripts/tofu.sh talos show -json "${HOME}/.local/state/orrery/talos.tfplan" | tail -1 | python3 -I -c '
+scripts/tofu.sh talos plan -out="${HOME}/.local/state/orrery/local/talos.tfplan"
+scripts/tofu.sh talos show -json "${HOME}/.local/state/orrery/local/talos.tfplan" | tail -1 | python3 -I -c '
 import json, sys
 for rc in json.load(sys.stdin)["resource_changes"]:
     print(",".join(rc["change"]["actions"]), rc["address"], (rc["change"]["after"] or {}).get("node", ""))
@@ -212,9 +212,9 @@ config). Apply, then write the two files the way `make cluster-up` does:
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-scripts/tofu.sh talos apply "${HOME}/.local/state/orrery/talos.tfplan"
-rm -f "${HOME}/.local/state/orrery/talos.tfplan"
-(umask 077; scripts/tofu.sh talos output -raw talosconfig > "${HOME}/.local/state/orrery/talosconfig"; scripts/tofu.sh talos output -raw kubeconfig > "${HOME}/.local/state/orrery/kubeconfig")
+scripts/tofu.sh talos apply "${HOME}/.local/state/orrery/local/talos.tfplan"
+rm -f "${HOME}/.local/state/orrery/local/talos.tfplan"
+(umask 077; scripts/tofu.sh talos output -raw talosconfig > "${HOME}/.local/state/orrery/local/talosconfig"; scripts/tofu.sh talos output -raw kubeconfig > "${HOME}/.local/state/orrery/local/kubeconfig")
 ```
 
 Never run `tofu output` without `-raw` and a file: the outputs are the credentials.
@@ -246,7 +246,7 @@ network, and a test checks that Cilium's `ipv4NativeRoutingCIDR` is the same val
 ```
 cd ~/Documents/projects/k8s/repo/orrery
 make up
-.tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/kubeconfig" get nodes
+.tools/bin/kubectl --kubeconfig "${HOME}/.local/state/orrery/local/kubeconfig" get nodes
 ```
 
 *Expected:* the nodes are `NotReady` for the first seconds after they register, then `Ready` about 2 minutes
@@ -272,7 +272,7 @@ A cluster that Talos built from the inline manifest has no Helm release, so `hel
 apply, and `--dry-run` first shows the diff. `make upgrade-k8s` skips a cluster already at VERSION, so call it directly:
 
 ```
-.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n 10.231.0.11 -e 10.231.0.11 \
+.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" -n 10.231.0.11 -e 10.231.0.11 \
   upgrade-k8s --from v1.36.7 --to v1.36.7 --dry-run
 ```
 
@@ -305,7 +305,7 @@ runs workloads (its NoSchedule taint is removed), so Longhorn uses all three dis
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/talosconfig" -n 10.231.0.21 get volumestatus u-longhorn
+.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" -n 10.231.0.21 get volumestatus u-longhorn
 ```
 
 *Expected:* `PHASE` `ready`, `MOUNTED` (see [operate](operate.md#the-data-volume)).
@@ -360,8 +360,8 @@ from `https://charts.longhorn.io`, values in `gitops/values/longhorn.yaml`) is o
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n longhorn-system get nodes.longhorn.io
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig get storageclass
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n longhorn-system get nodes.longhorn.io
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig get storageclass
 ```
 
 *Expected:* the three nodes listed as `Ready` and `true` under ALLOWSCHEDULING; `longhorn (default)` in the classes.
@@ -385,12 +385,12 @@ chmod 600 ~/.config/orrery/grafana-admin-password
 
 `gitops-up` turns the file into the Secret `grafana-admin` in `monitoring` (through stdin, server-side) before it applies the
 root Application. Back the file up like the other secret files; if you lose it, delete it and run `make gitops-up` again, which
-makes a new one and updates the Secret (Grafana restarts to pick it up: `kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring rollout restart deployment/monitoring-grafana`).
+makes a new one and updates the Secret (Grafana restarts to pick it up: `kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n monitoring rollout restart deployment/monitoring-grafana`).
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring get pods
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring get pvc
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n monitoring get pods
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n monitoring get pvc
 ```
 
 *Expected:* Prometheus, Alertmanager, Grafana, the operator and kube-state-metrics Pods `Running`, one node-exporter per node, and
@@ -407,8 +407,8 @@ the same node through `talos/patches/logging.yaml` (both roles), so `make up` co
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n monitoring get pods,pvc
-kubectl --kubeconfig ~/.local/state/orrery/kubeconfig -n argocd get applications
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n monitoring get pods,pvc
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd get applications
 ```
 
 *Expected:* one `otel-agent-agent` Pod per node (three, the control plane included), `otel-cluster`, `loki-0` and `tempo-0` `Running`,
@@ -431,7 +431,7 @@ The bucket and token steps are in [operate.md](operate.md#back-up-and-restore-th
 
 ## 8b. OVHcloud: the machines and the cluster (step 7)
 
-Needs [the owner's setup](setup.md#7-ovhcloud-the-account-the-project-and-the-two-files-owner-once-step-7) (both files, mode 600) and `make tools`. The laptop path above is untouched. Live checks are pending: the commands are built and tested against stubs only.
+Needs [the owner's setup](setup.md#7-ovhcloud-the-account-the-project-and-the-two-files-owner-once-step-7) (both files, mode 600) and `make tools`. The local path above is untouched. Live checks are pending: the commands are built and tested against stubs only.
 
 ```
 chmod 600 ~/.config/orrery/ovh-openstack.env ~/.config/orrery/ovh.env

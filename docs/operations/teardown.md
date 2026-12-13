@@ -44,7 +44,7 @@ make down
 
 It asks you to type `yes` once (`ORRERY_YES=1 make down` answers it for an unattended run; with no terminal and no `ORRERY_YES` it refuses with
 exit 2), then runs `cluster.sh down` (destroys the talos state and removes `talosconfig` and `kubeconfig` from
-`~/.local/state/orrery`) and `machines.sh down`. OpenTofu then asks its own `yes` for each (`ORRERY_YES` does not answer that one). *Expected:* `Plan: 0 to
+`~/.local/state/orrery/local`) and `machines.sh down`. OpenTofu then asks its own `yes` for each (`ORRERY_YES` does not answer that one). *Expected:* `Plan: 0 to
 add, 0 to change, 7 to destroy.` then `Destroy complete! Resources: 7 destroyed.` for the talos root, then the
 machines output below. The talos destroy only forgets the cluster in the state: it does not wipe the nodes (the
 VMs go next). Run `make cluster-down` alone to forget the cluster but keep the VMs, and `make machines-down`
@@ -65,8 +65,8 @@ placeholder for destroy).
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-TF_VAR_image_file=/nonexistent/destroy-placeholder.qcow2 scripts/tofu.sh machines plan -destroy -out="${HOME}/.local/state/orrery/machines.tfplan"
-TF_VAR_image_file=/nonexistent/destroy-placeholder.qcow2 scripts/tofu.sh machines show -json "${HOME}/.local/state/orrery/machines.tfplan" | tail -1 | python3 -I -c '
+TF_VAR_image_file=/nonexistent/destroy-placeholder.qcow2 scripts/tofu.sh machines plan -destroy -out="${HOME}/.local/state/orrery/local/machines.tfplan"
+TF_VAR_image_file=/nonexistent/destroy-placeholder.qcow2 scripts/tofu.sh machines show -json "${HOME}/.local/state/orrery/local/machines.tfplan" | tail -1 | python3 -I -c '
 import json, sys
 for rc in json.load(sys.stdin)["resource_changes"]:
     print(",".join(rc["change"]["actions"]), rc["address"], (rc["change"]["before"] or {}).get("name", ""))
@@ -80,7 +80,7 @@ Apply with the same placeholder:
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-TF_VAR_image_file=/nonexistent/destroy-placeholder.qcow2 scripts/tofu.sh machines apply "${HOME}/.local/state/orrery/machines.tfplan"
+TF_VAR_image_file=/nonexistent/destroy-placeholder.qcow2 scripts/tofu.sh machines apply "${HOME}/.local/state/orrery/local/machines.tfplan"
 ```
 
 *Expected:* `Destroy complete! Resources: 13 destroyed.`
@@ -91,14 +91,14 @@ Destroy the talos root first, then the machines:
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-scripts/tofu.sh talos plan -destroy -out="${HOME}/.local/state/orrery/talos.tfplan"
-scripts/tofu.sh talos show -json "${HOME}/.local/state/orrery/talos.tfplan" | tail -1 | python3 -I -c '
+scripts/tofu.sh talos plan -destroy -out="${HOME}/.local/state/orrery/local/talos.tfplan"
+scripts/tofu.sh talos show -json "${HOME}/.local/state/orrery/local/talos.tfplan" | tail -1 | python3 -I -c '
 import json, sys
 for rc in json.load(sys.stdin)["resource_changes"]:
     print(",".join(rc["change"]["actions"]), rc["address"])
 '
-scripts/tofu.sh talos apply "${HOME}/.local/state/orrery/talos.tfplan"
-rm -f "${HOME}/.local/state/orrery/talos.tfplan" "${HOME}/.local/state/orrery/talosconfig" "${HOME}/.local/state/orrery/kubeconfig"
+scripts/tofu.sh talos apply "${HOME}/.local/state/orrery/local/talos.tfplan"
+rm -f "${HOME}/.local/state/orrery/local/talos.tfplan" "${HOME}/.local/state/orrery/local/talosconfig" "${HOME}/.local/state/orrery/local/kubeconfig"
 ```
 
 *Expected:* six `delete` lines (secrets, three applies, bootstrap, kubeconfig). Then the machines plan above.
@@ -114,7 +114,7 @@ scripts/status.sh --check
 ip -o link show orrery-br0
 scripts/virt.sh net-list --all
 scripts/tofu.sh talos state list | wc -l
-ls -l ~/.local/state/orrery
+ls -l ~/.local/state/orrery/local
 ```
 
 *Expected:* the three greps print nothing; `scripts/status.sh --check` (the same script as `make status`) prints the two `✓` lines and exits 0 (`✓ no orrery- domains`, `✓ no orrery- leftovers`, `✓ 2 checks passed`; run directly it uses the pinned tools too, see [the scripts page](scripts.md#path)). It lists any leftover `orrery-` domain, network, pool or volume (the `-data` volumes included: it lists volumes when `orrery-pool` exists, and a missing pool is the clean case) and exits 1; `✗ libvirt could not be listed (virsh ...)` with exit 1 is not a clean host: libvirt is unreachable or `list`, `net-list` or `pool-list` failed, so nothing was checked (is `libvirtd` running, is your user in the `libvirt` group; run the named `scripts/virt.sh` command by hand) and the read-back must be repeated; delete a leftover volume with `scripts/virt.sh vol-delete --pool=orrery-pool <name>`; `ip` fails with `Device "orrery-br0" does not exist.`; `default` is as before (normally `active`, autostart `yes`); `state list` prints `0`; and the
@@ -123,12 +123,12 @@ directory has no `talosconfig`, `kubeconfig` or `*.tfplan`.
 ## Clean up
 
 ```
-rm -f "${HOME}/.local/state/orrery/machines.tfplan" "${HOME}/.local/state/orrery/talos.tfplan"
+rm -f "${HOME}/.local/state/orrery/local/machines.tfplan" "${HOME}/.local/state/orrery/local/talos.tfplan"
 ```
 
 What stays, and why:
 
-- `~/.local/state/orrery/machines.tfstate` and `talos.tfstate`: the encrypted records of the (now empty) state.
+- `~/.local/state/orrery/local/machines.tfstate` and `talos.tfstate`: the encrypted records of the (now empty) state.
   Keep them with the passphrase; a later `make up` reuses them.
 - `machines.tfstate.backup` and `talos.tfstate.backup`: OpenTofu's copy of the state before the last change,
   which is the last non-empty state. They are encrypted with the same passphrase. The talos one holds the
@@ -136,7 +136,7 @@ What stays, and why:
   after a teardown. To remove them:
 
   ```
-  rm -f "${HOME}/.local/state/orrery/machines.tfstate.backup" "${HOME}/.local/state/orrery/talos.tfstate.backup"
+  rm -f "${HOME}/.local/state/orrery/local/machines.tfstate.backup" "${HOME}/.local/state/orrery/local/talos.tfstate.backup"
   ```
 
   Do it only when no build exists, because a backup is the way back from a bad state.
@@ -151,7 +151,7 @@ What stays, and why:
 
 ## OVHcloud: teardown and the empty check
 
-Billing stops only when the resources are gone, so always finish with the check. The order is the laptop's: first what Argo CD made, then the cluster state and the machines.
+Billing stops only when the resources are gone, so always finish with the check. The order is local's: first what Argo CD made, then the cluster state and the machines.
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery

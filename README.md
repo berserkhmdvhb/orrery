@@ -14,7 +14,7 @@ libvirt, `talos/` for the cluster). Both read one node map and the pins in `imag
 - libvirt is always `qemu:///system`. Every object orrery makes is named `orrery-...`; nothing else on
   the host is touched, including the distribution's `default` network.
 - The cluster has its own NAT network (`orrery-net`, `10.231.0.0/16`), never bridged to a host interface.
-- State, `talosconfig` and `kubeconfig` live outside the repository, in `~/.local/state/orrery/`
+- State, `talosconfig` and `kubeconfig` live outside the repository, in `~/.local/state/orrery/local/`
   (mode 700). State and plans are encrypted, and the passphrase never enters the repository.
 - Always pass `--kubeconfig` and `--talosconfig`. Never use `~/.kube/config` or `~/.talos/config`.
 - The VMs' VNC consoles listen on 127.0.0.1 only; open one with `virt-viewer --connect qemu:///system orrery-cp1`.
@@ -41,7 +41,7 @@ Keep a copy somewhere safe: without it the encrypted state cannot be read.
 | `make image` | Makes the Talos Image Factory schematic and downloads the qcow2 into `~/.cache/orrery`, verified against `image/image.sha256` |
 | `make machines-up` | Preflight, then `tofu apply` of the `machines/` root (network, pool, volumes, three VMs); asks you to confirm |
 | `make machines-down` | `tofu destroy` of the `machines/` root; asks you to confirm |
-| `make cluster-up` | `tofu apply` of the `talos/` root, then writes `talosconfig` and `kubeconfig` (mode 600) to `~/.local/state/orrery`; asks you to confirm |
+| `make cluster-up` | `tofu apply` of the `talos/` root, then writes `talosconfig` and `kubeconfig` (mode 600) to `~/.local/state/orrery/local`; asks you to confirm |
 | `make cluster-down` | `tofu destroy` of the `talos/` root, then removes those two files; asks you to confirm |
 | `make up` / `make down` | `machines-up` then `cluster-up`, which waits until the API answers and all three nodes are Ready (`ORRERY_READY_TIMEOUT`, 300 s) / `cluster-down` then `machines-down` (`down` asks once; `ORRERY_YES=1` for an unattended run; tofu asks its own `yes`) |
 | `make stop` | Shuts the node VMs down (workers first when a nodes file has any); after `ORRERY_STOP_TIMEOUT` seconds per group (default 120) it asks before a forced power-off (`ORRERY_YES=1` for an unattended run) |
@@ -54,9 +54,9 @@ Keep a copy somewhere safe: without it the encrypted state cannot be read.
 | `make gitops-up` | Creates the database credentials once, installs Argo CD and the root Application, then waits until every Application is Synced and Healthy (`GITOPS_TIMEOUT`, default 1200 s; a fresh cluster needs about 13 minutes) |
 | `make gitops-status` | Lists the Argo CD Applications |
 | `make gitops-down` | Asks you to confirm, then removes the Applications, Argo CD, their namespaces, CRDs and webhook configurations |
-| `make ca-cert` | Writes the lab CA certificate to `~/.local/state/orrery/orrery-ca.crt`, for `curl --cacert` against `https://app.orrery.test` |
+| `make ca-cert` | Writes the lab CA certificate to `~/.local/state/orrery/local/orrery-ca.crt`, for `curl --cacert` against `https://app.orrery.test` |
 | `make probe DURATION=30` | Sends five requests a second through the Gateway and prints one line per second; exits 1 on any failure |
-| `make writer DURATION=30` | Starts a Pod in `app` that inserts five rows a second into the database and prints one line per second and a result line; saves the acknowledged numbers under `~/.local/state/orrery/drills/`; exits 1 on any failed insert |
+| `make writer DURATION=30` | Starts a Pod in `app` that inserts five rows a second into the database and prints one line per second and a result line; saves the acknowledged numbers under `~/.local/state/orrery/local/drills/`; exits 1 on any failed insert |
 | `make writer-verify FILE=<.acks>` | Read-only: counts the acknowledged writes of a writer run that the table `writer_drill` lacks; exits 1 if any |
 | `make backup-keygen` | Writes the age key for the etcd snapshots and the secrets bundle to `~/.config/orrery` (never overwrites) |
 | `make etcd-snapshot`, `make etcd-recover FILE=<.db.age>` | Take an encrypted etcd snapshot; recover every control plane from one (asks you to confirm) |
