@@ -217,7 +217,7 @@ no_sentinel() { if grep -qE 'SENTINEL|203\.0\.113\.77' <<<"$1"; then echo "a reg
   s="${BATS_TEST_TMPDIR}/s.sh"
   printf '#!/bin/bash\nsource "%s/scripts/lib/common.sh"\nbackup_read\nfalse SENTINEL-S3-KEY-ID\n' "${ROOT}" > "${s}"
   chmod +x "${s}"
-  ORRERY_ENV=local BACKUP_S3_FILE="${HOME}/.config/orrery/backup-s3.env" run --separate-stderr -1 "${s}"
+  ORRERY_ENV=local run --separate-stderr -1 "${s}"
   [[ "${stderr}" == *"command failed (exit 1): false ***"* ]]
   no_sentinel "${stderr}"
 }
