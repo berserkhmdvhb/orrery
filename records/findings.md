@@ -387,7 +387,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 ### A node was reported "off" when its state could not be read
 - **Happened:** `stop.sh` and `start.sh` read `virsh domstate`; with libvirt unreachable, `stop.sh` printed "is already off" and `start.sh` aborted unexplained.
 - **Cause:** any `domstate` error counted as "not running".
-- **Fix:** "failed to get domain" (undefined domain) is still off, so `make stop` after a partial teardown works; any other error is `✗ <node>: virsh domstate failed` with exit 1. PR: this PR.
+- **Fix:** "failed to get domain" (undefined domain) is still off, so `make stop` after a partial teardown works; any other error is `✗ <node>: virsh domstate failed` with exit 1. PR #72.
 - **Lodestar:** applies as a review rule for every repo: an error from a state probe is not an answer. No code change.
 
 ### Evidence that cannot fail proves nothing
