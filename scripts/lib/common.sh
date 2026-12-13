@@ -629,8 +629,9 @@ parse_args() {
 readonly RENAMES_END=2027-01-15
 # renamed_warn OLD NEW: the line "⚠ OLD is now NEW; OLD stops working on <date>", once per run. A parser calls it for a renamed option or
 # sub-command (`--old) renamed_warn --old --new; ...`); env_rename calls it for a variable.
+# A pipe filter (scripts/redact.sh) sets _renames_quiet before sourcing this file: the script it filters prints each ⚠ itself.
 renamed_warn() {
-  [[ "${ORRERY_RENAMES_WARNED:-}" != *":$1:"* ]] || return 0
+  [[ -z "${_renames_quiet:-}" && "${ORRERY_RENAMES_WARNED:-}" != *":$1:"* ]] || return 0
   printf '%s: %s⚠ %s is now %s; %s stops working on %s%s\n' "${_ME}" "${C_YEL}" "$1" "$2" "$1" "${RENAMES_END}" "${C_OFF}" >&2
   export ORRERY_RENAMES_WARNED="${ORRERY_RENAMES_WARNED:-}:$1:"
 }
@@ -731,7 +732,7 @@ _layout_check() {
 }
 # _layout_warn KEY TEXT: a ⚠ line once per run (the marker is shared with renamed_warn, so a child script stays quiet).
 _layout_warn() {
-  [[ "${ORRERY_RENAMES_WARNED:-}" != *":$1:"* ]] || return 0
+  [[ -z "${_renames_quiet:-}" && "${ORRERY_RENAMES_WARNED:-}" != *":$1:"* ]] || return 0
   printf '%s: %s⚠ %s%s\n' "${_ME}" "${C_YEL}" "$2" "${C_OFF}" >&2
   export ORRERY_RENAMES_WARNED="${ORRERY_RENAMES_WARNED:-}:$1:"
 }
