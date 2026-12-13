@@ -15,18 +15,13 @@ Area words: actions, addons, backup, ca, capacity, certs, cilium, cluster, drill
 - **System label values:** `part-of=orrery`, and the label prefix `lodestar-platform.github.io/`.
 - **Exceptions:** `tools/naming-exceptions.txt` (the three kinds of N17).
 - **Old names still to move.** Do not copy these:
-  - `do_<verb>` handlers;
-  - `mask` / `scrub`;
-  - `KC` / `KCFG` / `TC` / `PLAIN` / `KEY` / `BACKUP_S3`;
-  - `require_lab` / `require_laptop`;
   - the `laptop` environment;
   - `-ovh` suffixes (`nodes-ovh.json`, `preflight-ovh.sh`);
-  - `ORRERY_NODES`, `ORRERY_ROOT`;
+  - `ORRERY_NODES`;
   - `GITOPS_TIMEOUT`;
   - bare area targets (`make scripts`, `make tofu`, ...);
   - `NN-` record numbers;
   - UPPER_SNAKE globals that change;
-  - library functions without `<library>::`;
   - `ok` / `bad` fixtures;
   - `gateway-system`, `orrery.io/`, `orrery=lab`.
 

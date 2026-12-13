@@ -1856,7 +1856,7 @@ ls -l ~/.config/orrery/ovh-openstack.env
 
 ## OVH: the credentials or the owner file is refused
 
-**Symptom.** A `✗` or an error naming a file and a key or a line number, never a value: `line N is not KEY=value`, `unknown key`, `KEY is set twice`, `KEY is missing or empty`, a mode other than 600, or `OWNER_CIDRS entry N is not an IPv4 CIDR from /24 to /32 ...` (the world and broad blocks are refused).
+**Symptom.** A `✗` or an error naming a file and a key or a line number, never a value: `line N is not NAME=value`, `unknown key`, `KEY is set twice`, `KEY is missing or empty`, a mode other than 600, or `OWNER_CIDRS entry N is not an IPv4 CIDR from /24 to /32 ...` (the world and broad blocks are refused).
 
 **Check.** Names and mode only:
 
@@ -2157,7 +2157,7 @@ talosctl --nodes <ip> --endpoints <node listener> services | grep ext-qemu-guest
 
 **Symptom.** `✗ <script> stopped by SIGINT (exit 130, Ns)` (Ctrl-C), `SIGTERM (exit 143, Ns)` or `SIGHUP (exit 129, Ns)` (the terminal closed), then the lines of what the exit path did (a node left cordoned, the restored addresses, `log: ...`).
 
-**Cause.** The run received that signal. It is not a failure of the script: it stopped where you stopped it, after running its exit hooks (scrub of plaintext, `left_cordoned`, the restore of the allow-list) and removing its temporary files. A child that was running (tofu, talosctl) finished or died first; the script reacts when it is gone.
+**Cause.** The run received that signal. It is not a failure of the script: it stopped where you stopped it, after running its exit hooks (`remove_plaintext`, `rolling::left_cordoned`, the restore of the allow-list) and removing its temporary files. A child that was running (tofu, talosctl) finished or died first; the script reacts when it is gone.
 
 **Fix.** Read the lines after it. A node left cordoned: run what it prints (re-run the command, or uncordon). A `could not restore your addresses` line: run `make ovh-firewall` now. Otherwise run the command again. Exit 143 or 129 after `kill` or a closed terminal is the same path as 130.
 
