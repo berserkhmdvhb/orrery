@@ -607,6 +607,6 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 
 ### A script could start as root, on a loose secret file, or against an API that was not there
 - **Happened:** until 2026-12-13 a lab script ran as root without a word, `need_file` checked only a file's mode (a symlink or another owner passed), a missing variable showed up deep inside a run, and `nodes.sh`, `upgrade.sh` and `gitops.sh down` found a dead API only at their first read, after the banner and sometimes after a confirmation.
-- **Fix:** scripts hardening, task 4a. Guards in `scripts/lib/common.sh`: the double-source guard, `refuse_root` (in `require_lab`, never in `scripts/check/*`), `need_secret_file` (regular file, no symlink, yours, mode 600 or stricter; replaces `need_file ... 600` in the credential loaders and callers) and `need_cluster` (`/readyz`, 10 s). Each prints one `✗` line and exits 2 before anything runs; `tests/guards.bats` and the guard table in `scripts.md`.
-- **Record:** scripts hardening, task 4a.
+- **Fix:** PR #81 (scripts hardening, task 4a). Guards in `scripts/lib/common.sh`: the double-source guard, `refuse_root` (in `require_lab`, never in `scripts/check/*`), `need_secret_file` (regular file, no symlink, yours, mode 600 or stricter; replaces `need_file ... 600` in the credential loaders and callers) and `need_cluster` (`/readyz`, 10 s). Each prints one `✗` line and exits 2 before anything runs; `tests/guards.bats` and the guard table in `scripts.md`.
+- **Record:** PR #81 (scripts hardening, task 4a).
 - **Lodestar:** applied in plans: the template's `assert_non_root`, `require_env_keys` and `require_kube` were the model; the standard's guard rules bind lodestar-infra and the template.
