@@ -187,6 +187,16 @@ If the image or its pin changed since the plan, make a new plan.
 
 **Fix.** Run `scripts/virt.sh domstate <node>` by hand, fix what it prints (start `libvirtd`, check the `libvirt` group), then run the command again.
 
+## `cluster-up` or `machines-up` says "tofu output ... failed"
+
+**Symptom.** After `make up`, `make cluster-up` or `ORRERY_ENV=ovh make machines-up`: `tofu output talosconfig failed; <state dir>/talosconfig is unchanged` (or `kubeconfig`), or `tofu output failed; endpoints.json is unchanged`, with exit 1. tofu's own error is printed just above.
+
+**Cause.** `tofu output` could not read the output from the root's state (for example the apply before it did not finish, or the state cannot be read). Read tofu's error above the line; it names the reason.
+
+**What is left on disk.** The named file is the previous one, byte for byte, or absent: it is written to a temp file and renamed only when `tofu output` succeeded. `cluster.sh` writes `talosconfig` before `kubeconfig`, so a `kubeconfig` failure can leave a new `talosconfig` next to the old `kubeconfig`.
+
+**Fix.** Fix the cause tofu names, then run the step again: `make cluster-up` (both files), or `ORRERY_ENV=ovh make machines-up` (`endpoints.json`).
+
 ## `virt.sh` refuses a command
 
 *Exit code 2, a message starting `virt.sh:`.*
