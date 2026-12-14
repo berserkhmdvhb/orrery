@@ -374,3 +374,10 @@ template_fixture() { # a gitops app that uses the template chart, locked
     [[ "${e}" == *HTTP2_PING_TIMEOUT_SECONDS=5* ]]
   done
 }
+
+@test "curl time limits: the Gateway API CRD download has 10 s to connect and 120 s per try, and keeps its retries" {
+  gateway_fixture
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
+  [ "${status}" -eq 0 ]
+  grep -qF -- 'curl --fail --silent --show-error --location --connect-timeout 10 --max-time 120 --retry 5 --retry-all-errors -o ' "${BATS_TEST_TMPDIR}/calls"
+}

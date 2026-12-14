@@ -3,6 +3,8 @@
 
 # scripts/check/tools.sh: the pinned toolchain. Downloads are checked against the sha256 in the pins file before anything lands.
 
+load lib/stub-path
+
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   TOOLS="${ROOT}/scripts/check/tools.sh"
@@ -117,4 +119,13 @@ pin() { printf '# comment\n%s\t%s\tlinux-amd64\t%s\t%s\n' "$1" "$2" "$3" "$4" > 
     run awk -F'\t' -v t="${t}" '$1==t && $3=="linux-amd64" && $4 ~ /^https:\/\// && $5 ~ /^[0-9a-f]{64}$/ {n++} END {exit n==1 ? 0 : 1}' "${ROOT}/tools/pins.tsv"
     [ "${status}" -eq 0 ]
   done
+}
+
+@test "curl time limits: a tool download has 10 s to connect and 300 s in all" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs"
+  export STUB_CURL_FILE="${A}/fake-bin"
+  : > "${BATS_TEST_TMPDIR}/calls"
+  run "${TOOLS}" install
+  [ "${status}" -eq 0 ]
+  grep -qF -- 'curl -fsSL --proto =file --proto-redir =https --connect-timeout 10 --max-time 300 -o ' "${BATS_TEST_TMPDIR}/calls"
 }
