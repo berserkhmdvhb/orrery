@@ -263,6 +263,28 @@ confirm() {
   IFS= read -r ans || ans=''
   [[ "${ans}" == yes ]] || die "not confirmed (you typed '${ans}', not yes); nothing was changed"
 }
+# confirm_break_glass OP: the confirmation of a break-glass operation (etcd-recover, certs-rotate, talos-secrets-import), each named after its make target.
+# ORRERY_YES=1 and -y do not answer it: only ORRERY_BREAK_GLASS=OP (exactly) or typing OP on a terminal. Otherwise ✗ naming the variable, exit 2.
+confirm_break_glass() {
+  local op="$1" ans=''
+  if [[ "${ORRERY_BREAK_GLASS:-}" == "${op}" ]]; then
+    info "ORRERY_BREAK_GLASS=${op}: confirmed"
+    return 0
+  fi
+  if ! [[ -t 0 ]] || ! _tty2; then
+    die "✗ ${op} is a break-glass operation: ORRERY_YES=1 and -y do not answer it. Refusing without a terminal: set ORRERY_BREAK_GLASS=${op} to confirm unattended." 2
+  fi
+  printf '%sBreak-glass: %s. Type %s to continue: %s' "${C_BOLD}" "${op}" "${op}" "${C_OFF}" >&2
+  IFS= read -r ans || ans=''
+  [[ "${ans}" == "${op}" ]] || die "not confirmed (you typed '${ans}', not ${op}); nothing was changed"
+}
+# refuse_policy MSG: a policy refusal (the request is understood and the rules say no): ✗ MSG, the result line, exit 3.
+refuse_policy() {
+  fail "$1"
+  (summary) || :
+  _SUMMARIZED=1
+  exit 3
+}
 # stamp_output: from here on, prefix every line of stdout and stderr with the UTC time (HH:MM:SSZ). The script's exit status is
 # unchanged (the filters are process substitutions). Not before a prompt: a partial line waits in the filter until its newline.
 _STAMPED=0
@@ -566,7 +588,8 @@ Common environment:
 Exit codes:
   0    success
   1    the operation or a check failed (or you did not confirm)
-  2    misuse (unknown option or subcommand), or a guard or lab script refused to run (CI, root, no libvirt, an unsafe secret file, an API that does not answer, another run holds the lock, no terminal to confirm on)
+  2    misuse (unknown option or subcommand), or a guard or lab script refused to run (CI, root, no libvirt, an unsafe secret file, an API that does not answer, another run holds the lock, no terminal to confirm on, a break-glass operation without ORRERY_BREAK_GLASS)
+  3    a policy refused the request (it is understood; the rules say no, for example an ovh-firewall plan that changes more than listeners)
   127  a required tool is missing (make tools)
 EOS
 }
@@ -737,6 +760,15 @@ _layout_warn() {
   export ORRERY_RENAMES_WARNED="${ORRERY_RENAMES_WARNED:-}:$1:"
 }
 _layout_check
+# orrery_tmpdir VAR: a private directory (mode 700) in $XDG_RUNTIME_DIR, else in the state directory; its path goes into VAR (not stdout: the
+# cleanup is registered in this shell), and the exit path removes it.
+orrery_tmpdir() {
+  local tmpdir_base tmpdir_made # not `d` or `base`: the caller names the variable, and a local of that name would shadow it
+  tmpdir_base="${XDG_RUNTIME_DIR:-$(orrery_state_dir)}"
+  tmpdir_made=$(umask 077 && mkdir -p "${tmpdir_base}" && mktemp -d "${tmpdir_base}/orrery-XXXXXX") || die "cannot make a private directory in $(display_path "${tmpdir_base}")" 2
+  cleanup_add "${tmpdir_made}"
+  printf -v "$1" '%s' "${tmpdir_made}"
+}
 orrery_endpoints_file() { printf '%s/endpoints.json\n' "$(orrery_state_dir)"; }
 # The owner's three credential files, each with its override (the tests and other paths): the OVHcloud OpenStack credentials, the owner file
 # (OWNER_CIDRS) and the R2 file. One place, so scripts/redact.sh loads exactly what the other scripts load.

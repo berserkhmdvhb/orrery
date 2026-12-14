@@ -357,3 +357,53 @@ EOS
   [ "${status}" -eq 2 ]
   [[ "${output}" == *"✗ DRY_RUN=2: use 1 or 0"* ]]
 }
+
+# --- break-glass, policy refusal and the private directory (hardening task 5) ----------------------------------------------
+
+@test "confirm_break_glass: ORRERY_YES=1 alone exits 2 naming ORRERY_BREAK_GLASS and the operation; a wrong name exits 2" {
+  mk 'confirm_break_glass etcd-recover; echo went-on'
+  ORRERY_YES=1 run "${T}" < /dev/null
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"ORRERY_BREAK_GLASS=etcd-recover"* ]]
+  [[ "${output}" != *went-on* ]]
+  ORRERY_YES=1 ORRERY_BREAK_GLASS=wrong run "${T}" < /dev/null
+  [ "${status}" -eq 2 ]
+  [[ "${output}" != *went-on* ]]
+  ORRERY_BREAK_GLASS=certs-rotate run "${T}" < /dev/null
+  [ "${status}" -eq 2 ]
+}
+
+@test "confirm_break_glass: the exact name passes; on a terminal the operation's name is typed (yes does not do)" {
+  mk 'confirm_break_glass etcd-recover; echo went-on'
+  ORRERY_BREAK_GLASS=etcd-recover run "${T}" < /dev/null
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *went-on* ]]
+  run on_tty "${T}" <<< "etcd-recover"
+  [[ "${output}" == *went-on* ]]
+  run on_tty "${T}" <<< "yes"
+  [[ "${output}" != *went-on* ]]
+}
+
+@test "refuse_policy: ✗ the message, the result line, exit 3" {
+  mk 'refuse_policy "the plan is outside the policy"; echo went-on'
+  run "${T}"
+  [ "${status}" -eq 3 ]
+  [[ "${output}" == *"✗ the plan is outside the policy"* ]]
+  [[ "${output}" == *"1 of 1 check failed"* ]]
+  [[ "${output}" != *went-on* ]]
+}
+
+@test "orrery_tmpdir: a private directory under XDG_RUNTIME_DIR (else the state directory), removed at exit" {
+  mk 'orrery_tmpdir d; printf "%s\n" "${d}" >"'"${BATS_TEST_TMPDIR}"'/dir"; [ "$(stat -c %a "${d}")" = 700 ]; : >"${d}/f"'
+  export HOME="${BATS_TEST_TMPDIR}/home" XDG_RUNTIME_DIR="${BATS_TEST_TMPDIR}/run"
+  mkdir -p "${XDG_RUNTIME_DIR}"
+  run "${T}"
+  [ "${status}" -eq 0 ]
+  [[ "$(<"${BATS_TEST_TMPDIR}/dir")" == "${XDG_RUNTIME_DIR}"/orrery-* ]]
+  [ ! -e "$(<"${BATS_TEST_TMPDIR}/dir")" ]
+  unset XDG_RUNTIME_DIR
+  run "${T}"
+  [ "${status}" -eq 0 ]
+  [[ "$(<"${BATS_TEST_TMPDIR}/dir")" == "${HOME}/.local/state/orrery/local/orrery-"* ]]
+  [ ! -e "$(<"${BATS_TEST_TMPDIR}/dir")" ]
+}

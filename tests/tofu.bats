@@ -29,10 +29,10 @@ fixture() { printf 'fixture-pass\n' > "${HOME}/.config/orrery/state-passphrase";
 
 @test "inits with the state path outside the repo, then runs the command" {
   fixture
-  run "${TOFU}" machines apply
+  run "${TOFU}" machines plan
   [ "${status}" -eq 0 ]
   grep -q -- "init -input=false -backend-config=path=${HOME}/.local/state/orrery/local/machines.tfstate" "${BATS_TEST_TMPDIR}/calls"
-  grep -q -- "machines apply" "${BATS_TEST_TMPDIR}/calls"
+  grep -q -- "machines plan" "${BATS_TEST_TMPDIR}/calls"
   [ "$(stat -c %a "${HOME}/.local/state/orrery/local")" = 700 ]
 }
 

@@ -520,7 +520,7 @@ make etcd-recover SNAPSHOT_FILE=~/.local/state/orrery/local/etcd/<UTC time>.db.a
 
 - **Keep a copy of the key off this computer** (a password manager or an encrypted drive). A snapshot cannot be opened without it, and the snapshots live on the same disk as the key. Never read or print the key; never commit it.
 - **Snapshot.** It asks the first control plane whose etcd answers, encrypts, removes the plaintext on every exit and prints the path (mode 600). *Expected:* `✓ snapshot encrypted (mode 600), the plaintext removed`, then the path.
-- **Recover.** It asks you to type `yes` (`ORRERY_YES=1` answers). It resets etcd on every control plane, bootstraps from the snapshot on the first one only, and waits for three etcd members and every Node Ready. What was created after the snapshot is gone; the data disks and Longhorn's data are not touched. *Expected:* `✓ etcd has 3 members, none a learner, and every one answers`, `✓ every one of the 3 Nodes is Ready` and `✓ the plaintext is removed`, about 4 minutes.
+- **Recover.** It is a break-glass operation: type `etcd-recover` to continue (`ORRERY_BREAK_GLASS=etcd-recover` answers an unattended run; `ORRERY_YES=1` does not, and a refusal exits 2 naming the variable). It resets etcd on every control plane, bootstraps from the snapshot on the first one only, and waits for three etcd members and every Node Ready. What was created after the snapshot is gone; the data disks and Longhorn's data are not touched. *Expected:* `✓ etcd has 3 members, none a learner, and every one answers`, `✓ every one of the 3 Nodes is Ready` and `✓ the plaintext is removed`, about 4 minutes.
 - **After a recovery,** do not trust a green `make gitops-status` at once: the restored API serves the status stored in the snapshot. Wait until every Application's `status.reconciledAt` is later than the recovery's end (`kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd get applications -o custom-columns=N:.metadata.name,R:.status.reconciledAt,S:.status.sync.status,H:.status.health.status`), then until all are Synced and Healthy. Longhorn volumes (faulted, degraded, detached) and the database ("Waiting for the instances") heal alone in a few minutes.
 
 **Every control plane lost (the system disks).** Replace the root volumes, restart the VMs, re-apply the Talos config, recover. Each tofu run goes through `scripts/tofu.sh`; use `TF_VAR_image_file="$(scripts/image.sh)"` for the machines root, and plan before you apply:
@@ -529,13 +529,13 @@ make etcd-recover SNAPSHOT_FILE=~/.local/state/orrery/local/etcd/<UTC time>.db.a
 cd ~/Documents/projects/k8s/repo/orrery
 R=(); for n in orrery-cp1 orrery-cp2 orrery-cp3; do R+=(-replace="libvirt_volume.node[\"${n}\"]"); done
 TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines plan "${R[@]}"        # 3 to add, 3 to change, 3 to destroy; no data volume
-TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines apply "${R[@]}"       # type yes
+TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines apply "${R[@]}"       # a line per change, then type yes (orrery asks; tofu never does)
 for n in orrery-cp1 orrery-cp2 orrery-cp3; do scripts/virt.sh destroy "${n}"; done     # the VMs keep the old disk until they restart
 for n in orrery-cp1 orrery-cp2 orrery-cp3; do scripts/virt.sh start "${n}"; done
 talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n <node IP> -e <node IP> version --insecure   # each node, until it answers (maintenance mode)
 T=(); for n in orrery-cp1 orrery-cp2 orrery-cp3; do T+=(-replace="talos_machine_configuration_apply.this[\"${n}\"]"); done
 scripts/tofu.sh talos plan "${T[@]}"                                                   # 3 to add, 0 to change, 3 to destroy; no bootstrap, no secrets
-scripts/tofu.sh talos apply "${T[@]}"                                                  # type yes
+scripts/tofu.sh talos apply "${T[@]}"                                                  # a line per change, then type yes (orrery asks; tofu never does)
 make etcd-recover SNAPSHOT_FILE=~/.local/state/orrery/local/etcd/<UTC time>.db.age
 ```
 
@@ -560,7 +560,7 @@ make etcd-offsite-fetch                                          # the newest co
 make etcd-offsite-fetch SNAPSHOT_NAME=<UTC time>.db.age                   # a named copy, such as 20261211T101500Z.db.age
 make etcd-offsite-fetch BUILD_ID=<build id>                         # the cluster is gone: 8 hex characters; no cluster needed
 make etcd-offsite-fetch BUILD_ID=<build id> OUTPUT_DIR=~/etcd-copy KEEP=1   # keep the files in DIR (made with mode 700, outside ~/.local/state/orrery/local)
-make etcd-recover SNAPSHOT_FILE=~/etcd-copy/<UTC time>.db.age             # the existing recovery, above; type yes
+make etcd-recover SNAPSHOT_FILE=~/etcd-copy/<UTC time>.db.age             # the existing recovery, above; type etcd-recover
 rm -rf ~/etcd-copy
 ```
 
@@ -642,7 +642,7 @@ Every older talosconfig and kubeconfig stops working. Needs the age key, a worki
 ```
 cd ~/Documents/projects/k8s/repo/orrery
 make certs-check                       # before: note the issue dates
-make certs-rotate                # type yes, twice: once to start, once to apply the plan
+make certs-rotate                # break-glass: type certs-rotate, twice (once to start, once to apply the plan); unattended: ORRERY_BREAK_GLASS=certs-rotate
 make certs-check                       # after: the issue dates are new
 ```
 
@@ -685,7 +685,7 @@ It asks to confirm, restarts what started before `SINCE`, and ends with `✗` fo
 `make certs-rotate` does this. Run it yourself when the talos root's state lost its machine secrets, or after a rotation that stopped before the import:
 
 ```
-make talos-secrets-import        # type yes
+make talos-secrets-import        # break-glass: type talos-secrets-import; unattended: ORRERY_BREAK_GLASS=talos-secrets-import
 scripts/tofu.sh talos plan       # read it: No changes, or only config applies
 ```
 
@@ -1079,7 +1079,7 @@ The nodes file lists the nodes that exist (name, role, vCPU, memory, disks); the
 ```
 cd ~/Documents/projects/k8s/repo/orrery
 free -g
-ORRERY_YES=1 bash -c 'yes yes | make up NODES_FILE=/path/to/nodes-with-the-new-one.json'
+ORRERY_YES=1 make up NODES_FILE=/path/to/nodes-with-the-new-one.json
 .tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" -n 10.231.0.11 -e 10.231.0.11 etcd members
 ```
 
@@ -1090,7 +1090,7 @@ ORRERY_YES=1 bash -c 'yes yes | make up NODES_FILE=/path/to/nodes-with-the-new-o
 ```
 cd ~/Documents/projects/k8s/repo/orrery
 scripts/nodes.sh remove orrery-cp3
-ORRERY_YES=1 bash -c 'yes yes | make up NODES_FILE=/path/to/nodes-without-it.json'
+ORRERY_YES=1 make up NODES_FILE=/path/to/nodes-without-it.json
 ```
 
 `nodes.sh remove` refuses (✗, nothing changed) when the node is the last etcd member, another etcd member is unhealthy, or another Node is NotReady. It cordons, switches the database primary if the node holds it and destroys the node's instance (CloudNativePG rebuilds it on another node), evicts Longhorn's replicas and waits, drains, makes a control plane leave etcd (`talosctl reset --graceful`) and deletes the Node. A node holding the primary takes about five minutes and the probe shows a window of about 6 s.

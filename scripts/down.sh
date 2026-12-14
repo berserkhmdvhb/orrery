@@ -13,7 +13,7 @@ Usage: scripts/down.sh [-q]
        scripts/down.sh -h
 
 Asks you to type yes once (ORRERY_YES=1 answers for an unattended run), then runs both. It does not remove what gitops-up put
-in the cluster: run `make gitops-down` first so the Longhorn volumes are deleted in order. tofu asks its own confirmation too.
+in the cluster: run `make gitops-down` first so the Longhorn volumes are deleted in order. Each destroy runs from a saved plan after a line per change; tofu never asks.
 DRY_RUN=1 prints the commands (the ▶ lines) of both and runs none of them.
 
 Environment:

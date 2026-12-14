@@ -13,7 +13,7 @@ Usage: scripts/cluster.sh [-q] up | down
        scripts/cluster.sh -h
 
 Subcommands:
-  up     `tofu apply` of talos/ (tofu asks its own confirmation), then write talosconfig and kubeconfig to ~/.local/state/orrery/<env>
+  up     the plan of talos/ (a line per change, a count), orrery asks (ORRERY_YES=1 answers), `tofu apply` of that plan, then write talosconfig and kubeconfig to ~/.local/state/orrery/<env>
          through a file, mode 600, never to the terminal; then wait until /readyz answers and every node of the nodes file is Ready; then compare each node's
          Talos version with the pin: an older node (one added after an upgrade) ends the run with ✗, naming it and the exact
          `make talos-upgrade TO_VERSION=<pin>`;
@@ -190,7 +190,7 @@ else
   env_lock cluster-down
   banner "cluster down" "tofu destroy of the Talos cluster state"
   confirm "This destroys the Talos cluster state and removes talosconfig and kubeconfig; the machines stay."
-  run "${here}/tofu.sh" talos destroy "${NODES_VAR[@]}"
+  ORRERY_YES=1 run "${here}/tofu.sh" talos destroy "${NODES_VAR[@]}" # confirmed just above: asked once
   run rm -f "${state_dir}/talosconfig" "${state_dir}/kubeconfig"
   summary "the cluster state is destroyed"
 fi

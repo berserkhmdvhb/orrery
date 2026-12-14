@@ -12,7 +12,10 @@ done
 mark=""
 case " $* " in *" plan "*) case "$owner" in *192.0.2.1/32*) mark=" owner_cidrs=192.0.2.1/32" ;; esac ;; esac
 printf 'tofu %s%s\n' "$*" "$mark" >> "$BATS_TEST_TMPDIR/calls"
-case " $* " in *" plan "*) [ -z "${planout:-}" ] || printf '%s' "$owner" > "$planout.owner" ;; esac
+# a real plan writes its -out file (tofu.sh applies a plan file as it is); an apply then reads the plan's own show -json (STUB_PLAN_JSON)
+case " $* " in *" plan "*) [ -z "${planout:-}" ] || { printf '%s' "$owner" > "$planout.owner"; : > "$planout"; } ;; esac
+# STUB_STALE=1 (off by default): an apply of a saved plan fails as OpenTofu does when the state moved on
+case " $* " in *" apply "*) [ -z "${STUB_STALE:-}" ] || { echo "Error: Saved plan is stale" >&2; exit 1; } ;; esac
 case " $* " in *" apply "*)
   planfile=${!#}
   if [ -f "$planfile.owner" ] && [ "$(cat "$planfile.owner")" != "$owner" ]; then

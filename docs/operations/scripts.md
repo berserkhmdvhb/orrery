@@ -60,7 +60,8 @@ runbooks then show only what is specific to a step.
 | Variable | Effect |
 |---|---|
 | `DRY_RUN=1` | Print each command that would change something (the `▶` lines) and run none of them. **Reads still run** (kubectl get, `helm pull`, the preflight's checks are read-only): a dry run needs the cluster for `gitops`, and `gitops up` and `down` do not wait. `cluster.sh up` writes no file. |
-| `ORRERY_YES=1` | Answers `confirm` for an unattended run. |
+| `ORRERY_YES=1` | Answers `confirm` for an unattended run. It does not answer a break-glass operation (see Confirmations). |
+| `ORRERY_BREAK_GLASS=OP` | Answers `confirm_break_glass OP`, and only that operation: `etcd-recover`, `certs-rotate` or `talos-secrets-import`. |
 | `NO_COLOR=1` | No colour. |
 | `ORRERY_ENV` | The environment: `local` (the default, with it unset) or `ovh`; `laptop` is accepted as `local` with a `⚠` until 2027-01-15; any other value fails with a `✗` line naming the accepted ones, exit 2. It picks the state directory and the machines root (see below). |
 
@@ -92,7 +93,8 @@ Every script takes its state directory from `orrery_state_dir`, so all of them (
 |---|---|
 | 0 | success |
 | 1 | the operation or a check failed; also, you typed something other than `yes` at a confirmation |
-| 2 | misuse (unknown option or subcommand); a lab script refused (CI, no libvirt); a guard stopped it (root, an unsafe secret file, an API that does not answer); `confirm` with no terminal and no `ORRERY_YES` |
+| 2 | misuse (unknown option or subcommand); a lab script refused (CI, no libvirt); a guard stopped it (root, an unsafe secret file, an API that does not answer); `confirm` with no terminal and no `ORRERY_YES`; a break-glass operation with no terminal and no `ORRERY_BREAK_GLASS=<operation>` |
+| 3 | a policy refused the request: it is understood and the rules say no (`ovh-firewall.sh` when the plan changes more than the load balancer listeners), nothing was changed; `refuse_policy` prints `✗ <reason>`, the result line, and exits 3 |
 | 127 | a required tool is missing (`make tools`) |
 | 129, 130, 143 | stopped by HUP, INT (Ctrl-C) or TERM: one `✗ <script> stopped by SIG<NAME> (exit N, Ns)` line, then the exit path |
 
@@ -142,12 +144,26 @@ One mutating run per environment. `env_lock TARGET` (`common.sh`) takes a non-bl
 | `scripts/nodes.sh remove NODE` | taking the node out of the cluster (cordon, database, Longhorn, drain, etcd, delete); `ORRERY_YES=1` answers |
 | `scripts/nodes.sh reboot --node NODE` (`make nodes-reboot NODE=`) | the planned reboot: drain, primary off the node, reboot, wait, uncordon; `ORRERY_YES=1` answers |
 | `scripts/upgrade.sh talos --to-version VERSION`, `kubernetes --to-version VERSION` | upgrading every node (Talos, one at a time, drained) or the cluster's Kubernetes; `ORRERY_YES=1` answers |
-| `scripts/etcd.sh recover --snapshot-file FILE` (`make etcd-recover SNAPSHOT_FILE=`) | wiping etcd on every control plane and restoring it from an encrypted snapshot; `ORRERY_YES=1` answers |
-| `scripts/certs.sh import`, `rotate`, `restart`, `regain` (`make talos-secrets-import`, `certs-rotate`, `certs-restart SINCE=`, `talosconfig-regain`) | replacing the talos root's machine secrets in its state with the bundle; rotating the Talos and Kubernetes CAs (every older talosconfig and kubeconfig stops working), restarting the Pods that hold the old CA, and applying the talos root's plan when it passes the gate (rotate-ca's output holds CA keys and is never shown); restarting those Pods alone; installing a talosconfig made from the bundle. `check` (`make certs-check`) and `check-bundle` (`make talos-secrets-check`) only read and `bundle` (`make talos-secrets-export`, also run by `cluster-up`) only writes the encrypted bundle: neither asks. `ORRERY_YES=1` answers. |
+| `scripts/etcd.sh recover --snapshot-file FILE` (`make etcd-recover SNAPSHOT_FILE=`) | wiping etcd on every control plane and restoring it from an encrypted snapshot. **Break-glass** (`etcd-recover`): `ORRERY_YES=1` does not answer |
+| `scripts/certs.sh import`, `rotate`, `restart`, `regain` (`make talos-secrets-import`, `certs-rotate`, `certs-restart SINCE=`, `talosconfig-regain`) | replacing the talos root's machine secrets in its state with the bundle; rotating the Talos and Kubernetes CAs (every older talosconfig and kubeconfig stops working), restarting the Pods that hold the old CA, and applying the talos root's plan when it passes the gate (rotate-ca's output holds CA keys and is never shown); restarting those Pods alone; installing a talosconfig made from the bundle. `check` (`make certs-check`) and `check-bundle` (`make talos-secrets-check`) only read and `bundle` (`make talos-secrets-export`, also run by `cluster-up`) only writes the encrypted bundle: neither asks. `ORRERY_YES=1` answers `restart` and `regain`. `import` is **break-glass** (`talos-secrets-import`) and `rotate` is **break-glass** (`certs-rotate`, asked again before the plan's apply): `ORRERY_YES=1` does not answer them. |
 | `make stop` | only when a graceful shutdown timed out: it names the machines still running and says a forced power-off loses what the guests have not synced (etcd and Longhorn writes). Once per group (workers, then the control plane). A graceful stop never asks. |
 
 With no terminal and no `ORRERY_YES=1` it refuses with exit 2 and changes nothing. Unattended: `ORRERY_YES=1 make gitops-down`.
-`ORRERY_YES=1` answers orrery's own confirmations only (the machines plan of `make up` is one of them: the guard reads the plan, then orrery asks, then applies that plan file). `tofu` asks its own `yes` for the other applies and destroys (there is no `-auto-approve`, so you read the plan before you approve it); `ORRERY_YES` does not answer that one: type `yes` after reading the plan. An unattended run (an agent, a script) feeds it on stdin: `ORRERY_YES=1 bash -c 'yes yes | make up'` (plain `yes` prints `y`, which tofu refuses).
+`ORRERY_YES=1` answers every `confirm`, and OpenTofu never asks its own question (see "The apply flow"), so an unattended `ORRERY_YES=1 make up` needs no `yes |` pipe: a pipe would answer any prompt, an unexpected one included. `tests/saved-plan.bats` fails when a script, doc or the Makefile pipes `yes` into a command (`records/` is history).
+
+**Break-glass.** Three operations can destroy what a rebuild cannot give back: `etcd-recover` (`etcd.sh recover`: wipes etcd on every control plane), `certs-rotate` (`certs.sh rotate`: replaces the CAs) and `talos-secrets-import` (`certs.sh import`: replaces the talos root's machine secrets in its state; a `.pre-import` copy is kept). Each is named after its make target, and `confirm_break_glass OP` asks for it by name: type `OP` on a terminal, or set `ORRERY_BREAK_GLASS=OP` (exactly) for an unattended run. `ORRERY_YES=1` does not answer it, `-y` will not either, and no script calls any of the three. Refused: `✗ OP is a break-glass operation: ... set ORRERY_BREAK_GLASS=OP`, exit 2, nothing changed. `gitops.sh down` and the `machines` and `cluster` destroys stay a normal `confirm`: teardown is the lab's routine lifecycle, and their text names what is deleted.
+
+### The apply flow
+
+`scripts/tofu.sh ROOT apply|destroy [ARGS...]` (callers: `machines.sh`, `cluster.sh`, `down.sh`) runs from a saved plan:
+
+1. `tofu plan [-destroy] -input=false -no-color ARGS... -out=<dir>/plan`, where `<dir>` is an `orrery_tmpdir` (mode 700, removed at exit, also after a signal). The plan's own text carries values: it is read only when the plan failed, and then through the redaction.
+2. `tofu show -json` of that plan: one line per change (`+ create`, `~ update`, `- destroy`, `-/+ replace`, then the address) and a count line. Never a value; on ovh the lines go through the redaction too.
+3. No change: `✓ No changes`, no question, no apply.
+4. Otherwise `confirm "apply these N changes to <root> (<environment>)?"`. A caller that has asked already (`down.sh`, `machines.sh down`, `cluster.sh down`) passes `ORRERY_YES=1` on that one call, so a person is asked once.
+5. `tofu apply <dir>/plan`, without the `-var` arguments (they went to the plan). `✗ the state changed since the plan; run the target again` (exit 1) when tofu says `Saved plan is stale`.
+
+When the last argument is an existing regular file (a saved plan that `machines.sh up`, `ovh-firewall.sh`, `ovh-allowlist-check.sh` or `certs.sh rotate` made and asked about), `tofu.sh` passes it straight to `tofu apply`. `tofu.sh` takes no lock itself: its callers hold it.
 
 ## PATH
 
@@ -171,6 +187,9 @@ With no terminal and no `ORRERY_YES=1` it refuses with exit 2 and changes nothin
 | `need_cluster [KUBECONFIG]` | `kubectl --kubeconfig <it> --request-timeout=10s get --raw /readyz`; on failure `✗ the Kubernetes API does not answer (kubeconfig ~/...); run make status`, exit 2. The environment's kubeconfig unless one is given. Callers: `gitops.sh down` and `status` (`up` waits for the API itself), `nodes.sh`, `upgrade.sh`, `writer.sh` (not under `DRY_RUN=1` for `run`). `probe.sh` does not use the API and `etcd.sh` talks to Talos, so neither calls it. |
 | `env_lock TARGET` | The run lock of a mutating target (see "The run lock"): exit 2 when another run holds it. |
 | `confirm PROMPT` | Type `yes`; `ORRERY_YES=1` answers; no terminal and no `ORRERY_YES`: exit 2; any other answer: exit 1. |
+| `confirm_break_glass OP` | The confirmation of a break-glass operation (see Confirmations): `ORRERY_BREAK_GLASS=OP` (exact) or typing `OP` on a terminal. `ORRERY_YES=1` and `-y` do not answer it. Otherwise `✗ OP is a break-glass operation: ...set ORRERY_BREAK_GLASS=OP`, exit 2; a wrong name typed: exit 1. |
+| `refuse_policy MSG` | `✗ MSG`, the result line (`1 of 1 check failed`), exit 3. For a refusal by rule, not a failure and not misuse. |
+| `orrery_tmpdir VAR` | A private directory (mode 700) in `$XDG_RUNTIME_DIR`, else the state directory, named `orrery-XXXXXX`; its path goes into VAR (not stdout, so the cleanup is registered in this shell) and the exit path removes it. `tofu.sh` keeps its saved plan there. |
 | `need_lab [cluster]` | Refuse (exit 2) under CI or when libvirt is not reachable; `cluster` skips the libvirt check. |
 | `need_local [HINT]` | A local-only script refuses `ORRERY_ENV=ovh`: `✗ <script> works on the local environment only` (and HINT), exit 2. Call it before `need_lab`. |
 | `renamed_warn OLD NEW` | The line `⚠ OLD is now NEW; OLD stops working on 2027-01-15` (`RENAMES_END`), once per run: a marker, `ORRERY_RENAMES_WARNED`, is exported, so a child script and a sub-make stay quiet. A parser calls it for a renamed option or subcommand: `--old) renamed_warn --old --new; ...`. |
@@ -400,7 +419,7 @@ Two switches. `var.security_group_enabled` (default `true`) is set by `ORRERY_OV
 
 `machines.sh up` (ovh): preflight, then `ovh-image.sh` (an existing image is reused; its ID is `TF_VAR_image_id`), a plan with no libvirt guard, the plan's summary line, the confirmation, the apply of exactly that plan, then `endpoints.json` (`{"api_address": <floating IP>, "nodes": {<name>: {"talos_port", "private_mac"}}}`, mode 600, in the state directory; not printed). `machines.sh down` destroys the ovh root and removes `endpoints.json`.
 
-`scripts/ovh-firewall.sh` (`ORRERY_ENV=ovh make ovh-firewall`) is for a changed address: edit `OWNER_CIDRS` in `ovh.env`, then run it. It plans, lists the changed resource addresses and actions (never a value), refuses unless every change is an `openstack_lb_listener_v2` (a security group rule change is refused; the guard is `ovh_env::plan_listeners_only` in `scripts/lib/ovh-env.sh`, shared with `ovh-allowlist-check`), never runs `ovh-image.sh` (it passes a placeholder image ID, which the servers ignore, so no image is downloaded or uploaded), asks to confirm and applies exactly that saved plan. With no state the plan would create everything and is refused. With no change it says so and exits 0.
+`scripts/ovh-firewall.sh` (`ORRERY_ENV=ovh make ovh-firewall`) is for a changed address: edit `OWNER_CIDRS` in `ovh.env`, then run it. It plans, lists the changed resource addresses and actions (never a value), refuses unless every change is an `openstack_lb_listener_v2` (a refusal is `refuse_policy`: exit 3, and a run under `ORRERY_ENV=local` is a misuse: exit 2; a security group rule change is refused; the guard is `ovh_env::plan_listeners_only` in `scripts/lib/ovh-env.sh`, shared with `ovh-allowlist-check`), never runs `ovh-image.sh` (it passes a placeholder image ID, which the servers ignore, so no image is downloaded or uploaded), asks to confirm and applies exactly that saved plan. With no state the plan would create everything and is refused. With no change it says so and exits 0.
 
 `ORRERY_ENV=ovh make up` renders the ovh machine configs in the `talos/` root (`scripts/tofu.sh` sets `TF_VAR_env=ovh` and `TF_VAR_endpoints_file` to the state directory's `endpoints.json`). They are local's configs apart from the network, the disks and the endpoint:
 

@@ -31,7 +31,7 @@ check-bundle  read-only, no live call. Decrypts this environment's bundle under 
          this environment's talosconfig: ✓ when they are the same, else ✗ (exit 1); also ✗ naming a missing bundle, talosconfig or key.
          Prints no key or certificate; the plaintext is removed on every exit. make talos-secrets-check.
 import   put the bundle into the talos root's state: copy the state file to talos.tfstate.pre-import, decrypt the bundle, then
-         tofu state rm and tofu import of talos_machine_secrets.this. Asks to confirm. If the import fails after the state rm, the state
+         tofu state rm and tofu import of talos_machine_secrets.this. Break-glass: asks to confirm (ORRERY_BREAK_GLASS=talos-secrets-import). If the import fails after the state rm, the state
          has no machine secrets: do not plan or apply the talos root; run it again, or restore talos.tfstate.pre-import.
 rotate   talosctl rotate-ca for the Talos and Kubernetes CAs on every control plane: checks the key, the runtime directory, the state file and
          that the talosconfig answers, keeps talosconfig.pre-rotate and kubeconfig.pre-rotate (mode 600), rotates (its output holds CA keys:
@@ -40,7 +40,8 @@ rotate   talosctl rotate-ca for the Talos and Kubernetes CAs on every control pl
          in $XDG_RUNTIME_DIR. A gate reads that plan (addresses and actions only): talos_machine_secrets.this no-op; talos_machine_bootstrap.this
          no-op or an update of client_configuration only; talos_machine_configuration_apply.this[*] no-op or update; talos_cluster_kubeconfig.this
          no-op, update or replace; data sources read. Anything else is ✗, naming it, and nothing is applied. Inside the gate it prints the
-         counts, asks to confirm, applies that exact saved plan, and a second plan must say No changes. Asks to confirm first.
+         counts, asks to confirm, applies that exact saved plan, and a second plan must say No changes. Break-glass: asks to confirm first, and again
+         before the apply (ORRERY_BREAK_GLASS=certs-rotate answers both).
 restart  restart what holds the old Kubernetes CA in memory: every Pod in phase Running that mounts a service-account token and whose
          containers all started before TIME (--since, RFC3339 UTC; default: the notBefore of the API server's serving certificate; rotate passes
          its own start). Skipped, with the reason listed: static Pods, Longhorn InstanceManager/EngineImage/ShareManager Pods, completed Job Pods,
@@ -58,7 +59,8 @@ and runs none; reads still run.
 Environment:
   CERT_MIN_DAYS  the old name of --min-days: works until 2027-01-15, with a ⚠
   ORRERY_CERT_TIMEOUT_SECONDS   seconds the API server may take to answer check (default 10)
-  ORRERY_YES=1   answer the confirmation
+  ORRERY_YES=1   answer the confirmation (not of `rotate` and `import`: they are break-glass)
+  ORRERY_BREAK_GLASS=certs-rotate | talos-secrets-import   answer the confirmation of `rotate` or `import` (the name of its make target)
 Examples:
   make certs-check
   make talos-secrets-export
@@ -425,7 +427,8 @@ cmd_rotate() {
   fi
   pass "talos plan after the rotation: ${add} to add, ${chg} to change, ${del} to destroy"
   if [[ "${add}${chg}${del}" != 000 ]]; then
-    confirm "This applies the saved plan of the talos root (${add} to add, ${chg} to change, ${del} to destroy), all inside the gate."
+    info "This applies the saved plan of the talos root (${add} to add, ${chg} to change, ${del} to destroy), all inside the gate."
+    confirm_break_glass certs-rotate # the same operation: ORRERY_BREAK_GLASS=certs-rotate answers both asks
     run "${here}/tofu.sh" talos apply "${plan}"
     local out
     out=$("${here}/tofu.sh" talos plan -input=false -no-color "${NODES_VAR[@]}" 2>&1) || decline "tofu plan of the talos root failed (its output is not printed)"
@@ -623,7 +626,8 @@ case "${sub}" in
     ;;
   check-bundle) cmd_check_bundle ;;
   import)
-    confirm "This replaces talos_machine_secrets.this in the talos root's state with the bundle (the state is copied to talos.tfstate.pre-import first)."
+    info "This replaces talos_machine_secrets.this in the talos root's state with the bundle (the state is copied to talos.tfstate.pre-import first)."
+    confirm_break_glass talos-secrets-import
     cmd_import
     summary "the bundle is imported"
     ;;
@@ -634,7 +638,8 @@ case "${sub}" in
     summary "the API clients are restarted"
     ;;
   rotate)
-    confirm "This rotates the Talos and Kubernetes CAs of the cluster: every talosconfig and kubeconfig made before it stops working."
+    info "This rotates the Talos and Kubernetes CAs of the cluster: every talosconfig and kubeconfig made before it stops working."
+    confirm_break_glass certs-rotate
     cmd_rotate
     ;;
   regain)

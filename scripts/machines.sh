@@ -123,12 +123,12 @@ else
   if [[ "${ORRERY_ENV}" == ovh ]]; then
     confirm "This destroys the OVHcloud machines: the servers, their data volumes, the load balancer, the router and the network."
     export TF_VAR_image_id=destroy-placeholder
-    run "${here}/tofu.sh" "${root}" destroy "${NODES_VAR[@]}"
+    ORRERY_YES=1 run "${here}/tofu.sh" "${root}" destroy "${NODES_VAR[@]}" # confirmed just above: asked once
     run rm -f "$(orrery_endpoints_file)"
   else
     confirm "This destroys the libvirt machines: the VMs, their disks (the Longhorn data disks included), the network and the pool."
     export TF_VAR_image_file=/nonexistent/destroy-placeholder.qcow2
-    run "${here}/tofu.sh" "${root}" destroy "${NODES_VAR[@]}"
+    ORRERY_YES=1 run "${here}/tofu.sh" "${root}" destroy "${NODES_VAR[@]}" # confirmed just above: asked once
   fi
   summary "the machines are destroyed"
 fi

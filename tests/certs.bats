@@ -19,7 +19,7 @@ setup() {
   CERTS="${ROOT}/scripts/certs.sh"
   stub_path "${BATS_TEST_DIRNAME}/stubs/certs" "${BATS_TEST_DIRNAME}/stubs"
   unset CI GITHUB_ACTIONS DRY_RUN NO_COLOR CERT_MIN_DAYS
-  export ORRERY_YES=1 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
+  export ORRERY_YES=1 ORRERY_BREAK_GLASS=certs-rotate ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
   export ORRERY_NODES_FILE="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json"
   export HOME="${BATS_TEST_TMPDIR}/home"
   export XDG_RUNTIME_DIR="${BATS_TEST_TMPDIR}/run"
@@ -233,7 +233,7 @@ BUNDLE_FIELDS="cluster.id cluster.secret secrets.bootstraptoken secrets.secretbo
 # --- import -----------------------------------------------------------------------------------------------------------------
 
 @test "import: a copy of the state as .pre-import (600), decrypt, state rm, import from the plaintext, the plaintext removed" {
-  run "${CERTS}" import
+  ORRERY_BREAK_GLASS=talos-secrets-import run "${CERTS}" import
   echo "${output}"
   [ "${status}" -eq 0 ]
   cmp "${STATE}/talos.tfstate" "${STATE}/talos.tfstate.pre-import"
@@ -248,7 +248,7 @@ BUNDLE_FIELDS="cluster.id cluster.secret secrets.bootstraptoken secrets.secretbo
 }
 
 @test "import: a failing tofu import after state rm says ✗ do not plan or apply, names .pre-import, exits 1, leaves no plaintext" {
-  STUB_IMPORT_FAILS=1 run "${CERTS}" import
+  STUB_IMPORT_FAILS=1 ORRERY_BREAK_GLASS=talos-secrets-import run "${CERTS}" import
   echo "${output}"
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"✗ the state has no machine secrets now: do not plan or apply the talos root"* ]]
@@ -259,7 +259,7 @@ BUNDLE_FIELDS="cluster.id cluster.secret secrets.bootstraptoken secrets.secretbo
 }
 
 @test "import: a failing decrypt stops before the state is touched" {
-  STUB_AGE_FAILS=1 run "${CERTS}" import
+  STUB_AGE_FAILS=1 ORRERY_BREAK_GLASS=talos-secrets-import run "${CERTS}" import
   clean_failure
   no_call ' state rm '
   no_call ' import '
@@ -692,7 +692,7 @@ plain_bundle() { printf 'certs:\n  os:\n    crt: %s\n    key: SENTINEL-NOT-A-KEY
   printf 'age-encryption.org/v1\nOVHCIPHERTEXT\n' > "${OBUNDLE}"
   chmod 600 "${OBUNDLE}"
   printf 'encrypted tfstate stand-in\n' > "${OSTATE}/talos.tfstate"
-  run "${CERTS}" import
+  ORRERY_BREAK_GLASS=talos-secrets-import run "${CERTS}" import
   echo "${output}"
   [ "${status}" -eq 0 ]
   calls | grep -q "^age -d -i ${KEY} -o .* ${OBUNDLE}$"
@@ -782,7 +782,7 @@ plain_bundle() { printf 'certs:\n  os:\n    crt: %s\n    key: SENTINEL-NOT-A-KEY
 # --- refusals and usage -----------------------------------------------------------------------------------------------------
 
 @test "rotate, import and regain refuse without a confirmation (exit 2) and change nothing" {
-  unset ORRERY_YES
+  unset ORRERY_YES ORRERY_BREAK_GLASS
   mv "${STATE}/talosconfig" "${BATS_TEST_TMPDIR}/lost"
   local s
   for s in rotate import regain; do
@@ -793,6 +793,26 @@ plain_bundle() { printf 'certs:\n  os:\n    crt: %s\n    key: SENTINEL-NOT-A-KEY
     no_call ' (rotate-ca|gen|kubeconfig) '
     [ ! -e "${STATE}/talosconfig" ]
   done
+}
+
+@test "rotate and import are break-glass: ORRERY_YES=1 alone or a wrong name exits 2 naming ORRERY_BREAK_GLASS; only each one's own name passes" {
+  local s
+  for s in rotate import; do
+    ORRERY_BREAK_GLASS='' ORRERY_YES=1 run "${CERTS}" "${s}" < /dev/null
+    [ "${status}" -eq 2 ]
+    [[ "${output}" == *"ORRERY_BREAK_GLASS="* ]]
+    ORRERY_BREAK_GLASS=wrong ORRERY_YES=1 run "${CERTS}" "${s}" < /dev/null
+    [ "${status}" -eq 2 ]
+    no_call '^(age|tofu) '
+  done
+  # the other operation's name does not answer this one
+  ORRERY_BREAK_GLASS=certs-rotate run "${CERTS}" import < /dev/null
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"ORRERY_BREAK_GLASS=talos-secrets-import"* ]]
+  ORRERY_BREAK_GLASS=talos-secrets-import run "${CERTS}" rotate < /dev/null
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"ORRERY_BREAK_GLASS=certs-rotate"* ]]
+  no_call ' rotate-ca '
 }
 
 @test "rotate, import, regain, bundle and check refuse under CI=true (exit 2)" {
