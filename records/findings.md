@@ -737,5 +737,5 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Happened:** `cluster-up` passed with a Talos service stuck. A mutating target trusted its commands' exit codes, not the state they left.
 - **Cause:** after `tofu apply` exited 0, nothing read the result back; a resource OpenTofu still wanted to change went unseen.
 - **Fix:** `tofu.sh ROOT verify [ARGS...]` is a second plan with the first plan's arguments. `apply_flow` runs it after every apply it makes, and `machines.sh up`, `certs.sh rotate` (as `verify --strict`, a ✗ on talos too, replacing its own second plan), `ovh-firewall.sh` and `ovh-allowlist-check.sh` run it after their saved-plan applies. Changes on `machines` or `ovh`: `✗`, exit 1; on `talos`: `⚠`, exit 0, until the timed rebuild proves the talos root clean. The stub `tofu` gained `STUB_VERIFY_PLAN_JSON`. `docs/operations/scripts.md` and `troubleshooting.md` describe it.
-- **Record:** PR #N.
+- **Record:** PR #105.
 - **Lodestar:** none yet.
