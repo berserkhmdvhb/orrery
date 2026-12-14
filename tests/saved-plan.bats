@@ -170,3 +170,48 @@ EOS
   run grep -rnE "\byes( yes)? *\| *(make|bash|sh|scripts/|\./)" scripts docs Makefile README.md
   [ "${status}" -eq 1 ]
 }
+
+# --- moves, imports and forgets are changes (a moved block's move is a no-op action with previous_address) -----------------------
+
+@test "a moves-only plan is listed, asked about and applied (not No changes)" {
+  J='{"resource_changes":[{"address":"a.new","previous_address":"a.old","type":"a","change":{"actions":["no-op"],"after":{"t":"'"${SENTINEL}"'"}}}]}'
+  STUB_PLAN_JSON="${J}" ORRERY_YES=1 run "${TOFU}" machines apply < /dev/null
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"> move  a.old → a.new"* ]]
+  [[ "${output}" == *"1 changes: 0 to create, 0 to update, 0 to destroy, 0 to replace, 1 to move"* ]]
+  [[ "${output}" != *"No changes"* && "${output}" != *"${SENTINEL}"* ]]
+  calls | grep -qE 'machines apply [^ ]*/plan$'
+}
+
+@test "an imports-only plan is listed, asked about and applied" {
+  J='{"resource_changes":[{"address":"a.b","type":"a","change":{"actions":["no-op"],"importing":{"id":"'"${SENTINEL}"'"}}}]}'
+  STUB_PLAN_JSON="${J}" ORRERY_YES=1 run "${TOFU}" machines apply < /dev/null
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"< import  a.b"* && "${output}" == *"1 to import"* && "${output}" != *"${SENTINEL}"* ]]
+  calls | grep -qE 'machines apply [^ ]*/plan$'
+}
+
+@test "a forget is listed" {
+  J='{"resource_changes":[{"address":"a.b","type":"a","change":{"actions":["forget"]}}]}'
+  STUB_PLAN_JSON="${J}" ORRERY_YES=1 run "${TOFU}" machines apply < /dev/null
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"! forget  a.b"* && "${output}" == *"1 to forget"* ]]
+}
+
+@test "a move plus an update on one resource is one line, counted once; the count line adds up" {
+  J='{"resource_changes":[
+    {"address":"a.new","previous_address":"a.old","type":"a","change":{"actions":["update"],"after":{"t":"'"${SENTINEL}"'"}}},
+    {"address":"b.new","previous_address":"b.old","type":"b","change":{"actions":["no-op"]}},
+    {"address":"c.x","type":"c","change":{"actions":["no-op"],"importing":{"id":"i"}}},
+    {"address":"d.x","type":"d","change":{"actions":["create"]}},
+    {"address":"e.x","type":"e","change":{"actions":["forget"]}},
+    {"address":"f.x","type":"f","change":{"actions":["create","update"]}},
+    {"address":"g.same","previous_address":"g.same","type":"g","change":{"actions":["no-op"]}}]}'
+  STUB_PLAN_JSON="${J}" ORRERY_YES=1 run "${TOFU}" machines apply < /dev/null
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"~ update  a.new (moved from a.old)"* ]]
+  [ "$(grep -c 'a\.new' <<<"${output}")" = 1 ]
+  [[ "${output}" == *"6 changes: 1 to create, 1 to update, 0 to destroy, 0 to replace, 1 to move, 1 to import, 1 to forget, 1 other"* ]]
+  [[ "${output}" == *"apply these 6 changes"* ]]
+  [[ "${output}" != *"g.same"* && "${output}" != *"${SENTINEL}"* ]]
+}
