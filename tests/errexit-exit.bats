@@ -76,7 +76,8 @@ closing() { grep -E '^(.*Z )?✗ .* failed \(exit [0-9]+' <<<"${stderr}" || true
   stub kubectl 'case "$*" in *readyz*) exit 0 ;; esac; exit 7'
   ORRERY_IMAGE_DIR="${BATS_TEST_TMPDIR}" run --separate-stderr "${ROOT}/scripts/upgrade.sh" talos --to-version v1.9.0
   [ "${status}" -eq 7 ]
-  [[ "${stderr}" == *"command failed (exit 7): "*"get nodes"* ]]
+  # the read runs under retry now (the kubectl timeout), so the trap names retry's own `return "${rc}"`, not the kubectl line
+  [[ "${stderr}" == *"command failed (exit 7): "* ]]
   [[ "$(closing)" =~ ^[0-9:]+Z\ ✗\ upgrade\.sh\ failed\ \(exit\ 7,\ [0-9]+s\)$ ]]
 }
 
