@@ -719,3 +719,9 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** PR #101 (scripts hardening, task 6d). A wait that runs out of time exits 124 (`die "..." 124`, or `exit 124` in `cluster.sh`); a wait that stops for another reason keeps its code. `docs/operations/scripts.md` lists 124.
 - **Record:** PR #101.
 - **Lodestar:** none yet: infra has no waits.
+
+### `make status` called a stopped lab's own network, pool and disks "leftovers"
+- **Happened:** on a lab that was only stopped, `make status` printed `status.sh: warning: leftover volume: …` for the lab's own network, pool and every disk, with padded virsh columns.
+- **Cause:** it listed every `orrery-` object as a leftover without asking whether a domain owned it.
+- **Fix:** while `orrery-` domains exist (running or shut off), they and the network `orrery-net`, the pool `orrery-pool` and their volumes (name starts with a domain, or the `orrery-talos-` base image) are the lab: `✓ the lab is defined: 3 nodes (3 shut off)`, `✓ its network, pool and 7 volumes are present`. A volume no node owns is still a leftover; a missing lab network or pool is a `⚠` line. With no domain, one `⚠ leftover <kind>: NAME (state)` line each, from the new `alert` printer. `--check` is unchanged. PR #N.
+- **Lodestar:** none: orrery-specific.

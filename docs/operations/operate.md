@@ -446,7 +446,7 @@ secrets: delete them when done. The tool needs PyYAML (`python3-yaml`).
 make status
 ```
 
-*Expected:* the `orrery-` lines of `list --all`, or `no orrery- domains`; then `no orrery- leftovers`, or one `leftover network|pool|volume:` line per object that is still in libvirt.
+*Expected:* on a defined lab (running or stopped), `✓ the lab is defined: 3 nodes (3 shut off)` and `✓ its network, pool and 7 volumes are present`; an `orrery-` volume no node owns is `⚠ leftover volume: NAME`, and a missing network or pool is a `⚠ the lab's network orrery-net is missing` line. With no domain, `✓ no orrery- domains`, then `✓ no orrery- leftovers` or one `⚠ leftover network|pool|volume: NAME` line per object still in libvirt.
 
 More detail:
 
