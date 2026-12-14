@@ -220,12 +220,17 @@ If the image or its pin changed since the plan, make a new plan.
 - `✗ the node list cannot be read from <nodes file> and <hosts file>`, `✗ <nodes file> lists no node`, `✗ <node> has no address in <hosts file>`, `✗ <nodes file> has no control plane`: `make machines-up` writes both files; check `ORRERY_NODES_FILE` if you set it
 - `✗ the bundle was written but does not match the talosconfig's CA`
 - `✗ the lab is not fully gone` after `⚠ leftover ...` lines
+- on ovh (`ORRERY_ENV=ovh`): `✗ <node> is <state>, not ACTIVE`, `✗ the servers cannot be listed (openstack server list)`
+- on ovh: `✗ pool <pool>: member <member> (port 50000) is <state>, not ONLINE`, `✗ pool <pool> has no member`, `✗ the members of pool <pool> cannot be listed`, `✗ the Talos listener ports cannot be read from endpoints.json`
+- on ovh: `✗ <node> has a port on Ext-Net`, `✗ the ports of <node> cannot be listed (openstack port list)`
+- on ovh: `✗ <kind> <name> is left in <region>`, `✗ <n> floating IP tagged orrery=lab is left in <region>: it costs money until released`, `✗ the <things> in <region> cannot be listed ..., so they are not known to be gone`
+- on ovh: `✗ the image <name> does not have hw_qemu_guest_agent=yes`, `✗ the image <name> cannot be read`
 
 **Check.** Run `make status` first: it shows the lab, then the same health checks, and changes nothing. Then, per line:
 
 ```
 scripts/virt.sh list --all                               # a VM shut off or missing
-talosctl --nodes <ip> --endpoints <ip> services          # a Talos service and its last event
+talosctl --nodes <ip> --endpoints <ip> services          # a Talos service and its last event (ovh: --endpoints is the load balancer's listener, see talos_endpoint)
 kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig get nodes
 make gitops-status                                       # the Applications and their state
 make talos-secrets-check                                 # the bundle against the talosconfig
@@ -238,6 +243,11 @@ make talos-secrets-check                                 # the bundle against th
 - The root Application's revision differs from the remote's: Argo CD has not synced the newest commit yet (it polls every 60 s), or it follows another revision. Wait and run `make status`; a push after `gitops-up` started also does this. The `⚠` means the laptop could not read the remote (network, or the deploy key is not usable by ssh): the comparison was skipped, nothing is wrong with the lab.
 - The bundle does not match: the cluster was rebuilt and the bundle is an older one. `make talos-secrets-check` shows which; `make talos-secrets-export` writes it again from the running cluster.
 - A leftover after `machines-down`: libvirt kept an object. Remove it with `scripts/virt.sh` as `make status` names it, or run `make down` again.
+- ovh, a server not ACTIVE or not found: `ORRERY_ENV=ovh make status` shows the state; `openstack server show <name>` says why (a fault, or SHUTOFF after a stop). A missing server comes back with `make machines-up`. A server in ERROR: `make down`, then `make up`.
+- ovh, a pool member not ONLINE: right after `machines-up` the members stay OFFLINE until Talos answers (the check waits up to `ORRERY_POOL_TRIES` reads); later, run `ORRERY_ENV=ovh make status`; one that stays means the node's Talos API does not answer (`talosctl dmesg` on it), or the allow-list drops your address (see the OVH entries on the allow-list). A pool with no member or a listener port that cannot be read: `make machines-up` creates the members and writes `endpoints.json`.
+- ovh, a port on Ext-Net: the node can be reached from the internet, which the design forbids (the nodes have only their private port). Recreate the server: `make down`, then `make up`.
+- ovh, something left after `machines-down`: `make down` ran again deletes it, or delete it in the OVHcloud manager; `ORRERY_ENV=ovh make ovh-check` counts the whole project. A floating IP tagged `orrery=lab` costs money until it is released (`openstack floating ip delete`, after reading its tag with `openstack floating ip list --tags orrery=lab`; never paste the address). A list that cannot be read is not a clean answer: check the credentials file and the network, then run `ORRERY_ENV=ovh make status` again.
+- ovh, the image without `hw_qemu_guest_agent=yes`: [the nodes reboot about every 70 minutes](#ovh-the-nodes-reboot-about-every-70-minutes-the-api-answers-eof). `ORRERY_ENV=ovh make ovh-image` sets it and reads it back, then `make down` and `make up` recreate the servers. An image that cannot be read has not been made: run `ORRERY_ENV=ovh make ovh-image`.
 
 ## `applied, but a second plan still shows changes`, or `the second plan failed`
 
@@ -2150,9 +2160,9 @@ talosctl --nodes <ip> --endpoints <node listener> services | grep ext-qemu-guest
 
 ## A script says "works on the local environment only"
 
-**Symptom.** `ORRERY_ENV=ovh make stop` (or `start`, `status`, or `scripts/virt.sh`) prints `✗ stop.sh works on the local environment only` and exits 2. `status.sh` adds `on ovh, use make ovh-check`.
+**Symptom.** `ORRERY_ENV=ovh make stop` (or `start`, or `scripts/virt.sh`) prints `✗ stop.sh works on the local environment only` and exits 2. (`status.sh` runs on ovh since T7d: it reads the OpenStack project.)
 
-**Cause.** These four scripts talk to libvirt (`virsh` at `qemu:///system`), which the OVHcloud environment does not have. Before this check they would have run virsh against the nodes of the laptop's `nodes.json`.
+**Cause.** These three scripts talk to libvirt (`virsh` at `qemu:///system`), which the OVHcloud environment does not have. Before this check they would have run virsh against the nodes of the laptop's `nodes.json`.
 
 **Fix.** On the laptop run them without `ORRERY_ENV=ovh` (unset it, or `ORRERY_ENV=local`). For ovh: `ORRERY_ENV=ovh make ovh-check` lists what the project still holds; `ORRERY_ENV=ovh make down` tears the cluster and servers down.
 
