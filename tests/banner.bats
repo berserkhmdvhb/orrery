@@ -23,6 +23,13 @@ mk() {
   chmod +x "${T}"
 }
 
+# A line's length in characters. The banner holds ── and ·, which are several bytes each, and bash counts bytes in
+# a C locale (a run without LANG, as `env -i` gives); _cut counts under C.UTF-8, so the check must too.
+chars() {
+  local LC_ALL=C.UTF-8
+  printf '%s' "${#1}"
+}
+
 @test "plain form: title, environment with git state, UTC time with run id, command; all on stderr" {
   mk 'run_banner "cluster up"; echo data'
   ORRERY_BANNER=plain run --separate-stderr "${T}"
@@ -162,7 +169,7 @@ mk() {
   mk 'run_banner parent; "'"${BATS_TEST_TMPDIR}"'/child.sh" a b'
   ORRERY_BANNER=plain run --separate-stderr "${T}"
   [ "$(grep -c '^orrery · ' <<<"${stderr}")" -eq 1 ]
-  [[ "${stderr_lines[4]}" == "── orrery · child · "* && "${#stderr_lines[4]}" -le 60 ]]
+  [[ "${stderr_lines[4]}" == "── orrery · child · "* && "$(chars "${stderr_lines[4]}")" -le 60 ]]
   [ "${#stderr_lines[@]}" -eq 5 ]
   # siblings: two separate invocations with one run id and no marker (as make starts them) print a box each
   mk 'run_banner one'
