@@ -14,6 +14,8 @@ usage() {
 tofu.sh: run OpenTofu in the machines/, talos/ or ovh/ root with its state outside the repository.
 
 Usage: scripts/tofu.sh ROOT TOFU-ARGS...      ROOT is machines, talos or ovh
+       scripts/tofu.sh ROOT apply|destroy [-var ...]     plan, summary, confirm, apply that plan (below)
+       scripts/tofu.sh ROOT apply PLAN-FILE              apply a saved plan as it is
        scripts/tofu.sh -h
 
 It runs `tofu init` first (the init output goes to stderr, so `output -raw` can be redirected into a file), then
@@ -23,8 +25,14 @@ It runs `tofu init` first (the init output goes to stderr, so `output -raw` can 
 through the libvirt group, because the libvirt provider needs the socket (the ovh root does not). The ovh root also reads the
 credentials file (the OS_* keys; TF_VAR_region is OS_REGION_NAME) and the owner file (OWNER_CIDRS, as TF_VAR_owner_cidrs): as data,
 and a failure names the key or the line, never a value. On ovh the output of init, validate, plan, apply and destroy is masked
-(docs/operations/scripts.md, Redaction); output, show and anything with -json keep stdout as it is. apply and destroy ask tofu's own confirmation:
-there is no -auto-approve here.
+(docs/operations/scripts.md, Redaction); output, show and anything with -json keep stdout as it is.
+
+apply and destroy run from a saved plan, and tofu never asks its own question (there is no -auto-approve either). Without a plan file as the last
+argument: `tofu plan [-destroy] ARGS... -out=<private dir>/plan`, one line per change (+ create, ~ update, - destroy, -/+ replace, then the address; > move, < import, ! forget
+for a moved, imported or forgotten resource, a move or import beside an update joins its line; never a value) and a count, then orrery's own confirm ("apply these N changes to ROOT (ENV)?": ORRERY_YES=1 answers; with no terminal and no
+ORRERY_YES it is exit 2), then `tofu apply <dir>/plan` (the -var arguments went to the plan only). A plan with no change prints so and stops, with no
+prompt. If the state changed between the plan and the apply: `✗ the state changed since the plan; run the target again`, exit 1. The directory is
+removed at exit. With a plan file as the last argument (machines.sh, ovh-firewall.sh, certs.sh made it and asked), it is applied as it is.
 
 Environment:
   ORRERY_ENV         local (default) or ovh: the state directory (and, for talos, TF_VAR_env)
@@ -36,6 +44,7 @@ Environment:
   ORRERY_PINS_DIR    the directory of the Talos and Kubernetes pins (make up UPGRADE_START=1); tofu gets it as TF_VAR_pins_dir
 Examples:
   scripts/tofu.sh machines plan
+  ORRERY_YES=1 scripts/tofu.sh talos apply
   scripts/tofu.sh talos output -raw kubeconfig > ~/.local/state/orrery/<env>/kubeconfig
 EOS
   help_common
@@ -124,4 +133,67 @@ _run_tf 1 "${tf[@]}" -chdir="${here}/../${root}" init -input=false \
   -backend-config="path=${state_dir}/${root}.tfstate" >&2
 text=0
 case "$1" in init | validate | plan | apply | destroy) [[ " $* " == *" -json "* ]] || text=1 ;; esac
-_run_tf "${text}" "${tf[@]}" -chdir="${here}/../${root}" "$@"
+
+# apply_flow ACTION ARGS...: the saved-plan flow of apply and destroy (see usage). ARGS (the -var options) reach the plan, never the apply.
+apply_flow() {
+  local action="$1" dir plan_args=(-input=false -no-color) n_create n_update n_destroy n_replace n_move n_import n_forget n_other extra n_total rc=0
+  shift
+  quiet=0 # data_script silenced the ✓ and info lines, and this flow talks to the person (stdout stays data)
+  need_cmd jq
+  [[ "${action}" != destroy ]] || plan_args+=(-destroy)
+  orrery_tmpdir dir
+  # The plan's own text carries values: it is read only when the plan failed, and then through the redaction.
+  "${tf[@]}" -chdir="${here}/../${root}" plan "${plan_args[@]}" "$@" "-out=${dir}/plan" >"${dir}/plan.out" 2>&1 || rc=$?
+  if [[ "${rc}" != 0 ]]; then
+    redaction::stream <"${dir}/plan.out" >&2
+    die "tofu plan failed (exit ${rc}); nothing was applied" "${rc}"
+  fi
+  _run_tf 0 "${tf[@]}" -chdir="${here}/../${root}" show -json "${dir}/plan" >"${dir}/plan.json" || die "could not read the plan (tofu show -json)"
+  # One line per change: the sign, the action, the address. Never a value. An output change is named by its output.
+  jq -r '
+    def sign: if . == ["create"] then "+ create" elif . == ["update"] then "~ update" elif . == ["delete"] then "- destroy"
+      elif . == ["delete", "create"] or . == ["create", "delete"] then "-/+ replace" elif . == ["forget"] then "! forget" else "? " + join(",") end;
+    def idle: . == ["no-op"] or . == ["read"];
+    ((.resource_changes // [])[]
+      | . as $c
+      | (($c.previous_address // $c.change.previous_address) as $p | if $p != null and $p != $c.address then $p else null end) as $moved
+      | ($c.change.importing != null) as $imp
+      | select(($c.change.actions | idle | not) or $moved != null or $imp)
+      | if ($c.change.actions | idle) then
+          (if $imp then "< import\t\($c.address)" else "> move\t\($moved) → \($c.address)" end)
+        else "\($c.change.actions | sign)\t\($c.address)" + (if $moved != null then " (moved from \($moved))" else "" end) + (if $imp then " (imported)" else "" end) end),
+    ((.output_changes // {}) | to_entries[] | select(.value.actions != ["no-op"]) | "\(.value.actions | sign)\toutput.\(.key)")' "${dir}/plan.json" >"${dir}/changes" ||
+    die "could not read the plan (tofu show -json)"
+  n_total=$(wc -l <"${dir}/changes")
+  if [[ "${n_total}" == 0 ]]; then
+    ok "No changes: the infrastructure of ${root} already matches the configuration"
+    return 0
+  fi
+  n_create=$(grep -c '^+ ' "${dir}/changes" || true)
+  n_update=$(grep -c '^~ ' "${dir}/changes" || true)
+  n_destroy=$(grep -c '^- ' "${dir}/changes" || true)
+  n_replace=$(grep -c '^-/+ ' "${dir}/changes" || true)
+  n_move=$(grep -c '^> ' "${dir}/changes" || true)
+  n_import=$(grep -c '^< ' "${dir}/changes" || true)
+  n_forget=$(grep -c '^! ' "${dir}/changes" || true)
+  n_other=$((n_total - n_create - n_update - n_destroy - n_replace - n_move - n_import - n_forget))
+  extra=''
+  [[ "${n_move}" == 0 ]] || extra+=", ${n_move} to move"
+  [[ "${n_import}" == 0 ]] || extra+=", ${n_import} to import"
+  [[ "${n_forget}" == 0 ]] || extra+=", ${n_forget} to forget"
+  [[ "${n_other}" == 0 ]] || extra+=", ${n_other} other"
+  { sed 's/\t/  /' "${dir}/changes" && printf '%s changes: %s to create, %s to update, %s to destroy, %s to replace%s\n' "${n_total}" "${n_create}" "${n_update}" "${n_destroy}" "${n_replace}" "${extra}"; } |
+    redaction::stream >&2
+  confirm "apply these ${n_total} changes to ${root} ($(orrery_env_label))?"
+  # The output goes to the terminal and to a file: a stale plan is the one failure that has its own message.
+  { _run_tf 1 "${tf[@]}" -chdir="${here}/../${root}" apply "${dir}/plan" 2>&1 | tee "${dir}/apply.out"; } || rc=$?
+  if [[ "${rc}" != 0 ]]; then
+    ! grep -q 'Saved plan is stale' "${dir}/apply.out" || die "✗ the state changed since the plan; run the target again"
+    die "tofu apply failed (exit ${rc})" "${rc}"
+  fi
+}
+if [[ "$1" == apply || "$1" == destroy ]] && ! { [[ $# -gt 1 ]] && [[ -f "${!#}" ]]; }; then
+  apply_flow "$@"
+else
+  _run_tf "${text}" "${tf[@]}" -chdir="${here}/../${root}" "$@"
+fi

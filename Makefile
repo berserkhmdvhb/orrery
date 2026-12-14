@@ -151,12 +151,12 @@ help:
 	  etcd-snapshot "Take an etcd snapshot, encrypted with age, into ~/.local/state/orrery/<env>/etcd; prints its path" \
 	  etcd-offsite-backup "Take a fresh etcd snapshot, encrypt it with age, upload it to the R2 bucket under orrery/<build id>/etcd/ and keep the newest 7 (prints names and sizes only)" \
 	  etcd-offsite-fetch "Download the newest (or SNAPSHOT_NAME=<UTC time>.db.age) off-site etcd copy, decrypt it, print its etcdutl status table, delete both (BUILD_ID=<id> when the cluster is gone, OUTPUT_DIR= where, KEEP=1 keeps the plaintext)" \
-	  etcd-recover "Ask to confirm, then reset etcd on every control plane and recover it from a snapshot (make etcd-recover SNAPSHOT_FILE=<.db.age>)" \
+	  etcd-recover "Break-glass confirm (ORRERY_BREAK_GLASS=etcd-recover), then reset etcd on every control plane and recover it from a snapshot (make etcd-recover SNAPSHOT_FILE=<.db.age>)" \
 	  certs-check "Read-only: each certificate's subject, issue date and expiry (✗ under MIN_DAYS, default 30); never a key or a body" \
 	  talos-secrets-export "Runs scripts/certs.sh bundle: write the Talos secrets bundle (the CAs) from a control plane, age-encrypted, to ~/.config/orrery/<env>/talos-secrets.yaml.age" \
 	  talos-secrets-check "Read-only, no live call: does this environment's bundle hold the CA of this environment's talosconfig? (✓ or ✗; never prints a key or certificate)" \
-	  talos-secrets-import "Ask to confirm, then replace talos_machine_secrets.this in the talos root's state with the bundle" \
-	  certs-rotate "Ask to confirm, then rotate the Talos and Kubernetes CAs, restart the Pods that use the API, re-import the bundle, and apply the talos root's plan only if it passes the gate" \
+	  talos-secrets-import "Break-glass confirm (ORRERY_BREAK_GLASS=talos-secrets-import), then replace talos_machine_secrets.this in the talos root's state with the bundle" \
+	  certs-rotate "Break-glass confirm (ORRERY_BREAK_GLASS=certs-rotate), then rotate the Talos and Kubernetes CAs, restart the Pods that use the API, re-import the bundle, and apply the talos root's plan only if it passes the gate" \
 	  certs-restart "Ask to confirm, then restart the Pods that started before SINCE (RFC3339 UTC; default: the API serving certificate's notBefore) and use the API's token" \
 	  talosconfig-regain "Ask to confirm, then make a new talosconfig from the encrypted bundle (refuses when one exists)" \
 	  ca-export "Write the lab CA certificate (public only) to ~/.local/state/orrery/<env>/orrery-ca.crt" \
@@ -236,7 +236,7 @@ gitops-down:
 gitops-status:
 	@scripts/gitops.sh status
 
-# The key outside the repository, then snapshots encrypted to it; etcd-recover asks to confirm (ORRERY_YES=1 answers, in the environment).
+# The key outside the repository, then snapshots encrypted to it; etcd-recover is break-glass (type etcd-recover, or ORRERY_BREAK_GLASS=etcd-recover in the environment; ORRERY_YES=1 does not answer it).
 # An option is passed only when its variable is set: a missing one reaches the script as a missing option, which prints the usage and exits 2.
 backup-keygen:
 	@scripts/backup-key.sh keygen
@@ -253,7 +253,7 @@ etcd-offsite-fetch:
 etcd-recover:
 	@scripts/etcd.sh recover $(if $(SNAPSHOT_FILE),--snapshot-file "$(SNAPSHOT_FILE)")
 
-# Certificates: certs-check only reads; the others ask to confirm (ORRERY_YES=1 answers) and need the backup key (make backup-keygen).
+# Certificates: certs-check only reads; the others ask to confirm (ORRERY_YES=1 answers, except certs-rotate and talos-secrets-import: break-glass, ORRERY_BREAK_GLASS=<target>) and need the backup key (make backup-keygen).
 certs-check:
 	@scripts/certs.sh check $(if $(MIN_DAYS),--min-days "$(MIN_DAYS)")
 
@@ -332,7 +332,7 @@ ovh-allowlist-check:
 ovh-check:
 	@scripts/ovh-check.sh $(if $(call is_on,KEEP_IMAGE),--keep-image)
 
-# machines-down, cluster-down and down ask you to type yes (ORRERY_YES=1 answers); tofu asks its own confirmation: no -auto-approve.
+# machines-down, cluster-down and down ask you to type yes (ORRERY_YES=1 answers); tofu never asks: its applies run from a saved plan (no -auto-approve, no yes pipe).
 machines-up:
 	@scripts/machines.sh up
 

@@ -32,7 +32,7 @@ Neither the snapshot's bytes nor the key are ever printed. Needs ~/.local/state/
 commands that change something (the ▶ lines), runs none and does not wait.
 
 Environment:
-  ORRERY_YES=1        answer the confirmation
+  ORRERY_BREAK_GLASS=etcd-recover  answer the confirmation of `recover` (ORRERY_YES=1 does not: it wipes etcd)
   ORRERY_NODE_TIMEOUT_SECONDS seconds each wait may take before it fails (default 900)
   ORRERY_NODE_POLL_SECONDS    seconds between polls (default 5)
 Examples:
@@ -152,7 +152,8 @@ fi
 [[ "$(head -c 21 "${file}" | tr -d '\0')" == "age-encryption.org/v1" ]] || decline "${file} is not an age file (it does not start with the age header): recover takes a .db.age from make etcd-snapshot"
 total=$(yq -r 'length' "${NODES_FILE}")
 
-confirm "This wipes etcd on ${cps[*]} and restores it from ${file}: whatever was created in the cluster after the snapshot is lost."
+info "This wipes etcd on ${cps[*]} and restores it from ${file}: whatever was created in the cluster after the snapshot is lost."
+confirm_break_glass etcd-recover # ORRERY_YES=1 does not answer it
 
 plaintext_path=$(mktemp "${XDG_RUNTIME_DIR}/orrery-etcd.XXXXXX")
 step "decrypt into the runtime directory"

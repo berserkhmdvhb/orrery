@@ -15,7 +15,7 @@ setup() {
   KEYGEN="${ROOT}/scripts/backup-key.sh"
   stub_path "${BATS_TEST_DIRNAME}/stubs/etcd"
   unset CI GITHUB_ACTIONS DRY_RUN NO_COLOR
-  export ORRERY_YES=1 ORRERY_NODE_POLL_SECONDS=0 ORRERY_NODE_TIMEOUT_SECONDS=2 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
+  export ORRERY_BREAK_GLASS=etcd-recover ORRERY_NODE_POLL_SECONDS=0 ORRERY_NODE_TIMEOUT_SECONDS=2 ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
   export ORRERY_NODES_FILE="${BATS_TEST_DIRNAME}/fixtures/nodes-etcd.json" STUB_NODE_COUNT=5
   export HOME="${BATS_TEST_TMPDIR}/home"
   export XDG_RUNTIME_DIR="${BATS_TEST_TMPDIR}/run"
@@ -229,12 +229,24 @@ no_secret() {
   no_secret
 }
 
-@test "recover refuses without confirmation (no terminal, no ORRERY_YES), changing nothing" {
-  unset ORRERY_YES
+@test "recover refuses without confirmation (no terminal, no ORRERY_BREAK_GLASS), changing nothing" {
+  unset ORRERY_BREAK_GLASS
   run "${ETCD}" recover --snapshot-file "${SNAP}"
   [ "${status}" -eq 2 ]
   untouched
   no_plaintext
+}
+
+@test "recover is break-glass: ORRERY_YES=1 alone and a wrong ORRERY_BREAK_GLASS exit 2 with the hint, the exact name passes" {
+  ORRERY_BREAK_GLASS='' ORRERY_YES=1 run "${ETCD}" recover --snapshot-file "${SNAP}" < /dev/null
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"ORRERY_BREAK_GLASS=etcd-recover"* ]]
+  untouched
+  ORRERY_BREAK_GLASS=wrong ORRERY_YES=1 run "${ETCD}" recover --snapshot-file "${SNAP}" < /dev/null
+  [ "${status}" -eq 2 ]
+  untouched
+  run "${ETCD}" recover --snapshot-file "${SNAP}"
+  [ "${status}" -eq 0 ]
 }
 
 @test "recover refuses outside the lab (CI is set), changing nothing" {

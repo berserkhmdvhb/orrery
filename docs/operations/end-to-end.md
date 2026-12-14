@@ -10,12 +10,12 @@ export PATH="${PWD}/.tools/bin:${PATH}"
 
 (the second line puts the pinned `kubectl`, `talosctl`, `tofu` and `helm` first, for this shell only). Steps marked **Owner:** need you (sudo, a secret, a login). An agent never runs them and never prints their output.
 Times are wall-clock. Every time below is from the timed rebuild of this runbook (2026-12-10, from a fresh clone, empty libvirt, image cached,
-`~/.config/orrery` files in place, tofu's approval fed on stdin; three control plane nodes that also run workloads, 4 vCPU and 11 GiB each, 60 GiB system and 40 GiB data disks);
+`~/.config/orrery` files in place, `ORRERY_YES=1` answering the approvals; three control plane nodes that also run workloads, 4 vCPU and 11 GiB each, 60 GiB system and 40 GiB data disks);
 expect the same within about 20 %. The summary table is at the end.
 
-**OpenTofu's approval.** `make up` asks orrery's own confirmation for the machines plan (the guard has read it; `ORRERY_YES=1` answers), and `make up`'s Talos step, `make down` and their parts show a plan and stop at tofu's own prompt: read the plan, then
-type `yes`. `ORRERY_YES=1` answers only orrery's own confirmations. An unattended run feeds the approval on stdin:
-`ORRERY_YES=1 bash -c 'yes yes | make up'` (plain `yes` prints `y`, which tofu refuses).
+**OpenTofu's approval.** Every apply and destroy runs from a saved plan, and orrery asks, not tofu: `make up` asks for the machines plan (the guard has read it), and `make up`'s Talos step, `make down` and their parts print one line per change
+(`+ create`, `~ update`, `- destroy`, `-/+ replace`, then the address; never a value) and a count, then ask "apply these N changes to <root> (<environment>)?": read them, then
+type `yes`. `ORRERY_YES=1` answers all of these: an unattended run is `ORRERY_YES=1 make up` (no `yes |` pipe). It does not answer a break-glass operation (`etcd-recover`, `certs-rotate`, `talos-secrets-import`): those need `ORRERY_BREAK_GLASS=<operation>`.
 
 ## 1. Prerequisites
 
@@ -351,7 +351,7 @@ scripts/status.sh --check
   `gateway-system`, `app`, `cnpg-system` and `kyverno`, and the CRDs of every add-on. The volumes' data, the database included, is gone. 237 s. Delete your own
   test volumes first. *Expected at the end:* `✓ no CRD of longhorn.io, monitoring.coreos.com, ... or argoproj.io remains`, `✓ no webhook configuration matching cert-manager|longhorn-webhook|kyverno|cnpg remains`
   and `✓ 2 checks passed`; a `⚠` line names an orphan it removed.
-- `make down` (asks you to type `yes`, then tofu asks twice): destroys the `talos/` state and removes `talosconfig` and
+- `make down` (asks you to type `yes` once; each destroy then runs from a saved plan): destroys the `talos/` state and removes `talosconfig` and
   `kubeconfig` (7 resources), then the network, pool, volumes (the `-data` ones too) and the three VMs (13 resources). 8 s
   (3 s and 5 s).
 - `scripts/status.sh --check`: `✓ no orrery- domains`, `✓ no orrery- leftovers`, `✓ 2 checks passed`, exit 0.

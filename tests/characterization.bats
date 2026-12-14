@@ -13,9 +13,12 @@ setup() {
   stub_path "${BATS_TEST_DIRNAME}/stubs"
   unset CI GITHUB_ACTIONS
   export ORRERY_YES=1
+  export STUB_PLAN_JSON='{"resource_changes":[{"address":"stub_thing.this","type":"stub_thing","change":{"actions":["create"]}}]}' # one change: tofu.sh applies it (no change, no apply)
   export HOME="${BATS_TEST_TMPDIR}/home"
   export TMPDIR="${BATS_TEST_TMPDIR}/tmp"
-  mkdir -p "${HOME}/.config/orrery" "${TMPDIR}" "${BATS_TEST_TMPDIR}/state"
+  export XDG_RUNTIME_DIR="${BATS_TEST_TMPDIR}/run" # tofu.sh keeps its saved plan there: a path the golden can normalize
+  mkdir -p "${HOME}/.config/orrery" "${TMPDIR}" "${BATS_TEST_TMPDIR}/state" "${XDG_RUNTIME_DIR}"
+  chmod 700 "${XDG_RUNTIME_DIR}"
   export ORRERY_GITOPS_DIR="${BATS_TEST_TMPDIR}/repo"
   mkdir -p "${ORRERY_GITOPS_DIR}/image" "${ORRERY_GITOPS_DIR}/addons"
   cp -r "${REPO}/gitops" "${ORRERY_GITOPS_DIR}/gitops"
@@ -48,6 +51,7 @@ setup() {
 # norm: the machine-specific parts of a log become placeholders, and the base64 secrets of the fixtures are not kept.
 norm() {
   sed -e "s#${BATS_TEST_TMPDIR}#<TMP>#g" -e "s#${REPO}#<REPO>#g" -e 's#tmp\.[A-Za-z0-9]\{6,\}#tmp.X#g' \
+    -e 's#/orrery-[A-Za-z0-9]\{6\}/#/orrery-X/#g' \
     -e 's#orrery-certs\.[A-Za-z0-9]\{6\}#orrery-certs.X#g' -e 's#\.talos-secrets[a-z.-]*\.[A-Za-z0-9]\{6\}#.talos-secrets.X#g' \
     -e 's#^\(kubectl .* wait --for=condition=Ready node --all --timeout=\)[0-9]\+s$#\1<N>s#' \
     -e 's#^\(  \(sshPrivateKey\|admin-password\|password\|DB_PASSWORD\|STATS_PASS\): \).*#\1<redacted>#'

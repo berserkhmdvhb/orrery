@@ -38,8 +38,8 @@ make machines-up
 
 It runs the pre-flight, then the image step, then the guard (the plan must not replace the network under running VMs), the plan's
 summary line and orrery's own "apply this plan to the machines?" confirmation (`ORRERY_YES=1` answers it), then `tofu apply` of exactly that plan.
-The Talos step that follows shows its plan and stops at tofu's own prompt: read it, then type `yes`; `ORRERY_YES=1` does not answer that one. An unattended run (an agent,
-a script) feeds that approval on stdin: `ORRERY_YES=1 bash -c 'yes yes | make up'`.
+The Talos step that follows (`make cluster-up`) plans to a private file, prints one line per change (`+ create`, `~ update`, `- destroy`, `-/+ replace`, then the address; never a value) and a count, and asks orrery's own
+"apply these N changes to talos (local)?"; type `yes` after reading them. Tofu itself never asks. An unattended run (an agent, a script) is `ORRERY_YES=1 make up`: no `yes |` pipe.
 
 *Expected:* `══ machines up ══`, the `══ preflight ══` block (`✓ MemAvailable is 46 GiB, at least 37 GiB`, `✓ 10.231.0.0/16 is routed by nothing but orrery-br0`,
 `✓ libvirt answers at qemu:///system`, `✓ 3 checks passed`), the image step, then `▶ .../scripts/tofu.sh machines apply`, `Plan: 13 to add, 0 to change, 0 to destroy.`, and

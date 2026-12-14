@@ -2227,3 +2227,35 @@ talosctl --nodes <ip> --endpoints <node listener> services | grep ext-qemu-guest
 **Cause.** `NAME` is a yes-or-no setting (`DRY_RUN`, `ORRERY_YES`, `ORRERY_LOG_ENABLED`, `ORRERY_OVH_SECURITY_GROUP_ENABLED`) and its value is none of the accepted ones. They are `1`, `true`, `yes` and `on` for on, and `0`, `false`, `no`, `off`, empty or unset for off, in lower case (`is_on` in [scripts.md](scripts.md)). A typo such as `ON` or `2` is refused, not guessed: a mistyped `DRY_RUN` must not run for real.
 
 **Fix.** Write the setting as `1` or `0`: `DRY_RUN=1 make up`, or `unset NAME` for the default. `DRY_RUN=0` means off.
+
+## `✗ <operation> is a break-glass operation`
+
+**Symptom.** `make etcd-recover`, `make certs-rotate` or `make talos-secrets-import` stops with exit 2 and `✗ etcd-recover is a break-glass operation: ORRERY_YES=1 and -y do not answer it ... set ORRERY_BREAK_GLASS=etcd-recover`, before anything changed.
+
+**Cause.** These three operations cannot be undone by a rebuild (etcd wiped, the CAs replaced, the talos root's machine secrets replaced). `ORRERY_YES=1` answers every ordinary confirmation but not these; each wants its own name, the name of its make target. Either there is no terminal to type it on, or `ORRERY_BREAK_GLASS` is unset or holds another name (`ORRERY_BREAK_GLASS=certs-rotate` does not answer `talos-secrets-import`).
+
+**Fix.** On a terminal, run it and type the operation's name when asked (`etcd-recover`, `certs-rotate`, `talos-secrets-import`). Unattended, and only when you mean it: `ORRERY_BREAK_GLASS=<operation> make <operation>`. `make certs-rotate` asks twice (before the rotation and before it applies the plan); the one variable answers both. Typing anything else is exit 1 and nothing changes.
+
+## `✗ the state changed since the plan; run the target again`
+
+**Symptom.** `make up`, `cluster-up`, `down` or another apply stops after you confirmed, exit 1, with this line (tofu said `Saved plan is stale`).
+
+**Cause.** `scripts/tofu.sh` plans, shows the changes, asks, then applies that saved plan. If the state changed in between (another run, a manual `tofu`, a refresh of a resource that moved), tofu refuses the old plan, and nothing was applied.
+
+**Fix.** Run the same target again: it makes a new plan and asks again. If it repeats, look for another run (`make status`, and the lock entry above) and for a `tofu` you started by hand.
+
+## `tofu plan failed (exit N); nothing was applied`
+
+**Symptom.** `make up`, `cluster-up`, `down` or another apply stops before any change is listed, with the plan's own error text above this line.
+
+**Cause.** The plan step of `scripts/tofu.sh` failed (a provider error, a missing variable, a locked state). The text is printed only now, through the redaction, because a plan's text carries values.
+
+**Fix.** Read the error above the line and fix its cause; nothing changed, so run the target again.
+
+## Exit 3 from `ovh-firewall.sh`: `the plan changes more than the load balancer listeners`
+
+**Symptom.** `make ovh-firewall` prints a `✗` line per resource it would change besides the listeners, then `✗ the plan changes more than the load balancer listeners: nothing was applied`, and exits 3.
+
+**Cause.** 3 means a policy refused the request: orrery understood it and its rules say no. `ovh-firewall` changes only the listeners' allowed addresses; a plan that also changes servers, security group rules or the network is not an address change (for example the state is empty, or `main.tf` changed since the last `make machines-up`).
+
+**Fix.** Read the listed resources. If they are real changes you want, run `make machines-up`, which shows and asks about the whole plan. If you only changed `OWNER_CIDRS`, find why the plan has more (a changed `main.tf`, a missing state) before running `ovh-firewall` again.

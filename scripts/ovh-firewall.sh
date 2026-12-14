@@ -32,10 +32,7 @@ EOS
 }
 parse_args "$@"
 [[ $# -eq 0 ]] || usage_error "no argument expected, got: $*"
-[[ "${ORRERY_ENV}" == ovh ]] || {
-  fail "ovh-firewall needs ORRERY_ENV=ovh (it changes the OVHcloud listeners, not the local environment)"
-  summary
-}
+[[ "${ORRERY_ENV}" == ovh ]] || die "✗ ovh-firewall needs ORRERY_ENV=ovh (it changes the OVHcloud listeners, not the local environment)" 2
 need_lab
 need_cmd jq
 
@@ -45,7 +42,7 @@ export TF_VAR_image_id=unchanged-placeholder
 plan_dir=$(mktemp -d)
 cleanup_add "${plan_dir}"
 step "tofu plan"
-ovh_env::plan_listeners_only "${plan_dir}" || summary
+ovh_env::plan_listeners_only "${plan_dir}" || refuse_policy "the plan changes more than the load balancer listeners: nothing was applied"
 if [[ "${ovh_plan_changes}" == 0 ]]; then
   ok "no changes: the listeners already hold your addresses"
   summary "no changes"

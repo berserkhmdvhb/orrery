@@ -43,7 +43,7 @@ Keep a copy somewhere safe: without it the encrypted state cannot be read.
 | `make machines-down` | `tofu destroy` of the `machines/` root; asks you to confirm |
 | `make cluster-up` | `tofu apply` of the `talos/` root, then writes `talosconfig` and `kubeconfig` (mode 600) to `~/.local/state/orrery/local`; asks you to confirm |
 | `make cluster-down` | `tofu destroy` of the `talos/` root, then removes those two files; asks you to confirm |
-| `make up` / `make down` | `machines-up` then `cluster-up`, which waits until the API answers and all three nodes are Ready (`ORRERY_READY_TIMEOUT_SECONDS`, 300 s) / `cluster-down` then `machines-down` (`down` asks once; `ORRERY_YES=1` for an unattended run; tofu asks its own `yes`) |
+| `make up` / `make down` | `machines-up` then `cluster-up`, which waits until the API answers and all three nodes are Ready (`ORRERY_READY_TIMEOUT_SECONDS`, 300 s) / `cluster-down` then `machines-down` (`down` asks once; `ORRERY_YES=1` for an unattended run; every apply and destroy runs from a saved plan after a line per change, and tofu never asks) |
 | `make stop` | Shuts the node VMs down (workers first when a nodes file has any); after `ORRERY_STOP_TIMEOUT_SECONDS` seconds per group (default 120) it asks before a forced power-off (`ORRERY_YES=1` for an unattended run) |
 | `make start` | Starts the node VMs that are not running; runs the preflight first only if one needs starting |
 | `make status` | Lists the `orrery-` domains and any leftover network, pool or volume |
@@ -59,11 +59,11 @@ Keep a copy somewhere safe: without it the encrypted state cannot be read.
 | `make writer-run DURATION_SECONDS=30` | Starts a Pod in `app` that inserts five rows a second into the database and prints one line per second and a result line; saves the acknowledged numbers under `~/.local/state/orrery/local/drills/`; exits 1 on any failed insert |
 | `make writer-check ACKS_FILE=<.acks>` | Read-only: counts the acknowledged writes of a writer run that the table `writer_drill` lacks; exits 1 if any |
 | `make backup-keygen` | Writes the age key for the etcd snapshots and the secrets bundle to `~/.config/orrery` (never overwrites) |
-| `make etcd-snapshot`, `make etcd-recover SNAPSHOT_FILE=<.db.age>` | Take an encrypted etcd snapshot; recover every control plane from one (asks you to confirm) |
+| `make etcd-snapshot`, `make etcd-recover SNAPSHOT_FILE=<.db.age>` | Take an encrypted etcd snapshot; recover every control plane from one (break-glass: type `etcd-recover`, or `ORRERY_BREAK_GLASS=etcd-recover`) |
 | `make etcd-offsite-backup` | Take a fresh encrypted etcd snapshot, upload it to the R2 bucket, keep the newest 7 (prints names and sizes only) |
 | `make certs-check` | Read-only: the expiry of the Talos and Kubernetes CAs, the client certificates and the API server certificate |
-| `make talos-secrets-export`, `make talos-secrets-import` | Write the encrypted Talos secrets bundle; import it into the state |
-| `make certs-rotate`, `make certs-restart`, `make talosconfig-regain` | Rotate the CAs; restart the API clients after it; make a lost talosconfig again from the bundle |
+| `make talos-secrets-export`, `make talos-secrets-import` | Write the encrypted Talos secrets bundle; import it into the state (break-glass: `talos-secrets-import`) |
+| `make certs-rotate`, `make certs-restart`, `make talosconfig-regain` | Rotate the CAs (break-glass: `certs-rotate`); restart the API clients after it; make a lost talosconfig again from the bundle |
 | `make drill-check-images` | Five server-side dry runs that show which rule of the image policy refuses each image |
 | `make talos-upgrade TO_VERSION=<v>`, `make k8s-upgrade TO_VERSION=<v>`, `make nodes-reboot NODE=<name>` | Rolling Talos and Kubernetes upgrades, and a drained reboot of one node |
 | `make capacity-check` | Read-only: whether the requests fit with any one node down, and cover the p95 of use |

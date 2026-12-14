@@ -216,9 +216,10 @@ state_files() { find "$1" -mindepth 1 -maxdepth 1 ! -name tf-data ! -name logs !
 
 @test "machines.sh down ovh destroys the ovh root with a placeholder image and removes endpoints.json" {
   printf '{}' > "${HOME}/.local/state/orrery/ovh/endpoints.json" 2>/dev/null || { mkdir -p "${HOME}/.local/state/orrery/ovh"; printf '{}' > "${HOME}/.local/state/orrery/ovh/endpoints.json"; }
-  ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" down
+  STUB_PLAN_JSON='{"resource_changes":[{"address":"stub_thing.this","type":"stub_thing","change":{"actions":["delete"]}}]}' ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" down
   [ "${status}" -eq 0 ]
-  calls | grep -q 'ovh destroy'
+  calls | grep -q 'ovh plan .*-destroy'
+  calls | grep -q 'ovh apply .*/plan$'
   grep -q 'image_id=destroy-placeholder' "${BATS_TEST_TMPDIR}/ovh-tfenv"
   [ ! -e "${HOME}/.local/state/orrery/ovh/endpoints.json" ]
 }
@@ -469,7 +470,7 @@ plan_of() { local IFS=,; printf '{"resource_changes":[%s]}' "$*"; }
   export STUB_PLAN_JSON
   STUB_PLAN_JSON=$(plan_of "$(rc 'openstack_lb_listener_v2.this["80"]' openstack_lb_listener_v2 update)" "$(rc 'openstack_networking_secgroup_rule_v2.this["x"]' openstack_networking_secgroup_rule_v2 update)")
   ORRERY_YES=1 run "${ROOT}/scripts/ovh-firewall.sh"
-  [ "${status}" -ne 0 ]
+  [ "${status}" -eq 3 ]
   [[ "${output}" == *'openstack_networking_secgroup_rule_v2.this["x"]'* ]]
   absent ' apply'
 }
@@ -478,7 +479,7 @@ plan_of() { local IFS=,; printf '{"resource_changes":[%s]}' "$*"; }
   export STUB_PLAN_JSON
   STUB_PLAN_JSON=$(plan_of "$(rc 'openstack_lb_listener_v2.this["80"]' openstack_lb_listener_v2 update)" "$(rc 'openstack_compute_instance_v2.this["orrery-ovh-cp1"]' openstack_compute_instance_v2 delete)")
   ORRERY_YES=1 run "${ROOT}/scripts/ovh-firewall.sh"
-  [ "${status}" -ne 0 ]
+  [ "${status}" -eq 3 ]
   [[ "${output}" == *'openstack_compute_instance_v2.this["orrery-ovh-cp1"]'* && "${output}" == *delete* ]]
   [[ "${output}" != *"192.0.2.7"* ]]
   absent ' apply'
@@ -501,7 +502,7 @@ plan_of() { local IFS=,; printf '{"resource_changes":[%s]}' "$*"; }
 
 @test "ovh-firewall: only under ORRERY_ENV=ovh" {
   ORRERY_ENV=local run "${ROOT}/scripts/ovh-firewall.sh"
-  [ "${status}" -ne 0 ]
+  [ "${status}" -eq 2 ]
   [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
 }
 

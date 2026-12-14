@@ -31,6 +31,8 @@ setup() {
 }
 
 calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
+# a plan with one change: an apply or destroy that skips "No changes"
+CHANGE='{"resource_changes":[{"address":"stub_thing.this","type":"stub_thing","change":{"actions":["create"]}}]}'
 
 @test "machines.sh up: preflight, then the image, then tofu apply with the image path" {
   ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" up
@@ -60,16 +62,17 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   run "${ROOT}/scripts/machines.sh" down < /dev/null
   [ "${status}" -ne 0 ]
   [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
-  ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" down
+  STUB_PLAN_JSON="${CHANGE}" ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" down
   [ "${status}" -eq 0 ]
-  calls | grep -q 'machines destroy'
+  calls | grep -q 'machines plan .*-destroy'
+  calls | grep -q 'machines apply .*/plan$'
   calls | grep -q '^image_file=/nonexistent/destroy-placeholder.qcow2$'
 }
 
 @test "cluster.sh up: apply, then talosconfig and kubeconfig written with mode 600" {
-  run "${ROOT}/scripts/cluster.sh" up
+  STUB_PLAN_JSON="${CHANGE}" ORRERY_YES=1 run "${ROOT}/scripts/cluster.sh" up
   [ "${status}" -eq 0 ]
-  calls | grep -q 'talos apply'
+  calls | grep -q 'talos apply .*/plan$'
   calls | grep -q 'talos output -raw talosconfig'
   calls | grep -q 'talos output -raw kubeconfig'
   [ "$(stat -c %a "${HOME}/.local/state/orrery/local/talosconfig")" = 600 ]
@@ -189,9 +192,9 @@ no_temp() { if compgen -G "${HOME}/.local/state/orrery/local/*.??????" >/dev/nul
   run "${ROOT}/scripts/cluster.sh" down < /dev/null
   [ "${status}" -ne 0 ]
   [ -e "${HOME}/.local/state/orrery/local/talosconfig" ]
-  ORRERY_YES=1 run "${ROOT}/scripts/cluster.sh" down
+  STUB_PLAN_JSON="${CHANGE}" ORRERY_YES=1 run "${ROOT}/scripts/cluster.sh" down
   [ "${status}" -eq 0 ]
-  calls | grep -q 'talos destroy'
+  calls | grep -q 'talos plan .*-destroy'
   [ ! -e "${HOME}/.local/state/orrery/local/talosconfig" ]
   [ ! -e "${HOME}/.local/state/orrery/local/kubeconfig" ]
 }
@@ -200,9 +203,10 @@ no_temp() { if compgen -G "${HOME}/.local/state/orrery/local/*.??????" >/dev/nul
   run "${ROOT}/scripts/down.sh" < /dev/null
   [ "${status}" -ne 0 ]
   [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
-  ORRERY_YES=1 run "${ROOT}/scripts/down.sh"
+  STUB_PLAN_JSON="${CHANGE}" ORRERY_YES=1 run "${ROOT}/scripts/down.sh"
   [ "${status}" -eq 0 ]
-  [ "$(calls | grep -n 'talos destroy' | cut -d: -f1)" -lt "$(calls | grep -n 'machines destroy' | cut -d: -f1)" ]
+  [ "$(calls | grep -n 'talos plan .*-destroy' | cut -d: -f1)" -lt "$(calls | grep -n 'machines plan .*-destroy' | cut -d: -f1)" ]
+  [ "$(calls | grep -c ' apply ')" = 2 ]
 }
 
 # make up NODES_FILE=<file>: the Makefile exports ORRERY_NODES_FILE (absolute); every tofu apply and destroy then gets -var nodes_file=<file>.
@@ -213,13 +217,15 @@ no_temp() { if compgen -G "${HOME}/.local/state/orrery/local/*.??????" >/dev/nul
   calls | grep -qF "machines plan -input=false -out="
   calls | grep -qF -- "-var nodes_file=${f}"
   calls | grep -q 'machines apply .*/plan$'
-  ORRERY_NODES_FILE="${f}" ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" down
-  calls | grep -qF "machines destroy -var nodes_file=${f}"
-  ORRERY_NODES_FILE="${f}" STUB_NODE_COUNT=4 run "${ROOT}/scripts/cluster.sh" up
+  STUB_PLAN_JSON="${CHANGE}" ORRERY_NODES_FILE="${f}" ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" down
+  calls | grep -qF "machines plan -input=false -no-color -destroy -var nodes_file=${f}"
+  STUB_PLAN_JSON="${CHANGE}" ORRERY_NODES_FILE="${f}" ORRERY_YES=1 STUB_NODE_COUNT=4 run "${ROOT}/scripts/cluster.sh" up
   [ "${status}" -eq 0 ]
-  calls | grep -qF "talos apply -var nodes_file=${f}"
-  ORRERY_NODES_FILE="${f}" ORRERY_YES=1 run "${ROOT}/scripts/cluster.sh" down
-  calls | grep -qF "talos destroy -var nodes_file=${f}"
+  calls | grep -qF "talos plan -input=false -no-color -var nodes_file=${f}"
+  STUB_PLAN_JSON="${CHANGE}" ORRERY_NODES_FILE="${f}" ORRERY_YES=1 run "${ROOT}/scripts/cluster.sh" down
+  calls | grep -qF "talos plan -input=false -no-color -destroy -var nodes_file=${f}"
+  # the -var arguments reach the plan, never the apply
+  run ! grep -E ' apply .*nodes_file' "${BATS_TEST_TMPDIR}/calls"
   : > "${BATS_TEST_TMPDIR}/calls"
   ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" up
   [[ "$(calls)" != *nodes_file* ]]
@@ -266,9 +272,9 @@ ADD='{"resource_changes":[{"address":"libvirt_domain.this[\"orrery-cp2\"]","type
 }
 
 @test "machines.sh down is not guarded: it destroys with VMs running" {
-  STUB_LIST="${RUNNING}" ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" down
+  STUB_PLAN_JSON="${CHANGE}" STUB_LIST="${RUNNING}" ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" down
   [ "${status}" -eq 0 ]
-  calls | grep -q 'machines destroy'
+  calls | grep -q 'machines plan .*-destroy'
 }
 
 @test "machines.sh up: after the guard it prints the plan summary, confirms, and applies exactly the guarded plan file" {
