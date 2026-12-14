@@ -134,7 +134,7 @@ help:
 	  tools "Install the pinned toolchain into ./.tools" \
 	  secrets-check "gitleaks over the git history" \
 	  actions-check "actionlint and zizmor (offline) over .github/" \
-	  scripts-check "shellcheck and shfmt over scripts/ and the bats files, bats tests/, check/versions.sh, then the names gate in report-only mode (check/names.sh --report)" \
+	  scripts-check "shellcheck and shfmt over scripts/ and the bats files, bats tests/, check/versions.sh, then the names gate (check/names.sh; a violation fails)" \
 	  rules-check "promtool check rules over every PrometheusRule in gitops/monitors" \
 	  tofu-check "tofu fmt, validate and test per root" \
 	  check "Run all the gates above" \
@@ -199,7 +199,7 @@ actions-check:
 
 scripts-check:
 	@scripts/check/scripts.sh
-	@scripts/check/names.sh --report
+	@scripts/check/names.sh
 
 rules-check:
 	@scripts/check/rules.sh

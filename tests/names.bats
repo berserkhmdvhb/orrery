@@ -725,3 +725,11 @@ sync() { run --separate-stderr "${R}/scripts/naming-sync.sh" "$@"; }
   [ "${status}" -eq 0 ]
   run ! grep -qF "${HOME}" <<<"${output}${stderr}"
 }
+
+@test "make scripts-check runs the names gate in blocking mode" {
+  cd "${BATS_TEST_DIRNAME}/.."
+  run make -n scripts-check
+  [ "${status}" -eq 0 ]
+  grep -qx 'scripts/check/names.sh' <<<"${output}"
+  run ! grep -q 'names.sh --report' <<<"${output}"
+}

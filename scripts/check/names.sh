@@ -11,7 +11,7 @@ names.sh: reports the names that break NAMING.md, from the tracked files (git ls
 Usage: scripts/check/names.sh [--report] [-q]
        scripts/check/names.sh -h
 
-  --report   list the violations and exit 0 (make scripts-check uses it); without it, any violation exits 1
+  --report   list the violations and exit 0 (for listing; make scripts-check does not use it); without it, any violation exits 1
 
 One line per violation on stdout, `names: <RULE> <subject>: <why>`, then a count line. The subject is a path or `path:name`, never a line number.
 Rules are the ids of NAMING.md (convention 2.0.0): N1 (the glossary's "Not" words), N2.4 (file-name case), N2.6 (sequenced docs), N2.7 and N2.8
