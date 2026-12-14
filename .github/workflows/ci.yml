@@ -54,7 +54,8 @@ jobs:
   scripts:
     name: Scripts (shellcheck, shfmt, bats)
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # 20, not 10: with 1313 bats tests the job takes 8 to 10 minutes on the runner, and a run on main hit 10 (2026-12-14).
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
