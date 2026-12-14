@@ -59,7 +59,7 @@ warn() {
 err() {
   if _gha; then printf '::error::%s: %s\n' "${_ME}" "$*" >&2; else printf '%s: %s%s%s\n' "${_ME}" "${C_RED}" "$*" "${C_OFF}" >&2; fi
 }
-# die MSG [CODE]: 1 by default, 2 for misuse or a refusal, 127 for a missing tool.
+# die MSG [CODE]: 1 by default, 2 for misuse or a refusal, 124 for a wait that ran out of time, 127 for a missing tool.
 die() {
   err "$1"
   exit "${2:-1}"
@@ -658,6 +658,7 @@ Exit codes:
   1    the operation or a check failed (or you did not confirm)
   2    misuse (unknown option or subcommand), or a guard or lab script refused to run (CI, root, no libvirt, an unsafe secret file, an API that does not answer, another run holds the lock, no terminal to confirm on, a break-glass operation without ORRERY_BREAK_GLASS)
   3    a policy refused the request (it is understood; the rules say no, for example an ovh-firewall plan that changes more than listeners)
+  124  a wait ran out of time (the message names what it waited for), or retry gave up on its time limit
   127  a required tool is missing (make tools)
 EOS
 }
