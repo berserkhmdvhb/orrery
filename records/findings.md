@@ -701,3 +701,9 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** PR #96 (scripts hardening, task 6c). The downloads get `--connect-timeout 10 --max-time 1800 --speed-limit 10240 --speed-time 60`, the schematic POST `--connect-timeout 10 --max-time 60`; curl exit 28 ends the call. Not retried: a failed download starts again from the target. `tests/image.bats` and `tests/ovh-image.bats` check the exact flags. The two other unbounded calls got limits too: `addons.sh` `fetch_sha` `--connect-timeout 10 --max-time 120` (beside its `--retry 5`), `check/tools.sh` `--connect-timeout 10 --max-time 300`.
 - **Record:** PR #96 (scripts hardening, task 6c).
 - **Lodestar:** applied in plans: every download carries a connect timeout, a total time limit and a minimum speed, so a stall fails loudly.
+
+### The mask ran after the quoting, so a secret with a space or `$` escaped it
+- **Happened:** found in review of the Lodestar infra library, which had the same order. `run`'s `▶` line, the ERR line and the banner quoted the command with `printf '%q'` and only then masked it. A value such as `FAKE$SENT inel` came out as `FAKE\$SENT\ inel`, and the mask, which matches the raw value, missed it. Secrets do not travel in argv, so no real run printed one; the mask is the second line of defence, and it had this hole.
+- **Fix:** PR #N. `_quote_argv` masks each argument raw (`redaction::stream`), then quotes it: a changed argument is single-quoted (`'` as `'\''`), any other keeps `%q`. `tests/mask-before-quote.bats` checks the `▶` line (with and without `redaction::run`), the ERR line and the banner for values with a space, `$`, `!`, `'`, `"` and `\`.
+- **Record:** PR #N.
+- **Lodestar:** applied in infra (its `_lib_quote`): mask the raw text first, quote after.
