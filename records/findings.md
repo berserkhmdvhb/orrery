@@ -719,3 +719,10 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** PR #101 (scripts hardening, task 6d). A wait that runs out of time exits 124 (`die "..." 124`, or `exit 124` in `cluster.sh`); a wait that stops for another reason keeps its code. `docs/operations/scripts.md` lists 124.
 - **Record:** PR #101.
 - **Lodestar:** none yet: infra has no waits.
+
+### Action and provider pins had no update signal
+- **Expected:** the pinned workflow actions and providers get the same weekly update pull requests as the Lodestar repositories.
+- **Happened:** orrery had no Dependabot config. setup-uv was bumped by hand (#100) only after infra's Dependabot pull request showed the new release, and the three roots' providers (libvirt, OpenStack, Talos) had no signal at all.
+- **Lesson:** every repository with pins has a version-update config: weekly, grouped, a 7-day cooldown, Conventional Commit titles. A provider bump is a reviewed pull request, planned on the lab before it merges.
+- **Record:** PR #N (`.github/dependabot.yml`).
+- **Lodestar:** applied: infra's `.github/dependabot.yml` is the model.
