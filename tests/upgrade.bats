@@ -157,14 +157,14 @@ writes() { calls | grep -E ' (drain|uncordon|upgrade|upgrade-k8s|promote|label) 
 
 @test "talos stops when a Longhorn volume stays degraded after a node (no next node without a full replica set)" {
   STUB_LH_DEGRADED_READS=100000 ORRERY_UPGRADE_TIMEOUT_SECONDS=1 ORRERY_UPGRADE_POLL_SECONDS=0 run "${UPGRADE}" talos --to-version v1.14.7
-  [ "${status}" -eq 1 ]
+  [ "${status}" -eq 124 ]
   [[ "${output}" == *"timed out"* ]]
   [[ "${output}" == *"no Longhorn volume is degraded or faulted"* ]]
 }
 
 @test "a volume read that fails is not taken as settled" {
   STUB_LH_FAIL_READS=100000 ORRERY_UPGRADE_TIMEOUT_SECONDS=1 ORRERY_UPGRADE_POLL_SECONDS=0 run "${UPGRADE}" talos --to-version v1.14.7
-  [ "${status}" -eq 1 ]
+  [ "${status}" -eq 124 ]
   [[ "${output}" == *"timed out"* ]]
 }
 
@@ -176,7 +176,7 @@ writes() { calls | grep -E ' (drain|uncordon|upgrade|upgrade-k8s|promote|label) 
 
 @test "talos stops before the drain, naming the cause, when the L2 lease does not move; the label is named as left" {
   STUB_L2_STUCK=1 ORRERY_L2_TIMEOUT_SECONDS=1 run "${UPGRADE}" talos --to-version v1.14.7
-  [ "${status}" -eq 1 ]
+  [ "${status}" -eq 124 ]
   [[ "${output}" == *"still held by orrery-cp1"* && "${output}" == *"orrery.lab/maintenance"* && "${output}" == *"l2-policy.yaml"* ]]
   [[ "${output}" == *"label node orrery-cp1 orrery.lab/maintenance-"* ]]
   [ "$(calls | grep -cE ' (drain|upgrade) ')" = 0 ]
