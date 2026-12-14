@@ -323,7 +323,7 @@ confirm() {
   if ! [[ -t 0 ]] || ! _tty2; then die "$1 Refusing without a terminal: set ORRERY_YES=1 to confirm unattended." 2; fi
   printf '%s%s%s Type yes to continue: ' "${C_BOLD}" "$1" "${C_OFF}" >&2
   IFS= read -r ans || ans=''
-  [[ "${ans}" == yes ]] || die "not confirmed (you typed '${ans}', not yes); nothing was changed"
+  [[ "${ans}" == yes ]] || die "not confirmed (the answer was not yes); nothing was changed"
 }
 # confirm_break_glass OP: the confirmation of a break-glass operation (etcd-recover, certs-rotate, talos-secrets-import), each named after its make target.
 # ORRERY_YES=1 and -y do not answer it: only ORRERY_BREAK_GLASS=OP (exactly) or typing OP on a terminal. Otherwise ✗ naming the variable, exit 2.
@@ -338,7 +338,7 @@ confirm_break_glass() {
   fi
   printf '%sBreak-glass: %s. Type %s to continue: %s' "${C_BOLD}" "${op}" "${op}" "${C_OFF}" >&2
   IFS= read -r ans || ans=''
-  [[ "${ans}" == "${op}" ]] || die "not confirmed (you typed '${ans}', not ${op}); nothing was changed"
+  [[ "${ans}" == "${op}" ]] || die "not confirmed (the answer was not ${op}); nothing was changed"
 }
 # refuse_policy MSG: a policy refusal (the request is understood and the rules say no): ✗ MSG, the result line, exit 3.
 refuse_policy() {
