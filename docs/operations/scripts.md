@@ -12,6 +12,8 @@ runbooks then show only what is specific to a step.
 | `scripts/` (lab) | `machines`, `cluster`, `down`, `stop`, `start`, `status`, `gitops`, `nodes`, `upgrade`, `capacity`, `etcd`, `etcd-offsite` (`backup`, the default, and `fetch`: `make etcd-offsite-fetch SNAPSHOT_NAME= BUILD_ID= OUTPUT_DIR= KEEP=1`), `certs`, `writer`, `state` (`move`: the one-off move to the per-environment layout). They need libvirt and the VMs (gitops and writer: the cluster). They call `need_lab`, which exits 2 under `CI` or `GITHUB_ACTIONS=true`, and when `qemu:///system` is not reachable (not with `ORRERY_ENV=ovh`: there is no libvirt, so only the CI refusal stays). | never |
 | `scripts/` (helpers) | `host` (read-only: reads /proc), `addons` (verify and render-check run in CI), `image`, `ovh-image`, `ovh-firewall`, `ovh-allowlist-check`, `ovh-check`, `preflight`, `ovh-preflight`, `tofu`, `virt`, `redact` (a filter for people: see Redaction). Called by the others. | partly |
 
+`scripts/scripts-skeleton.sh` is the template of a new script (see [Writing a script](#writing-a-script)); it is mode 644 and no make target runs it.
+
 `make` targets are one line each: `make help` lists them.
 
 ## What every script does
@@ -357,6 +359,22 @@ What a person reads (a terminal, a pasted log) must not hold the owner's address
 - **By hand.** `scripts/redact.sh` reads stdin and writes it masked, loading what the current environment's scripts register (the R2 file; under ovh also the credentials file, the owner file and the API address): `kubectl ... 2>&1 | scripts/redact.sh`. A file it cannot find is named on stderr (`not loaded`); its values are then not masked. The filter prints no `⚠` of its own (a renamed-name warning the piped script printed shows once, not twice); its errors still print.
 - **A limit.** Output with no newline (tofu's `Enter a value:` prompt) appears only when the line ends, because the filter works by lines.
 - **Tests.** `tests/redact.bats` registers `SENTINEL-...` values from fixtures under the test's own `HOME` and fails when one reaches stdout or stderr of `tofu.sh ovh plan|apply`, `_on_err` or `scripts/redact.sh`; it also checks that a child of `redaction::run` cannot see the list and that no script redefines a library function.
+
+## Writing a script
+
+Start from `scripts/scripts-skeleton.sh` (mode 644, run by no make target): a script that writes one line to a file in the state directory and reads it back, with each convention below once and a comment naming its standard rule. Copy it, rename it by `NAMING.md` (an area word first), and delete what you do not need. `DRY_RUN=1 scripts/scripts-skeleton.sh` shows it on either environment; `tests/skeleton.bats` runs it. `.editorconfig` carries the indentation `shfmt -i 2 -ci` expects (`tests/skeleton.bats` checks that the two agree).
+
+1. **Source the library:** `source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"` after `set -Eeuo pipefail`; the header states purpose, usage, variables and exit codes; `usage` ends with `help_common`, and `parse_args "$@"` reads the shared flags ([what every script does](#what-every-script-does), [the library](#the-library)).
+2. **Every per-environment value from a `common.sh` function** (`orrery_state_dir`, `orrery_nodes_file`, `orrery_endpoints_file` and the others, AGENTS rule 3), and `need_local` for a laptop-only script ([environments](#environments), [guards](#guards)).
+3. **Guards first:** `need_cmd` for each tool, `need_local` or `need_lab`, `need_file` and `need_secret_file` for inputs, `need_cluster` before the first call to the API; then `run_banner` and, for a script that changes state, `env_lock TARGET` ([guards](#guards), [the run lock](#the-run-lock)). There is no `need_env`: a required variable is checked by hand with a `✗` line and exit 2.
+4. **Stdout is data or for people:** a script whose stdout is data calls `data_script` (no banner, no result line) and is never redacted; every other script prints for people on stderr ([what every script does](#what-every-script-does)).
+5. **Output that can hold secrets goes through `redaction::run`** (or `redaction::stream`); a loader registers each secret with `redaction::add`, and nothing secret travels in argv (AGENTS rule 5) ([redaction](#redaction)).
+6. **`retry` only for an idempotent read**, always with `--timeout`, and `--label TEXT` to name the call in the warning; never around an apply, create, delete or patch ([retries](#retries)).
+7. **A tofu apply goes through the saved-plan flow** (plan, show, confirm, apply that plan) ([the apply flow](#the-apply-flow)).
+8. **Data loss asks `confirm_break_glass OP`**; `confirm` is for the other destructive steps ([confirmations](#confirmations)).
+9. **A post-check reads the outcome back**, not the exit code: a `post::` function from `scripts/lib/post.sh` where one exists (or one of your own, snake_case, as the skeleton does), a `✓` or `✗` line each, then `summary` ([every target checks its outcome](#every-target-checks-its-outcome)).
+10. **Tests first** (`tests/<name>.bats`): stubs only, put on `PATH` through `stub_path`, `HOME` in `BATS_TEST_TMPDIR`, no live call (AGENTS rule 4); a sentinel value for each secret, an entry for each environment, and the failing case; the new name passes `scripts/check/names.sh` ([tests](#tests), [the names gate](#the-names-gate)).
+11. **Docs and runbooks in the same PR:** the runbook, a [troubleshooting](troubleshooting.md) entry for each new message, a `records/findings.md` entry (AGENTS rule 6); run every check inside the memory cap (AGENTS rule 1).
 
 ## Tests
 
