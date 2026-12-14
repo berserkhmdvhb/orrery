@@ -274,8 +274,8 @@ need_secret_file() {
 need_cluster() {
   local kc="${1:-$(orrery_state_dir)/kubeconfig}"
   need_cmd kubectl
-  local -a KC=(kubectl --kubeconfig "${kc}" --request-timeout=10s) # the 10 s probe, not the 30 s of use_kubeconfig
-  "${KC[@]}" get --raw /readyz >/dev/null 2>&1 ||
+  local -a probe=(kubectl --kubeconfig "${kc}" --request-timeout=10s) # the 10 s probe, not the 30 s of use_kubeconfig
+  "${probe[@]}" get --raw /readyz >/dev/null 2>&1 ||
     _refuse "the Kubernetes API does not answer (kubeconfig $(display_path "${kc}")); run make status"
 }
 # backup_read: the owner's R2 file orrery_backup_s3_file (ORRERY_BACKUP_S3_FILE, checked with need_secret_file) into the array BK, read line by line as NAME=value
