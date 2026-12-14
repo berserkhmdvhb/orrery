@@ -545,6 +545,7 @@ _on_err() {
   if [[ "${FUNCNAME[1]:-}" == run && "$2" == '"$@"' ]]; then
     cmd=$(_redact_api "$(printf '%q ' "${_RUN_ARGV[@]}")")
     cmd="${cmd% }"
+  # shellcheck disable=SC2016 # the literal text of retry's return, as BASH_COMMAND holds it
   elif [[ "$2" == 'return "${retry_rc}"' ]]; then
     cmd=$(_redact_api "$(printf '%q ' "${_RETRY_ARGV[@]}")")
     cmd="${cmd% }"
