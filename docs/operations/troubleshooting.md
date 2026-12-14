@@ -2283,3 +2283,11 @@ talosctl --nodes <ip> --endpoints <node listener> services | grep ext-qemu-guest
 **Cause.** curl exit 28 means a time limit ended the call. Now the schematic request gives up after 10 s to connect and 60 s in all, and the image download after 10 s to connect, 1800 s in all (30 minutes), or when it moves less than 10 KiB/s for 60 s. Before, a stalled connection waited for the operating system, for hours. The tool downloads give up after 10 s to connect and 300 s in all, and the Gateway API CRD file after 10 s to connect and 120 s per try (it tries up to 6 times). A dead link to the host, a captive network or a very slow line causes it.
 
 **Fix.** Check that factory.talos.dev answers from this machine, then run the same target again: it downloads from the start and keeps a cached, verified image. On a line too slow to finish the image in 30 minutes, download over a faster line, then run the target again.
+
+## `not confirmed (the answer was not yes); nothing was changed`
+
+**Symptom.** A mutating run stops at its confirmation with that line (or `… was not <operation>` for a break-glass operation), exit 1.
+
+**Cause.** The answer was not exactly `yes` (or the operation's name), for example a trailing space or a capital letter. The line does not repeat what was typed, so a secret pasted by mistake is not printed or logged.
+
+**Fix.** Run the target again and type `yes` (or the operation's name) exactly, or set `ORRERY_YES=1` for an unattended run (not for break-glass operations).
