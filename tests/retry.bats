@@ -40,13 +40,14 @@ mk() {
 }
 
 @test "retry: three failures return the last status, and the warning never shows an argument" {
-  mk 'retry --timeout 5 -- flaky 9 ARGVAL 5'
+  mk 'v=ARGVAL
+retry --timeout 5 -- flaky 9 "${v}" 5'
   run --separate-stderr "${T}"
   [ "${status}" -eq 5 ]
   [ "$(cat "${BATS_TEST_TMPDIR}/n")" -eq 3 ]
   [[ "${stderr}" == *"attempt 3 of 3 in 20s"* ]]
-  # the command's own stderr has the argument three times, and the ERR line names the command with it once; the warning lines do not
-  [ "$(grep -c 'ARGVAL' <<<"${stderr}")" -eq 4 ]
+  # the command's own stderr has the argument; the warning lines and the ERR line (source text) do not
+  [ "$(grep -c 'ARGVAL' <<<"${stderr}")" -eq 3 ]
   [ "$(grep '⚠' <<<"${stderr}" | grep -c 'ARGVAL')" -eq 0 ]
 }
 
@@ -141,17 +142,21 @@ retry --attempts 1 --timeout 30 -- /bin/sleep 20'
   [[ "${stderr}" == *"--attempts needs a whole number of 1 or more"* ]]
 }
 
-@test "retry: a failing call under the ERR trap is named with its arguments, never as return" {
-  mk 'retry --attempts 1 --timeout 5 -- flaky 9 an-arg 7 --flag=2'
+@test "retry: a failing call under the ERR trap shows its source text, never its values and never return" {
+  mk 'sentinel=SENTINEL-value-123
+retry --attempts 1 --timeout 5 -- flaky 9 "${sentinel}" 7 --flag=2'
   run --separate-stderr "${T}"
   [ "${status}" -eq 7 ]
-  [[ "${stderr}" == *"command failed (exit 7): flaky 9 an-arg 7 --flag=2"* ]]
+  [[ "${stderr}" == *'command failed (exit 7): retry --attempts 1 --timeout 5 -- flaky 9 "${sentinel}" 7 --flag=2'* ]]
+  # the stub's own stderr names the value once; the ERR line must not
+  [ "$(grep -c 'SENTINEL-value-123' <<<"${stderr}")" -eq 1 ]
   [[ "${stderr}" != *"return"* ]]
-  mk 'retry --timeout 5 -- no-such-command-xyz some-arg'
+  mk 'v=SENTINEL-value-123
+retry --timeout 5 -- no-such-command-xyz "${v}"'
   run --separate-stderr "${T}"
   [ "${status}" -eq 127 ]
-  [[ "${stderr}" == *"command failed (exit 127): no-such-command-xyz some-arg"* ]]
-  [[ "${stderr}" != *"return"* ]]
+  [[ "${stderr}" == *'command failed (exit 127): retry --timeout 5 -- no-such-command-xyz "${v}"'* ]]
+  [[ "${stderr}" != *"SENTINEL"* && "${stderr}" != *"return"* ]]
 }
 
 @test "retry never wraps a non-idempotent command" {
