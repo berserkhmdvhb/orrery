@@ -140,7 +140,7 @@ f'
 run false SENTINEL-SECRET-VALUE'
   run --separate-stderr "${T}"
   [ "${status}" -eq 1 ]
-  [[ "${stderr}" == *"/t.sh:5: command failed (exit 1): false ***"* ]]
+  [[ "${stderr}" == *"/t.sh:5: command failed (exit 1): false '***'"* ]]
   [[ "$(grep 'command failed' <<<"${stderr}")" != *SENTINEL-SECRET-VALUE* ]]
 }
 
