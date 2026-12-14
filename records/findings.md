@@ -744,5 +744,13 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Happened:** `cluster-up` passed with a Talos service stuck (`ext-qemu-guest-agent` waiting for its virtio channel); the nodes rebooted 70 minutes later. The same trust in exit codes meant a VM that never started, a Talos port that never answered, a node NotReady, an Application OutOfSync or a bundle that did not match the cluster all passed their target.
 - **Cause:** each target ended when its own commands exited 0; nothing read the state back.
 - **Fix:** `scripts/lib/post.sh` holds a read-only post-check per local target, run last: `post::machines_up`, `post::cluster_up`, `post::gitops_up` (the root Application's synced revision against `git ls-remote`, a `⚠` when the remote cannot be read), `post::talos_bundle` (`certs.sh check-bundle`) and `post::machines_down` (`status.sh --check`). `make status` gains a health section from the same parts. The ovh rows follow in T7d. The stubs gained opt-in variables (`STUB_NODES_STATUS`, `STUB_ROOT_REVISION`, `STUB_LIST_AFTER_APPLY`, `tests/stubs/git`).
-- **Record:** PR #106.
+- **Record:** PR #N.
 - **Lodestar:** none yet.
+
+### A test reached github.com
+- **Happened:** while T7c was built, a bats run called a real `git ls-remote` over ssh against github.com, in BatchMode with no key. It failed authentication and sent nothing sensitive.
+- **Cause:** a script gained a remote read (`post::gitops_up`) before the tests that run it had a `git` stub; the fixtures only set a remote URL, and the real git used it.
+- **Fix:** `tests/stubs/git/git` answers `ls-remote` and runs the real git for everything else; the tests that run `gitops.sh up` put it first on `PATH`. The guard: `stub_path` exports `GIT_ALLOW_PROTOCOL=file`, so a git call that misses the stub fails at once with `transport 'ssh' not allowed`, before any connection (`tests/stub-path.bats`).
+- **Record:** PR #N.
+- **Lodestar:** none yet.
+
