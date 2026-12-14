@@ -121,3 +121,15 @@ lab_fixture() {
   [[ "${output}" != *"status.sh: warning:"* ]]
   [[ "${output}" != *"  "* ]]
 }
+
+@test "a volume whose name only starts like a node's is a leftover (n10 is not n1)" {
+  export STUB_LIST=$' -   orrery-n1   shut off\n'
+  export STUB_NETS=$' orrery-net   active   yes   yes\n'
+  export STUB_POOLS=$' orrery-pool   active   yes\n'
+  export STUB_VOLS=$' orrery-n1-disk   /p/a\n orrery-n1-data   /p/b\n orrery-n10-disk   /p/c\n'
+  run "${STATUS}"
+  [ "${status}" -eq 0 ]
+  [ "$(grep -c leftover <<<"${output}")" -eq 1 ]
+  [[ "${output}" == *"⚠ leftover volume: orrery-n10-disk"* ]]
+  [[ "${output}" == *"its network, pool and 2 volumes are present"* ]]
+}
