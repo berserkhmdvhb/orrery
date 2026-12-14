@@ -16,7 +16,7 @@ Usage: scripts/check/names.sh [--report] [-q]
 One line per violation on stdout, `names: <RULE> <subject>: <why>`, then a count line. The subject is a path or `path:name`, never a line number.
 Rules are the ids of NAMING.md (convention 2.0.0): N1 (the glossary's "Not" words), N2.4 (file-name case), N2.6 (sequenced docs), N2.7 and N2.8
 (environment variants), N3.3, N3.4, N3.6 and N3.8 (environment variables we assign or read, and a number's unit), N4.1 and N4.3 (make targets and script names against the
-area words), N5.3, N5.4 and N5.5 (shell libraries, handlers, variables), N6.1, N6.3 and N6.6 (OpenTofu), N7.3 (label prefix), N8.2 (workflows),
+area words), N5.2 (a function is snake_case), N5.3, N5.4 and N5.5 (shell libraries, handlers, variables), N5.6 (long options are kebab-case), N6.1, N6.3 and N6.6 (OpenTofu), N7.3 (label prefix), N8.2 (workflows),
 N11.4 (fixtures), N17 (the shared part's checksum).
 tools/naming-exceptions.txt holds one `<RULE> <subject-glob>  # <reason>` per line; blank lines and lines starting with # are allowed.
 A malformed line, or one that matches no violation (stale), exits 1 in both modes.
@@ -465,7 +465,7 @@ env_names() {
   ' "$1"
 }
 
-# --- N5.3, N5.4, N5.5: shell functions and variables ---------------------------------------------------------------------------------
+# --- N5.2, N5.3, N5.4, N5.5, N5.6: shell functions and variables ---------------------------------------------------------------------------------
 OLD_GLOBALS=" KC KCFG TC PLAIN KEY BACKUP_S3 ORRERY_ROOT " # NAMING.md's old names still to move
 # shell_assigns FILE: `NAME<TAB>bare` for each UPPER_SNAKE assignment at the start of a statement (NAME= or NAME+=, no command after it: not a
 # one-command prefix) and `NAME<TAB>readonly` for readonly NAME=. local, export and declare statements are not read.
@@ -503,6 +503,9 @@ check_shell() {
     while IFS= read -r fn; do
       [[ -n "${fn}" ]] || continue
       glossary "${fn}" "${f}:${fn}" all
+      if [[ "${f}" != scripts/lib/*.sh || "${f}" == scripts/lib/common.sh ]] && ! [[ "${fn}" =~ ^_?[a-z][a-z0-9_]*$ ]]; then
+        viol N5.2 "${f}:${fn}" "a function is snake_case (^_?[a-z][a-z0-9_]*\$), not ${fn}"
+      fi
       case "${fn}" in
         do_*) viol N5.4 "${f}:${fn}" "a subcommand handler is cmd_<verb>, not do_<verb>" ;;
         require_*) viol N5.4 "${f}:${fn}" "a guard that exits is need_<thing>, not require_<thing>" ;;
@@ -515,6 +518,16 @@ check_shell() {
       /^[ \t]*#/ { next }
       match($0, /^[ \t]*(function[ \t]+)?[A-Za-z_][A-Za-z0-9_:]*[ \t]*\(\)/) { s = substr($0, RSTART, RLENGTH); sub(/^[ \t]*(function[ \t]+)?/, "", s); sub(/[ \t]*\(\)$/, "", s); print s }
     ' "${f}")
+    # N5.6: every long option in a case pattern (`--name)`, `-h | --name=*)`) is kebab-case.
+    while IFS= read -r name; do
+      [[ -n "${name}" ]] || continue
+      [[ "${name}" =~ ^--[a-z0-9]+(-[a-z0-9]+)*$ ]] || viol N5.6 "${f}:${name}" "a long option is kebab-case (--[a-z0-9]+(-[a-z0-9]+)*), not ${name}"
+    done < <(awk "${AWKLIB}"'skiphd() { next } /^[ \t]*#/ { next }
+      /^[ \t]*-[^ \t)]*([ \t]*\|[ \t]*-[^ \t)|]*)*[ \t]*\)/ {
+        s = $0; sub(/^[ \t]+/, "", s); sub(/[ \t]*\).*$/, "", s); gsub(/[ \t]/, "", s)
+        n = split(s, a, "|")
+        for (i = 1; i <= n; i++) { o = a[i]; sub(/=.*$/, "", o); if (o ~ /^--/ && o != "--") print o }
+      }' "${f}")
     for g in ${OLD_GLOBALS}; do
       if awk "${AWKLIB}"'skiphd() { next } /^[ \t]*#/ { next } { print blank($0) }' "${f}" | grep -qE "(^|[^A-Za-z0-9_])${g}\+?="; then viol N5.5 "${f}:${g}" "${g} is on NAMING.md's old-names list: a constant is spelled-out UPPER_SNAKE, a global that changes is lower_snake"; fi
     done
