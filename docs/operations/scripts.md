@@ -208,6 +208,7 @@ When the last argument is an existing regular file (a saved plan that `machines.
 | `exit_hook_add CMD` | Runs CMD (a function name or a command line) at every exit and on INT, TERM and HUP, in the order added, before the run log's closing line and the cleanup. It sees `$?` as the run's own status; its own status is dropped. The scripts' scrub, `rolling::left_cordoned`, the writer's Pod delete and the allow-list restore are exit hooks. |
 | `write_private FILE CMD...` | CMD's stdout becomes FILE (mode 600), atomically: a temp file in the same directory, renamed only when CMD (every stage of a pipeline) succeeded; on failure the old FILE stays, or none. Returns 1 on failure. |
 | `pass TEXT`, `fail TEXT`, `summary [TEXT]` | The `✓`/`✗` lines, and the result line with the time taken (exit 1 if any `fail`). |
+| `alert TEXT` | One `⚠ TEXT` line (yellow, no script-name prefix); not counted by `summary`. `status.sh` uses it for leftovers and a missing lab network or pool. |
 | `parse_args "$@"` | The leading `-h` and `-q`; other leading options go to the script's `script_opt`; the rest is in the array `args`. |
 | `REPO_ROOT` | The repository root, worked out from `common.sh`'s own location: `readonly`, never exported, never read from the environment. `scripts/addons.sh` takes `--repo-root DIR` (tests, and `gitops.sh`) instead. |
 | `library_direct_run USAGE_FUNCTION "$@"` | What a library does when it is run instead of sourced: `-h` prints its `<library>::usage` and exits 0; anything else says it is a library and exits 2. |
@@ -377,11 +378,20 @@ From a real run (2026-12-08; paths shortened). `make status` on a clean host:
 
 ```
 ══ status ══
-orrery- domains and leftovers in libvirt
+what orrery has in libvirt
 ✓ no orrery- domains
 ✓ no orrery- leftovers
 ✓ 2 checks passed (0s)
 ```
+
+On a lab that is defined (running or shut off) `make status` prints the lab, not leftovers:
+
+```
+✓ the lab is defined: 3 nodes (3 shut off)
+✓ its network, pool and 7 volumes are present
+```
+
+An `orrery-` volume no node owns is `⚠ leftover volume: NAME`; a missing network or pool is `⚠ the lab's network orrery-net is missing`. With no domain, each leftover is one line: `⚠ leftover network: orrery-net (active)`, `⚠ leftover pool: orrery-pool (inactive)`, `⚠ leftover volume: orrery-cp-1-data`. `alert TEXT` (`lib/common.sh`) prints these `⚠` lines.
 
 `make stop`:
 
