@@ -97,7 +97,7 @@ if [ -n "${dom}" ]; then
     [ -n "${v}" ] || continue
     mine=0
     case "${v}" in orrery-talos-*) mine=1 ;; esac
-    while IFS= read -r d; do case "${v}" in "${d}"*) mine=1 ;; esac done <<<"${nodes}"
+    while IFS= read -r d; do case "${v}" in "${d}"-*) mine=1 ;; esac done <<<"${nodes}"
     if [ "${mine}" -eq 1 ]; then labvols=$((labvols + 1)); else leftover volume "${v}"; fi
   done < <(names_of "${vol}")
   [ "${net_ok}" -eq 1 ] || alert "the lab's network ${lab_net} is missing"
