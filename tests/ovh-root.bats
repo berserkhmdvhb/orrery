@@ -472,6 +472,24 @@ plan_of() { local IFS=,; printf '{"resource_changes":[%s]}' "$*"; }
   grep -q 'region=GRA11 owner_cidrs=' "${BATS_TEST_TMPDIR}/ovh-tfenv"
 }
 
+@test "ovh-firewall: after the apply, a verify plan of the ovh root runs; changes in it are exit 1" {
+  export STUB_PLAN_JSON
+  STUB_PLAN_JSON=$(plan_of "$(rc 'openstack_lb_listener_v2.this["80"]' openstack_lb_listener_v2 update)")
+  ORRERY_YES=1 run "${ROOT}/scripts/ovh-firewall.sh"
+  [ "${status}" -eq 0 ]
+  [ "$(calls | grep -n 'ovh apply' | cut -d: -f1)" -lt "$(calls | grep -n 'ovh plan .*-out=.*/verify' | cut -d: -f1)" ]
+  STUB_VERIFY_PLAN_JSON="${STUB_PLAN_JSON}" ORRERY_YES=1 run "${ROOT}/scripts/ovh-firewall.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"applied, but a second plan still shows changes (ovh)"* ]]
+}
+
+@test "ovh-firewall: no changes means no apply and no verify plan" {
+  export STUB_PLAN_JSON='{"resource_changes":[]}'
+  ORRERY_YES=1 run "${ROOT}/scripts/ovh-firewall.sh"
+  [ "${status}" -eq 0 ]
+  absent '/verify'
+}
+
 @test "ovh-firewall: a security group rule change is refused now (the nodes have no public rules)" {
   export STUB_PLAN_JSON
   STUB_PLAN_JSON=$(plan_of "$(rc 'openstack_lb_listener_v2.this["80"]' openstack_lb_listener_v2 update)" "$(rc 'openstack_networking_secgroup_rule_v2.this["x"]' openstack_networking_secgroup_rule_v2 update)")

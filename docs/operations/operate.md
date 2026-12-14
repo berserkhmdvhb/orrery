@@ -665,7 +665,7 @@ What it does, in order (about 12½ minutes in the drill):
 - *"talosctl rotate-ca failed":* see [rotate-ca failed midway](troubleshooting.md#rotate-ca-failed-midway).
 - *"Pods still older than ...":* a restart did not finish; see [x509 in Pods](troubleshooting.md#x509-certificate-signed-by-unknown-authority-in-pods-after-a-ca-rotation).
 - *"outside the gate":* the plan wants something else (a replace, a destroy, the secrets). Nothing was applied. Read the named resources; do not apply by hand.
-- *"still plans changes after the apply":* run `scripts/tofu.sh talos plan` and read it.
+- *"applied, but a second plan still shows changes (talos)":* the rotation's `verify --strict`; run `scripts/tofu.sh talos plan` and read it (see [a second plan still shows changes](troubleshooting.md#applied-but-a-second-plan-still-shows-changes-or-the-second-plan-failed)).
 
 Then check `make gitops-status` and `make certs-check`.
 

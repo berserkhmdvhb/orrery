@@ -206,6 +206,14 @@ TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines apply "${HOME}/
 
 If the image or its pin changed since the plan, make a new plan.
 
+## `applied, but a second plan still shows changes`, or `the second plan failed`
+
+**Symptom.** After an apply, `tofu.sh ROOT verify` (run by `tofu.sh` itself, `machines.sh`, `certs.sh`, `ovh-firewall.sh` or `ovh-allowlist-check.sh`) prints `✗ applied, but a second plan still shows changes (<root>)` and exit 1, with one line per address (`~ update  <address>`). On the talos root the same text is a `⚠` with `; talos reports this until the timed rebuild proves its second plan clean`, and exit 0. Or `✗ the second plan failed (<root>)`, exit 1, with the plan's text.
+
+**Cause.** The apply exited 0, but OpenTofu still wants to change the listed resources. Usual causes: a provider that normalizes a value (what it reads back is not what the configuration says), a change made outside OpenTofu between the plan and the second plan, or a resource that changes on every read. A failed second plan is a provider or API error, a lost connection, or a state that cannot be read.
+
+**Fix.** Read the addresses (never a value is printed), then run `scripts/tofu.sh <root> plan <the same arguments>` and read what it would change. A normalized value: fix the configuration to the value the provider returns. An out-of-band change: decide whether the configuration or the resource is right, and apply again. A failed second plan: read its text, fix the cause, and run `scripts/tofu.sh <root> verify <the same arguments>` again. Nothing here is undone: the apply did run.
+
 ## `status.sh --check` says "libvirt could not be listed"
 
 **Symptom.** `✗ libvirt could not be listed (virsh net-list --all)` and exit 1.
@@ -1406,7 +1414,7 @@ make probe-run DURATION_SECONDS=10
 
 ## A `make certs-rotate` gate says `✗`
 
-**Symptom.** After `rotate-ca`, the rotation stops with `talos plan after the rotation is outside the gate (N to add, N to change, N to destroy); nothing was applied. Not allowed:` and a list of resources, or with `no resource changes, but outputs change`, or `the talos root still plans changes after the apply`.
+**Symptom.** After `rotate-ca`, the rotation stops with `talos plan after the rotation is outside the gate (N to add, N to change, N to destroy); nothing was applied. Not allowed:` and a list of resources, or with `no resource changes, but outputs change`, or `applied, but a second plan still shows changes (talos)` (the rotation runs `verify --strict`, so there it is a `✗`, not the `⚠` of the other flows; see [the second plan](#applied-but-a-second-plan-still-shows-changes-or-the-second-plan-failed)).
 
 **Cause.** The saved plan of the talos root wants more than the config applies, the bootstrap's client configuration and the kubeconfig resource. The usual cause is the provider's import default: `talos_machine_secrets` updated in place (see below).
 

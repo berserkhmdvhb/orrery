@@ -153,13 +153,16 @@ use_owner_file() {
   fi
 }
 
+# The plan arguments of every apply here: the plan and its verify plan read the same ones.
+plan_args=(-var servers_enabled=false)
+
 # apply_listeners [OWNER-FILE]: plan with servers_enabled=false through the listeners-only guard, then apply that plan. Plan and apply both read the
 # owner's addresses from OWNER-FILE (the caller's own setting without it): a saved plan's apply refuses an input that differs from the plan's.
 apply_listeners() {
   local rc=0
   use_owner_file "${1:-}"
-  ovh_env::plan_listeners_only "${plan_dir}" -var servers_enabled=false || rc=1
-  [[ "${rc}" == 1 || "${ovh_plan_changes}" == 0 ]] || run "${here}/tofu.sh" ovh apply "${plan_dir}/plan" || rc=1
+  ovh_env::plan_listeners_only "${plan_dir}" "${plan_args[@]}" || rc=1
+  [[ "${rc}" == 1 || "${ovh_plan_changes}" == 0 ]] || { run "${here}/tofu.sh" ovh apply "${plan_dir}/plan" && run "${here}/tofu.sh" ovh verify "${plan_args[@]}"; } || rc=1
   use_owner_file
   return "${rc}"
 }
@@ -218,7 +221,7 @@ run "${ORRERY_PREFLIGHT_FILE:-${here}/ovh-preflight.sh}"
 confirm "apply the OVHcloud network and load balancer without servers, then limit the listeners to a TEST-NET address and back?"
 
 step "phase 1: apply servers_enabled=false"
-ovh_env::plan "${plan_dir}" -var servers_enabled=false
+ovh_env::plan "${plan_dir}" "${plan_args[@]}"
 deletes=$(jq -r '.resource_changes[]? | select(.change.actions | index("delete")) | "\(.address) (\(.change.actions | join(",")))"' "${plan_dir}/plan.json") ||
   die "could not read the plan (tofu show -json)"
 if [[ -n "${deletes}" ]]; then
@@ -226,6 +229,7 @@ if [[ -n "${deletes}" ]]; then
   summary
 fi
 run "${here}/tofu.sh" ovh apply "${plan_dir}/plan"
+run "${here}/tofu.sh" ovh verify "${plan_args[@]}"
 api=$("${here}/tofu.sh" ovh output -json api_address | jq -r '. // empty')
 [[ -n "${api}" ]] || die "the floating IP is not in the state (tofu output api_address)"
 

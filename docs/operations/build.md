@@ -93,9 +93,10 @@ Apply the saved plan, with the same `TF_VAR_image_file` as when you planned:
 ```
 cd ~/Documents/projects/k8s/repo/orrery
 TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines apply "${HOME}/.local/state/orrery/local/machines.tfplan"
+TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines verify
 ```
 
-*Expected:* `Apply complete! Resources: 13 added, 0 changed, 0 destroyed.` A different image path fails with
+*Expected:* `Apply complete! Resources: 13 added, 0 changed, 0 destroyed.` Then `✓ a second plan shows no changes (machines)`: `verify` is a second plan with the arguments of the first (here none beyond the plan file), and a change there is `✗ applied, but a second plan still shows changes` (troubleshooting). A different image path fails with
 `Mismatch between input and plan variable value` (see [troubleshooting](troubleshooting.md)). A saved plan is
 applied without asking for `yes`.
 
@@ -215,6 +216,7 @@ config). Apply, then write the two files the way `make cluster-up` does:
 ```
 cd ~/Documents/projects/k8s/repo/orrery
 scripts/tofu.sh talos apply "${HOME}/.local/state/orrery/local/talos.tfplan"
+scripts/tofu.sh talos verify
 rm -f "${HOME}/.local/state/orrery/local/talos.tfplan"
 (umask 077; scripts/tofu.sh talos output -raw talosconfig > "${HOME}/.local/state/orrery/local/talosconfig"; scripts/tofu.sh talos output -raw kubeconfig > "${HOME}/.local/state/orrery/local/kubeconfig")
 ```

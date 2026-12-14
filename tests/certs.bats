@@ -47,7 +47,7 @@ setup() {
 calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 norm() {
   sed -e "s#${XDG_RUNTIME_DIR}/orrery-certs\.[A-Za-z0-9]*#<PLAIN>#g" -e "s#${CONF}/[a-z]*/\.talos-secrets[a-z.-]*\.[A-Za-z0-9]\{6\}#<PART>#g" \
-    -e "s#${BATS_TEST_TMPDIR}#<TMP>#g" -e "s#${ROOT}#<REPO>#g"
+    -e "s#${BATS_TEST_TMPDIR}#<TMP>#g" -e "s#${ROOT}#<REPO>#g" -e "s#/run/orrery-[A-Za-z0-9]\{6\}/#/run/orrery-X/#g" # the verify plan's own directory
 }
 golden() {
   local f="${BATS_TEST_DIRNAME}/golden/$1"
@@ -444,8 +444,15 @@ not_applied() { ! applied; }
   calls | grep -q "^tofu .* apply ${XDG_RUNTIME_DIR}/orrery-certs\..*/talos.plan$"
   calls | grep -q "^tofu .* show -json ${XDG_RUNTIME_DIR}/orrery-certs\..*/talos.plan$"
   calls | grep -q "^tofu .* plan .*-out=${XDG_RUNTIME_DIR}/orrery-certs\..*/talos.plan"
-  [ "$(calls | grep -c '^tofu .* plan ')" -eq 2 ]
+  [ "$(calls | grep -c '^tofu .* plan ')" -eq 2 ] # the gate's plan and the verify plan
   no_plaintext
+}
+
+@test "plan gate: after the apply, a verify plan of the talos root runs with the plan's arguments" {
+  gate allowed
+  [ "${status}" -eq 0 ]
+  [ "$(calls | grep -n '^tofu .* apply ' | head -1 | cut -d: -f1)" -lt "$(calls | grep -n '^tofu .* plan .*-out=.*/verify' | head -1 | cut -d: -f1)" ]
+  calls | grep -q '^tofu .* plan -input=false -no-color .*-out=.*/verify'
 }
 
 @test "plan gate: no changes at all is ✓ and nothing is applied" {
@@ -484,11 +491,11 @@ not_applied() { ! applied; }
   not_applied
 }
 
-@test "plan gate: a second plan that is not clean is ✗, with the resource headers only" {
-  STUB_PLAN2_OUT=$'  # talos_machine_configuration_apply.this["orrery-cp1"] will be updated in-place\n      ~ machine_configuration = "ATTR-VALUE-9f2c"\nPlan: 0 to add, 1 to change, 0 to destroy.' gate allowed
+@test "plan gate: a second plan that is not clean is ✗ (verify --strict), with the addresses only" {
+  STUB_VERIFY_PLAN_JSON='{"resource_changes":[{"address":"talos_machine_configuration_apply.this[\"orrery-cp1\"]","type":"x","change":{"actions":["update"],"after":{"machine_configuration":"ATTR-VALUE-9f2c"}}}]}' gate allowed
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"✗ the talos root still plans changes after the apply"* ]]
-  [[ "${output}" == *'  # talos_machine_configuration_apply.this["orrery-cp1"] will be updated in-place'* ]]
+  [[ "${output}" == *"✗ applied, but a second plan still shows changes (talos)"* ]]
+  [[ "${output}" == *'talos_machine_configuration_apply.this["orrery-cp1"]'* ]]
   [[ "${output}" != *ATTR-VALUE* ]]
   applied
 }

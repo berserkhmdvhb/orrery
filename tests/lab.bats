@@ -43,6 +43,18 @@ CHANGE='{"resource_changes":[{"address":"stub_thing.this","type":"stub_thing","c
   calls | grep -q '^image_file=/cache/talos.qcow2$'
 }
 
+@test "machines.sh up: the apply of the guard-approved plan is followed by a verify plan with the plan's arguments" {
+  f="${ROOT}/tests/fixtures/nodes-grow.json"
+  ORRERY_YES=1 ORRERY_NODES_FILE="${f}" run "${ROOT}/scripts/machines.sh" up
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"a second plan shows no changes (machines)"* ]]
+  [ "$(calls | grep -n 'machines apply .*/plan$' | cut -d: -f1)" -lt "$(calls | grep -n 'machines plan .*-out=.*/verify$' | cut -d: -f1)" ]
+  calls | grep -qF -- "machines plan -input=false -no-color -var nodes_file=${f} -out="
+  STUB_VERIFY_PLAN_JSON="${CHANGE}" ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" up
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"applied, but a second plan still shows changes (machines)"* ]]
+}
+
 @test "machines.sh up: a failing preflight stops before the image and tofu" {
   printf '#!/bin/bash\necho preflight >> "$BATS_TEST_TMPDIR/calls"\nexit 1\n' > "${BATS_TEST_TMPDIR}/preflight"
   run "${ROOT}/scripts/machines.sh" up
@@ -221,7 +233,7 @@ no_temp() { if compgen -G "${HOME}/.local/state/orrery/local/*.??????" >/dev/nul
   [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
   STUB_PLAN_JSON="${CHANGE}" ORRERY_YES=1 run "${ROOT}/scripts/down.sh"
   [ "${status}" -eq 0 ]
-  [ "$(calls | grep -n 'talos plan .*-destroy' | cut -d: -f1)" -lt "$(calls | grep -n 'machines plan .*-destroy' | cut -d: -f1)" ]
+  [ "$(calls | grep -n 'talos plan .*-destroy' | head -1 | cut -d: -f1)" -lt "$(calls | grep -n 'machines plan .*-destroy' | head -1 | cut -d: -f1)" ]
   [ "$(calls | grep -c ' apply ')" = 2 ]
 }
 

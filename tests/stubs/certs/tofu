@@ -17,7 +17,9 @@ case " $* " in
   *" show "*)
     # show -json FILE: needs the saved plan; prints STUB_PLAN_JSON_FILE (default: no changes)
     f="${*: -1}"; [ -f "$f" ] || { echo "error: no plan file" >&2; exit 1; }
-    if [ -n "${STUB_PLAN_JSON_FILE:-}" ]; then cat "$STUB_PLAN_JSON_FILE"; else echo '{"resource_changes":[]}'; fi ;;
+    # STUB_VERIFY_PLAN_JSON (off by default): what a shown file named verify (the second plan) prints; that file shows no changes unless set
+    if [ "$(basename "$f")" = verify ]; then j=${STUB_VERIFY_PLAN_JSON:-'{"resource_changes":[]}'}; printf '%s\n' "$j"
+    elif [ -n "${STUB_PLAN_JSON_FILE:-}" ]; then cat "$STUB_PLAN_JSON_FILE"; else echo '{"resource_changes":[]}'; fi ;;
   *" apply "*) f="${*: -1}"; [ -f "$f" ] || { echo "error: apply needs the saved plan" >&2; exit 1; } ;;
 esac
 exit 0

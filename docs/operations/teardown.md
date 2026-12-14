@@ -81,9 +81,10 @@ Apply with the same placeholder:
 ```
 cd ~/Documents/projects/k8s/repo/orrery
 TF_VAR_image_file=/nonexistent/destroy-placeholder.qcow2 scripts/tofu.sh machines apply "${HOME}/.local/state/orrery/local/machines.tfplan"
+TF_VAR_image_file=/nonexistent/destroy-placeholder.qcow2 scripts/tofu.sh machines verify -destroy
 ```
 
-*Expected:* `Destroy complete! Resources: 13 destroyed.`
+*Expected:* `Destroy complete! Resources: 13 destroyed.` Then `✓ a second plan shows no changes (machines)`: give `verify` the arguments the plan had (`-destroy` here).
 
 ### Both roots, with saved plans
 
@@ -98,6 +99,7 @@ for rc in json.load(sys.stdin)["resource_changes"]:
     print(",".join(rc["change"]["actions"]), rc["address"])
 '
 scripts/tofu.sh talos apply "${HOME}/.local/state/orrery/local/talos.tfplan"
+scripts/tofu.sh talos verify -destroy
 rm -f "${HOME}/.local/state/orrery/local/talos.tfplan" "${HOME}/.local/state/orrery/local/talosconfig" "${HOME}/.local/state/orrery/local/kubeconfig"
 ```
 
