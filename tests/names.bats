@@ -631,12 +631,16 @@ sync() { run --separate-stderr "${R}/scripts/naming-sync.sh" "$@"; }
   cp "${R}/NAMING.md" "${BATS_TEST_TMPDIR}/same.md"
   sync --check --from "${BATS_TEST_TMPDIR}/same.md"
   [ "${status}" -eq 0 ]
-  planning_source "${BATS_TEST_TMPDIR}/new.md" 2.1.0
+  # The fake source's version is one no real convention has, and the current one is read from line 1, so a version bump never breaks this test.
+  local cur
+  cur=$(sed -n '1s/^<!-- lodestar-naming \([0-9.]*\) .*/\1/p' "${R}/NAMING.md")
+  [ -n "${cur}" ]
+  planning_source "${BATS_TEST_TMPDIR}/new.md" 9.9.0
   cp "${R}/NAMING.md" "${BATS_TEST_TMPDIR}/before.md"
   sync --check --from "${BATS_TEST_TMPDIR}/new.md"
   [ "${status}" -eq 1 ]
-  grep -q '2.0.1' <<<"${stderr}"
-  grep -q '2.1.0' <<<"${stderr}"
+  grep -q -F "${cur}" <<<"${stderr}"
+  grep -q '9.9.0' <<<"${stderr}"
   cmp "${R}/NAMING.md" "${BATS_TEST_TMPDIR}/before.md"
 }
 
@@ -649,7 +653,7 @@ sync() { run --separate-stderr "${R}/scripts/naming-sync.sh" "$@"; }
 }
 
 @test "naming-sync: it replaces the shared part, keeps this repository's section, rewrites line 1, and the gate accepts the result" {
-  planning_source "${BATS_TEST_TMPDIR}/new.md" 2.1.0
+  planning_source "${BATS_TEST_TMPDIR}/new.md" 9.9.0
   sync --from "${BATS_TEST_TMPDIR}/new.md"
   [ "${status}" -eq 0 ]
   grep -qx 'a new body' "${R}/NAMING.md"
@@ -657,7 +661,7 @@ sync() { run --separate-stderr "${R}/scripts/naming-sync.sh" "$@"; }
   grep -qx '## This repository' "${R}/NAMING.md"
   grep -q '^Area words:' "${R}/NAMING.md"
   want="$(printf '%s\n' '' '## How to read it' '' 'a new body' '' | sha256sum | cut -d' ' -f1)"
-  [ "$(head -n 1 "${R}/NAMING.md")" = "<!-- lodestar-naming 2.1.0 sha256=${want} -->" ]
+  [ "$(head -n 1 "${R}/NAMING.md")" = "<!-- lodestar-naming 9.9.0 sha256=${want} -->" ]
   sync --check --from "${BATS_TEST_TMPDIR}/new.md"
   [ "${status}" -eq 0 ]
   gate --report
