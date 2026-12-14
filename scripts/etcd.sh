@@ -80,7 +80,7 @@ wait_for() {
   shift
   dry && return 0
   until "$@"; do
-    [[ "${SECONDS}" -lt "${deadline}" ]] || die "timed out after ${timeout}s waiting until ${what}"
+    [[ "${SECONDS}" -lt "${deadline}" ]] || die "timed out after ${timeout}s waiting until ${what}" 124
     sleep "${poll}"
   done
   ok "${what}"
