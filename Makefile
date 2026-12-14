@@ -183,7 +183,7 @@ help:
 	  down "Ask once to confirm, then cluster-down and machines-down" \
 	  stop "Shut the node VMs down (forced power-off after a timeout)" \
 	  start "Start the node VMs that are not running (preflight first)" \
-	  status "List the orrery- domains and any leftover networks, pools and volumes" \
+	  status "List the orrery- domains and any leftover networks, pools and volumes, then check the health of the lab (ORRERY_ENV=ovh: the OpenStack project instead)" \
 	  naming-sync "Copy the shared naming convention from lodestar-platform/.github (FROM=<file or URL> for another source)" \
 	  state-move "Move local's state and the Talos secrets bundles to the per-environment layout (~/.local/state/orrery/local, ~/.config/orrery/<env>/); DRY_RUN=1 prints the moves and runs none"
 	@$(if $(RENAMED_TARGETS),printf '\nRenamed (until $(RENAMES_END)): %s\n' '$(RENAMED_TARGETS)')

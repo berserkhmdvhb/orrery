@@ -5,6 +5,10 @@
 # --property hw_qemu_guest_agent=yes writes it, unless STUB_OS_SET_NOSTICK is set (the set does not stick).
 # `token issue` prints the fake token SENTINEL-TOKEN-0d, or with STUB_OS_AUTH_FAIL=1 (off by default) writes STUB-AUTH-ERR to stderr and exits 1.
 # STUB_OS_CATALOG is the `catalog list` JSON (default: compute in DE1 and GRA11); `image create` records the --file path and a copy of the file, and prints STUB_OS_ID.
+# The post-checks of ovh (scripts/lib/post.sh), every one off by default: the `-f json` of `server list` ([{"Name","Status","ID"}]), `volume list`, `router list`, `network list`, `loadbalancer list`
+# (STUB_OS_SERVER, _VOLUME, _ROUTER, _NETWORK, _LB; `port list` and `floating ip list --tags` likewise: STUB_OS_PORT, STUB_OS_FIP) are the list fixtures above, read as JSON; STUB_OS_MEMBERS_<port> is the
+# `loadbalancer member list orrery-api-<port>` JSON ([{"name","operating_status","protocol_port"}], no variable: []); STUB_OS_EXTNET (server names, space separated) are the servers
+# `port list --server NAME --network ...` shows a port for (no variable: []).
 # STUB_SENTINEL=1 (off by default): every call also writes an error naming the project ID and the auth URL to stderr, as the real client can (tests/redact.bats).
 [ -z "${STUB_SENTINEL:-}" ] || echo "openstack: error for project ${OS_PROJECT_ID:-} at ${OS_AUTH_URL:-}" >&2
 printf 'openstack %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
@@ -42,6 +46,14 @@ case " $* " in
   *" floating ip list "*) list_out FIP ;;
   *" loadbalancer list "*) list_out LB ;;
   *" router list "*) list_out ROUTER ;;
+  *" port list --server "*)
+    for m in ${STUB_OS_EXTNET:-}; do
+      case " $* " in *" --server $m "*) printf '[{"ID":"port-fixture-id","Name":"","Status":"ACTIVE"}]'; exit 0 ;; esac
+    done
+    printf '[]' ;;
+  *" loadbalancer member list "*)
+    pool="$*"; pool="${pool#*loadbalancer member list }"; pool="${pool%% *}"; v="STUB_OS_MEMBERS_${pool##*-}"
+    printf '%s' "${!v:-[]}" ;;
   *" port list "*) list_out PORT ;;
   *" subnet list "*) list_out SUBNET ;;
   *" network list "*) list_out NETWORK ;;

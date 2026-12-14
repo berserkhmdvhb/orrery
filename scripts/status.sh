@@ -30,6 +30,11 @@ or list, net-list or pool-list fails) it prints a failure and exits 1, with or w
 Without --check the exit is otherwise 0 (it only reports). With --check it exits 1 when anything is left: the test that
 `make down` really cleaned up.
 
+With ORRERY_ENV=ovh it reads the OVHcloud project instead (openstack, read only): the servers and their state, the load balancer members of the Talos
+pools, then, once the client files exist, each node's Talos services, the nodes and the Applications, and the image's hw_qemu_guest_agent property. No server
+of the lab is one info line, and so is a lab with no ACTIVE server; a failed check makes the exit 1. --check lists what the region still holds (servers,
+volumes, ports, load balancers, routers, networks, tagged floating IPs; images are not counted) and exits 1 when anything is left.
+
 Without --check, when at least one node runs and the client files exist, a health section follows: the Talos services, the nodes (every node
 Ready) and the Argo CD Applications (each Synced and Healthy), each a ✓ or a ✗ naming what is wrong; a failed check makes the exit 1. A lab
 that is not defined, a stopped lab or missing client files get one info line instead, and no talosctl or kubectl call.
@@ -44,6 +49,50 @@ EOS
 }
 parse_args "$@"
 [ ${#args[@]} -eq 0 ] || usage_error "no arguments expected, got: ${args[*]}"
+
+# ovh_status: the OpenStack project's side (ORRERY_ENV=ovh); it ends the script. --check is the teardown read-back, as on the laptop.
+ovh_status() {
+  local state_dir f maker
+  need_lab
+  need_cmd openstack jq
+  run_banner "status"
+  banner "status" "what orrery has in the OVHcloud region"
+  _POST_COUNT=1
+  if [ "${CHECK}" -eq 1 ]; then
+    post::machines_down || :
+    summary 'no orrery- leftovers' # the laptop's wording for the same outcome
+    exit 0
+  fi
+  state_dir=$(orrery_state_dir)
+  if ! _post::servers_read; then
+    :
+  elif [ "${_POST_SERVERS_N}" -eq 0 ]; then
+    info "no lab in the region (make up builds one)"
+  elif [ "${_POST_SERVERS_ACTIVE}" -eq 0 ]; then
+    info "the lab is not running: no server is ACTIVE (make machines-up brings it back)"
+  else
+    post::servers_active || :
+    post::pools_online || :
+    for f in "${state_dir}/talosconfig:make cluster-up" "${state_dir}/kubeconfig:make cluster-up" "$(orrery_endpoints_file):make machines-up"; do
+      maker=${f#*:} f=${f%%:*}
+      if [ ! -f "${f}" ]; then
+        info "no health section: $(display_path "${f}") is missing (${maker} writes it)"
+        f=''
+        break
+      fi
+    done
+    if [ -n "${f}" ]; then
+      use_kubeconfig "${state_dir}/kubeconfig"
+      post::talos_services || :
+      post::nodes_ready || :
+      post::apps_synced || :
+    fi
+    post::image_agent || :
+  fi
+  summary 'reported (use --check to fail when anything is left)'
+  exit 0
+}
+[ "${ORRERY_ENV}" != ovh ] || ovh_status
 need_local "on ovh, use make ovh-check"
 need_lab
 

@@ -450,6 +450,8 @@ make status
 
 *Is it healthy?* While a node runs and the client files exist, a health section follows the lab report: `✓ every Talos service runs on 3 nodes`, `✓ every node is Ready (3)` and `✓ every Argo CD Application is Synced and Healthy (N)`, or a `✗` that names the node, service or Application. The exit is 1 when one fails. On a stopped lab it says `the lab is stopped: start it with make start to check its health` and calls nothing. Each `✗` is explained in [troubleshooting.md](troubleshooting.md#a-post-check-fails).
 
+*On ovh* (`ORRERY_ENV=ovh make status`) the same question reads the OpenStack project: `✓ every server is ACTIVE (3)`, one `✓ pool orrery-api-50001: member ... (port 50000) is ONLINE` per Talos pool member, then the Talos services, the nodes and the Applications as above, and `✓ the image orrery-talos-... has hw_qemu_guest_agent=yes`. A `✗` names the server, the pool and member, or the image. No `orrery-` server is `no lab in the region (make up builds one)`; no ACTIVE server is `the lab is not running`; a missing `talosconfig`, `kubeconfig` or `endpoints.json` is `no health section: ... is missing`. `ORRERY_ENV=ovh scripts/status.sh --check` is the teardown read-back: it names every `orrery-` server, volume, port, load balancer, router and network still in the region and any floating IP tagged `orrery=lab`, and exits 1 when something is left (`make down` runs it).
+
 More detail:
 
 ```
