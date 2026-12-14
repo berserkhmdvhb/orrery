@@ -379,7 +379,9 @@ msof() { local t=${1#* }; t=${t#* }; echo $((10#${t%.*} * 1000 + 10#${t#*.})); }
 }
 
 @test "the loop is open: a stalled attempt does not delay the next, whose line comes before the stalled one's" {
-  STUB_PSQL_SLOW=2 runloop 3
+  # The window is generous: the stalled insert is killed by the loop's own `timeout` and its fail line comes about a second after its start, which a
+  # loaded runner can push past a 3 s window (the line was then missing). The assertions are on scheduled stamps and order, not on elapsed time.
+  STUB_PSQL_SLOW=2 runloop 10
   [[ "${lines[0]}" == "ack 1 "* && "${lines[1]}" == "ack 3 "* ]]
   fail2="$(grep '^fail 2 ' <<< "${output}")"
   ack3="$(grep '^ack 3 ' <<< "${output}")"
