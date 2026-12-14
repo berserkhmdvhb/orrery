@@ -764,7 +764,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 
 ### A new script copied whatever pattern it saw first
 - **Before:** the 2026-12-13 inventory found one concept under two or three names (`mask`, `redact` and `scrub`; `-ovh` suffixes and `ovh/` folders), scripts that trusted exit codes, retries with no time limit, and local checks run with no memory cap (one run took 17 GiB).
-- **Fix:** the conventions pass (PRs #90, #91, #92 names; #93 saved-plan applies; #94 and #96 retry and curl limits; #97 and #99 redaction; #101 exit 124; #105, #107 and #108 post-checks; #106 `NAMING.md`) moved each rule into the library or a gate. This PR, #N, adds `scripts/scripts-skeleton.sh`, which shows each convention once; `.editorconfig`, checked against the shfmt flags; and "Writing a script" in `docs/operations/scripts.md`.
+- **Fix:** the conventions pass (PRs #90, #91, #92 names; #93 saved-plan applies; #94 and #96 retry and curl limits; #97 and #99 redaction; #101 exit 124; #105, #107 and #108 post-checks; #106 `NAMING.md`) moved each rule into the library or a gate. This PR adds `scripts/scripts-skeleton.sh`, which shows each convention once; `.editorconfig`, checked against the shfmt flags; and "Writing a script" in `docs/operations/scripts.md`.
 - **After:** a new script starts from the skeleton and the checklist; `tests/skeleton.bats` runs the skeleton, so it cannot drift from the library.
 - **Record:** PR #N.
 - **Lodestar:** none yet.
