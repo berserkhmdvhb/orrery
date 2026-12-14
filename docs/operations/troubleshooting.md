@@ -664,6 +664,8 @@ talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n 10.231.0.11 -e
 timeout and run `make cluster-up` again (tofu has nothing to change; only the wait repeats). If `talosctl health` names a
 node, see "a node's logs are missing" in `debug.md` and the VM console (`virsh console`).
 
+These timeouts (and the same for `the Talos services`, `ORRERY_SERVICES_TIMEOUT_SECONDS`) end the script with exit 124, not 1: a wait that ran out of time. The same holds for `timed out after Ns waiting until ...` in `etcd.sh`, `nodes.sh` and `upgrade.sh` (raise `ORRERY_NODE_TIMEOUT_SECONDS` or `ORRERY_UPGRADE_TIMEOUT_SECONDS`, or find what the wait is for).
+
 ## `kubectl apply` of a Pod fails: `serviceaccount "default" not found`
 
 **Symptom.** A Pod created right after its namespace is rejected with `error looking up service account
@@ -1299,7 +1301,7 @@ make probe-run DURATION_SECONDS=10
 
 **Symptom.** `make nodes-reboot`, `make talos-upgrade` or `nodes.sh remove` stops before the drain with ✗ naming a lease `cilium-l2announce-...` still held by the node.
 
-**Meaning.** The node was labelled `orrery.lab/maintenance`, and no other node took over the Gateway's address within `ORRERY_L2_TIMEOUT_SECONDS` (30 s). Nothing was drained.
+**Meaning.** The node was labelled `orrery.lab/maintenance`, and no other node took over the Gateway's address within `ORRERY_L2_TIMEOUT_SECONDS` (30 s). Nothing was drained. The script exits 124 (a wait ran out of time), not 1.
 
 **Check.** The leases: `kubectl -n kube-system get leases -o custom-columns=N:.metadata.name,H:.spec.holderIdentity | grep cilium-l2announce`. The policy: `kubectl get ciliuml2announcementpolicy orrery-l2 -o yaml`; its `nodeSelector` must select the control planes and exclude only `orrery.lab/maintenance`. Another node must be Ready and run a Cilium agent.
 

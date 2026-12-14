@@ -68,7 +68,7 @@ wait_ready() {
     local ep
     ep=$(talos_endpoint "${cp}")
     talosctl --talosconfig "${state_dir}/talosconfig" --nodes "${cp}" --endpoints "${ep}" health --wait-timeout 10s 2>&1 | tail -n 5 >&2 || true
-    exit 1
+    exit 124
   }
   until retry --attempts 1 --timeout 30 -- "${KC[@]}" get --raw /readyz >/dev/null 2>&1; do
     [[ "${SECONDS}" -lt "${deadline}" ]] || not_ready "the API server did not answer /readyz within ${timeout}s"
@@ -154,7 +154,9 @@ if n == 0:
           fail "${n}: ${id} is ${state}; the last event: $(_redact_api "talosctl --nodes ${ip} -e ${ep} services")"
         fi
       done <<<"${bad%$'\n'}"
-      summary
+      (summary) || : # the result line; the status is 124, a wait that ran out of time
+      _SUMMARIZED=1
+      exit 124
     fi
     sleep "${poll}"
   done

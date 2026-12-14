@@ -111,7 +111,7 @@ rolling::l2_handoff() {
     return 0
   }
   until _rolling::l2_moved; do
-    [[ "${SECONDS}" -lt "${deadline}" ]] || die "the L2 lease ${held} is still held by ${node} ${ORRERY_L2_TIMEOUT_SECONDS:-30}s after labelling it ${maint_label}: the policy gitops/cilium-config/l2-policy.yaml must exclude that label, and Cilium must give the lease up"
+    [[ "${SECONDS}" -lt "${deadline}" ]] || die "the L2 lease ${held} is still held by ${node} ${ORRERY_L2_TIMEOUT_SECONDS:-30}s after labelling it ${maint_label}: the policy gitops/cilium-config/l2-policy.yaml must exclude that label, and Cilium must give the lease up" 124
     sleep "$((poll > 1 ? 1 : poll))"
   done
   ok "another node holds ${held}"

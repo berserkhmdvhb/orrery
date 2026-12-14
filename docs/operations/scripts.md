@@ -95,6 +95,7 @@ Every script takes its state directory from `orrery_state_dir`, so all of them (
 | 1 | the operation or a check failed; also, you typed something other than `yes` at a confirmation |
 | 2 | misuse (unknown option or subcommand); a lab script refused (CI, no libvirt); a guard stopped it (root, an unsafe secret file, an API that does not answer); `confirm` with no terminal and no `ORRERY_YES`; a break-glass operation with no terminal and no `ORRERY_BREAK_GLASS=<operation>` |
 | 3 | a policy refused the request: it is understood and the rules say no (`ovh-firewall.sh` when the plan changes more than the load balancer listeners), nothing was changed; `refuse_policy` prints `✗ <reason>`, the result line, and exits 3 |
+| 124 | a wait ran out of time (`timed out after Ns waiting until ...` in `etcd.sh`, `nodes.sh` and `upgrade.sh`, the L2 handoff, and `cluster.sh up`: the API, the nodes, the Talos services); a `retry` that gave up on its time limit returns 124 as well (the status of the last try) |
 | 127 | a required tool is missing (`make tools`) |
 | 129, 130, 143 | stopped by HUP, INT (Ctrl-C) or TERM: one `✗ <script> stopped by SIG<NAME> (exit N, Ns)` line, then the exit path |
 
