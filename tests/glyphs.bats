@@ -112,3 +112,19 @@ glyphs() {
   run bash -c 'sed -n "1,$(($2 - 1))p" "$1" | grep -v -E "^(#|$)" | grep -v -E "^_bash_ok\(\)|^  |^}"' _ "${LIB}" "${call}"
   [ -z "${output}" ]
 }
+
+@test "every test file runs with a UTF-8 locale, whatever the caller's" {
+  local d="${BATS_TEST_TMPDIR}/suite"
+  mkdir -p "${d}"
+  cp "${BATS_TEST_DIRNAME}/setup_suite.bash" "${d}/"
+  cat >"${d}/locale.bats" <<EOS
+@test "locale" {
+  [[ "\${LC_ALL}" == C.UTF-8 ]]
+  source "${LIB}"
+  [[ "\${G_OK}" == ✓ ]]
+}
+EOS
+  run env LC_ALL=C LANG=C bats "${d}/locale.bats"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"ok 1 locale"* ]]
+}

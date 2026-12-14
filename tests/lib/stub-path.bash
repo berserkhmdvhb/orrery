@@ -6,8 +6,6 @@ stub_path() {
   local root dir front=""
   root="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   for dir in "$@"; do front+="${dir}:"; done
-  # the glyphs are UTF-8 under a UTF-8 locale and ASCII otherwise (S21): every test that loads this helper runs under C.UTF-8
-  export LC_ALL=C.UTF-8
   export PATH="${front}${root}/.tools/bin:${PATH}"
   # a git call that misses its stub must fail at once, never reach a remote: only local paths are a transport (AGENTS.md rule 4)
   export GIT_ALLOW_PROTOCOL=file
