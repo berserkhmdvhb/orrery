@@ -187,8 +187,7 @@ _redact_api() {
 # ignore it). The cost: on a timeout only the command itself is signalled, not its children (tofu stops its own providers).
 # 126, 127 and 130 return at once: they are not transient.
 # --discard-stderr drops CMD's own stderr (it can carry a token or an address) and keeps the warning, which a caller's 2>/dev/null would hide.
-# The two failing returns of retry carry the same text, `return "${retry_rc}"`: _on_err prints _RETRY_ARGV for it, as _RUN_ARGV for run.
-_RETRY_ARGV=()
+# The two failing returns of retry carry the same text, `return "${retry_rc}"`: _on_err then prints the source line of the call (the text, never the values), where for run it prints the expanded argv.
 # _retry_num NAME VALUE: a whole number of 1 or more, else exit 2.
 _retry_num() { [[ "$2" =~ ^[1-9][0-9]*$ ]] || die "retry: --$1 needs a whole number of 1 or more" 2; }
 retry() {
@@ -205,7 +204,6 @@ retry() {
   done
   [[ -n "${limit}" ]] || die "retry: --timeout is required" 2
   [[ $# -gt 0 ]] || die "retry: no command" 2
-  _RETRY_ARGV=("$@")
   while :; do
     retry_rc=0
     if [[ "${quiet_cmd}" == 1 ]]; then
@@ -547,8 +545,10 @@ _on_err() {
     cmd=$(_redact_api "$(printf '%q ' "${_RUN_ARGV[@]}")")
     cmd="${cmd% }"
   elif [[ "$2" == 'return "${retry_rc}"' ]]; then
-    cmd=$(_redact_api "$(printf '%q ' "${_RETRY_ARGV[@]}")")
-    cmd="${cmd% }"
+    # the source line of the retry call (frame 1: the trap fires in the caller, after retry returned), unexpanded: no value in it
+    cmd="$(sed -n "${BASH_LINENO[0]}p" "${BASH_SOURCE[1]}" 2>/dev/null)" || cmd=''
+    cmd="${cmd#"${cmd%%[![:space:]]*}"}"
+    [[ -n "${cmd}" ]] || cmd="retry (source line not found)"
   else
     cmd="$2"
   fi
