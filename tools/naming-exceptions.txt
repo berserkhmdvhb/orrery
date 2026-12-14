@@ -14,3 +14,4 @@ N1 records/template.md  # a document template (a noun); the glossary row is the 
 N1 tests/talos-validate.bats  # upstream command name (talosctl validate)
 N4.1 scripts/redact.sh  # a pipe filter named by its glossary verb (... | scripts/redact.sh, AGENTS.md rule 5); it has no subcommands
 N4.1 scripts/upgrade.sh  # one rolling-upgrade engine for two areas; the targets' help lines name `scripts/upgrade.sh talos|kubernetes` (make talos-upgrade, make k8s-upgrade)
+N5.5 scripts/lib/common.sh:KC  # the short-call kubectl array; the ruled name, paired with KCW (the waiting verbs), used in every script and test

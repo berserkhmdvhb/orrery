@@ -96,13 +96,18 @@ CHECK_RE='\.(longhorn\.io|monitoring\.coreos\.com|cert-manager\.io|kyverno\.io|w
 # cnpg-mutating-webhook-configuration (from its chart's templates; to be confirmed on the live cluster). Later add-ons extend it.
 WEBHOOK_RE='cert-manager|longhorn-webhook|kyverno|cnpg'
 
-readonly -a KUBECTL=(kubectl --kubeconfig "${KUBECONFIG_FILE}")
+use_kubeconfig "${KUBECONFIG_FILE}"
 # k: a read. kc: a call that changes something: printed (▶) and run; under DRY_RUN a piped manifest is drained and nothing runs.
-k() { "${KUBECTL[@]}" "$@"; }
-kc() {
-  run "${KUBECTL[@]}" "$@" || return $?
+# kcw: the same for a verb that waits (wait, rollout status, delete, which waits for the object to go): no request timeout, the verb has its own --timeout.
+k() { "${KC[@]}" "$@"; }
+run_kubectl() {
+  local -n _argv="$1"
+  shift
+  run "${_argv[@]}" "$@" || return $?
   if dry && [[ " $* " == *" -f - "* ]]; then cat >/dev/null; fi
 }
+kc() { run_kubectl KC "$@"; }
+kcw() { run_kubectl KCW "$@"; }
 
 need_kubeconfig() { need_file "${KUBECONFIG_FILE}" "" "run: make up"; }
 
@@ -317,7 +322,7 @@ backup_velero() {
         die "the CRD ${VELERO_CRD} did not appear within ${TIMEOUT}s: the velero Application brings it (kubectl -n argocd get application velero); run up again once it is Synced to make the location"
       sleep "${POLL}"
     done
-    kc wait --for=condition=Established --timeout="${TIMEOUT}s" "crd/${VELERO_CRD}"
+    kcw wait --for=condition=Established --timeout="${TIMEOUT}s" "crd/${VELERO_CRD}"
   fi
   step "making the Secret velero-r2-credentials and the BackupStorageLocation r2 in namespace velero from ${backup_s3_file} (not printed)"
   velero_secret | apply_masked
@@ -345,7 +350,7 @@ backup_objectstore() {
         die "the CRD ${BACKUP_CRD} did not appear within ${TIMEOUT}s: the barman-cloud Application brings it (kubectl -n argocd get application barman-cloud). The Secret app-db-backup-s3 is made; run up again once the Application is Synced to make the ObjectStore"
       sleep "${POLL}"
     done
-    kc wait --for=condition=Established --timeout="${TIMEOUT}s" "crd/${BACKUP_CRD}"
+    kcw wait --for=condition=Established --timeout="${TIMEOUT}s" "crd/${BACKUP_CRD}"
   fi
   backup_objectstore_yaml | apply_masked
   ok "made the Secret app-db-backup-s3 and the ObjectStore app-db-r2 in namespace app (not printed)"
@@ -466,9 +471,9 @@ cmd_up() {
   step "installing Argo CD $(chart_ref | cut -d' ' -f3), following revision ${revision}"
   printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: %s\n' "${NAMESPACE}" | apply_ssa
   argocd_render | kc apply --server-side --field-manager="${FIELD_MANAGER}" -f -
-  kc wait --for=condition=Established --timeout="${TIMEOUT}s" crd/applications.argoproj.io
-  kc -n "${NAMESPACE}" rollout status statefulset/argocd-application-controller --timeout="${TIMEOUT}s"
-  kc -n "${NAMESPACE}" rollout status deployment --timeout="${TIMEOUT}s" argocd-server argocd-repo-server
+  kcw wait --for=condition=Established --timeout="${TIMEOUT}s" crd/applications.argoproj.io
+  kcw -n "${NAMESPACE}" rollout status statefulset/argocd-application-controller --timeout="${TIMEOUT}s"
+  kcw -n "${NAMESPACE}" rollout status deployment --timeout="${TIMEOUT}s" argocd-server argocd-repo-server
   repo_secret "${url}" | apply_ssa
   monitoring_namespace | apply_ssa
   grafana_secret | apply_ssa
@@ -532,7 +537,7 @@ cmd_down() {
   else
     info "longhorn is not installed (no deleting-confirmation-flag setting); skipping the flag"
   fi
-  kc -n "${NAMESPACE}" delete application root --ignore-not-found --cascade=foreground --timeout="${TIMEOUT}s"
+  kcw -n "${NAMESPACE}" delete application root --ignore-not-found --cascade=foreground --timeout="${TIMEOUT}s"
   # The children go with the root; argocd has no finalizer, so its resources stay.
   local deadline=$((SECONDS + TIMEOUT)) left=""
   step "waiting for the child Applications to be deleted (up to ${TIMEOUT}s)"
@@ -557,13 +562,13 @@ cmd_down() {
     echo "  ${pvs//$'\n'/$'\n  '}" >&2
     die "stopping before the namespaces; see docs/operations/troubleshooting.md, 'a longhorn PV remains after root is deleted'"
   fi
-  kc -n "${NAMESPACE}" delete application argocd --ignore-not-found
+  kcw -n "${NAMESPACE}" delete application argocd --ignore-not-found
   # The projects outlive the Applications (Delete=false): root is in platform, and needs it to finish deleting.
-  kc -n "${NAMESPACE}" delete appproject platform default apps --ignore-not-found
-  argocd_render | kc delete --ignore-not-found -f -
+  kcw -n "${NAMESPACE}" delete appproject platform default apps --ignore-not-found
+  argocd_render | kcw delete --ignore-not-found -f -
   local n
   for n in "${NAMESPACES[@]}"; do
-    kc delete namespace "${n}" --ignore-not-found --timeout="${TIMEOUT}s" || namespace_stuck "${n}"
+    kcw delete namespace "${n}" --ignore-not-found --timeout="${TIMEOUT}s" || namespace_stuck "${n}"
   done
   orphan_webhooks
   # The charts keep their CRDs (helm.sh/resource-policy: keep, which Argo CD maps to Delete=false) and Longhorn's uninstall Job
@@ -571,7 +576,7 @@ cmd_down() {
   local crds all left groups
   all="$(k get crd -o name)" || die "cannot list the CRDs; the CRDs of ${CRD_GROUPS[*]} may remain"
   mapfile -t crds < <(grep -E "${CRD_RE}" <<<"${all}" || true)
-  if [[ "${#crds[@]}" -gt 0 ]]; then kc delete "${crds[@]}" --ignore-not-found --timeout="${TIMEOUT}s"; fi
+  if [[ "${#crds[@]}" -gt 0 ]]; then kcw delete "${crds[@]}" --ignore-not-found --timeout="${TIMEOUT}s"; fi
   if ! dry; then
     # List first: a failed listing must not read as "nothing left".
     all="$(k get crd -o name)" || die "cannot list the CRDs for the final check; the CRDs of ${CRD_GROUPS[*]} may remain"
@@ -618,7 +623,7 @@ orphan_webhooks() {
         info "⚠ DRY_RUN: would delete the orphaned ${kind} ${name} (created ${ts}; its Service namespace ${hit} is deleted)"
       else
         info "⚠ deleting the orphaned ${kind} ${name} (created ${ts}; its Service namespace ${hit} is deleted)"
-        kc delete "${kind}" "${name}" --ignore-not-found || warn "could not delete ${name}; the final check will fail on it"
+        kcw delete "${kind}" "${name}" --ignore-not-found || warn "could not delete ${name}; the final check will fail on it"
       fi
     done <<<"${out}"
   done

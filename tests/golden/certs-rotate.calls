@@ -1,32 +1,32 @@
 talosctl --talosconfig <TMP>/home/.local/state/orrery/local/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 version
 talosctl --talosconfig <TMP>/home/.local/state/orrery/local/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 rotate-ca --dry-run=false --talos=true --kubernetes=true --with-docs=false --with-examples=false --control-plane-nodes 10.231.0.11,10.231.0.12,10.231.0.13 --output <TMP>/home/.local/state/orrery/local/talosconfig.new
 talosctl --talosconfig <TMP>/home/.local/state/orrery/local/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 kubeconfig --force --merge=false <TMP>/home/.local/state/orrery/local/kubeconfig
-kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig get pods -A -o json
-kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig get deployments,replicasets,daemonsets,statefulsets -A -o json
-kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig -n kube-system rollout restart daemonset/cilium
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig --request-timeout=30s get pods -A -o json
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig --request-timeout=30s get deployments,replicasets,daemonsets,statefulsets -A -o json
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig --request-timeout=30s -n kube-system rollout restart daemonset/cilium
 kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig -n kube-system rollout status daemonset/cilium --timeout=5m
-kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig -n kube-system rollout restart deployment/cilium-operator
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig --request-timeout=30s -n kube-system rollout restart deployment/cilium-operator
 kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig -n kube-system rollout status deployment/cilium-operator --timeout=5m
-kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig -n kube-system rollout restart deployment/coredns
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig --request-timeout=30s -n kube-system rollout restart deployment/coredns
 kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig -n kube-system rollout status deployment/coredns --timeout=5m
-kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig -n kube-system rollout restart deployment/snapshot-controller
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig --request-timeout=30s -n kube-system rollout restart deployment/snapshot-controller
 kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig -n kube-system rollout status deployment/snapshot-controller --timeout=5m
-kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig -n kyverno rollout restart deployment/kyverno-admission-controller
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig --request-timeout=30s -n kyverno rollout restart deployment/kyverno-admission-controller
 kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig -n kyverno rollout status deployment/kyverno-admission-controller --timeout=5m
-kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig -n argocd rollout restart deployment/argocd-server
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig --request-timeout=30s -n argocd rollout restart deployment/argocd-server
 kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig -n argocd rollout status deployment/argocd-server --timeout=5m
-kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig -n argocd rollout restart statefulset/argocd-application-controller
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig --request-timeout=30s -n argocd rollout restart statefulset/argocd-application-controller
 kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig -n argocd rollout status statefulset/argocd-application-controller --timeout=5m
-kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig -n cnpg-system rollout restart deployment/cnpg-cloudnative-pg
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig --request-timeout=30s -n cnpg-system rollout restart deployment/cnpg-cloudnative-pg
 kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig -n cnpg-system rollout status deployment/cnpg-cloudnative-pg --timeout=5m
 kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig -n monitoring delete pod prometheus-monitoring-prometheus-0 --wait=true
 kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig -n monitoring wait --for=create pod/prometheus-monitoring-prometheus-0 --timeout=5m
 kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig -n monitoring wait --for=condition=Ready pod/prometheus-monitoring-prometheus-0 --timeout=5m
 kubectl-cnpg --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig restart app-db -n app
-kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig -n app get pods -l cnpg.io/cluster=app-db -o json
-kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig -n app get cluster.postgresql.cnpg.io app-db -o json
-kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig get pods -A -o json
-kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig get deployments,replicasets,daemonsets,statefulsets -A -o json
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig --request-timeout=30s -n app get pods -l cnpg.io/cluster=app-db -o json
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig --request-timeout=30s -n app get cluster.postgresql.cnpg.io app-db -o json
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig --request-timeout=30s get pods -A -o json
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig --request-timeout=30s get deployments,replicasets,daemonsets,statefulsets -A -o json
 talosctl --talosconfig <TMP>/home/.local/state/orrery/local/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 version
 age-keygen -y <TMP>/home/.config/orrery/backup-age.key
 talosctl --talosconfig <TMP>/home/.local/state/orrery/local/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 get machineconfig v1alpha1 -o yaml

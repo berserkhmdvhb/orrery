@@ -90,7 +90,7 @@ KEEP=7
 backup_s3_file="$(orrery_backup_s3_file)"
 readonly backup_s3_file
 state_dir=$(orrery_state_dir)
-readonly -a KUBECTL=(kubectl --kubeconfig "${state_dir}/kubeconfig")
+use_kubeconfig "${state_dir}/kubeconfig"
 need_cmd s5cmd
 [[ "${mode}" == fetch && -n "${build}" ]] || need_cmd kubectl
 [[ "${mode}" == upload ]] || need_cmd age etcdutl
@@ -132,7 +132,7 @@ if [[ "${mode}" == fetch ]]; then
     exit 0
   fi
   if [[ -z "${build}" ]]; then
-    build="$(k_uid=$("${KUBECTL[@]}" get namespace kube-system -o jsonpath='{.metadata.uid}') && printf '%s' "${k_uid:0:8}")" ||
+    build="$(k_uid=$("${KC[@]}" get namespace kube-system -o jsonpath='{.metadata.uid}') && printf '%s' "${k_uid:0:8}")" ||
       die "could not read the kube-system namespace UID, the source of the build id (the cluster is gone? use --build-id ID)"
     [[ -n "${build}" ]] || die "the kube-system namespace UID is empty: use --build-id ID"
   fi
@@ -201,7 +201,7 @@ if dry; then
   exit 0
 fi
 
-build_id="$(k_uid=$("${KUBECTL[@]}" get namespace kube-system -o jsonpath='{.metadata.uid}') && printf '%s' "${k_uid:0:8}")" ||
+build_id="$(k_uid=$("${KC[@]}" get namespace kube-system -o jsonpath='{.metadata.uid}') && printf '%s' "${k_uid:0:8}")" ||
   die "could not read the kube-system namespace UID, the source of the build id in the backup path"
 [[ -n "${build_id}" ]] || die "the kube-system namespace UID is empty, so there is no build id for the backup path (s3://<bucket>/orrery/<build id>)"
 prefix="s3://${BK[S3_BUCKET]}/orrery/${build_id}/etcd/"

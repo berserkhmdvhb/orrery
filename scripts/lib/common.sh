@@ -187,10 +187,11 @@ _redact_api() {
 # ignore it). The cost: on a timeout only the command itself is signalled, not its children (tofu stops its own providers).
 # 126, 127 and 130 return at once: they are not transient.
 # --discard-stderr drops CMD's own stderr (it can carry a token or an address) and keeps the warning, which a caller's 2>/dev/null would hide.
+# The two failing returns of retry carry the same text, `return "${retry_rc}"`: _on_err then prints the source line of the call (the text, never the values), where for run it prints the expanded argv.
 # _retry_num NAME VALUE: a whole number of 1 or more, else exit 2.
 _retry_num() { [[ "$2" =~ ^[1-9][0-9]*$ ]] || die "retry: --$1 needs a whole number of 1 or more" 2; }
 retry() {
-  local attempts=3 delay=10 limit="" quiet_cmd=0 n=1 rc
+  local attempts=3 delay=10 limit="" quiet_cmd=0 n=1 retry_rc
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --attempts) attempts="${2:-}" && _retry_num attempts "${attempts}" && shift 2 ;;
@@ -204,20 +205,29 @@ retry() {
   [[ -n "${limit}" ]] || die "retry: --timeout is required" 2
   [[ $# -gt 0 ]] || die "retry: no command" 2
   while :; do
-    rc=0
+    retry_rc=0
     if [[ "${quiet_cmd}" == 1 ]]; then
-      timeout --foreground --kill-after=10 "${limit}" "$@" 2>/dev/null || rc=$?
+      timeout --foreground --kill-after=10 "${limit}" "$@" 2>/dev/null || retry_rc=$?
     else
-      timeout --foreground --kill-after=10 "${limit}" "$@" || rc=$?
+      timeout --foreground --kill-after=10 "${limit}" "$@" || retry_rc=$?
     fi
     # not transient: not executable, not found, interrupted
-    case "${rc}" in 126 | 127 | 130) return "${rc}" ;; esac
-    [[ "${rc}" != 0 && "${n}" -lt "${attempts}" ]] || return "${rc}"
-    printf '%s: ⚠ %s failed (exit %s), attempt %s of %s in %ss\n' "${_ME}" "$(basename "$1")" "${rc}" $((n + 1)) "${attempts}" "${delay}" >&2
+    case "${retry_rc}" in 126 | 127 | 130) return "${retry_rc}" ;; esac
+    [[ "${retry_rc}" != 0 && "${n}" -lt "${attempts}" ]] || return "${retry_rc}"
+    printf '%s: ⚠ %s failed (exit %s), attempt %s of %s in %ss\n' "${_ME}" "$(basename "$1")" "${retry_rc}" $((n + 1)) "${attempts}" "${delay}" >&2
     sleep "${delay}"
     n=$((n + 1))
     delay=$((delay * 2 > 60 ? 60 : delay * 2))
   done
+}
+
+# use_kubeconfig FILE: the two kubectl arrays every call goes through (docs/operations/scripts.md, kubectl). KC: a short call (get, apply, patch,
+# delete, label, create), the API must answer within 30 s. KCW: a verb that waits (wait, rollout status, drain, logs, exec, port-forward),
+# no request timeout; the verb carries its own --timeout. A read inside a wait is `retry --attempts 1 --timeout 30 -- "${KC[@]}" ...`.
+# shellcheck disable=SC2034 # KC and KCW are read by the scripts that call this
+use_kubeconfig() {
+  KC=(kubectl --kubeconfig "$1" --request-timeout=30s)
+  KCW=(kubectl --kubeconfig "$1")
 }
 
 # Run CMD directly when the session is in the libvirt group, else through `sg libvirt -c`.
@@ -265,7 +275,8 @@ need_secret_file() {
 need_cluster() {
   local kc="${1:-$(orrery_state_dir)/kubeconfig}"
   need_cmd kubectl
-  kubectl --kubeconfig "${kc}" --request-timeout=10s get --raw /readyz >/dev/null 2>&1 ||
+  local -a probe=(kubectl --kubeconfig "${kc}" --request-timeout=10s) # the 10 s probe, not the 30 s of use_kubeconfig
+  "${probe[@]}" get --raw /readyz >/dev/null 2>&1 ||
     _refuse "the Kubernetes API does not answer (kubeconfig $(display_path "${kc}")); run make status"
 }
 # backup_read: the owner's R2 file orrery_backup_s3_file (ORRERY_BACKUP_S3_FILE, checked with need_secret_file) into the array BK, read line by line as NAME=value
@@ -529,9 +540,15 @@ _on_err() {
     [[ "$(cd "$(dirname "${src}")" 2>/dev/null && pwd)" == "${lib}" ]] || break
   done
   [[ "${i}" -lt "${n}" ]] || i=1
+  # shellcheck disable=SC2016 # the literal texts of run's and retry's return, as BASH_COMMAND holds them
   if [[ "${FUNCNAME[1]:-}" == run && "$2" == '"$@"' ]]; then
     cmd=$(_redact_api "$(printf '%q ' "${_RUN_ARGV[@]}")")
     cmd="${cmd% }"
+  elif [[ "$2" == 'return "${retry_rc}"' ]]; then
+    # the source line of the retry call (frame 1: the trap fires in the caller, after retry returned), unexpanded: no value in it
+    cmd="$(sed -n "${BASH_LINENO[0]}p" "${BASH_SOURCE[1]}" 2>/dev/null)" || cmd=''
+    cmd="${cmd#"${cmd%%[![:space:]]*}"}"
+    [[ -n "${cmd}" ]] || cmd="retry (source line not found)"
   else
     cmd="$2"
   fi

@@ -213,6 +213,7 @@ When the last argument is an existing regular file (a saved plan that `machines.
 | `talos_endpoint IP` | Where talosctl connects for the node at IP; assign it first: `ep=$(talos_endpoint "${ip}")`, then `--nodes "${ip}" --endpoints "${ep}"`. Laptop: the IP. `ovh`: `<api_address>:<talos_port>` from `endpoints.json` (see below). |
 | `with_libvirt_group CMD...` | Run directly in the libvirt group, else through `sg libvirt -c`. |
 | `retry [--attempts N] [--delay S] [--discard-stderr] --timeout S -- CMD...` | Run an idempotent read up to N times (default 3), each try under `timeout --kill-after=10 S`; `--timeout` is required. The pause starts at S seconds (default 10), doubles and stops at 60. Between tries it prints `⚠ <command name> failed (exit N), attempt 2 of 3 in 10s` to stderr (the name only, never an argument). It returns the last try's status, so a try that timed out gives 124. `--discard-stderr` drops CMD's own stderr (a caller's `2>/dev/null` would hide the warning too). See Retries. |
+| `use_kubeconfig FILE` | Sets the two kubectl arrays every call goes through (see "kubectl"): `KC` and `KCW`, both with `--kubeconfig FILE`. |
 | `run_log_start TARGET` | The run log of a mutating target (see "A run log"). `display_path PATH` shows `~/...` or a repo-relative path. |
 | `data_script` | For scripts whose stdout is data or that run in loops (`virt.sh`): no banner, no result line. |
 
@@ -220,13 +221,24 @@ When the last argument is an existing regular file (a saved plan that `machines.
 
 ## Retries
 
-`retry` (`lib/common.sh`) repeats a call that can be repeated, with a timeout on every try. The calls that use it: `tofu.sh` `init` (300 s), `plan` including `plan -destroy` (900 s), `show` and `output` (120 s), through its `tf_retry`; the OpenStack reads of `ovh-preflight.sh`, `ovh-check.sh` and `ovh-image.sh` (list and show; 60 s); and the `talosctl` reads inside the waits of `etcd.sh`, `upgrade.sh`, `lib/rolling.sh` and `cluster.sh` (30 s, one try: the wait already polls, so a failed read is the answer "not yet").
+`retry` (`lib/common.sh`) repeats a call that can be repeated, with a timeout on every try. The calls that use it: `tofu.sh` `init` (300 s), `plan` including `plan -destroy` (900 s), `show` and `output` (120 s), through its `tf_retry`; the OpenStack reads of `ovh-preflight.sh`, `ovh-check.sh` and `ovh-image.sh` (list and show; 60 s); and the `talosctl` and `kubectl` reads inside the waits of `etcd.sh`, `upgrade.sh`, `lib/rolling.sh` and `cluster.sh` (30 s, one try: the wait already polls, so a failed read is the answer "not yet").
 
 - **Retried:** a read, or a step whose repeat changes nothing: `tofu init`, `plan`, `show`, `output`; `openstack ... show|list|issue`, `quota show`, `limits show`; `talosctl ... version|get|etcd status|etcd members|service`. In the saved-plan flow only the `plan` and `show -json` steps are retried.
 - **Never retried:** `tofu apply` and `destroy`, `openstack ... create|set|delete`, `kubectl apply|delete|patch`, and `talosctl apply-config|upgrade|reboot`. A failed apply prints the make target to run again, which plans again; repeating a destroy plans what is left. The allow-list restore keeps its own loop (`ORRERY_ALLOWLIST_RESTORE_TRIES`), which plans again on each try and has no timeout, because a killed apply can leave the state lock held.
 - **External commands only:** `timeout` cannot run a shell function, so `retry` never wraps one. In `tofu.sh` the retried thing is the `tofu` command line (or `sg libvirt -c` around it), run by `_run_tf`, so every try's output goes through the same masking.
 - **A missing thing is retried too:** `openstack flavor show` of a flavor that does not exist fails the same way as a dropped connection, so it takes the three tries (30 s of pauses) before the `✗`.
 - `tests/retry.bats` checks the helper, and that no `retry` line in `scripts/` wraps an apply, create, set, delete, destroy, upgrade, reboot, apply-config or patch, or a `bash`, `sh` or `eval`.
+
+## kubectl
+
+Every kubectl call in `scripts/` goes through one of two arrays, made by `use_kubeconfig FILE` (`lib/common.sh`); a bare `kubectl` is a test failure (`tests/kubectl.bats`).
+
+- **`KC`**: `kubectl --kubeconfig FILE --request-timeout=30s`, for a short call: `get`, `get --raw`, `apply`, `patch`, `label`, `cordon`, `uncordon`, `create --dry-run=server`, `delete --wait=false`. The API server must answer each request within 30 s.
+- **`KCW`**: the same without a request timeout, for a verb that waits: `wait`, `rollout status`, `drain`, `logs -f`, `exec`, and `delete` (it waits for the object to go). The verb carries its own `--timeout`. The request timeout would cut a watch off after 30 s, and the verb would fail while the cluster is still working.
+- **A read inside a wait** (a poll of a `wait_for`, an `until` loop) is `retry --attempts 1 --timeout 30 -- "${KC[@]}" ...`: one try, killed after 30 s, so a hung API server counts as "not yet" and the wait's own deadline ends it.
+- **`need_cluster`** keeps its own 10 s probe (`/readyz`).
+- `gitops.sh` wraps them as `k` (a read, `KC`), `kc` (a change, `KC`, printed with ▶) and `kcw` (a waiting verb, `KCW`).
+- `kubectl-cnpg` is not covered: it is a plugin that starts a plain `kubectl` of its own (see the note in `certs.sh`).
 
 ## Renamed names
 

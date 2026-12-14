@@ -174,7 +174,7 @@ acks_file() { ls "${HOME}"/.local/state/orrery/local/drills/writer-*.acks; }
 @test "the script applies the Pod, waits for Running, follows its log with --kubeconfig, and deletes the Pod at the end" {
   run -1 "${W}" run --duration-seconds 4
   kc="${HOME}/.local/state/orrery/local/kubeconfig"
-  grep -q "^kubectl --kubeconfig ${kc} apply -f -" "${BATS_TEST_TMPDIR}/calls"
+  grep -q "^kubectl --kubeconfig ${kc} --request-timeout=30s apply -f -" "${BATS_TEST_TMPDIR}/calls"
   grep -q "^kubectl --kubeconfig ${kc} .*get pod writer-" "${BATS_TEST_TMPDIR}/calls"
   grep -q "^kubectl --kubeconfig ${kc} .*logs -f .*writer-" "${BATS_TEST_TMPDIR}/calls"
   [ "$(grep -c '^kubectl' "${BATS_TEST_TMPDIR}/calls")" -eq "$(grep -c "^kubectl --kubeconfig ${kc} " "${BATS_TEST_TMPDIR}/calls")" ]
@@ -379,7 +379,9 @@ msof() { local t=${1#* }; t=${t#* }; echo $((10#${t%.*} * 1000 + 10#${t#*.})); }
 }
 
 @test "the loop is open: a stalled attempt does not delay the next, whose line comes before the stalled one's" {
-  STUB_PSQL_SLOW=2 runloop 3
+  # The window is generous: the stalled insert is killed by the loop's own `timeout` and its fail line comes about a second after its start, which a
+  # loaded runner can push past a 3 s window (the line was then missing). The assertions are on scheduled stamps and order, not on elapsed time.
+  STUB_PSQL_SLOW=2 runloop 10
   [[ "${lines[0]}" == "ack 1 "* && "${lines[1]}" == "ack 3 "* ]]
   fail2="$(grep '^fail 2 ' <<< "${output}")"
   ack3="$(grep '^ack 3 ' <<< "${output}")"

@@ -64,7 +64,7 @@ if [[ "${sub}" == snapshot ]]; then need_lab cluster; else need_lab; fi
 state_dir=$(orrery_state_dir)
 readonly BACKUP_KEY_FILE="${HOME}/.config/orrery/backup-age.key"
 outdir="${state_dir}/etcd"
-readonly -a KUBECTL=(kubectl --kubeconfig "${state_dir}/kubeconfig")
+use_kubeconfig "${state_dir}/kubeconfig"
 readonly -a TALOSCTL=(talosctl --talosconfig "${state_dir}/talosconfig")
 timeout="${ORRERY_NODE_TIMEOUT_SECONDS:-900}"
 poll="${ORRERY_NODE_POLL_SECONDS:-5}"
@@ -200,7 +200,7 @@ etcd_healthy() {
 # nodes_ready: every Node of nodes.json reports Ready.
 nodes_ready() {
   local r
-  r=$("${KUBECTL[@]}" get nodes -o jsonpath='{range .items[*]}{range .status.conditions[?(@.type=="Ready")]}{.status}{"\n"}{end}{end}') || return 1
+  r=$(retry --attempts 1 --timeout 30 -- "${KC[@]}" get nodes -o jsonpath='{range .items[*]}{range .status.conditions[?(@.type=="Ready")]}{.status}{"\n"}{end}{end}') || return 1
   [[ "$(grep -cx True <<<"${r}" || true)" -eq "${total}" ]]
 }
 wait_for "etcd has ${#ips[@]} members, none a learner, and every one answers" etcd_healthy
