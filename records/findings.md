@@ -726,6 +726,13 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** while `orrery-` domains exist (running or shut off), they and the network `orrery-net`, the pool `orrery-pool` and their volumes (name starts with a domain, or the `orrery-talos-` base image) are the lab: `✓ the lab is defined: 3 nodes (3 shut off)`, `✓ its network, pool and 7 volumes are present`. A volume no node owns is still a leftover; a missing lab network or pool is a `⚠` line. With no domain, one `⚠ leftover <kind>: NAME (state)` line each, from the new `alert` printer. `--check` is unchanged. PR #103.
 - **Lodestar:** none: orrery-specific.
 
+### Action and provider pins had no update signal
+- **Expected:** the pinned workflow actions and providers get the same weekly update pull requests as the Lodestar repositories.
+- **Happened:** orrery had no Dependabot config. setup-uv was bumped by hand (#100) only after infra's Dependabot pull request showed the new release, and the three roots' providers (libvirt, OpenStack, Talos) had no signal at all.
+- **Lesson:** every repository with pins has a version-update config: weekly, grouped, a 7-day cooldown, Conventional Commit titles. A provider bump is a reviewed pull request, planned on the lab before it merges.
+- **Record:** PR #104 (`.github/dependabot.yml`).
+- **Lodestar:** applied: infra's `.github/dependabot.yml` is the model.
+
 ### An apply counted as done on its exit code alone
 - **Happened:** `cluster-up` passed with a Talos service stuck. A mutating target trusted its commands' exit codes, not the state they left.
 - **Cause:** after `tofu apply` exited 0, nothing read the result back; a resource OpenTofu still wanted to change went unseen.
