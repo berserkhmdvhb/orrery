@@ -307,9 +307,11 @@ One line per violation on stdout, `names: <RULE> <subject>: <why>`, then `names:
 | N3.6, N3.8 | in N3.4's scope: a name starting `ENABLE_` or `DISABLE_` (after `ORRERY_`) or ending `_ENABLE` or `_ON` (N3.6); a name ending `_TIMEOUT`, the unit is missing (N3.8); a read whose default is a whole number must end in `_SECONDS`, `_DAYS`, `_GIB`, `_MIB`, `_PERCENT`, `_TRIES` or `_COUNT` (N3.8). An OpenTofu variable ending `_timeout` is N3.8 too |
 | N4.1 | a make target whose first segment is not an area word, a bare target that is not a whole-system verb (`help`, `tools`, `up`, `down`, `start`, `stop`, `check`, `status`, `plan`, `apply`, `render`, `fmt`, `lint`, `test`), or a `scripts/*.sh` or `scripts/check/*.sh` file stem whose first segment is neither (not `scripts/lib/`, not `.py`) |
 | N4.3 | a target `test-<suite>`; the form is `<suite>-test` |
+| N5.2 | in a script of `scripts/` or `scripts/check/` (and `scripts/lib/common.sh`), a function whose name is not `^_?[a-z][a-z0-9_]*$` (snake_case) |
 | N5.3 | in `scripts/lib/<stem>.sh` other than `common.sh` (the flat core), a function that is not `<lib>::<name>` or `_<lib>::<name>`, `<lib>` being the stem with `-` written `_` |
 | N5.4 | `do_*` and `require_*` functions (`cmd_<verb>` and `need_<thing>`) |
 | N5.5 | an UPPER_SNAKE name assigned at two or more places in one file (bare `NAME=` or `NAME+=`; `local`, `readonly`, `export` and one-command prefixes do not count): "a global that changes is lower_snake"; an UPPER_SNAKE global of one or two letters; the old names `KC`, `KCFG`, `TC`, `PLAIN`, `KEY`, `BACKUP_S3`, `ORRERY_ROOT` |
+| N5.6 | a long option in a `case` pattern of a script (`--name)`, `-h \| --name=*)`) that is not kebab-case, `--[a-z0-9]+(-[a-z0-9]+)*`; short options are not read |
 | N6.1 | an OpenTofu `resource`, `data`, `variable`, `output`, `module` or `locals` name that is not snake_case |
 | N6.3, N6.6 | a variable starting `enable_` (N6.3); a `versions.tf`, a `variable` block outside `variables.tf` or an `output` block outside `outputs.tf` (N6.6) |
 | N7.3 | a label or annotation key under our own prefix other than `lodestar-platform.github.io/` |
@@ -317,7 +319,7 @@ One line per violation on stdout, `names: <RULE> <subject>: <why>`, then `names:
 | N11.4 | a fixture case under `tests/fixtures/` named `ok`, `bad`, `allow`, `allowance`, `fits`, `nofit` or `off-use` |
 | N17 | the shared part of `NAMING.md` no longer matches the sha256 in its line 1 ("edited by hand; run make naming-sync"), or line 1 is missing or malformed |
 
-Not machine-checked: the keys of data files (N0), what a verb means (`verify` only for cryptography), `this` and the role nouns (N6.2).
+Review-only (not machine-checked): the keys of data files (N0), "verb first" in a function name (N5.2), what a verb means (`verify` only for cryptography), `this` and the role nouns (N6.2), N5.1, N5.5's "locals are declared `local`" and constants being `readonly`, N5.6's short-letter meanings and N5.7.
 
 #### naming-sync
 
