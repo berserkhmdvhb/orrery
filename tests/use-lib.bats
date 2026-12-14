@@ -39,3 +39,12 @@ setup() {
     grep -q "^      source \"\${REPO_ROOT}/scripts/lib/${name}\.sh\"" "${LIB}"
   done
 }
+
+@test "no library loaded by use_lib has a top-level declare, typeset or local (use_lib sources inside a function)" {
+  local f
+  for f in "${ROOT}"/scripts/lib/*.sh; do
+    [ "$(basename "${f}")" != common.sh ] || continue
+    run grep -nE '^(declare|typeset|local)([[:space:]]|$)' "${f}"
+    [ "${status}" -eq 1 ]
+  done
+}

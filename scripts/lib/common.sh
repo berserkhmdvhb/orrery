@@ -721,7 +721,7 @@ env_lock() {
 
 # --- libraries ------------------------------------------------------------------------------------------------------------
 # use_lib NAME: source the library scripts/lib/NAME.sh (S04: the one way a script loads a library other than this one). One case per library, each with
-# its literal shellcheck directive so the linter follows it. An unknown name exits 2. Every file of scripts/lib/ other than common.sh has its case (tests/use-lib.bats).
+# its literal shellcheck directive so the linter follows it. The library is sourced inside this function, so a top-level declare, typeset or local in it would make a local variable that vanishes on return (tests/use-lib.bats). An unknown name exits 2. Every file of scripts/lib/ other than common.sh has its case (tests/use-lib.bats).
 use_lib() {
   case "${1:-}" in
     ovh-env)
