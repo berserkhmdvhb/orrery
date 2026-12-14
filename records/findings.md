@@ -689,3 +689,9 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** PR #N (scripts hardening, task 6b). `use_kubeconfig` in `lib/common.sh` makes two arrays: `KC` with `--request-timeout=30s` for short calls, `KCW` without one for the verbs that wait (a request timeout would cut a watch off). The reads inside waits are `retry --attempts 1 --timeout 30 -- "${KC[@]}" ...`. `tests/kubectl.bats` fails a bare `kubectl`, a `KCW` without a waiting verb and a `KC` with one.
 - **Record:** PR #N (scripts hardening, task 6b).
 - **Lodestar:** applied in plans: every client call to a remote API carries a timeout, and the verbs that wait carry their own.
+
+### kubectl-cnpg has no request timeout
+- **Happened:** found while adding the kubectl timeouts: the `kubectl-cnpg` plugin (promote, destroy, restart) starts its own plain `kubectl`, which ignores orrery's `KC` and `KCW`, so its calls carry no request timeout.
+- **Fix:** none yet (PR #N, scripts hardening, task 6b, records it). The calls pass `--kubeconfig` and run as `run` steps, so a hung API server shows as a stalled step; a timeout needs the plugin to accept one, or a `timeout` around it.
+- **Record:** PR #N (scripts hardening, task 6b).
+- **Lodestar:** applied in plans: a wrapper that adds a timeout covers only the calls it starts; a plugin that shells out to the tool needs its own.
