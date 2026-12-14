@@ -234,13 +234,13 @@ no_temp() { if compgen -G "${HOME}/.local/state/orrery/local/*.??????" >/dev/nul
 # The guard of machines-up: a plan that replaces or destroys the libvirt network while an orrery- VM runs cuts every VM off (the
 # first grow attempt: records/0002-three-control-planes.md), so it refuses before apply.
 RUNNING=$' Id   Name         State\n------------------------------\n 7    orrery-cp1   running\n'
-REPLACE='{"resource_changes":[{"address":"libvirt_network.net","type":"libvirt_network","change":{"actions":["delete","create"]}}]}'
-ADD='{"resource_changes":[{"address":"libvirt_domain.node[\"orrery-cp2\"]","type":"libvirt_domain","change":{"actions":["create"]}},{"address":"libvirt_network.net","type":"libvirt_network","change":{"actions":["no-op"]}}]}'
+REPLACE='{"resource_changes":[{"address":"libvirt_network.this","type":"libvirt_network","change":{"actions":["delete","create"]}}]}'
+ADD='{"resource_changes":[{"address":"libvirt_domain.this[\"orrery-cp2\"]","type":"libvirt_domain","change":{"actions":["create"]}},{"address":"libvirt_network.this","type":"libvirt_network","change":{"actions":["no-op"]}}]}'
 
 @test "machines.sh up refuses a plan that replaces the network while an orrery- VM runs, naming the resource, and never applies" {
   STUB_LIST="${RUNNING}" STUB_PLAN_JSON="${REPLACE}" run "${ROOT}/scripts/machines.sh" up
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"✗"*"libvirt_network.net"*"stop the VMs first (make down)"* ]]
+  [[ "${output}" == *"✗"*"libvirt_network.this"*"stop the VMs first (make down)"* ]]
   [[ "${output}" == *orrery-cp1* ]]
   [[ "$(calls)" != *"machines apply"* ]]
 }
@@ -258,7 +258,7 @@ ADD='{"resource_changes":[{"address":"libvirt_domain.node[\"orrery-cp2\"]","type
 }
 
 @test "machines.sh up refuses a destroy of the network too, and a plan it cannot read" {
-  STUB_LIST="${RUNNING}" STUB_PLAN_JSON='{"resource_changes":[{"address":"libvirt_network.net","type":"libvirt_network","change":{"actions":["delete"]}}]}' run "${ROOT}/scripts/machines.sh" up
+  STUB_LIST="${RUNNING}" STUB_PLAN_JSON='{"resource_changes":[{"address":"libvirt_network.this","type":"libvirt_network","change":{"actions":["delete"]}}]}' run "${ROOT}/scripts/machines.sh" up
   [ "${status}" -eq 1 ]
   STUB_LIST="${RUNNING}" STUB_PLAN_JSON='not json' run "${ROOT}/scripts/machines.sh" up
   [ "${status}" -eq 1 ]
@@ -272,7 +272,7 @@ ADD='{"resource_changes":[{"address":"libvirt_domain.node[\"orrery-cp2\"]","type
 }
 
 @test "machines.sh up: after the guard it prints the plan summary, confirms, and applies exactly the guarded plan file" {
-  STUB_PLAN_JSON='{"resource_changes":[{"address":"libvirt_domain.node[\"orrery-cp2\"]","type":"libvirt_domain","change":{"actions":["create"]}},{"address":"libvirt_volume.base","type":"libvirt_volume","change":{"actions":["update"]}}]}' ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" up
+  STUB_PLAN_JSON='{"resource_changes":[{"address":"libvirt_domain.this[\"orrery-cp2\"]","type":"libvirt_domain","change":{"actions":["create"]}},{"address":"libvirt_volume.base","type":"libvirt_volume","change":{"actions":["update"]}}]}' ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" up
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"Plan: 1 to add, 1 to change, 0 to destroy."* ]]
   [[ "${output}" == *"ORRERY_YES=1: confirmed: apply this plan to the machines?"* ]]
@@ -369,4 +369,14 @@ banner_first() {
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"✗ orrery-cp2: ext-qemu-guest-agent"*"not running"* ]]
   [ "$(grep -cF '⚠ ORRERY_SERVICES_TIMEOUT is now ORRERY_SERVICES_TIMEOUT_SECONDS; ORRERY_SERVICES_TIMEOUT stops working on 2027-01-15' <<<"${output}")" -eq 1 ]
+}
+
+# The first plan after the 2026-12-14 rename holds only moves: no-op with previous_address. It is no change.
+MOVES='{"resource_changes":[{"address":"libvirt_network.this","previous_address":"libvirt_network.net","type":"libvirt_network","change":{"actions":["no-op"]}},{"address":"libvirt_domain.this[\"orrery-cp1\"]","previous_address":"libvirt_domain.node[\"orrery-cp1\"]","type":"libvirt_domain","change":{"actions":["no-op"]}}]}'
+
+@test "machines.sh up: a plan of only moved resources passes the network guard with running VMs and counts no change" {
+  ORRERY_YES=1 STUB_LIST="${RUNNING}" STUB_PLAN_JSON="${MOVES}" run "${ROOT}/scripts/machines.sh" up
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"Plan: 0 to add, 0 to change, 0 to destroy."* ]]
+  [[ "${output}" != *"✗"* ]]
 }

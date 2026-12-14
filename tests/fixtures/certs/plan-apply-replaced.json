@@ -33,7 +33,7 @@
    }
   },
   {
-   "address": "talos_machine_configuration_apply.node[\"orrery-cp1\"]",
+   "address": "talos_machine_configuration_apply.this[\"orrery-cp1\"]",
    "mode": "managed",
    "type": "talos_machine_configuration_apply",
    "change": {
@@ -74,7 +74,7 @@
    }
   },
   {
-   "address": "terraform_data.endpoint",
+   "address": "terraform_data.this",
    "mode": "managed",
    "type": "terraform_data",
    "change": {

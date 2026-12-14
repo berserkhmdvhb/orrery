@@ -51,17 +51,17 @@ nodes_json() { printf '{"orrery-ovh-cp1":{"private_ip":"10.232.0.11","talos_port
   [[ "${output}" != *"192.0.2.7"* && "${output}" != *"s3cr3t"* ]]
 }
 
-@test "tofu.sh ovh: ORRERY_OVH_SECURITY_GROUP_ENABLED 1 (the default) and 0 become TF_VAR_private_security_group true and false" {
+@test "tofu.sh ovh: ORRERY_OVH_SECURITY_GROUP_ENABLED 1 (the default) and 0 become TF_VAR_security_group_enabled true and false" {
   run "${ROOT}/scripts/tofu.sh" ovh plan
   [ "${status}" -eq 0 ]
-  grep -qx 'private_security_group=true' "${BATS_TEST_TMPDIR}/ovh-tfenv"
+  grep -qx 'security_group_enabled=true' "${BATS_TEST_TMPDIR}/ovh-tfenv"
   : > "${BATS_TEST_TMPDIR}/ovh-tfenv"
   ORRERY_OVH_SECURITY_GROUP_ENABLED=0 run "${ROOT}/scripts/tofu.sh" ovh plan
   [ "${status}" -eq 0 ]
-  grep -qx 'private_security_group=false' "${BATS_TEST_TMPDIR}/ovh-tfenv"
+  grep -qx 'security_group_enabled=false' "${BATS_TEST_TMPDIR}/ovh-tfenv"
   : > "${BATS_TEST_TMPDIR}/ovh-tfenv"
   ORRERY_OVH_SECURITY_GROUP_ENABLED=1 run "${ROOT}/scripts/tofu.sh" ovh plan
-  grep -qx 'private_security_group=true' "${BATS_TEST_TMPDIR}/ovh-tfenv"
+  grep -qx 'security_group_enabled=true' "${BATS_TEST_TMPDIR}/ovh-tfenv"
 }
 
 @test "tofu.sh ovh: any other ORRERY_OVH_SECURITY_GROUP_ENABLED value exits 2 with is_on's message, before tofu runs" {
@@ -76,12 +76,12 @@ nodes_json() { printf '{"orrery-ovh-cp1":{"private_ip":"10.232.0.11","talos_port
 @test "tofu.sh ovh: the old OVH_SECURITY_GROUP=on|off still works as 1|0, with the ⚠ once; another old value exits 2 before tofu runs" {
   OVH_SECURITY_GROUP=off run --separate-stderr "${ROOT}/scripts/tofu.sh" ovh plan
   [ "${status}" -eq 0 ]
-  grep -qx 'private_security_group=false' "${BATS_TEST_TMPDIR}/ovh-tfenv"
+  grep -qx 'security_group_enabled=false' "${BATS_TEST_TMPDIR}/ovh-tfenv"
   [ "$(grep -cF '⚠ OVH_SECURITY_GROUP is now ORRERY_OVH_SECURITY_GROUP_ENABLED; OVH_SECURITY_GROUP stops working on 2027-01-15' <<<"${stderr}")" -eq 1 ]
   : > "${BATS_TEST_TMPDIR}/ovh-tfenv"
   OVH_SECURITY_GROUP=on run --separate-stderr "${ROOT}/scripts/tofu.sh" ovh plan
   [ "${status}" -eq 0 ]
-  grep -qx 'private_security_group=true' "${BATS_TEST_TMPDIR}/ovh-tfenv"
+  grep -qx 'security_group_enabled=true' "${BATS_TEST_TMPDIR}/ovh-tfenv"
   : > "${BATS_TEST_TMPDIR}/calls"
   OVH_SECURITY_GROUP=1 run "${ROOT}/scripts/tofu.sh" ovh plan
   [ "${status}" -eq 2 ]
@@ -103,7 +103,7 @@ nodes_json() { printf '{"orrery-ovh-cp1":{"private_ip":"10.232.0.11","talos_port
   [ ! -e "${BATS_TEST_TMPDIR}/ovh-tfenv" ]
   ORRERY_OVH_SECURITY_GROUP_ENABLED=0 STUB_RECORD_ENV=1 run "${ROOT}/scripts/tofu.sh" talos plan
   [ "${status}" -eq 0 ]
-  absent 'private_security_group'
+  absent 'security_group_enabled'
 }
 
 @test "tofu.sh ovh: a missing or malformed owner file or credentials file stops before tofu, without a value" {
@@ -437,7 +437,7 @@ rc() { jq -cn --arg a "$1" --arg t "$2" --arg c "$3" '{address: $a, type: $t, ch
 plan_of() { local IFS=,; printf '{"resource_changes":[%s]}' "$*"; }
 
 @test "ovh-firewall: no changes says so, exits 0 and applies nothing" {
-  export STUB_PLAN_JSON='{"resource_changes":[{"address":"openstack_lb_member_v2.api[\"80-orrery-ovh-cp1\"]","type":"openstack_lb_member_v2","change":{"actions":["no-op"]}}]}'
+  export STUB_PLAN_JSON='{"resource_changes":[{"address":"openstack_lb_member_v2.this[\"80-orrery-ovh-cp1\"]","type":"openstack_lb_member_v2","change":{"actions":["no-op"]}}]}'
   ORRERY_YES=1 run "${ROOT}/scripts/ovh-firewall.sh"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"no changes"* ]]
@@ -454,10 +454,10 @@ plan_of() { local IFS=,; printf '{"resource_changes":[%s]}' "$*"; }
 
 @test "ovh-firewall: listener changes apply exactly the saved plan" {
   export STUB_PLAN_JSON
-  STUB_PLAN_JSON=$(plan_of "$(rc 'openstack_lb_listener_v2.api["80"]' openstack_lb_listener_v2 update)" "$(rc 'openstack_lb_listener_v2.api["6443"]' openstack_lb_listener_v2 update)" "$(rc 'openstack_compute_instance_v2.node["a"]' openstack_compute_instance_v2 no-op)")
+  STUB_PLAN_JSON=$(plan_of "$(rc 'openstack_lb_listener_v2.this["80"]' openstack_lb_listener_v2 update)" "$(rc 'openstack_lb_listener_v2.this["6443"]' openstack_lb_listener_v2 update)" "$(rc 'openstack_compute_instance_v2.this["a"]' openstack_compute_instance_v2 no-op)")
   ORRERY_YES=1 run "${ROOT}/scripts/ovh-firewall.sh"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *'openstack_lb_listener_v2.api["80"]'* ]]
+  [[ "${output}" == *'openstack_lb_listener_v2.this["80"]'* ]]
   calls | grep -q 'ovh plan -input=false -out=\(.*\)/plan'
   plan=$(calls | grep -o 'ovh plan -input=false -out=[^ ]*' | head -1 | sed 's/.*-out=//')
   calls | grep -q "ovh apply ${plan}\$"
@@ -467,19 +467,19 @@ plan_of() { local IFS=,; printf '{"resource_changes":[%s]}' "$*"; }
 
 @test "ovh-firewall: a security group rule change is refused now (the nodes have no public rules)" {
   export STUB_PLAN_JSON
-  STUB_PLAN_JSON=$(plan_of "$(rc 'openstack_lb_listener_v2.api["80"]' openstack_lb_listener_v2 update)" "$(rc 'openstack_networking_secgroup_rule_v2.private["x"]' openstack_networking_secgroup_rule_v2 update)")
+  STUB_PLAN_JSON=$(plan_of "$(rc 'openstack_lb_listener_v2.this["80"]' openstack_lb_listener_v2 update)" "$(rc 'openstack_networking_secgroup_rule_v2.this["x"]' openstack_networking_secgroup_rule_v2 update)")
   ORRERY_YES=1 run "${ROOT}/scripts/ovh-firewall.sh"
   [ "${status}" -ne 0 ]
-  [[ "${output}" == *'openstack_networking_secgroup_rule_v2.private["x"]'* ]]
+  [[ "${output}" == *'openstack_networking_secgroup_rule_v2.this["x"]'* ]]
   absent ' apply'
 }
 
 @test "ovh-firewall: any other resource type in the plan is refused, naming the address and the action only" {
   export STUB_PLAN_JSON
-  STUB_PLAN_JSON=$(plan_of "$(rc 'openstack_lb_listener_v2.api["80"]' openstack_lb_listener_v2 update)" "$(rc 'openstack_compute_instance_v2.node["orrery-ovh-cp1"]' openstack_compute_instance_v2 delete)")
+  STUB_PLAN_JSON=$(plan_of "$(rc 'openstack_lb_listener_v2.this["80"]' openstack_lb_listener_v2 update)" "$(rc 'openstack_compute_instance_v2.this["orrery-ovh-cp1"]' openstack_compute_instance_v2 delete)")
   ORRERY_YES=1 run "${ROOT}/scripts/ovh-firewall.sh"
   [ "${status}" -ne 0 ]
-  [[ "${output}" == *'openstack_compute_instance_v2.node["orrery-ovh-cp1"]'* && "${output}" == *delete* ]]
+  [[ "${output}" == *'openstack_compute_instance_v2.this["orrery-ovh-cp1"]'* && "${output}" == *delete* ]]
   [[ "${output}" != *"192.0.2.7"* ]]
   absent ' apply'
 }
@@ -493,7 +493,7 @@ plan_of() { local IFS=,; printf '{"resource_changes":[%s]}' "$*"; }
 
 @test "ovh-firewall: without ORRERY_YES and without a terminal it applies nothing" {
   export STUB_PLAN_JSON
-  STUB_PLAN_JSON=$(plan_of "$(rc 'openstack_lb_listener_v2.api["80"]' openstack_lb_listener_v2 update)")
+  STUB_PLAN_JSON=$(plan_of "$(rc 'openstack_lb_listener_v2.this["80"]' openstack_lb_listener_v2 update)")
   run "${ROOT}/scripts/ovh-firewall.sh" < /dev/null
   [ "${status}" -ne 0 ]
   absent ' apply'
@@ -523,7 +523,7 @@ plan_of() { local IFS=,; printf '{"resource_changes":[%s]}' "$*"; }
   run grep -rnE '0\.0\.0\.0/0|::/0' "${ROOT}/ovh/main.tf" "${ROOT}/ovh/outputs.tf"
   [ "${status}" -eq 1 ]
   users=$(awk '/^resource / { r = $2 " " $3 } /owner_cidrs/ && r != "" { print r }' "${ROOT}/ovh/main.tf" | sort -u | tr -d '"' | paste -sd,)
-  [ "${users}" = "openstack_lb_listener_v2 api" ]
+  [ "${users}" = "openstack_lb_listener_v2 this" ]
 }
 
 @test "the ovh lock file is committed with the same platforms as machines/" {
@@ -533,7 +533,7 @@ plan_of() { local IFS=,; printf '{"resource_changes":[%s]}' "$*"; }
 }
 
 @test "main.tf: the floating IP waits for the router interface, servers ignore image changes, ports follow the hosts, volumes are classic" {
-  awk '/^resource "openstack_networking_floatingip_v2"/,/^}/' "${ROOT}/ovh/main.tf" | grep -q 'depends_on = \[openstack_networking_router_interface_v2.nodes\]'
+  awk '/^resource "openstack_networking_floatingip_v2"/,/^}/' "${ROOT}/ovh/main.tf" | grep -q 'depends_on = \[openstack_networking_router_interface_v2.this\]'
   awk '/^resource "openstack_compute_instance_v2"/,/^}/' "${ROOT}/ovh/main.tf" | grep -q 'ignore_changes = \[image_id\]'
   [ "$(awk '/^resource "openstack_networking_port_v2"/,/^}/' "${ROOT}/ovh/main.tf" | grep -c 'for_each *= local.servers')" = 1 ]
   awk '/^resource "openstack_blockstorage_volume_v3"/,/^}/' "${ROOT}/ovh/main.tf" | grep -q 'volume_type *= "classic"'
@@ -550,7 +550,7 @@ plan_of() { local IFS=,; printf '{"resource_changes":[%s]}' "$*"; }
 @test "ovh root: the router sets no QoS policy (OVHcloud refuses one with 403) and a check compares it with small_router" {
   if grep -qE '^[[:space:]]*external_qos_policy_id[[:space:]]*=' "${ROOT}/ovh/main.tf"; then return 1; fi
   grep -q 'check "gateway_is_small"' "${ROOT}/ovh/main.tf"
-  grep -q 'openstack_networking_router_v2.gw.external_qos_policy_id == data.openstack_networking_qos_policy_v2.small_router.id' "${ROOT}/ovh/main.tf"
+  grep -q 'openstack_networking_router_v2.this.external_qos_policy_id == data.openstack_networking_qos_policy_v2.this.id' "${ROOT}/ovh/main.tf"
 }
 
 @test "ovh-preflight: a failing token issue is one x line, exit 1, no openstack stderr, no other check" {

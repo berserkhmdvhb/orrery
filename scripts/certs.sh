@@ -38,7 +38,7 @@ rotate   talosctl rotate-ca for the Talos and Kubernetes CAs on every control pl
          it goes to a private file, and only a ✓, or on failure its last lines without keys, certificates or base64, are shown), installs the
          new talosconfig and fetches the kubeconfig again. Then restart (below), bundle and import, and a tofu plan of the talos root saved
          in $XDG_RUNTIME_DIR. A gate reads that plan (addresses and actions only): talos_machine_secrets.this no-op; talos_machine_bootstrap.this
-         no-op or an update of client_configuration only; talos_machine_configuration_apply.node[*] no-op or update; talos_cluster_kubeconfig.this
+         no-op or an update of client_configuration only; talos_machine_configuration_apply.this[*] no-op or update; talos_cluster_kubeconfig.this
          no-op, update or replace; data sources read. Anything else is ✗, naming it, and nothing is applied. Inside the gate it prints the
          counts, asks to confirm, applies that exact saved plan, and a second plan must say No changes. Asks to confirm first.
 restart  restart what holds the old Kubernetes CA in memory: every Pod in phase Running that mounts a service-account token and whose
@@ -354,7 +354,7 @@ def changed: (.change.before // {}) as $b | (.change.after // {}) as $a | (.chan
   | (if $a == ["no-op"] or ($r.mode == "data" and $a == ["read"]) then true
      elif $r.address == "talos_machine_secrets.this" then false
      elif $r.address == "talos_machine_bootstrap.this" then ($a == ["update"] and ($r | changed) == ["client_configuration"])
-     elif ($r.address | test("^talos_machine_configuration_apply\\.node(\\[.*\\])?$")) then $a == ["update"]
+     elif ($r.address | test("^talos_machine_configuration_apply\\.this(\\[.*\\])?$")) then $a == ["update"]
      elif $r.address == "talos_cluster_kubeconfig.this" then ($a == ["update"] or $a == ["delete", "create"] or $a == ["create", "delete"])
      else false end) as $ok
   | "\(if $ok then "OK" else "BAD" end)\t\($r.address)\t\($a | join(","))",

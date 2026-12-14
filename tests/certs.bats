@@ -473,7 +473,7 @@ not_applied() { ! applied; }
 @test "plan gate: a replaced machine configuration apply fails" {
   gate apply-replaced
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"✗"*"talos_machine_configuration_apply.node[\"orrery-cp1\"]"*"delete,create"* ]]
+  [[ "${output}" == *"✗"*"talos_machine_configuration_apply.this[\"orrery-cp1\"]"*"delete,create"* ]]
   not_applied
 }
 
@@ -485,10 +485,10 @@ not_applied() { ! applied; }
 }
 
 @test "plan gate: a second plan that is not clean is ✗, with the resource headers only" {
-  STUB_PLAN2_OUT=$'  # talos_machine_configuration_apply.node["orrery-cp1"] will be updated in-place\n      ~ machine_configuration = "ATTR-VALUE-9f2c"\nPlan: 0 to add, 1 to change, 0 to destroy.' gate allowed
+  STUB_PLAN2_OUT=$'  # talos_machine_configuration_apply.this["orrery-cp1"] will be updated in-place\n      ~ machine_configuration = "ATTR-VALUE-9f2c"\nPlan: 0 to add, 1 to change, 0 to destroy.' gate allowed
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"✗ the talos root still plans changes after the apply"* ]]
-  [[ "${output}" == *'  # talos_machine_configuration_apply.node["orrery-cp1"] will be updated in-place'* ]]
+  [[ "${output}" == *'  # talos_machine_configuration_apply.this["orrery-cp1"] will be updated in-place'* ]]
   [[ "${output}" != *ATTR-VALUE* ]]
   applied
 }
@@ -844,4 +844,11 @@ plain_bundle() { printf 'certs:\n  os:\n    crt: %s\n    key: SENTINEL-NOT-A-KEY
   [[ "${output}" == *'scripts/certs.sh check --min-days "9"'* ]]
   [ "$(grep -cF '⚠ make certs is now make certs-check' <<<"${output}")" -eq 1 ]
   [ "$(grep -cF '⚠ CERT_MIN_DAYS is now MIN_DAYS' <<<"${stderr}")" -eq 1 ]
+}
+
+@test "plan gate: a plan holding only moved resources (no-op with previous_address) is no change: passes, applies nothing" {
+  gate moves-only
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓ talos plan after the rotation: 0 to add, 0 to change, 0 to destroy"* ]]
+  not_applied
 }

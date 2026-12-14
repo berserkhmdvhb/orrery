@@ -122,7 +122,7 @@ fi
 
 # room USED LIMIT NEED: 0 when a limit of -1 or LIMIT - USED >= NEED
 room() { [[ "$2" -eq -1 || $(($2 - $1)) -ge "$3" ]]; }
-if [[ "${TF_VAR_private_security_group}" == false ]]; then
+if [[ "${TF_VAR_security_group_enabled}" == false ]]; then
   info "⚠ ORRERY_OVH_SECURITY_GROUP_ENABLED=0: the private ports use the project's default group, and the security group quota is not checked"
 elif netq=$(openstack quota show --network --usage -f json 2>/dev/null); then
   # nq RESOURCE FIELD: that field of that entry (Limit or "In Use"), empty when absent

@@ -36,13 +36,13 @@ variable "owner_cidrs" {
   }
 }
 
-variable "private_security_group" {
+variable "security_group_enabled" {
   type        = bool
   default     = true
   description = "true: the orrery-private group on every port; false: no group of ours, the ports get the project's default group (scripts/tofu.sh sets it from ORRERY_OVH_SECURITY_GROUP_ENABLED=1|0)."
 }
 
-variable "with_servers" {
+variable "servers_enabled" {
   type        = bool
   default     = true
   description = "false: only the network, the load balancer with its listeners and pools, and the router (make ovh-allowlist-check)."

@@ -37,7 +37,7 @@ locals {
   }
 }
 
-resource "terraform_data" "node_checks" {
+resource "terraform_data" "this" {
   lifecycle {
     precondition {
       condition     = alltrue([for n in local.node_names : startswith(n, "orrery-")])
@@ -66,7 +66,7 @@ resource "terraform_data" "node_checks" {
   }
 }
 
-resource "libvirt_network" "net" {
+resource "libvirt_network" "this" {
   name      = local.network.name
   autostart = true
   forward   = { mode = local.network.mode }
@@ -80,21 +80,21 @@ resource "libvirt_network" "net" {
     }
   }]
 
-  depends_on = [terraform_data.node_checks]
+  depends_on = [terraform_data.this]
 }
 
-resource "libvirt_pool" "pool" {
+resource "libvirt_pool" "this" {
   name   = local.pool_name
   type   = "dir"
   target = { path = local.pool_path }
   create = { build = true, start = true, autostart = true }
 
-  depends_on = [terraform_data.node_checks]
+  depends_on = [terraform_data.this]
 }
 
 resource "libvirt_volume" "base" {
   name   = local.base_name
-  pool   = libvirt_pool.pool.name
+  pool   = libvirt_pool.this.name
   target = { format = { type = "qcow2" } }
   create = { content = { url = var.image_file } }
 
@@ -111,7 +111,7 @@ resource "libvirt_volume" "node" {
   for_each = local.nodes
 
   name          = "${each.key}-disk"
-  pool          = libvirt_pool.pool.name
+  pool          = libvirt_pool.this.name
   capacity      = each.value.disk_gib
   capacity_unit = "GiB"
   target        = { format = { type = "qcow2" } }
@@ -123,13 +123,13 @@ resource "libvirt_volume" "data" {
   for_each = local.nodes
 
   name          = "${each.key}-data"
-  pool          = libvirt_pool.pool.name
+  pool          = libvirt_pool.this.name
   capacity      = each.value.data_disk_gib
   capacity_unit = "GiB"
   target        = { format = { type = "qcow2" } }
 }
 
-resource "libvirt_domain" "node" {
+resource "libvirt_domain" "this" {
   for_each = local.nodes
 
   name        = each.key
@@ -165,7 +165,7 @@ resource "libvirt_domain" "node" {
     interfaces = [{
       model  = { type = "virtio" }
       mac    = { address = each.value.mac }
-      source = { network = { network = libvirt_network.net.name } }
+      source = { network = { network = libvirt_network.this.name } }
     }]
     channels = [{
       source = { unix = { mode = "bind" } }

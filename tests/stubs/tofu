@@ -37,7 +37,7 @@ case "$*" in *"show -json")
   applied=$(cat "$BATS_TEST_TMPDIR/applied-owner" 2>/dev/null || true); [ -n "$applied" ] || applied=${TF_VAR_owner_cidrs:-[]}
   for p in 6443 80 443 50001 50002 50003; do
     v=$applied; [ "$p" != "${STUB_LISTENER_REAL:-}" ] || v='["192.0.2.7/32"]'
-    printf '{"index":"%s","type":"openstack_lb_listener_v2","name":"api","values":{"allowed_cidrs":%s}}\n' "$p" "$v"
+    printf '{"index":"%s","type":"openstack_lb_listener_v2","name":"%s","values":{"allowed_cidrs":%s}}\n' "$p" "${STUB_LISTENER_NAME:-this}" "$v"
   done | jq -s '{values:{root_module:{resources:.}}}' ;;
 *) case " $* " in *" show -json "*) j=${STUB_PLAN_JSON:-}; [ -n "$j" ] || j='{"resource_changes":[]}'; printf '%s\n' "$j" ;; esac ;; esac
 # STUB_TALOSCONFIG_FILE: `output -raw talosconfig` prints that file (a fixture made at test time)
@@ -53,8 +53,8 @@ case " $* " in *" output -raw kubeconfig "*) [ -z "${STUB_KUBECONFIG_FILE:-}" ] 
 [ -z "${TF_VAR_region:-}" ] || printf "region=%s owner_cidrs=%s image_id=%s\n" "$TF_VAR_region" "${TF_VAR_owner_cidrs:-}" "${TF_VAR_image_id:-}" >> "$BATS_TEST_TMPDIR/ovh-tfenv"
 case " $* " in *" output -json api_address "*) printf '%s\n' "${STUB_API_JSON:-\"\"}" ;; esac
 case " $* " in *" output -json nodes "*) printf '%s\n' "${STUB_NODES_JSON:-"{}"}" ;; esac
-[ -z "${TF_VAR_private_security_group:-}" ] || printf "private_security_group=%s\n" "$TF_VAR_private_security_group" >> "$BATS_TEST_TMPDIR/ovh-tfenv"
-[ -z "${STUB_RECORD_ENV:-}" ] || [ -z "${TF_VAR_private_security_group:-}" ] || printf "private_security_group=%s\n" "$TF_VAR_private_security_group" >> "$BATS_TEST_TMPDIR/calls"
+[ -z "${TF_VAR_security_group_enabled:-}" ] || printf "security_group_enabled=%s\n" "$TF_VAR_security_group_enabled" >> "$BATS_TEST_TMPDIR/ovh-tfenv"
+[ -z "${STUB_RECORD_ENV:-}" ] || [ -z "${TF_VAR_security_group_enabled:-}" ] || printf "security_group_enabled=%s\n" "$TF_VAR_security_group_enabled" >> "$BATS_TEST_TMPDIR/calls"
 # STUB_SENTINEL=1 (off by default): the redaction tests. plan, apply, destroy and init print the owner address on stdout and the auth URL
 # and user name from the fixture's credentials on stderr, as a real tofu could (tests/redact.bats).
 if [ -n "${STUB_SENTINEL:-}" ]; then

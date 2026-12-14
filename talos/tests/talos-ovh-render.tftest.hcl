@@ -29,7 +29,7 @@ run "ovh_has_no_interface_names_and_no_vip" {
     condition = alltrue([for p in [
       join("\n", data.talos_machine_configuration.controlplane.config_patches),
       join("\n", data.talos_machine_configuration.worker.config_patches),
-      join("\n", [for k, n in talos_machine_configuration_apply.node : join("\n", n.config_patches)]),
+      join("\n", [for k, n in talos_machine_configuration_apply.this : join("\n", n.config_patches)]),
     ] : !strcontains(replace(p, "/(?m)#.*$/", ""), "ens3") && !strcontains(replace(p, "/(?m)#.*$/", ""), "Layer2VIPConfig") && !strcontains(replace(p, "/(?m)#.*$/", ""), "10.231.0.39")])
     error_message = "no ovh config may carry ens3, a Layer2VIPConfig or a local address"
   }
@@ -43,7 +43,7 @@ run "ovh_network_per_node_by_mac_one_private_link_default_metric" {
   command = plan
 
   assert {
-    condition = alltrue([for k, n in talos_machine_configuration_apply.node :
+    condition = alltrue([for k, n in talos_machine_configuration_apply.this :
       strcontains(join("\n", n.config_patches), "mac(link.permanent_addr) == \"fa:16:3e:00:00:0${substr(k, -1, 1)}\"") &&
       strcontains(join("\n", n.config_patches), "kind: DHCPv4Config\nname: private\n") &&
       strcontains(join("\n", n.config_patches), "hostname: ${k}")
@@ -51,7 +51,7 @@ run "ovh_network_per_node_by_mac_one_private_link_default_metric" {
     error_message = "each node's network document selects its own private MAC and runs DHCPv4 on the private link"
   }
   assert {
-    condition = alltrue([for k, n in talos_machine_configuration_apply.node :
+    condition = alltrue([for k, n in talos_machine_configuration_apply.this :
       !strcontains(replace(join("\n", n.config_patches), "/(?m)#.*$/", ""), "public") && !strcontains(replace(join("\n", n.config_patches), "/(?m)#.*$/", ""), "routeMetric") && !strcontains(join("\n", n.config_patches), "4096")
     ])
     error_message = "no public link and no 4096 metric: the private DHCP route is at the default metric"
@@ -113,7 +113,7 @@ run "ovh_apply_talosconfig_and_bootstrap_use_the_listeners" {
   command = plan
 
   assert {
-    condition     = alltrue([for k, n in talos_machine_configuration_apply.node : n.node == "10.232.0.1${substr(k, -1, 1)}" && n.endpoint == "203.0.113.9:5000${substr(k, -1, 1)}"])
+    condition     = alltrue([for k, n in talos_machine_configuration_apply.this : n.node == "10.232.0.1${substr(k, -1, 1)}" && n.endpoint == "203.0.113.9:5000${substr(k, -1, 1)}"])
     error_message = "apply goes to <api_address>:5000N, for the node's private IP"
   }
   assert {
@@ -133,7 +133,7 @@ run "ovh_keeps_kubeprism_enabled" {
     condition = alltrue([for p in [
       join("\n", data.talos_machine_configuration.controlplane.config_patches),
       join("\n", data.talos_machine_configuration.worker.config_patches),
-      join("\n", [for k, n in talos_machine_configuration_apply.node : join("\n", n.config_patches)]),
+      join("\n", [for k, n in talos_machine_configuration_apply.this : join("\n", n.config_patches)]),
     ] : !strcontains(lower(replace(p, "/(?m)#.*$/", "")), "kubeprism")])
     error_message = "no ovh patch may configure (or disable) KubePrism: the load balancer admits only the owner, so in-cluster clients need localhost:7445"
   }

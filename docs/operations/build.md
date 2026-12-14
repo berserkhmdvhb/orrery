@@ -30,6 +30,8 @@ them. A download that does not match an existing pin for the same name prints `s
 
 ## 2. The quick way
 
+**Before the next `make up` (a lab built before 2026-12-14).** The OpenTofu resource names moved to the convention (`terraform_data.node_checks` is `terraform_data.this`, `libvirt_network.net` is `libvirt_network.this`, `libvirt_pool.pool` is `libvirt_pool.this`, `libvirt_domain.node` is `libvirt_domain.this`; in the talos root `talos_machine_configuration_apply.node` and `terraform_data.endpoint` too), with `moved` blocks in `machines/moved.tf` and `talos/moved.tf`. The first plan of each root shows these as "has moved to" and nothing else for them: no create, no destroy, no replace. A plan that creates or destroys any of them is wrong: stop and do not apply. The variable `cilium_inline` is now `cilium_inline_enabled` (default `true`).
+
 ```
 make machines-up
 ```
@@ -68,10 +70,10 @@ for rc in json.load(sys.stdin)["resource_changes"]:
 '
 ```
 
-*Expected:* thirteen lines starting with `create`: `terraform_data.node_checks`, `libvirt_network.net`
-(`orrery-net`), `libvirt_pool.pool` (`orrery-pool`), `libvirt_volume.base`
+*Expected:* thirteen lines starting with `create`: `terraform_data.this`, `libvirt_network.this`
+(`orrery-net`), `libvirt_pool.this` (`orrery-pool`), `libvirt_volume.base`
 (`orrery-talos-<id>-v1.14.7`), three `libvirt_volume.node[...]` (`orrery-cp1-disk`, `orrery-cp2-disk`,
-`orrery-cp3-disk`), three `libvirt_volume.data[...]` (`orrery-cp1-data`, `orrery-cp2-data`, `orrery-cp3-data`) and three `libvirt_domain.node[...]` (`orrery-cp1`, `orrery-cp2`, `orrery-cp3`).
+`orrery-cp3-disk`), three `libvirt_volume.data[...]` (`orrery-cp1-data`, `orrery-cp2-data`, `orrery-cp3-data`) and three `libvirt_domain.this[...]` (`orrery-cp1`, `orrery-cp2`, `orrery-cp3`).
 
 Check that every name starts with `orrery-` (this prints nothing when all is well):
 
@@ -205,9 +207,9 @@ for rc in json.load(sys.stdin)["resource_changes"]:
 ```
 
 *Expected:* `Plan: 7 to add`, and seven `create` lines: `talos_machine_secrets.this`,
-`talos_machine_configuration_apply.node[...]` for `orrery-cp1` (`10.231.0.11`), `orrery-cp2` (`10.231.0.12`) and
+`talos_machine_configuration_apply.this[...]` for `orrery-cp1` (`10.231.0.11`), `orrery-cp2` (`10.231.0.12`) and
 `orrery-cp3` (`10.231.0.13`), `talos_machine_bootstrap.this` (`10.231.0.11`) and `talos_cluster_kubeconfig.this`
-(`10.231.0.11`), `terraform_data.endpoint`, plus three `read` lines for the data sources (the two machine configs and the client
+(`10.231.0.11`), `terraform_data.this`, plus three `read` lines for the data sources (the two machine configs and the client
 config). Apply, then write the two files the way `make cluster-up` does:
 
 ```
@@ -289,7 +291,7 @@ To build a cluster **without** a network, for the by-hand lesson in
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-TF_VAR_cilium_inline=false make up
+TF_VAR_cilium_inline_enabled=false make up
 ```
 
 *Expected:* three nodes that stay `NotReady`, see [troubleshooting](troubleshooting.md#nodes-stay-notready-no-cni).
@@ -447,6 +449,7 @@ ORRERY_ENV=ovh make probe-run DURATION_SECONDS=60
 - `make ovh-image` downloads the factory image (about 226 MiB), checks its sha256, uploads it as a private image and prints `orrery-talos-v1.14.7-<12 hex> <image ID>`; a second run prints `reusing` and uploads nothing. `make machines-up` runs it itself, so this step is only for a first look.
 - `make ovh-allowlist-check` is the first stage of the first build, and it makes no server. The servers have no public address: the load balancer's listeners, each limited to your `OWNER_CIDRS`, are the only way in. So the first build proves that OVHcloud enforces that limit before any server exists. The script runs the preflight, asks you to type `yes`, and applies the network, router, load balancer, floating IP and listeners with no servers. It then tries every listener port from this computer (6443, 80, 443, 50001, 50002, 50003): each must answer (connect or be refused). It limits the listeners to `192.0.2.1/32`, an address that is not yours: every port must now stay silent for 5 seconds. It puts your real addresses back, even when something failed on the way, and every port must answer again. *Expected:* a `✓` line per port and phase, then `the load balancer enforces the allow-list`. If a port answers under `192.0.2.1/32`, the script exits 1 with `OVHcloud does not enforce the load balancer's allow-list: do not create servers.`: stop there ([troubleshooting.md](troubleshooting.md#ovh-allow-list-check-a-port-answered-under-19202132)). It never prints the floating IP.
 - `make machines-up` runs the preflight (`✓` lines), plans, asks you to type `yes`, applies the `ovh/` root (network, three servers with one private port each, load balancer, floating IP, the `orrery-private` group) and writes `endpoints.json` into `~/.local/state/orrery/ovh/` without printing it. Billing for the servers starts here. The first apply after `ovh-allowlist-check` only adds the servers, their ports, their volumes and the load balancer members.
+- **Before the first plan after 2026-12-14 (an ovh environment built earlier):** every resource of the `ovh/` root was renamed to `this` (`ovh/moved.tf` holds the 18 moves), and the variables are now `security_group_enabled` and `servers_enabled`. The first plan must show these as "has moved to" and nothing else for them; a plan that creates or destroys one of them is wrong, so stop and do not apply. `ORRERY_OVH_SECURITY_GROUP_ENABLED` and the make targets did not change.
 - `ORRERY_OVH_SECURITY_GROUP_ENABLED=1|0` (default `1`), for example `ORRERY_OVH_SECURITY_GROUP_ENABLED=0 ORRERY_ENV=ovh make machines-up`. 1: the `orrery-private` group and its two rules go on every port. 0: no group is made and the ports get the project's default group. Use `0` when the project's security group quota has no room (the preflight says so). Use the same value on every `ovh` command of one build; any other value exits 2. The laptop never reads it.
 - `make up` is `machines-up` then `cluster-up`: the `talos/` root renders the ovh machine configs from `endpoints.json`, applies them and writes `talosconfig` and `kubeconfig` into `~/.local/state/orrery/ovh/`. The nodes have no public address, so every Talos call goes through the load balancer: `<floating IP>:50001` reaches the first node, `:50002` the second, `:50003` the third. The load balancer member of a node in maintenance mode shows OFFLINE until its configuration is applied (health monitors), which is expected on the first build ([troubleshooting.md](troubleshooting.md#ovh-a-load-balancer-member-is-offline-while-its-node-is-in-maintenance-mode)).
 - `make gitops-up` installs Argo CD with `env=ovh` in the root Application; *Expected:* every Application Synced and Healthy (not yet run live).

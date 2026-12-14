@@ -9,7 +9,7 @@ variable "state_passphrase" {
 }
 
 # false leaves the cluster without a network, for the by-hand Cilium install (records/addons-cilium.md, Part A).
-variable "cilium_inline" {
+variable "cilium_inline_enabled" {
   type    = bool
   default = true
 }

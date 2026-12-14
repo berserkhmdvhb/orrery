@@ -533,7 +533,7 @@ TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines apply "${R[@]}"
 for n in orrery-cp1 orrery-cp2 orrery-cp3; do scripts/virt.sh destroy "${n}"; done     # the VMs keep the old disk until they restart
 for n in orrery-cp1 orrery-cp2 orrery-cp3; do scripts/virt.sh start "${n}"; done
 talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n <node IP> -e <node IP> version --insecure   # each node, until it answers (maintenance mode)
-T=(); for n in orrery-cp1 orrery-cp2 orrery-cp3; do T+=(-replace="talos_machine_configuration_apply.node[\"${n}\"]"); done
+T=(); for n in orrery-cp1 orrery-cp2 orrery-cp3; do T+=(-replace="talos_machine_configuration_apply.this[\"${n}\"]"); done
 scripts/tofu.sh talos plan "${T[@]}"                                                   # 3 to add, 0 to change, 3 to destroy; no bootstrap, no secrets
 scripts/tofu.sh talos apply "${T[@]}"                                                  # type yes
 make etcd-recover SNAPSHOT_FILE=~/.local/state/orrery/local/etcd/<UTC time>.db.age
@@ -1191,11 +1191,11 @@ until .tools/bin/talosctl --talosconfig "$T" -n <node IP> -e <node IP> version -
 **9. Plan the node's Talos configuration** and read it:
 
 ```
-scripts/tofu.sh talos plan -replace='talos_machine_configuration_apply.node["<node>"]' -out="${HOME}/.local/state/orrery/local/talos.tfplan"
+scripts/tofu.sh talos plan -replace='talos_machine_configuration_apply.this["<node>"]' -out="${HOME}/.local/state/orrery/local/talos.tfplan"
 scripts/tofu.sh talos show "${HOME}/.local/state/orrery/local/talos.tfplan"
 ```
 
-*The plan must contain only* `talos_machine_configuration_apply.node["<node>"]` (replaced). **Never `talos_machine_bootstrap`** (it would start a new etcd) and never `talos_machine_secrets`: stop if either appears. Then apply:
+*The plan must contain only* `talos_machine_configuration_apply.this["<node>"]` (replaced). **Never `talos_machine_bootstrap`** (it would start a new etcd) and never `talos_machine_secrets`: stop if either appears. Then apply:
 
 ```
 scripts/tofu.sh talos apply "${HOME}/.local/state/orrery/local/talos.tfplan"

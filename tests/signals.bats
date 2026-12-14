@@ -218,7 +218,7 @@ run false SENTINEL-SECRET-VALUE'
   chmod +x "${BATS_TEST_TMPDIR}/preflight" "${BATS_TEST_TMPDIR}/connect"
   export ORRERY_PREFLIGHT_FILE="${BATS_TEST_TMPDIR}/preflight" ORRERY_ALLOWLIST_CONNECT="${BATS_TEST_TMPDIR}/connect"
   export STUB_API_JSON='"198.51.100.9"'
-  export STUB_PLAN_JSON='{"resource_changes":[{"address":"openstack_lb_listener_v2.api[\"80\"]","type":"openstack_lb_listener_v2","change":{"actions":["update"]}}]}'
+  export STUB_PLAN_JSON='{"resource_changes":[{"address":"openstack_lb_listener_v2.this[\"80\"]","type":"openstack_lb_listener_v2","change":{"actions":["update"]}}]}'
   bg "${ROOT}/scripts/ovh-allowlist-check.sh"
   until_marker
   stop TERM
