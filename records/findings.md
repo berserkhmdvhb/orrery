@@ -665,3 +665,9 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** PR #91 (scripts hardening, task 10d). 24 resources are now `this` (4 in machines, 18 in ovh, 2 in talos), each with a `moved` block in the root's `moved.tf`; the 3 ovh data sources are `this` (no block needed); the variables are `security_group_enabled`, `servers_enabled` and `cilium_inline_enabled`, with the same defaults, and `TF_VAR_*` and `-var` follow; the talos tests are `talos-env.tftest.hcl` and `talos-ovh-render.tftest.hcl`. `tests/tofu-moved.bats` checks that every `from` is no longer declared and every `to` is. The first plan of each environment after this must show only "has moved to" for these resources (build.md, "Before the next `make up`"). Outputs and cloud names are unchanged.
 - **Record:** PR #91 (scripts hardening, task 10d).
 - **Lodestar:** applied in plans: the `moved`-block check and the `<feature>_enabled` boolean bind infra's roots and the template's.
+
+### The names gate blocks
+- **Happened:** the names gate ran in report-only mode through the whole of task 10, so a new name that broke `NAMING.md` was listed and merged anyway.
+- **Fix:** scripts hardening, task 10e. With every rename merged (0 violations, 12 excepted), `make scripts-check` runs `scripts/check/names.sh` without `--report`: a violation fails it and CI's Scripts job. An exception is a line with its kind and reason in `tools/naming-exceptions.txt`; a stale or malformed line fails in both modes. AGENTS.md rule 8 says so.
+- **Record:** scripts hardening, task 10e.
+- **Lodestar:** applied in plans: a names gate that blocks, with exceptions only by reasoned line, binds infra and the template once their renames are done.

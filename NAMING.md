@@ -1,7 +1,7 @@
 <!-- lodestar-naming 2.0.1 sha256=e824c5f7d18166fea96c222c763eee7a32ddca7669ed8b5bb4600bb45ed0ad43 -->
 # NAMING.md
 
-The Lodestar naming convention, version 2.0.0, as orrery applies it: this repository's own section first, then the shared part.
+The Lodestar naming convention (its version and checksum are on line 1), as orrery applies it: this repository's own section first, then the shared part.
 The shared part is copied word for word from lodestar-platform/.github (`make naming-sync`); the names gate fails if it was edited by hand.
 
 ## This repository
