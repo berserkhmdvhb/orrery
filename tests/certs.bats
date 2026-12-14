@@ -47,7 +47,7 @@ setup() {
 calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 norm() {
   sed -e "s#${XDG_RUNTIME_DIR}/orrery-certs\.[A-Za-z0-9]*#<PLAIN>#g" -e "s#${CONF}/[a-z]*/\.talos-secrets[a-z.-]*\.[A-Za-z0-9]\{6\}#<PART>#g" \
-    -e "s#${BATS_TEST_TMPDIR}#<TMP>#g" -e "s#${ROOT}#<REPO>#g"
+    -e "s#${BATS_TEST_TMPDIR}#<TMP>#g" -e "s#${ROOT}#<REPO>#g" -e "s#/run/orrery-[A-Za-z0-9]\{6\}/#/run/orrery-X/#g" # the verify plan's own directory
 }
 golden() {
   local f="${BATS_TEST_DIRNAME}/golden/$1"
