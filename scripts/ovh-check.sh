@@ -61,9 +61,9 @@ check() {
   local region="$1" label="$2" billable="$3" filter="$4" out n
   shift 4
   if [[ "${filter}" == sg ]]; then
-    out=$(OS_REGION_NAME="${region}" openstack "$@" -f json 2>/dev/null) && n=$(jq '[.[] | select(.Name != "default")] | length' <<<"${out}" 2>/dev/null) || n=""
+    out=$(OS_REGION_NAME="${region}" retry --discard-stderr --timeout 60 -- openstack "$@" -f json) && n=$(jq '[.[] | select(.Name != "default")] | length' <<<"${out}" 2>/dev/null) || n=""
   else
-    out=$(OS_REGION_NAME="${region}" openstack "$@" -f value -c ID 2>/dev/null) && n=$(grep -c . <<<"${out}" || true) || n=""
+    out=$(OS_REGION_NAME="${region}" retry --discard-stderr --timeout 60 -- openstack "$@" -f value -c ID) && n=$(grep -c . <<<"${out}" || true) || n=""
   fi
   if [[ ! "${n}" =~ ^[0-9]+$ ]]; then
     fail "${label} in ${region}: could not be listed, so it is not known to be empty"
@@ -76,7 +76,7 @@ check() {
 
 # the regions the project can use: those with a compute endpoint in its service catalog (either shape OSC prints for Endpoints:
 # a list of objects with region or region_id, or a formatted string with the region name at the start of a line)
-if cat_json=$(openstack catalog list -f json 2>/dev/null) &&
+if cat_json=$(retry --discard-stderr --timeout 60 -- openstack catalog list -f json) &&
   enabled=$(jq -r '.[] | select(.Type == "compute") | .Endpoints | if type == "array" then .[] | (.region // .region_id // empty) else (tostring | split("\n")[] | select(test("^[^\\s]")) | sub("\\s+$"; "")) end' <<<"${cat_json}" 2>/dev/null) &&
   [[ -n "${enabled}" ]]; then
   :

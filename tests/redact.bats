@@ -165,6 +165,7 @@ EOS
 no_sentinel() { if grep -qE 'SENTINEL|203\.0\.113\.77' <<<"$1"; then echo "a registered value leaked"; return 1; fi; }
 
 @test "tofu.sh ovh plan and apply: no registered value reaches stdout or stderr, the stub's data lines are masked" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs" # a retried command fails here on purpose: no real pauses
   ovh_fixture
   run --separate-stderr scripts/tofu.sh ovh plan
   [ "${status}" -eq 0 ]

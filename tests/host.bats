@@ -7,6 +7,8 @@
 
 bats_require_minimum_version 1.5.0
 
+load lib/stub-path
+
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   HOST="${ROOT}/scripts/host.sh"
@@ -41,11 +43,21 @@ report() { run --separate-stderr "${HOST}" report --watch-file "${FX}/report/$1.
 }
 
 @test "the tmp column is the used KiB of the scratch filesystem" {
+  # df is a stub with a fixed row: a live tmpfs moves between two reads when another process writes to it
+  mkdir -p "${BATS_TEST_TMPDIR}/dfstub"
+  cat >"${BATS_TEST_TMPDIR}/dfstub/df" <<'EOS'
+#!/bin/bash
+case "$*" in
+*--output=fstype*) printf 'Type\ntmpfs\n' ;;
+*) printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nstub 4000000 123456 3876544 4%% /x\n' ;;
+esac
+EOS
+  chmod +x "${BATS_TEST_TMPDIR}/dfstub/df"
+  stub_path "${BATS_TEST_TMPDIR}/dfstub"
   out="${BATS_TEST_TMPDIR}/w.tsv"
   "${HOST}" watch --count 1 --output-file "${out}" >/dev/null 2>&1
-  # the file itself and other tests move the figure a little: within 1 MiB
-  d=$(($(sed -n 2p "${out}" | cut -f 12) - $(df -Pk "${BATS_TEST_TMPDIR}" | awk 'NR==2{print $3}')))
-  [ "${d#-}" -lt 1024 ]
+  [ "$(sed -n 2p "${out}" | cut -f 12)" = 123456 ]
+  [ "$(sed -n 2p "${out}" | cut -f 16)" = tmpfs ]
 }
 
 @test "SIGTERM ends a watch cleanly with a complete file" {

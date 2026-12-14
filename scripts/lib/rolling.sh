@@ -27,11 +27,11 @@ _rolling::etcd_check() {
   first=$(head -n 1 <<<"${cps}")
   ip=$(rolling::ip_of "${first}")
   ep=$(talos_endpoint "${ip}")
-  members=$("${TALOSCTL[@]}" --nodes "${ip}" --endpoints "${ep}" etcd members | grep -oE 'orrery-[A-Za-z0-9]+' | sort -u)
+  members=$(retry --attempts 1 --timeout 30 -- "${TALOSCTL[@]}" --nodes "${ip}" --endpoints "${ep}" etcd members | grep -oE 'orrery-[A-Za-z0-9]+' | sort -u)
   for m in ${cps}; do
     ip=$(rolling::ip_of "${m}")
     ep=$(talos_endpoint "${ip}")
-    if ! grep -qx "${m}" <<<"${members}" || ! "${TALOSCTL[@]}" --nodes "${ip}" --endpoints "${ep}" etcd status >/dev/null 2>&1; then
+    if ! grep -qx "${m}" <<<"${members}" || ! retry --attempts 1 --timeout 30 -- "${TALOSCTL[@]}" --nodes "${ip}" --endpoints "${ep}" etcd status >/dev/null 2>&1; then
       printf '%s' "${m}"
       return 1
     fi

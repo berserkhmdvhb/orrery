@@ -119,7 +119,7 @@ check_talos_services() {
     for ((i = 0; i < ${#hosts[@]}; i += 2)); do
       n=${hosts[i]} ip=${hosts[i + 1]}
       nodes=$((nodes + 1))
-      if out=$(talosctl --talosconfig "${state_dir}/talosconfig" --nodes "${ip}" --endpoints "${ep}" get services -o json 2>/dev/null); then
+      if out=$(retry --attempts 1 --timeout 30 -- talosctl --talosconfig "${state_dir}/talosconfig" --nodes "${ip}" --endpoints "${ep}" get services -o json 2>/dev/null); then
         # one line per bad service: "<id> not running" or "<id> running but unhealthy"; none for a good one
         out=$(python3 -I -c '
 import json, sys

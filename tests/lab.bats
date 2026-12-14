@@ -96,6 +96,7 @@ no_temp() { if compgen -G "${HOME}/.local/state/orrery/local/*.??????" >/dev/nul
 }
 
 @test "cluster.sh up: a failing tofu output keeps the previous client file byte for byte (mode 600)" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs" # a retried command fails here on purpose: no real pauses
   for f in talosconfig kubeconfig; do
     d="${HOME}/.local/state/orrery/local/${f}"
     printf 'OLD-%s\n' "${f}" > "${d}"
@@ -110,6 +111,7 @@ no_temp() { if compgen -G "${HOME}/.local/state/orrery/local/*.??????" >/dev/nul
 }
 
 @test "cluster.sh up: a failing tofu output with no previous file leaves no file, empty or temp" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs" # a retried command fails here on purpose: no real pauses
   for f in talosconfig kubeconfig; do
     STUB_FAIL_ARGS="output -raw ${f}" run "${ROOT}/scripts/cluster.sh" up
     [ "${status}" -ne 0 ]

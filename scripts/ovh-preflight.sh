@@ -45,7 +45,7 @@ ovh_env::load "$(orrery_ovh_openstack_env_file)"
 ovh_env::load_owner_cidrs "$(orrery_ovh_owner_file)"
 pass "the credentials file and the owner file are valid"
 # One token request first: bad credentials are one ✗ here, not a ✗ per check. The token and openstack's stderr are never shown.
-if ! openstack token issue -f value -c id >/dev/null 2>&1; then
+if ! retry --discard-stderr --timeout 60 -- openstack token issue -f value -c id >/dev/null; then
   fail "OpenStack authentication failed (check the credentials file)"
   summary
 fi
@@ -55,7 +55,7 @@ fi
 exists() {
   local what="$1" name="$2"
   shift 2
-  if "$@" >/dev/null 2>&1; then pass "${what} ${name} exists in ${OS_REGION_NAME}"; else fail "${what} ${name} is missing in ${OS_REGION_NAME}"; fi
+  if retry --discard-stderr --timeout 60 -- "$@" >/dev/null; then pass "${what} ${name} exists in ${OS_REGION_NAME}"; else fail "${what} ${name} is missing in ${OS_REGION_NAME}"; fi
 }
 exists "compute flavor" b3-16 openstack flavor show b3-16 -f value -c name
 exists "load balancer flavor" small openstack loadbalancer flavor show small -f value -c name
@@ -64,7 +64,7 @@ exists "network" Ext-Net openstack network show Ext-Net -f value -c name
 
 # The servers still missing: the nodes of the nodes file with no server of that name. The existing ones are in the quota's "in use" already.
 total=0 missing=0 sfx=""
-if ! existing=$(openstack server list --name '^orrery-ovh-' -f value -c Name 2>/dev/null); then
+if ! existing=$(retry --discard-stderr --timeout 60 -- openstack server list --name '^orrery-ovh-' -f value -c Name); then
   fail "the existing servers could not be read (openstack server list): the capacity checks cannot tell what is still missing"
 elif ! want_nodes=$(jq -r 'keys[]' "${NODES_FILE}" 2>/dev/null) || [[ -z "${want_nodes}" ]]; then
   fail "the nodes file ${NODES_FILE} could not be read"
@@ -80,7 +80,7 @@ else
   [[ "${missing}" -eq "${total}" ]] || sfx=" ($((total - missing)) of ${total} servers exist)"
 fi
 
-if [[ -n "${want_nodes:-}" ]] && limits=$(openstack limits show --absolute -f json 2>/dev/null); then
+if [[ -n "${want_nodes:-}" ]] && limits=$(retry --discard-stderr --timeout 60 -- openstack limits show --absolute -f json); then
   # val NAME...: the value of the first of these limits that is present (empty when none is)
   val() {
     local n v
@@ -124,7 +124,7 @@ fi
 room() { [[ "$2" -eq -1 || $(($2 - $1)) -ge "$3" ]]; }
 if [[ "${TF_VAR_security_group_enabled}" == false ]]; then
   info "⚠ ORRERY_OVH_SECURITY_GROUP_ENABLED=0: the private ports use the project's default group, and the security group quota is not checked"
-elif netq=$(openstack quota show --network --usage -f json 2>/dev/null); then
+elif netq=$(retry --discard-stderr --timeout 60 -- openstack quota show --network --usage -f json); then
   # nq RESOURCE FIELD: that field of that entry (Limit or "In Use"), empty when absent
   nq() { jq -r --arg r "$1" --arg f "$2" '[.[] | select(.Resource == $r)] | first | .[$f] // empty' <<<"${netq}" 2>/dev/null || true; }
   sg_short=0
@@ -150,7 +150,7 @@ fi
 # The Octavia quota: the project ID comes from the credentials file and is never printed. Key names differ between versions, so the
 # usual spellings are accepted; a quota the user cannot read, or a key that is absent, is a ⚠ (the apply would say if it is short).
 # shellcheck disable=SC2154 # OS_PROJECT_ID comes from ovh_env::load
-if lbq=$(openstack loadbalancer quota show "${OS_PROJECT_ID}" -f json 2>/dev/null); then
+if lbq=$(retry --discard-stderr --timeout 60 -- openstack loadbalancer quota show "${OS_PROJECT_ID}" -f json); then
   for want in "listeners:listener,listeners:6" "pools:pool,pools:6" "health monitors:healthmonitor,health_monitor,health_monitors:6" "members:member,members:12"; do
     IFS=: read -r label keys need <<<"${want}"
     lim=$(jq -r --arg k "${keys}" '. as $o | [($k | split(",")[]) | $o[.]? | select(. != null)] | first // empty' <<<"${lbq}" 2>/dev/null || true)

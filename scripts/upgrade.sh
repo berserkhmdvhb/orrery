@@ -108,7 +108,7 @@ rolling::load_cluster
 node_version() {
   local ep
   ep=$(talos_endpoint "$2")
-  "${TALOSCTL[@]}" --nodes "$1" --endpoints "${ep}" version | awk '/^Server:/ {s = 1} s && $1 == "Tag:" {print $2}'
+  retry --attempts 1 --timeout 30 -- "${TALOSCTL[@]}" --nodes "$1" --endpoints "${ep}" version | awk '/^Server:/ {s = 1} s && $1 == "Tag:" {print $2}'
 }
 shows_version() { [[ "$(node_version "$1" "$2")" == "${version}" ]]; }
 # minor_of vX.Y.Z: Y.
