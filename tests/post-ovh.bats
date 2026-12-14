@@ -383,11 +383,13 @@ only_reads() { ! calls | grep -E '^openstack .*(create|delete|set|add|remove) ' 
   STUB_OS_VOLUME='[{"ID":"vol-fixture-id","Name":"orrery-ovh-cp1-data","Status":"available","Size":20}]' run "${ROOT}/scripts/status.sh" --check
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"✗ volume orrery-ovh-cp1-data is left in DE1"* ]]
+  [[ "${output}" != *"use --check"* ]]
   no_secrets
   [[ "${output}" != *vol-fixture-id* ]]
   run "${ROOT}/scripts/status.sh" --check
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"✓ nothing of orrery is left in DE1"* ]]
+  [[ "${output}" != *"use --check"* ]]
   [[ "$(calls)" != *talosctl* && "$(calls)" != *kubectl* && "$(calls)" != *virsh* ]]
 }
 

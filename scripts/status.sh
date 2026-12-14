@@ -60,7 +60,7 @@ ovh_status() {
   _POST_COUNT=1
   if [ "${CHECK}" -eq 1 ]; then
     post::machines_down || :
-    summary 'reported (use --check to fail when anything is left)'
+    summary 'no orrery- leftovers' # the laptop's wording for the same outcome
     exit 0
   fi
   state_dir=$(orrery_state_dir)
