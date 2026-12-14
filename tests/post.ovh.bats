@@ -7,7 +7,9 @@ load lib/stub-path
 
 PROJECT=0123abcd4567ef890123abcd4567ef89
 API=198.51.100.7
-FIXTURE_SECRETS=(a1b2c3d4-0000-4000-8000-0000000000a1 a1b2c3d4-0000-4000-8000-0000000000a2 "${API}" 10.232.0.11 10.232.0.12 10.232.0.13 203.0.113.9 "${PROJECT}" s3cr3t-pw-VALUE user-fixture-1 auth.example.invalid port-fixture-id fip-fixture-id)
+# every ID and address of every fixture, and the credential values: substrings, so a prefix covers a family (the server IDs a1b2c3d4-...-0000000000a1 to b9, the *-fixture-id- IDs)
+FIXTURE_SECRETS=(a1b2c3d4-0000-4000-8000-0000000000 port-fixture-id vol-fixture-id lb-fixture-id router-fixture-id net-fixture-id fip-fixture-id member-fixture-id- 11111111-2222-3333-4444-555555555555
+  "${API}" 10.232.0.11 10.232.0.12 10.232.0.13 203.0.113.9 203.0.113.77 "${PROJECT}" s3cr3t-pw-VALUE user-fixture-1 auth.example.invalid)
 
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
@@ -42,12 +44,31 @@ EOS
   export STUB_OS_AGENT=yes STUB_OS_PORT='[]'
 }
 
+# R7d-2, structural: every `run` of a test appends its output to ${BATS_TEST_TMPDIR}/printed, and teardown fails the test when a fixture ID or address is in it
+eval "_bats_run() $(declare -f run | tail -n +2)"
+run() {
+  local rc=0
+  _bats_run "$@" || rc=$?
+  printf '%s\n' "${output}" >>"${BATS_TEST_TMPDIR}/printed"
+  return "${rc}"
+}
+teardown() {
+  local s
+  [[ -f "${BATS_TEST_TMPDIR}/printed" ]] || return 0
+  for s in "${FIXTURE_SECRETS[@]}"; do
+    if grep -qF -- "${s}" "${BATS_TEST_TMPDIR}/printed"; then
+      echo "R7d-2: the output of this test holds the fixture value ${s}"
+      return 1
+    fi
+  done
+}
+
 post() { "${BATS_TEST_TMPDIR}/harness.sh" "$@"; }
 calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 # servers S1 S2 S3: the `server list -f json` of the three nodes with those states
-servers() { printf '[{"Name":"orrery-ovh-cp1","Status":"%s","ID":"a1b2c3d4-0000-4000-8000-0000000000a1"},{"Name":"orrery-ovh-cp2","Status":"%s","ID":"a1b2c3d4-0000-4000-8000-0000000000a2"},{"Name":"orrery-ovh-cp3","Status":"%s","ID":"id-3"}]' "$@"; }
+servers() { printf '[{"Name":"orrery-ovh-cp1","Status":"%s","ID":"a1b2c3d4-0000-4000-8000-0000000000a1"},{"Name":"orrery-ovh-cp2","Status":"%s","ID":"a1b2c3d4-0000-4000-8000-0000000000a2"},{"Name":"orrery-ovh-cp3","Status":"%s","ID":"a1b2c3d4-0000-4000-8000-0000000000a3"}]' "$@"; }
 # members PORT STATUS N: the one member of the pool orrery-api-PORT (the node N), with its fixed address as the real client prints it
-members() { printf '[{"id":"mid-%s","name":"orrery-api-%s-orrery-ovh-cp%s","operating_status":"%s","protocol_port":50000,"address":"10.232.0.1%s"}]' "$1" "$1" "$3" "$2" "$3"; }
+members() { printf '[{"id":"member-fixture-id-%s","name":"orrery-api-%s-orrery-ovh-cp%s","operating_status":"%s","protocol_port":50000,"address":"10.232.0.1%s"}]' "$1" "$1" "$3" "$2" "$3"; }
 # clean_region: nothing of the lab in the region (the other tests start with a running lab)
 clean_region() { export STUB_OS_SERVER='[]' STUB_OS_PORT='[]'; }
 # no_secrets: the output holds no fixture ID, address or credential (R7d-2)
@@ -62,6 +83,12 @@ no_secrets() {
 }
 # a hand-made line of the calls, for the R7d-10 test
 only_reads() { ! calls | grep -E '^openstack .*(create|delete|set|add|remove) ' ; }
+
+@test "the R7d-2 guard sees every run of a test" {
+  run echo first-output
+  run post post::servers_active
+  [[ "$(cat "${BATS_TEST_TMPDIR}/printed")" == *first-output*"✓ every server is ACTIVE (3)"* ]]
+}
 
 # --- every server of the nodes file is ACTIVE ------------------------------------------------------------------------------------
 
@@ -210,12 +237,12 @@ only_reads() { ! calls | grep -E '^openstack .*(create|delete|set|add|remove) ' 
 }
 
 @test "post::machines_down on ovh: each kind left is a ✗ naming its name, and only an orrery- name counts" {
-  STUB_OS_SERVER='[{"Name":"orrery-ovh-cp1","Status":"ACTIVE","ID":"a1b2c3d4-0000-4000-8000-0000000000a1"},{"Name":"someone-elses","Status":"ACTIVE","ID":"id-9"}]' \
+  STUB_OS_SERVER='[{"Name":"orrery-ovh-cp1","Status":"ACTIVE","ID":"a1b2c3d4-0000-4000-8000-0000000000a1"},{"Name":"someone-elses","Status":"ACTIVE","ID":"a1b2c3d4-0000-4000-8000-0000000000b9"}]' \
     STUB_OS_VOLUME='[{"ID":"vol-fixture-id","Name":"orrery-ovh-cp1-data","Status":"available","Size":20}]' \
-    STUB_OS_PORT='[{"ID":"port-fixture-id","Name":"orrery-ovh-cp1-private","Status":"DOWN"},{"ID":"p2","Name":"","Status":"DOWN"}]' \
+    STUB_OS_PORT='[{"ID":"port-fixture-id","Name":"orrery-ovh-cp1-private","Status":"DOWN"},{"ID":"port-fixture-id-2","Name":"","Status":"DOWN"}]' \
     STUB_OS_LB='[{"id":"lb-fixture-id","name":"orrery-api","operating_status":"ONLINE"}]' \
-    STUB_OS_ROUTER='[{"ID":"r-id","Name":"orrery-gw","Status":"ACTIVE"}]' \
-    STUB_OS_NETWORK='[{"ID":"n-id","Name":"orrery-net","Subnets":""}]' run post post::machines_down
+    STUB_OS_ROUTER='[{"ID":"router-fixture-id","Name":"orrery-gw","Status":"ACTIVE"}]' \
+    STUB_OS_NETWORK='[{"ID":"net-fixture-id","Name":"orrery-net","Subnets":""}]' run post post::machines_down
   [[ "${output}" == *"✗ server orrery-ovh-cp1 is left in DE1: "* ]]
   [[ "${output}" == *"✗ volume orrery-ovh-cp1-data is left in DE1: "* ]]
   [[ "${output}" == *"✗ port orrery-ovh-cp1-private is left in DE1: "* ]]
@@ -339,7 +366,7 @@ only_reads() { ! calls | grep -E '^openstack .*(create|delete|set|add|remove) ' 
   [[ "${output}" == *"no lab in the region (make up builds one)"* ]]
   [[ "${output}" != *"✗"* ]]
   [[ "$(calls)" != *talosctl* && "$(calls)" != *kubectl* && "$(calls)" != *"image show"* ]]
-  STUB_OS_SERVER='[{"Name":"someone-elses","Status":"ACTIVE","ID":"id-9"}]' run "${ROOT}/scripts/status.sh"
+  STUB_OS_SERVER='[{"Name":"someone-elses","Status":"ACTIVE","ID":"a1b2c3d4-0000-4000-8000-0000000000b9"}]' run "${ROOT}/scripts/status.sh"
   [[ "${output}" == *"no lab in the region (make up builds one)"* ]]
 }
 
@@ -435,7 +462,7 @@ lab_env() {
 @test "machines.sh down on ovh: something left after the destroy ends the run with ✗ and exit 1; nothing left passes" {
   lab_env
   clean_region
-  STUB_OS_NETWORK='[{"ID":"n-id","Name":"orrery-net","Subnets":""}]' run "${ROOT}/scripts/machines.sh" down
+  STUB_OS_NETWORK='[{"ID":"net-fixture-id","Name":"orrery-net","Subnets":""}]' run "${ROOT}/scripts/machines.sh" down
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"✗ network orrery-net is left in DE1"* ]]
   [[ "${output}" != *"the machines are destroyed"* ]]

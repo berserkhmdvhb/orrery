@@ -67,7 +67,7 @@ unexcused() {
   [ ! -e "${BATS_TEST_TMPDIR}/virsh-calls" ]
 }
 
-# status.sh was local-only until T7d: on ovh it reads the OpenStack project instead (tests/post-ovh.bats), and still runs no virsh.
+# status.sh was local-only until T7d: on ovh it reads the OpenStack project instead (tests/post.ovh.bats), and still runs no virsh.
 @test "status.sh on ovh reads openstack and runs no virsh" {
   printf '#!/bin/bash\necho "openstack $*" >> "%s/os-calls"\necho "[]"\n' "${BATS_TEST_TMPDIR}" >"${BATS_TEST_TMPDIR}/openstack"
   chmod +x "${BATS_TEST_TMPDIR}/openstack"
