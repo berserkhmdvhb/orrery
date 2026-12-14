@@ -187,10 +187,12 @@ _redact_api() {
 # ignore it). The cost: on a timeout only the command itself is signalled, not its children (tofu stops its own providers).
 # 126, 127 and 130 return at once: they are not transient.
 # --discard-stderr drops CMD's own stderr (it can carry a token or an address) and keeps the warning, which a caller's 2>/dev/null would hide.
+# The two failing returns of retry carry the same text, `return "${retry_rc}"`: _on_err prints _RETRY_ARGV for it, as _RUN_ARGV for run.
+_RETRY_ARGV=()
 # _retry_num NAME VALUE: a whole number of 1 or more, else exit 2.
 _retry_num() { [[ "$2" =~ ^[1-9][0-9]*$ ]] || die "retry: --$1 needs a whole number of 1 or more" 2; }
 retry() {
-  local attempts=3 delay=10 limit="" quiet_cmd=0 n=1 rc
+  local attempts=3 delay=10 limit="" quiet_cmd=0 n=1 retry_rc
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --attempts) attempts="${2:-}" && _retry_num attempts "${attempts}" && shift 2 ;;
@@ -203,17 +205,18 @@ retry() {
   done
   [[ -n "${limit}" ]] || die "retry: --timeout is required" 2
   [[ $# -gt 0 ]] || die "retry: no command" 2
+  _RETRY_ARGV=("$@")
   while :; do
-    rc=0
+    retry_rc=0
     if [[ "${quiet_cmd}" == 1 ]]; then
-      timeout --foreground --kill-after=10 "${limit}" "$@" 2>/dev/null || rc=$?
+      timeout --foreground --kill-after=10 "${limit}" "$@" 2>/dev/null || retry_rc=$?
     else
-      timeout --foreground --kill-after=10 "${limit}" "$@" || rc=$?
+      timeout --foreground --kill-after=10 "${limit}" "$@" || retry_rc=$?
     fi
     # not transient: not executable, not found, interrupted
-    case "${rc}" in 126 | 127 | 130) return "${rc}" ;; esac
-    [[ "${rc}" != 0 && "${n}" -lt "${attempts}" ]] || return "${rc}"
-    printf '%s: ⚠ %s failed (exit %s), attempt %s of %s in %ss\n' "${_ME}" "$(basename "$1")" "${rc}" $((n + 1)) "${attempts}" "${delay}" >&2
+    case "${retry_rc}" in 126 | 127 | 130) return "${retry_rc}" ;; esac
+    [[ "${retry_rc}" != 0 && "${n}" -lt "${attempts}" ]] || return "${retry_rc}"
+    printf '%s: ⚠ %s failed (exit %s), attempt %s of %s in %ss\n' "${_ME}" "$(basename "$1")" "${retry_rc}" $((n + 1)) "${attempts}" "${delay}" >&2
     sleep "${delay}"
     n=$((n + 1))
     delay=$((delay * 2 > 60 ? 60 : delay * 2))
@@ -541,6 +544,9 @@ _on_err() {
   [[ "${i}" -lt "${n}" ]] || i=1
   if [[ "${FUNCNAME[1]:-}" == run && "$2" == '"$@"' ]]; then
     cmd=$(_redact_api "$(printf '%q ' "${_RUN_ARGV[@]}")")
+    cmd="${cmd% }"
+  elif [[ "$2" == 'return "${retry_rc}"' ]]; then
+    cmd=$(_redact_api "$(printf '%q ' "${_RETRY_ARGV[@]}")")
     cmd="${cmd% }"
   else
     cmd="$2"

@@ -45,8 +45,8 @@ mk() {
   [ "${status}" -eq 5 ]
   [ "$(cat "${BATS_TEST_TMPDIR}/n")" -eq 3 ]
   [[ "${stderr}" == *"attempt 3 of 3 in 20s"* ]]
-  # the command's own stderr has the argument; the warning lines do not
-  [ "$(grep -c 'ARGVAL' <<<"${stderr}")" -eq 3 ]
+  # the command's own stderr has the argument three times, and the ERR line names the command with it once; the warning lines do not
+  [ "$(grep -c 'ARGVAL' <<<"${stderr}")" -eq 4 ]
   [ "$(grep '⚠' <<<"${stderr}" | grep -c 'ARGVAL')" -eq 0 ]
 }
 
