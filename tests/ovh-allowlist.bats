@@ -158,6 +158,7 @@ EOS
 }
 
 @test "ovh-allowlist-check: a failure in phase 3 (the TEST-NET apply) still restores the real addresses" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs" # a retried command fails here on purpose: no real pauses
   STUB_FAIL_ARGS='plan .*192.0.2.1/32' ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
   [ "${status}" -ne 0 ]
   [ "$(line_of '/ovh plan ')" -gt "$(line_of '/ovh plan .*192.0.2.1/32')" ]

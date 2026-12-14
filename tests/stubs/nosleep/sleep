@@ -1,0 +1,3 @@
+#!/bin/bash
+# sleep stub: returns at once. For a test where a retried command fails on purpose: `retry` would pause 10 s and 20 s for real.
+exit 0

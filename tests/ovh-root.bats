@@ -164,6 +164,7 @@ nodes_json() { printf '{"orrery-ovh-cp1":{"private_ip":"10.232.0.11","talos_port
 state_files() { find "$1" -mindepth 1 -maxdepth 1 ! -name tf-data ! -name logs ! -name .lock -printf '%f\n'; }
 
 @test "machines.sh up ovh: a failing tofu output keeps the previous endpoints.json byte for byte (mode 600)" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs" # a retried command fails here on purpose: no real pauses
   STUB_NODES_JSON="$(nodes_json)"
   export STUB_NODES_JSON STUB_API_JSON='"198.51.100.9"'
   d="${HOME}/.local/state/orrery/ovh"
@@ -180,6 +181,7 @@ state_files() { find "$1" -mindepth 1 -maxdepth 1 ! -name tf-data ! -name logs !
 }
 
 @test "machines.sh up ovh: a failing tofu output with no previous file leaves no endpoints.json and no temp file" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs" # a retried command fails here on purpose: no real pauses
   STUB_NODES_JSON="$(nodes_json)"
   export STUB_NODES_JSON STUB_API_JSON='"198.51.100.9"'
   d="${HOME}/.local/state/orrery/ovh"
@@ -207,6 +209,7 @@ state_files() { find "$1" -mindepth 1 -maxdepth 1 ! -name tf-data ! -name logs !
 }
 
 @test "machines.sh up ovh runs scripts/ovh-preflight.sh by default" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs" # a retried command fails here on purpose: no real pauses
   unset ORRERY_PREFLIGHT_FILE
   STUB_OS_MISSING="b3-16" run "${ROOT}/scripts/machines.sh" up
   [ "${status}" -ne 0 ]
@@ -248,6 +251,7 @@ state_files() { find "$1" -mindepth 1 -maxdepth 1 ! -name tf-data ! -name logs !
 }
 
 @test "ovh-preflight: each missing thing is named and fails" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs" # a retried command fails here on purpose: no real pauses
   for m in b3-16 small small_router Ext-Net; do
     STUB_OS_MISSING="${m}" run "${ROOT}/scripts/ovh-preflight.sh"
     [ "${status}" -ne 0 ] || { echo "passed without ${m}"; false; }
@@ -326,6 +330,7 @@ limits_free() { printf '[{"Name":"max_total_instances","Value":%s},{"Name":"tota
 }
 
 @test "ovh-preflight: a server list that cannot be read is a failure, never 'none exist'" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs" # a retried command fails here on purpose: no real pauses
   STUB_OS_FAILCMD="server list" run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"✗"*"server"* ]]
@@ -405,6 +410,7 @@ limits_free() { printf '[{"Name":"max_total_instances","Value":%s},{"Name":"tota
 }
 
 @test "ovh-preflight: an unreadable Octavia quota (a command error, or a missing key) is a warning, not a failure" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs" # a retried command fails here on purpose: no real pauses
   STUB_OS_FAILCMD="loadbalancer quota show" run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"⚠"* && "${output}" == *"Octavia"* ]]
@@ -555,6 +561,7 @@ plan_of() { local IFS=,; printf '{"resource_changes":[%s]}' "$*"; }
 }
 
 @test "ovh-preflight: a failing token issue is one x line, exit 1, no openstack stderr, no other check" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs" # a retried command fails here on purpose: no real pauses
   STUB_OS_AUTH_FAIL=1 run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -eq 1 ]
   [ "$(grep '✗' <<<"${output}" | grep -vc ' of [0-9]* ')" -eq 1 ]

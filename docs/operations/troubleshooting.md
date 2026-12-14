@@ -1976,7 +1976,7 @@ Run the loop three times. For the other failure, check that your address is the 
 
 **Fix.** Phase 3: do not run `make machines-up`. The servers would have no other protection. Keep the project without servers, tell OVHcloud support, and run `ORRERY_ENV=ovh make machines-down` to remove the load balancer. Phase 2: run `ORRERY_ENV=ovh make ovh-firewall` after you fix `ovh.env`, wait until the load balancer is `ONLINE`, then run the check again.
 
-**Transient case.** A restore apply can fail on a passing network or DNS error (`OpenStack connection error, retries exhausted ... lookup ...`). The script retries the restore up to `ORRERY_ALLOWLIST_RESTORE_TRIES` times (default 3, `ORRERY_ALLOWLIST_RESTORE_PAUSE_SECONDS` s apart, default 15), printing `restore try N of 3 failed`, and the exit hook restores again on the way out. If it still prints `phase 4 is not proven: your real addresses could not be restored`, run `ORRERY_ENV=ovh make ovh-firewall`, then read the listeners back (it never prints an address; every line must say `testnet=false`):
+**Transient case.** A restore apply can fail on a passing network or DNS error (`OpenStack connection error, retries exhausted ... lookup ...`). The script retries the restore up to `ORRERY_ALLOWLIST_RESTORE_TRIES` times (default 3, `ORRERY_ALLOWLIST_RESTORE_PAUSE_SECONDS` s apart, default 15), printing `restore try N of 3 failed`, and the exit hook restores again on the way out. The `init` and `plan` before that apply are retried automatically since PR #N; the apply keeps the loop above. If it still prints `phase 4 is not proven: your real addresses could not be restored`, run `ORRERY_ENV=ovh make ovh-firewall`, then read the listeners back (it never prints an address; every line must say `testnet=false`):
 
 ```
 ORRERY_ENV=ovh scripts/tofu.sh ovh show -json | jq -r '[.values.root_module.resources[] | select(.type=="openstack_lb_listener_v2" and .name=="api")] | .[] | "\(.index) testnet=\(.values.allowed_cidrs == ["192.0.2.1/32"])"'
@@ -2259,3 +2259,11 @@ talosctl --nodes <ip> --endpoints <node listener> services | grep ext-qemu-guest
 **Cause.** 3 means a policy refused the request: orrery understood it and its rules say no. `ovh-firewall` changes only the listeners' allowed addresses; a plan that also changes servers, security group rules or the network is not an address change (for example the state is empty, or `main.tf` changed since the last `make machines-up`).
 
 **Fix.** Read the listed resources. If they are real changes you want, run `make machines-up`, which shows and asks about the whole plan. If you only changed `OWNER_CIDRS`, find why the plan has more (a changed `main.tf`, a missing state) before running `ovh-firewall` again.
+
+## `⚠ tofu failed (exit N), attempt 2 of 3 in 10s`
+
+**Symptom.** A line like this (the command is `tofu`, `sg`, `openstack` or `talosctl`) appears during `make machines-up`, `machines-down`, `ovh-preflight` or `ovh-check`, then the run goes on. On 2026-12-12 the same causes stopped whole runs: a DNS lookup that failed, and `connection reset by peer` during the refresh of `machines down`.
+
+**Cause.** A read failed on the network (DNS, a connection reset, a call that hung past its timeout: exit 124). Since PR #N `init`, `plan`, `show` and `output` of `tofu.sh`, the OpenStack reads and the `talosctl` reads in the waits are retried automatically: up to 3 tries, 10 s then 20 s apart, each with its own timeout (300, 900, 120 and 60 s). An apply, a create, a set and a delete are never retried.
+
+**Fix.** Nothing, when the next try works. If the third try fails too, the run stops with that try's exit status and error: read it, fix the network or the credentials, and run the target again, which plans again. A flavor or image that is truly missing also takes the three tries (30 s of pauses) before it is reported.

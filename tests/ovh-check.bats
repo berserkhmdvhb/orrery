@@ -102,6 +102,7 @@ EOS
 }
 
 @test "a failing list call is a ✗ naming the type and region, never a 0" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs" # a retried command fails here on purpose: no real pauses
   STUB_OS_FAILCMD="volume list" run --separate-stderr "${SCRIPT}"
   [ "${status}" -eq 1 ]
   [[ "${stderr}" == *"✗"*"volumes"*"DE1"*"could not"* ]]
@@ -109,6 +110,7 @@ EOS
 }
 
 @test "every list failing is a ✗ too (an outage is not an empty project)" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs" # a retried command fails here on purpose: no real pauses
   STUB_OS_FAIL=1 run --separate-stderr "${SCRIPT}"
   [ "${status}" -eq 1 ]
   [[ "${stderr}" != *"✓ 1"* ]]
@@ -186,6 +188,7 @@ EOS
 }
 
 @test "a failing catalog call is a ✗ and lists nothing" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs" # a retried command fails here on purpose: no real pauses
   STUB_OS_FAILCMD="catalog list" run --separate-stderr "${SCRIPT}"
   [ "${status}" -eq 1 ]
   [[ "${stderr}" == *"✗"*"service catalog"* ]]

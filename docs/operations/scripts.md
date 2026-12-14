@@ -212,10 +212,21 @@ When the last argument is an existing regular file (a saved plan that `machines.
 | `library_direct_run USAGE_FUNCTION "$@"` | What a library does when it is run instead of sourced: `-h` prints its `<library>::usage` and exits 0; anything else says it is a library and exits 2. |
 | `talos_endpoint IP` | Where talosctl connects for the node at IP; assign it first: `ep=$(talos_endpoint "${ip}")`, then `--nodes "${ip}" --endpoints "${ep}"`. Laptop: the IP. `ovh`: `<api_address>:<talos_port>` from `endpoints.json` (see below). |
 | `with_libvirt_group CMD...` | Run directly in the libvirt group, else through `sg libvirt -c`. |
+| `retry [--attempts N] [--delay S] [--discard-stderr] --timeout S -- CMD...` | Run an idempotent read up to N times (default 3), each try under `timeout --kill-after=10 S`; `--timeout` is required. The pause starts at S seconds (default 10), doubles and stops at 60. Between tries it prints `⚠ <command name> failed (exit N), attempt 2 of 3 in 10s` to stderr (the name only, never an argument). It returns the last try's status, so a try that timed out gives 124. `--discard-stderr` drops CMD's own stderr (a caller's `2>/dev/null` would hide the warning too). See Retries. |
 | `run_log_start TARGET` | The run log of a mutating target (see "A run log"). `display_path PATH` shows `~/...` or a repo-relative path. |
 | `data_script` | For scripts whose stdout is data or that run in loops (`virt.sh`): no banner, no result line. |
 
 `talos_endpoint` exists because the OVHcloud nodes have only a private address (decision 10): from your computer the only way to a node is the load balancer, one Talos listener port per node (`50001` for the first, and so on). On `ovh` it finds the node by its private IP in `network/hosts.ovh.json` and reads `api_address` and that node's `talos_port` from `endpoints.json` in the state directory, so every `talosctl` call is `-e <api_address>:<port> -n <private IP>` (the form proved in Task 4b; `-n` may name another node, as apid proxies). A missing `endpoints.json` stops with "run ORRERY_ENV=ovh make machines-up first"; no message shows its content. `run` (and `show` in `certs.sh`) print the address as `<api>` on `ovh`, while the command runs with the real value. `tests/talos-endpoint.bats` fails any `--endpoints` that does not come from `talos_endpoint`.
+
+## Retries
+
+`retry` (`lib/common.sh`) repeats a call that can be repeated, with a timeout on every try. The calls that use it: `tofu.sh` `init` (300 s), `plan` including `plan -destroy` (900 s), `show` and `output` (120 s), through its `tf_retry`; the OpenStack reads of `ovh-preflight.sh`, `ovh-check.sh` and `ovh-image.sh` (list and show; 60 s); and the `talosctl` reads inside the waits of `etcd.sh`, `upgrade.sh`, `lib/rolling.sh` and `cluster.sh` (30 s, one try: the wait already polls, so a failed read is the answer "not yet").
+
+- **Retried:** a read, or a step whose repeat changes nothing: `tofu init`, `plan`, `show`, `output`; `openstack ... show|list|issue`, `quota show`, `limits show`; `talosctl ... version|get|etcd status|etcd members|service`. In the saved-plan flow only the `plan` and `show -json` steps are retried.
+- **Never retried:** `tofu apply` and `destroy`, `openstack ... create|set|delete`, `kubectl apply|delete|patch`, and `talosctl apply-config|upgrade|reboot`. A failed apply prints the make target to run again, which plans again; repeating a destroy plans what is left. The allow-list restore keeps its own loop (`ORRERY_ALLOWLIST_RESTORE_TRIES`), which plans again on each try and has no timeout, because a killed apply can leave the state lock held.
+- **External commands only:** `timeout` cannot run a shell function, so `retry` never wraps one. In `tofu.sh` the retried thing is the `tofu` command line (or `sg libvirt -c` around it), run by `_run_tf`, so every try's output goes through the same masking.
+- **A missing thing is retried too:** `openstack flavor show` of a flavor that does not exist fails the same way as a dropped connection, so it takes the three tries (30 s of pauses) before the `✗`.
+- `tests/retry.bats` checks the helper, and that no `retry` line in `scripts/` wraps an apply, create, set, delete, destroy, upgrade, reboot, apply-config or patch, or a `bash`, `sh` or `eval`.
 
 ## Renamed names
 

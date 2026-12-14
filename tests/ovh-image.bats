@@ -110,6 +110,7 @@ EOS
 }
 
 @test "an openstack failure does not print the password either" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs" # a retried command fails here on purpose: no real pauses
   STUB_OS_FAIL=1 run --separate-stderr "${SCRIPT}"
   [ "${status}" -ne 0 ]
   [[ "${output}${stderr}" != *"s3cr3t-pw-VALUE"* ]]

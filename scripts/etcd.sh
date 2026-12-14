@@ -169,7 +169,7 @@ done
 etcd_waiting() {
   local s ep
   ep=$(talos_endpoint "$1")
-  s=$("${TALOSCTL[@]}" --nodes "$1" --endpoints "${ep}" service etcd) || return 1
+  s=$(retry --attempts 1 --timeout 30 -- "${TALOSCTL[@]}" --nodes "$1" --endpoints "${ep}" service etcd) || return 1
   grep -qE 'STATE[: ]+(Preparing|Waiting)' <<<"${s}"
 }
 for i in "${!ips[@]}"; do
@@ -186,7 +186,7 @@ run "${TALOSCTL[@]}" --nodes "${first}" --endpoints "${ep}" bootstrap --recover-
 etcd_healthy() {
   local m ip rows n ep
   ep=$(talos_endpoint "${first}")
-  rows=$("${TALOSCTL[@]}" --nodes "${first}" --endpoints "${ep}" etcd members | awk 'NR > 1 && NF {print $3, $NF}') || return 1
+  rows=$(retry --attempts 1 --timeout 30 -- "${TALOSCTL[@]}" --nodes "${first}" --endpoints "${ep}" etcd members | awk 'NR > 1 && NF {print $3, $NF}') || return 1
   [[ "$(wc -l <<<"${rows}")" -eq "${#cps[@]}" ]] || return 1
   for m in "${cps[@]}"; do
     n=$(grep -cx "${m} false" <<<"${rows}" || true)
@@ -194,7 +194,7 @@ etcd_healthy() {
   done
   for ip in "${ips[@]}"; do
     ep=$(talos_endpoint "${ip}")
-    "${TALOSCTL[@]}" --nodes "${ip}" --endpoints "${ep}" etcd status >/dev/null 2>&1 || return 1
+    retry --attempts 1 --timeout 30 -- "${TALOSCTL[@]}" --nodes "${ip}" --endpoints "${ep}" etcd status >/dev/null 2>&1 || return 1
   done
 }
 # nodes_ready: every Node of nodes.json reports Ready.

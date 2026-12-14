@@ -55,7 +55,7 @@ agent=hw_qemu_guest_agent=yes
 # agent_prop ID: the image's hw_qemu_guest_agent, read back; "" when absent or unparseable. properties is an object (new clients) or one
 # string like "a='b', hw_qemu_guest_agent='yes'" (old ones): only the exact key=value counts, so nothing unclear reads as yes.
 agent_prop() {
-  openstack image show "$1" -f json -c properties 2>/dev/null | jq -r '
+  retry --discard-stderr --timeout 60 -- openstack image show "$1" -f json -c properties | jq -r '
     .properties as $p
     | if ($p | type) == "object" then ($p.hw_qemu_guest_agent // "" | tostring)
       elif ($p | type) == "string" then (if ($p | test("(^|[, ])hw_qemu_guest_agent=\u0027?yes\u0027?(,|$)")) then "yes" else "" end)
@@ -71,7 +71,7 @@ agent_ready() {
 }
 
 step "looking for ${name}"
-found=$(openstack image list --private --status active "${props[@]}" -f value -c ID | head -n 1)
+found=$(retry --discard-stderr --timeout 60 -- openstack image list --private --status active "${props[@]}" -f value -c ID | head -n 1)
 if [[ -n "${found}" ]]; then
   info "reusing ${name}"
   if [[ "$(agent_prop "${found}")" != yes ]]; then

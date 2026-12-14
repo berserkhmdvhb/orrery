@@ -87,6 +87,7 @@ on_tty() { script -qec "$(printf '%q ' "$@")" /dev/null; }
 }
 
 @test "a failing apply keeps its exit code; a failing plan prints its text and applies nothing" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs" # a retried command fails here on purpose: no real pauses
   STUB_FAIL_ARGS=' apply ' STUB_PLAN_JSON="${PLAN}" ORRERY_YES=1 run "${TOFU}" machines apply < /dev/null
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"tofu apply failed"* ]]

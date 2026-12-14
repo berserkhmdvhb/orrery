@@ -179,6 +179,40 @@ _redact_api() {
   printf '%s' "$1"
 }
 
+# retry [--attempts N] [--delay S] [--discard-stderr] --timeout S -- CMD...: an idempotent read, tried up to N times (default 3), each try under
+# `timeout --kill-after=10 S`. The pause before the next try starts at S (default 10), doubles and stops at 60. It returns the last try's
+# status (124 for a try that timed out). CMD is an external command, never a shell function (timeout cannot run one); never an apply,
+# create, set, delete or upgrade (docs/operations/scripts.md, Retries). The warning names the command, never its arguments.
+# --discard-stderr drops CMD's own stderr (it can carry a token or an address) and keeps the warning, which a caller's 2>/dev/null would hide.
+retry() {
+  local attempts=3 delay=10 limit="" quiet_cmd=0 n=1 rc
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --attempts) attempts="${2:?--attempts needs a number}" && shift 2 ;;
+      --delay) delay="${2:?--delay needs a number}" && shift 2 ;;
+      --discard-stderr) quiet_cmd=1 && shift ;;
+      --timeout) limit="${2:?--timeout needs a number}" && shift 2 ;;
+      --) shift && break ;;
+      *) die "retry: unknown option: $1" 2 ;;
+    esac
+  done
+  [[ -n "${limit}" ]] || die "retry: --timeout is required" 2
+  [[ $# -gt 0 ]] || die "retry: no command" 2
+  while :; do
+    rc=0
+    if [[ "${quiet_cmd}" == 1 ]]; then
+      timeout --kill-after=10 "${limit}" "$@" 2>/dev/null || rc=$?
+    else
+      timeout --kill-after=10 "${limit}" "$@" || rc=$?
+    fi
+    [[ "${rc}" != 0 && "${n}" -lt "${attempts}" ]] || return "${rc}"
+    printf '%s: ⚠ %s failed (exit %s), attempt %s of %s in %ss\n' "${_ME}" "$(basename "$1")" "${rc}" $((n + 1)) "${attempts}" "${delay}" >&2
+    sleep "${delay}"
+    n=$((n + 1))
+    delay=$((delay * 2 > 60 ? 60 : delay * 2))
+  done
+}
+
 # Run CMD directly when the session is in the libvirt group, else through `sg libvirt -c`.
 with_libvirt_group() {
   if [[ " $(id -nG) " == *" libvirt "* ]]; then

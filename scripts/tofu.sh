@@ -128,8 +128,19 @@ _run_tf() { # STDOUT-FILTERED CMD...: 1 masks stdout too, 0 only stderr (local: 
     "$@"
   fi
 }
+# tf_retry SECONDS TOFU-ARGS...: the tofu command line (an external command: tofu, or sg for the libvirt group), retried by `retry`. It is
+# what _run_tf runs for the idempotent reads, so each try's output goes through the same masking and the apply never comes here.
+tf_retry() {
+  local secs="$1"
+  shift
+  if [[ "${root}" == ovh || " $(id -nG) " == *" libvirt "* ]]; then
+    retry --timeout "${secs}" -- "${tofu}" "$@"
+  else
+    retry --timeout "${secs}" -- sg libvirt -c "$(printf '%q ' "${tofu}" "$@")"
+  fi
+}
 [[ "${root}" != ovh ]] || _redaction::api_load
-_run_tf 1 "${tf[@]}" -chdir="${here}/../${root}" init -input=false \
+_run_tf 1 tf_retry 300 -chdir="${here}/../${root}" init -input=false \
   -backend-config="path=${state_dir}/${root}.tfstate" >&2
 text=0
 case "$1" in init | validate | plan | apply | destroy) [[ " $* " == *" -json "* ]] || text=1 ;; esac
@@ -143,12 +154,12 @@ apply_flow() {
   [[ "${action}" != destroy ]] || plan_args+=(-destroy)
   orrery_tmpdir dir
   # The plan's own text carries values: it is read only when the plan failed, and then through the redaction.
-  "${tf[@]}" -chdir="${here}/../${root}" plan "${plan_args[@]}" "$@" "-out=${dir}/plan" >"${dir}/plan.out" 2>&1 || rc=$?
+  tf_retry 900 -chdir="${here}/../${root}" plan "${plan_args[@]}" "$@" "-out=${dir}/plan" >"${dir}/plan.out" 2>&1 || rc=$?
   if [[ "${rc}" != 0 ]]; then
     redaction::stream <"${dir}/plan.out" >&2
     die "tofu plan failed (exit ${rc}); nothing was applied" "${rc}"
   fi
-  _run_tf 0 "${tf[@]}" -chdir="${here}/../${root}" show -json "${dir}/plan" >"${dir}/plan.json" || die "could not read the plan (tofu show -json)"
+  _run_tf 0 tf_retry 120 -chdir="${here}/../${root}" show -json "${dir}/plan" >"${dir}/plan.json" || die "could not read the plan (tofu show -json)"
   # One line per change: the sign, the action, the address. Never a value. An output change is named by its output.
   jq -r '
     def sign: if . == ["create"] then "+ create" elif . == ["update"] then "~ update" elif . == ["delete"] then "- destroy"
@@ -195,5 +206,16 @@ apply_flow() {
 if [[ "$1" == apply || "$1" == destroy ]] && ! { [[ $# -gt 1 ]] && [[ -f "${!#}" ]]; }; then
   apply_flow "$@"
 else
-  _run_tf "${text}" "${tf[@]}" -chdir="${here}/../${root}" "$@"
+  # init, plan, show and output only read (or write a plan file): they are retried, with a timeout each; the rest runs as it is.
+  case "$1" in
+    init) secs=300 ;;
+    plan) secs=900 ;;
+    show | output) secs=120 ;;
+    *) secs="" ;;
+  esac
+  if [[ -n "${secs}" ]]; then
+    _run_tf "${text}" tf_retry "${secs}" -chdir="${here}/../${root}" "$@"
+  else
+    _run_tf "${text}" "${tf[@]}" -chdir="${here}/../${root}" "$@"
+  fi
 fi
