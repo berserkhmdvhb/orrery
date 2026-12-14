@@ -730,5 +730,5 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Expected:** the pinned workflow actions and providers get the same weekly update pull requests as the Lodestar repositories.
 - **Happened:** orrery had no Dependabot config. setup-uv was bumped by hand (#100) only after infra's Dependabot pull request showed the new release, and the three roots' providers (libvirt, OpenStack, Talos) had no signal at all.
 - **Lesson:** every repository with pins has a version-update config: weekly, grouped, a 7-day cooldown, Conventional Commit titles. A provider bump is a reviewed pull request, planned on the lab before it merges.
-- **Record:** PR #N (`.github/dependabot.yml`).
+- **Record:** PR #104 (`.github/dependabot.yml`).
 - **Lodestar:** applied: infra's `.github/dependabot.yml` is the model.
