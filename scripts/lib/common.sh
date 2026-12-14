@@ -189,24 +189,26 @@ _redact_api() {
   printf '%s' "$1"
 }
 
-# retry [--attempts N] [--delay S] [--discard-stderr] --timeout S -- CMD...: an idempotent read, tried up to N times (default 3), each try under
+# retry [--attempts N] [--delay S] [--discard-stderr] [--label TEXT] --timeout S -- CMD...: an idempotent read, tried up to N times (default 3), each try under
 # `timeout --kill-after=10 S`. The pause before the next try starts at S (default 10), doubles and stops at 60. It returns the last try's
 # status (124 for a try that timed out). CMD is an external command, never a shell function (timeout cannot run one); never an apply,
 # create, set, delete or upgrade (docs/operations/scripts.md, Retries). The warning names the command, never its arguments.
 # --foreground: without it timeout moves the command to a new process group and a terminal Ctrl-C never reaches it (a 900 s plan would
 # ignore it). The cost: on a timeout only the command itself is signalled, not its children (tofu stops its own providers).
 # 126, 127 and 130 return at once: they are not transient.
+# --label TEXT: the warning names TEXT in place of the command's base name (a wrapper such as `bash -c` says nothing about what is awaited); TEXT must not hold a secret or an address.
 # --discard-stderr drops CMD's own stderr (it can carry a token or an address) and keeps the warning, which a caller's 2>/dev/null would hide.
 # The two failing returns of retry carry the same text, `return "${retry_rc}"`: _on_err then prints the source line of the call (the text, never the values), where for run it prints the expanded argv.
 # _retry_num NAME VALUE: a whole number of 1 or more, else exit 2.
 _retry_num() { [[ "$2" =~ ^[1-9][0-9]*$ ]] || die "retry: --$1 needs a whole number of 1 or more" 2; }
 retry() {
-  local attempts=3 delay=10 limit="" quiet_cmd=0 n=1 retry_rc
+  local attempts=3 delay=10 limit="" quiet_cmd=0 n=1 retry_rc label=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --attempts) attempts="${2:-}" && _retry_num attempts "${attempts}" && shift 2 ;;
       --delay) delay="${2:-}" && _retry_num delay "${delay}" && shift 2 ;;
       --discard-stderr) quiet_cmd=1 && shift ;;
+      --label) label="${2:-}" && shift 2 ;;
       --timeout) limit="${2:-}" && _retry_num timeout "${limit}" && shift 2 ;;
       --) shift && break ;;
       *) die "retry: unknown option: $1" 2 ;;
@@ -224,7 +226,7 @@ retry() {
     # not transient: not executable, not found, interrupted
     case "${retry_rc}" in 126 | 127 | 130) return "${retry_rc}" ;; esac
     [[ "${retry_rc}" != 0 && "${n}" -lt "${attempts}" ]] || return "${retry_rc}"
-    printf '%s: ⚠ %s failed (exit %s), attempt %s of %s in %ss\n' "${_ME}" "$(basename "$1")" "${retry_rc}" $((n + 1)) "${attempts}" "${delay}" >&2
+    printf '%s: ⚠ %s failed (exit %s), attempt %s of %s in %ss\n' "${_ME}" "${label:-$(basename "$1")}" "${retry_rc}" $((n + 1)) "${attempts}" "${delay}" >&2
     sleep "${delay}"
     n=$((n + 1))
     delay=$((delay * 2 > 60 ? 60 : delay * 2))

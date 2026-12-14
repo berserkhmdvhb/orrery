@@ -210,7 +210,7 @@ post::machines_up() {
     if [[ "${st}" != running ]]; then
       fail "${n} is ${st:-not defined}, not running: make start boots it, or run make machines-up again"
       bad=1
-    elif ! retry --attempts "${ORRERY_TALOS_PORT_TRIES:-8}" --delay 5 --timeout 5 --discard-stderr -- "${probe[@]}" "${ip}" 50000; then
+    elif ! retry --attempts "${ORRERY_TALOS_PORT_TRIES:-8}" --delay 5 --timeout 5 --discard-stderr --label "the Talos port probe of ${n}" -- "${probe[@]}" "${ip}" 50000; then
       fail "${n} (${ip}) does not answer on the Talos port 50000: wait and run make status; if it stays, make down and make up"
       bad=1
     fi

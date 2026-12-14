@@ -39,6 +39,14 @@ mk() {
   [ "$(cat "${BATS_TEST_TMPDIR}/sleeps")" = 10 ]
 }
 
+@test "retry --label: the warning names the label, not the command" {
+  mk 'retry --label "the probe of node-a" --timeout 5 -- flaky 1 x'
+  run --separate-stderr "${T}"
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" == *"⚠ the probe of node-a failed (exit 7), attempt 2 of 3 in 10s"* ]]
+  [[ "${stderr}" != *"flaky failed"* ]]
+}
+
 @test "retry: three failures return the last status, and the warning never shows an argument" {
   mk 'v=ARGVAL
 retry --timeout 5 -- flaky 9 "${v}" 5'
