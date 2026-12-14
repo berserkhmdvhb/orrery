@@ -362,7 +362,7 @@ not which commands it runs. Change a golden file only in a commit of its own, wi
 
 `scripts/check/names.sh` reports the names that break `NAMING.md`, reading the tracked files (`git ls-files`). `make scripts-check` runs it after the other checks, as `names.sh`: the gate blocks, so any violation exits 1 and fails `make scripts-check` and the CI "Scripts" job. `names.sh --report` lists the violations and exits 0 (for listing only). A stale or malformed exception line fails in both modes.
 
-One line per violation on stdout, `names: <RULE> <subject>: <why>`, then `names: N violations, M excepted (mode)`. The subject is a path, `path:name` or `Makefile:target`, never a line number. The rule ids are those of `NAMING.md` (convention 2.0.1). The area words come from its `Area words:` line (a missing line exits 2). The rules:
+One line per violation on stdout, `names: <RULE> <subject>: <why>`, then `names: N violations, M excepted (mode)`. The subject is a path, `path:name` or `Makefile:target`, never a line number. The rule ids are those of `NAMING.md` (convention 2.1.0). The area words come from its `Area words:` line (a missing line exits 2). The rules:
 
 | Rule | What it reports |
 |---|---|
