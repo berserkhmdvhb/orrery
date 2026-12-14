@@ -1,0 +1,33 @@
+# Version updates for the workflow actions and the OpenTofu providers of the three roots. The `opentofu`
+# ecosystem (not `terraform`) reads registry.opentofu.org and regenerates each .terraform.lock.hcl. Provider
+# pins are exact, so a bump is a reviewed pull request: CI runs `tofu-check` on it, and a provider change is
+# planned on the lab before it merges. A cooldown gives a new release 7 days to settle. Titles are
+# Conventional Commits, as pr-title.yml requires. The tools (tools/pins.tsv), the chart archives and the
+# images are updated by hand (docs/operations/setup.md).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "chore(deps)"
+  - package-ecosystem: opentofu
+    directories:
+      - /machines
+      - /ovh
+      - /talos
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      providers:
+        patterns: ["*"]
+    commit-message:
+      prefix: "chore(deps)"
