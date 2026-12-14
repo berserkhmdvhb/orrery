@@ -328,6 +328,13 @@ no_secret() {
   no_plaintext
 }
 
+@test "recover: a wait that runs out of time exits 124" {
+  STUB_NOT_READY=1 run "${ETCD}" recover --snapshot-file "${SNAP}"
+  [ "${status}" -eq 124 ]
+  [[ "${output}" == *"timed out"* ]]
+  no_plaintext
+}
+
 @test "recover keeps waiting while a member is a learner, or a control plane is not a member, until it times out" {
   STUB_LEARNER=orrery-cp2 run "${ETCD}" recover --snapshot-file "${SNAP}"
   [ "${status}" -ne 0 ]

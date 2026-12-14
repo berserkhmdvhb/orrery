@@ -130,6 +130,12 @@ writes() { calls | grep -E ' (cordon|drain|patch|delete|promote|destroy|reset|la
   [ "${last_replica_read}" -lt "${drain}" ]
 }
 
+@test "remove: a wait that runs out of time exits 124" {
+  ORRERY_NODE_TIMEOUT_SECONDS=0 run "${NODES}" remove orrery-cp2
+  [ "${status}" -eq 124 ]
+  [[ "${output}" == *"timed out after 0s waiting until app-db holds no instance on orrery-cp2"* ]]
+}
+
 @test "remove without an app-db Cluster skips the database steps" {
   STUB_NO_DB=1 run "${NODES}" remove orrery-w1
   [ "${status}" -eq 0 ]

@@ -182,6 +182,20 @@ no_temp() { if compgen -G "${HOME}/.local/state/orrery/local/*.??????" >/dev/nul
   [[ "${output}" != *"the cluster is up"* ]]
 }
 
+@test "cluster.sh up: an API that never answers, too few nodes, and a node never Ready each exit 124" {
+  ORRERY_READY_TIMEOUT_SECONDS=1 ORRERY_READY_POLL_SECONDS=0 STUB_API_DOWN=1 STUB_HEALTH_FAILS=1 run "${ROOT}/scripts/cluster.sh" up
+  [ "${status}" -eq 124 ]
+  ORRERY_READY_TIMEOUT_SECONDS=1 ORRERY_READY_POLL_SECONDS=0 STUB_NODE_COUNT=2 run "${ROOT}/scripts/cluster.sh" up
+  [ "${status}" -eq 124 ]
+  ORRERY_READY_TIMEOUT_SECONDS=1 ORRERY_READY_POLL_SECONDS=0 STUB_NODES_NOT_READY=1 STUB_HEALTH_FAILS=1 run "${ROOT}/scripts/cluster.sh" up
+  [ "${status}" -eq 124 ]
+}
+
+@test "cluster.sh up: a Talos service that does not run before the time limit exits 124" {
+  ORRERY_SERVICES_TIMEOUT_SECONDS=1 ORRERY_SERVICES_POLL_SECONDS=0 STUB_SVC_BAD="10.231.0.12=ext-qemu-guest-agent=down" run "${ROOT}/scripts/cluster.sh" up
+  [ "${status}" -eq 124 ]
+}
+
 @test "cluster.sh up under DRY_RUN=1 writes no client file" {
   DRY_RUN=1 run "${ROOT}/scripts/cluster.sh" up
   [ "${status}" -eq 0 ]
