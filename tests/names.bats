@@ -725,3 +725,49 @@ sync() { run --separate-stderr "${R}/scripts/naming-sync.sh" "$@"; }
   [ "${status}" -eq 0 ]
   run ! grep -qF "${HOME}" <<<"${output}${stderr}"
 }
+
+@test "make scripts-check runs the names gate in blocking mode" {
+  cd "${BATS_TEST_DIRNAME}/.."
+  run make -n scripts-check
+  [ "${status}" -eq 0 ]
+  grep -qx 'scripts/check/names.sh' <<<"${output}"
+  run ! grep -q 'names.sh --report' <<<"${output}"
+}
+
+@test "N5.2: a function in a script is snake_case; N5.6: a long option is kebab-case" {
+  put scripts/f.sh "$(
+    cat <<'EOS'
+doThing() { :; }
+do_other_thing() { :; }
+_private_one() { :; }
+function Bad_Mix() { :; }
+EOS
+  )"
+  put scripts/g.sh "$(
+    cat <<'EOS'
+script_opt() {
+  case "$1" in
+    --good-option) : ;;
+    --bad_option | -b) : ;;
+    --badOption=*) : ;;
+    --ok-too|--Also) : ;;
+    --) : ;;
+    *) return 1 ;;
+  esac
+}
+EOS
+  )"
+  put scripts/check/h.sh $'fine_check() { :; }\ncheckIt() { :; }'
+  gate --report
+  hit N5.2 scripts/f.sh:doThing
+  hit N5.2 scripts/f.sh:Bad_Mix
+  hit N5.2 scripts/check/h.sh:checkIt
+  miss N5.2 scripts/f.sh:_private_one
+  miss N5.2 scripts/check/h.sh:fine_check
+  hit N5.6 scripts/g.sh:--bad_option
+  hit N5.6 scripts/g.sh:--badOption
+  hit N5.6 scripts/g.sh:--Also
+  miss N5.6 scripts/g.sh:--good-option
+  miss N5.6 scripts/g.sh:--ok-too
+  miss N5.6 scripts/g.sh:--
+}
