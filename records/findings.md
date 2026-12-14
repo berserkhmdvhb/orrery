@@ -751,7 +751,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Happened:** T7c gave the laptop targets a read-back; `machines-up` and `machines-down` on ovh still ended on the exit code of `tofu apply` and `tofu destroy`, and `make status` refused ovh. A server in ERROR, a load balancer member that never came ONLINE, a port on Ext-Net or a leftover volume or floating IP (which costs money) went unseen.
 - **Cause:** the checks existed only for libvirt: `machines.sh` skipped them under `ORRERY_ENV=ovh` and `status.sh` was local-only.
 - **Fix:** `post::machines_up` and `post::machines_down` choose by `ORRERY_ENV`. ovh up: `post::servers_active`, `post::pools_online` (waits while the members come ONLINE), `post::no_ext_net_port`. ovh down: `post::resources_gone` (no `orrery-` server, volume, port, load balancer, router or network, and no floating IP tagged `orrery=lab`; images are not counted). `status.sh` on ovh reports servers, members, Talos services, nodes, Applications and the image's `hw_qemu_guest_agent`; `--check` is the down read-back. A line shows names only, never an ID or an address. The ovh floating IP carries the tag `orrery=lab`, so no untagged-IP warning was needed; the Ext-Net name is read from `ovh/main.tf`.
-- **Record:** PR #N.
+- **Record:** PR #108.
 - **Lodestar:** none yet.
 
 ### A test reached github.com
