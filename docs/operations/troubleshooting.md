@@ -2301,3 +2301,11 @@ gh run view <run id> --json jobs -q '.jobs[] | "\(.name): \(.conclusion) \(.star
 **Cause.** The job hit its time limit while the tests were still running. The suite grows with every change: with 1313 tests it took 8 to 10 minutes on the runner, so the old 10-minute limit cancelled a run on `main` on 2026-12-14 (PR #97). The limit is now 20 minutes.
 
 **Fix.** Re-run the failed job (`gh run rerun <run id> --failed`). If runs come close to the limit again, raise `timeout-minutes` in a pull request, or make bats run its files in parallel. A cancel that is not near the limit is a hung test: read the last lines of the job's log to find it.
+
+## `not confirmed (the answer was not yes); nothing was changed`
+
+**Symptom.** A mutating run stops at its confirmation with that line (or `… was not <operation>` for a break-glass operation), exit 1.
+
+**Cause.** The answer was not exactly `yes` (or the operation's name), for example a trailing space or a capital letter. The line does not repeat what was typed, so a secret pasted by mistake is not printed or logged.
+
+**Fix.** Run the target again and type `yes` (or the operation's name) exactly, or set `ORRERY_YES=1` for an unattended run (not for break-glass operations).

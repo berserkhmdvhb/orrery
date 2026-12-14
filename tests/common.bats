@@ -384,6 +384,26 @@ EOS
   [[ "${output}" != *went-on* ]]
 }
 
+@test "confirm: a wrong answer is refused without repeating it, so a secret pasted at the prompt is not printed" {
+  mk 'confirm "Delete the thing?"; echo went-on'
+  run on_tty "${T}" <<< "SENTINEL-answer-7f3"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" != *went-on* ]]
+  refusal="$(grep 'not confirmed' <<<"${output}")"
+  [[ "${refusal}" == *"not confirmed (the answer was not yes); nothing was changed"* ]]
+  [[ "${refusal}" != *SENTINEL-answer-7f3* ]]
+}
+
+@test "confirm_break_glass: a wrong answer is refused without repeating it" {
+  mk 'confirm_break_glass etcd-recover; echo went-on'
+  run on_tty "${T}" <<< "SENTINEL-answer-7f3"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" != *went-on* ]]
+  refusal="$(grep 'not confirmed' <<<"${output}")"
+  [[ "${refusal}" == *"not confirmed (the answer was not etcd-recover); nothing was changed"* ]]
+  [[ "${refusal}" != *SENTINEL-answer-7f3* ]]
+}
+
 @test "refuse_policy: ✗ the message, the result line, exit 3" {
   mk 'refuse_policy "the plan is outside the policy"; echo went-on'
   run "${T}"
