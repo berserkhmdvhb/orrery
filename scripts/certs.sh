@@ -430,6 +430,7 @@ cmd_rotate() {
     info "This applies the saved plan of the talos root (${add} to add, ${chg} to change, ${del} to destroy), all inside the gate."
     confirm_break_glass certs-rotate # the same operation: ORRERY_BREAK_GLASS=certs-rotate answers both asks
     run "${here}/tofu.sh" talos apply "${plan}"
+    run "${here}/tofu.sh" talos verify "${NODES_VAR[@]}"
     local out
     out=$("${here}/tofu.sh" talos plan -input=false -no-color "${NODES_VAR[@]}" 2>&1) || decline "tofu plan of the talos root failed (its output is not printed)"
     if grep -q '^No changes' <<<"${out}"; then

@@ -16,6 +16,7 @@ tofu.sh: run OpenTofu in the machines/, talos/ or ovh/ root with its state outsi
 Usage: scripts/tofu.sh ROOT TOFU-ARGS...      ROOT is machines, talos or ovh
        scripts/tofu.sh ROOT apply|destroy [-var ...]     plan, summary, confirm, apply that plan (below)
        scripts/tofu.sh ROOT apply PLAN-FILE              apply a saved plan as it is
+       scripts/tofu.sh ROOT verify [PLAN-ARGS...]        a second plan after an apply: no change is the proof (below)
        scripts/tofu.sh -h
 
 It runs `tofu init` first (the init output goes to stderr, so `output -raw` can be redirected into a file), then
@@ -32,7 +33,9 @@ argument: `tofu plan [-destroy] ARGS... -out=<private dir>/plan`, one line per c
 for a moved, imported or forgotten resource, a move or import beside an update joins its line; never a value) and a count, then orrery's own confirm ("apply these N changes to ROOT (ENV)?": ORRERY_YES=1 answers; with no terminal and no
 ORRERY_YES it is exit 2), then `tofu apply <dir>/plan` (the -var arguments went to the plan only). A plan with no change prints so and stops, with no
 prompt. If the state changed between the plan and the apply: `✗ the state changed since the plan; run the target again`, exit 1. The directory is
-removed at exit. With a plan file as the last argument (machines.sh, ovh-firewall.sh, certs.sh made it and asked), it is applied as it is.
+removed at exit. After the apply the same plan runs again with the same arguments (the verify step), and it must show no changes. With a plan file as the last argument (machines.sh, ovh-firewall.sh, certs.sh made it and asked), it is applied as it is, and its caller runs `verify` with the arguments it planned with.
+verify: `tofu plan -input=false -no-color PLAN-ARGS... -out=<private dir>/verify`. No change: `✓ a second plan shows no changes`. Changes on machines or ovh: `✗ applied, but a second plan still shows changes (ROOT)`, one line per
+address, exit 1. On talos the same text is a ⚠ with exit 0, until the timed rebuild proves its second plan clean. A plan that fails: `✗ the second plan failed (ROOT)`, exit 1. DRY_RUN=1 skips it.
 
 Environment:
   ORRERY_ENV         local (default) or ovh: the state directory (and, for talos, TF_VAR_env)
@@ -65,6 +68,13 @@ case "${root}:${ORRERY_ENV}" in machines:local | talos:* | ovh:ovh) ;; *) {
   fail "the root directory ${here}/../${root} does not exist"
   summary
 }
+
+# verify under DRY_RUN plans nothing: it ends before the first tofu call.
+if [[ "$1" == verify ]] && dry; then
+  quiet=0
+  info "verify skipped (DRY_RUN)"
+  exit 0
+fi
 
 # An installed tofu on PATH wins; otherwise the pinned one from `make tools`.
 command -v tofu >/dev/null || PATH=${here}/../.tools/bin:${PATH}
@@ -145,24 +155,24 @@ _run_tf 1 tf_retry 300 -chdir="${here}/../${root}" init -input=false \
 text=0
 case "$1" in init | validate | plan | apply | destroy) [[ " $* " == *" -json "* ]] || text=1 ;; esac
 
-# apply_flow ACTION ARGS...: the saved-plan flow of apply and destroy (see usage). ARGS (the -var options) reach the plan, never the apply.
-apply_flow() {
-  local action="$1" dir plan_args=(-input=false -no-color) n_create n_update n_destroy n_replace n_move n_import n_forget n_other extra n_total rc=0
-  shift
-  quiet=0 # data_script silenced the ✓ and info lines, and this flow talks to the person (stdout stays data)
+# plan_changes NAME DIR FAIL-TEXT PLAN-ARGS...: `tofu plan PLAN-ARGS -out=DIR/NAME`, then show -json, then DIR/changes: one line per change, the sign, the action,
+# the address, never a value. Shared by apply_flow (NAME plan) and verify_step (NAME verify). The plan's own text carries values: it is read only
+# when the plan failed, and then through the redaction (FAIL-TEXT is the message that follows it; its %s is the exit status).
+plan_changes() {
+  local name="$1" dir="$2" failtext="$3" rc=0 msg
+  shift 3
   need_cmd jq
-  [[ "${action}" != destroy ]] || plan_args+=(-destroy)
-  orrery_tmpdir dir
-  # The plan's own text carries values: it is read only when the plan failed, and then through the redaction.
-  tf_retry 900 -chdir="${here}/../${root}" plan "${plan_args[@]}" "$@" "-out=${dir}/plan" >"${dir}/plan.out" 2>&1 || rc=$?
+  tf_retry 900 -chdir="${here}/../${root}" plan "$@" "-out=${dir}/${name}" >"${dir}/${name}.out" 2>&1 || rc=$?
   if [[ "${rc}" != 0 ]]; then
-    redaction::stream <"${dir}/plan.out" >&2
-    die "tofu plan failed (exit ${rc}); nothing was applied" "${rc}"
+    redaction::stream <"${dir}/${name}.out" >&2
+    # shellcheck disable=SC2059 # FAIL-TEXT is the format: its %s, if any, is the exit status
+    printf -v msg "${failtext}" "${rc}"
+    die "${msg}" "${rc}"
   fi
-  # the retry warnings of a plan that worked in the end (only lines of exactly retry's shape; the rest of plan.out stays unread)
-  grep -E "^${_ME}: ⚠ [^ ]+ failed \(exit [0-9]+\), attempt [0-9]+ of [0-9]+ in [0-9]+s\$" "${dir}/plan.out" >&2 || true
-  _run_tf 0 tf_retry 120 -chdir="${here}/../${root}" show -json "${dir}/plan" >"${dir}/plan.json" || die "could not read the plan (tofu show -json)"
-  # One line per change: the sign, the action, the address. Never a value. An output change is named by its output.
+  # the retry warnings of a plan that worked in the end (only lines of exactly retry's shape; the rest of the plan's text stays unread)
+  grep -E "^${_ME}: ⚠ [^ ]+ failed \(exit [0-9]+\), attempt [0-9]+ of [0-9]+ in [0-9]+s\$" "${dir}/${name}.out" >&2 || true
+  _run_tf 0 tf_retry 120 -chdir="${here}/../${root}" show -json "${dir}/${name}" >"${dir}/${name}.json" || die "could not read the plan (tofu show -json)"
+  # An output change is named by its output.
   jq -r '
     def sign: if . == ["create"] then "+ create" elif . == ["update"] then "~ update" elif . == ["delete"] then "- destroy"
       elif . == ["delete", "create"] or . == ["create", "delete"] then "-/+ replace" elif . == ["forget"] then "! forget" else "? " + join(",") end;
@@ -175,8 +185,43 @@ apply_flow() {
       | if ($c.change.actions | idle) then
           (if $imp then "< import\t\($c.address)" else "> move\t\($moved) → \($c.address)" end)
         else "\($c.change.actions | sign)\t\($c.address)" + (if $moved != null then " (moved from \($moved))" else "" end) + (if $imp then " (imported)" else "" end) end),
-    ((.output_changes // {}) | to_entries[] | select(.value.actions != ["no-op"]) | "\(.value.actions | sign)\toutput.\(.key)")' "${dir}/plan.json" >"${dir}/changes" ||
+    ((.output_changes // {}) | to_entries[] | select(.value.actions != ["no-op"]) | "\(.value.actions | sign)\toutput.\(.key)")' "${dir}/${name}.json" >"${dir}/changes" ||
     die "could not read the plan (tofu show -json)"
+}
+
+# verify_step PLAN-ARGS...: a second plan with the same arguments as the first, read back after an apply. No change is the proof; a change on machines
+# or ovh is ✗ (exit 1), on talos ⚠ (exit 0) until the timed rebuild proves the talos root's second plan clean (R7-5).
+verify_step() {
+  local vdir text
+  quiet=0 # data_script silenced the ✓ and info lines, and this flow talks to the person
+  if dry; then
+    info "verify skipped (DRY_RUN)"
+    return 0
+  fi
+  orrery_tmpdir vdir
+  plan_changes verify "${vdir}" "✗ the second plan failed (${root})" "$@"
+  if [[ ! -s "${vdir}/changes" ]]; then
+    pass "a second plan shows no changes (${root})"
+    return 0
+  fi
+  text="applied, but a second plan still shows changes (${root})"
+  if [[ "${root}" == talos ]]; then
+    alert "${text}; talos reports this until the timed rebuild proves its second plan clean"
+  else
+    fail "${text}"
+  fi
+  sed 's/\t/  /; s/^/  /' "${vdir}/changes" | redaction::stream >&2
+  [[ "${root}" == talos ]] || exit 1
+}
+
+# apply_flow ACTION ARGS...: the saved-plan flow of apply and destroy (see usage). ARGS (the -var options) reach the plan, never the apply.
+apply_flow() {
+  local action="$1" dir plan_args=(-input=false -no-color) n_create n_update n_destroy n_replace n_move n_import n_forget n_other extra n_total rc=0
+  shift
+  quiet=0 # data_script silenced the ✓ and info lines, and this flow talks to the person (stdout stays data)
+  [[ "${action}" != destroy ]] || plan_args+=(-destroy)
+  orrery_tmpdir dir
+  plan_changes plan "${dir}" "tofu plan failed (exit %s); nothing was applied" "${plan_args[@]}" "$@"
   n_total=$(wc -l <"${dir}/changes")
   if [[ "${n_total}" == 0 ]]; then
     ok "No changes: the infrastructure of ${root} already matches the configuration"
@@ -204,8 +249,12 @@ apply_flow() {
     ! grep -q 'Saved plan is stale' "${dir}/apply.out" || die "✗ the state changed since the plan; run the target again"
     die "tofu apply failed (exit ${rc})" "${rc}"
   fi
+  verify_step "${plan_args[@]}" "$@"
 }
-if [[ "$1" == apply || "$1" == destroy ]] && ! { [[ $# -gt 1 ]] && [[ -f "${!#}" ]]; }; then
+if [[ "$1" == verify ]]; then
+  shift
+  verify_step -input=false -no-color "$@"
+elif [[ "$1" == apply || "$1" == destroy ]] && ! { [[ $# -gt 1 ]] && [[ -f "${!#}" ]]; }; then
   apply_flow "$@"
 else
   # init, plan, show and output only read (or write a plan file): they are retried, with a timeout each; the rest runs as it is.

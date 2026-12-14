@@ -444,8 +444,15 @@ not_applied() { ! applied; }
   calls | grep -q "^tofu .* apply ${XDG_RUNTIME_DIR}/orrery-certs\..*/talos.plan$"
   calls | grep -q "^tofu .* show -json ${XDG_RUNTIME_DIR}/orrery-certs\..*/talos.plan$"
   calls | grep -q "^tofu .* plan .*-out=${XDG_RUNTIME_DIR}/orrery-certs\..*/talos.plan"
-  [ "$(calls | grep -c '^tofu .* plan ')" -eq 2 ]
+  [ "$(calls | grep -c '^tofu .* plan ')" -eq 3 ] # the gate's plan, the verify plan, the second plan
   no_plaintext
+}
+
+@test "plan gate: after the apply, a verify plan of the talos root runs with the plan's arguments" {
+  gate allowed
+  [ "${status}" -eq 0 ]
+  [ "$(calls | grep -n '^tofu .* apply ' | head -1 | cut -d: -f1)" -lt "$(calls | grep -n '^tofu .* plan .*-out=.*/verify' | head -1 | cut -d: -f1)" ]
+  calls | grep -q '^tofu .* plan -input=false -no-color .*-out=.*/verify'
 }
 
 @test "plan gate: no changes at all is ✓ and nothing is applied" {

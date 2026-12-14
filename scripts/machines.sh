@@ -102,6 +102,8 @@ print("Plan: %d to add, %d to change, %d to destroy." % (n["create"], n["update"
     confirm "apply this plan to the machines?"
     step "tofu apply (machines): exactly the plan the guard read"
     run "${here}/tofu.sh" "${root}" apply "${plan_dir}/plan"
+    step "verify: a second plan with the same arguments must show no changes"
+    run "${here}/tofu.sh" "${root}" verify "${NODES_VAR[@]}"
     if [[ "${ORRERY_ENV}" == ovh ]]; then
       step "the endpoints file: the API address, the Talos listener ports and the private MACs, for the next step (mode 600, not printed)"
       need_cmd jq

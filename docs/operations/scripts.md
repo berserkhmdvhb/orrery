@@ -164,7 +164,9 @@ With no terminal and no `ORRERY_YES=1` it refuses with exit 2 and changes nothin
 4. Otherwise `confirm "apply these N changes to <root> (<environment>)?"`. A caller that has asked already (`down.sh`, `machines.sh down`, `cluster.sh down`) passes `ORRERY_YES=1` on that one call, so a person is asked once.
 5. `tofu apply <dir>/plan`, without the `-var` arguments (they went to the plan). `✗ the state changed since the plan; run the target again` (exit 1) when tofu says `Saved plan is stale`.
 
-When the last argument is an existing regular file (a saved plan that `machines.sh up`, `ovh-firewall.sh`, `ovh-allowlist-check.sh` or `certs.sh rotate` made and asked about), `tofu.sh` passes it straight to `tofu apply`. `tofu.sh` takes no lock itself: its callers hold it.
+6. The verify step: `tofu plan -input=false -no-color [-destroy] ARGS... -out=<dir>/verify`, with the same arguments as step 1, then the same change list. A command's exit code is not proof that it did its work, so the apply is read back: `✓ a second plan shows no changes (<root>)`. Changes on `machines` or `ovh`: `✗ applied, but a second plan still shows changes (<root>)`, one line per address (through the redaction), exit 1. On `talos` the same text is a `⚠` (exit 0) until the timed rebuild shows the talos root's second plan is clean. A verify plan that fails is `✗ the second plan failed (<root>)`, exit 1. `DRY_RUN=1` skips it (`verify skipped (DRY_RUN)`). After a "No changes" plan or an apply that failed there is no verify.
+
+When the last argument is an existing regular file (a saved plan that `machines.sh up`, `ovh-firewall.sh`, `ovh-allowlist-check.sh` or `certs.sh rotate` made and asked about), `tofu.sh` passes it straight to `tofu apply`, and the caller then runs `tofu.sh ROOT verify` with the arguments it planned with (one array holds them, so the two cannot differ). `tofu.sh ROOT verify [ARGS...]` is also a command of its own. `tofu.sh` takes no lock itself: its callers hold it.
 
 ## PATH
 

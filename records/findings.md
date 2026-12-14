@@ -725,3 +725,10 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Cause:** it listed every `orrery-` object as a leftover without asking whether a domain owned it.
 - **Fix:** while `orrery-` domains exist (running or shut off), they and the network `orrery-net`, the pool `orrery-pool` and their volumes (name starts with a domain, or the `orrery-talos-` base image) are the lab: `✓ the lab is defined: 3 nodes (3 shut off)`, `✓ its network, pool and 7 volumes are present`. A volume no node owns is still a leftover; a missing lab network or pool is a `⚠` line. With no domain, one `⚠ leftover <kind>: NAME (state)` line each, from the new `alert` printer. `--check` is unchanged. PR #103.
 - **Lodestar:** none: orrery-specific.
+
+### An apply counted as done on its exit code alone
+- **Happened:** `cluster-up` passed with a Talos service stuck. A mutating target trusted its commands' exit codes, not the state they left.
+- **Cause:** after `tofu apply` exited 0, nothing read the result back; a resource OpenTofu still wanted to change went unseen.
+- **Fix:** `tofu.sh ROOT verify [ARGS...]` is a second plan with the first plan's arguments. `apply_flow` runs it after every apply it makes, and `machines.sh up`, `certs.sh rotate`, `ovh-firewall.sh` and `ovh-allowlist-check.sh` run it after their saved-plan applies. Changes on `machines` or `ovh`: `✗`, exit 1; on `talos`: `⚠`, exit 0, until the timed rebuild proves the talos root clean. The stub `tofu` gained `STUB_VERIFY_PLAN_JSON`. `docs/operations/scripts.md` and `troubleshooting.md` describe it.
+- **Record:** PR #104.
+- **Lodestar:** none yet.

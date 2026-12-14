@@ -51,4 +51,5 @@ fi
 confirm "apply these listener changes?"
 step "tofu apply: exactly the plan above"
 run "${here}/tofu.sh" ovh apply "${plan_dir}/plan"
+run "${here}/tofu.sh" ovh verify
 summary "the firewall is updated"

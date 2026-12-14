@@ -81,9 +81,10 @@ line_of() { grep -nE "$1" "${BATS_TEST_TMPDIR}/calls" | tail -n 1 | cut -d: -f1 
   [ "$(grep -c '✓' <<<"${output}")" -ge 18 ]
   # the preflight first, then every plan is listeners-only apart from the first one, all with servers_enabled=false
   [ "$(line_of '^preflight')" -lt "$(line_of '/ovh plan ')" ]
-  [ "$(calls | grep -c '/ovh plan ')" = 3 ]
-  [ "$(calls | grep '/ovh plan ' | grep -c 'servers_enabled=false')" = 3 ]
-  [ "$(calls | grep -c '/ovh plan .*192.0.2.1/32')" = 1 ]
+  # (the verify plans, one after each apply, are counted in the test below)
+  [ "$(calls | grep '/ovh plan ' | grep -vc '/verify')" = 3 ]
+  [ "$(calls | grep '/ovh plan ' | grep -v '/verify' | grep -c 'servers_enabled=false')" = 3 ]
+  [ "$(calls | grep '/ovh plan ' | grep -v '/verify' | grep -c '192.0.2.1/32')" = 1 ]
   [ "$(calls | grep -c '/ovh apply ')" = 3 ]
   # the last plan is the one that restores the real list: it has no TEST-NET variable
   [ "$(line_of '/ovh plan ')" -gt "$(line_of '/ovh plan .*192.0.2.1/32')" ]
@@ -91,6 +92,18 @@ line_of() { grep -nE "$1" "${BATS_TEST_TMPDIR}/calls" | tail -n 1 | cut -d: -f1 
   grep -q 'image_id=unchanged-placeholder$' "${BATS_TEST_TMPDIR}/ovh-tfenv"
   absent 'image'
   [[ "${output}" != *"198.51.100.9"* && "${output}" != *"192.0.2.7"* && "${output}" != *"s3cr3t"* ]]
+}
+
+@test "ovh-allowlist-check: each apply is followed by a verify plan with that plan's arguments; a listener step with no change has none" {
+  ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "${status}" -eq 0 ]
+  [ "$(calls | grep -c '/ovh plan .*-out=.*/verify')" = 3 ]
+  [ "$(calls | grep '/ovh plan .*-out=.*/verify' | grep -c 'servers_enabled=false')" = 3 ]
+  [ "$(calls | grep -c '/ovh plan .*-out=.*/verify.*192.0.2.1/32')" = 1 ]
+  export STUB_PLAN_JSON='{"resource_changes":[]}'
+  : > "${BATS_TEST_TMPDIR}/calls"
+  ORRERY_YES=1 run "${ROOT}/scripts/ovh-allowlist-check.sh"
+  [ "$(calls | grep -c '/ovh plan .*-out=.*/verify')" = 1 ] # phase 1 only: the two listener steps had nothing to apply
 }
 
 @test "ovh-allowlist-check: a port that answers under 192.0.2.1/32 exits 1 with the message, after restoring the real addresses" {
@@ -284,7 +297,7 @@ EOS
   [[ "${output}" == *"phase 3 is not proven"* && "${output}" != *"does not enforce"* ]]
   [ "$(calls | grep -c '^connect ')" = 6 ]
   # the restore ran: a third plan and apply, with the real list
-  [ "$(calls | grep -c '/ovh plan ')" = 3 ]
+  [ "$(calls | grep '/ovh plan ' | grep -vc '/verify')" = 3 ]
   [ "$(calls | grep '/ovh plan ' | tail -n 1 | grep -c '192.0.2.1')" = 0 ]
   [[ "${output}" != *"198.51.100.9"* && "${output}" != *"192.0.2.7"* ]]
 }
