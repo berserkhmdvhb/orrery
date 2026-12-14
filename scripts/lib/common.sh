@@ -725,19 +725,19 @@ env_lock() {
 use_lib() {
   case "${1:-}" in
     ovh-env)
-      # shellcheck source=lib/ovh-env.sh
+      # shellcheck source=lib/ovh-env.sh disable=SC1091 # followed from scripts/, never from scripts/lib/ (a library as the root would cycle)
       source "${REPO_ROOT}/scripts/lib/ovh-env.sh"
       ;;
     post)
-      # shellcheck source=lib/post.sh
+      # shellcheck source=lib/post.sh disable=SC1091 # followed from scripts/, never from scripts/lib/ (a library as the root would cycle)
       source "${REPO_ROOT}/scripts/lib/post.sh"
       ;;
     redaction)
-      # shellcheck source=lib/redaction.sh
+      # shellcheck source=lib/redaction.sh disable=SC1091 # followed from scripts/, never from scripts/lib/ (a library as the root would cycle)
       source "${REPO_ROOT}/scripts/lib/redaction.sh"
       ;;
     rolling)
-      # shellcheck source=lib/rolling.sh
+      # shellcheck source=lib/rolling.sh disable=SC1091 # followed from scripts/, never from scripts/lib/ (a library as the root would cycle)
       source "${REPO_ROOT}/scripts/lib/rolling.sh"
       ;;
     *) die "use_lib: unknown library: ${1:-(none)}" 2 ;;

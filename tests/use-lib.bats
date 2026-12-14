@@ -35,7 +35,7 @@ setup() {
     name="$(basename "${f}" .sh)"
     [ "${name}" != common ] || continue
     grep -q "^    ${name})\$" "${LIB}"
-    grep -q "^      # shellcheck source=lib/${name}\.sh\$" "${LIB}"
+    grep -q "^      # shellcheck source=lib/${name}\.sh disable=SC1091 " "${LIB}"
     grep -q "^      source \"\${REPO_ROOT}/scripts/lib/${name}\.sh\"" "${LIB}"
   done
 }
