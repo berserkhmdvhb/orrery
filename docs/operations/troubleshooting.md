@@ -1414,7 +1414,7 @@ make probe-run DURATION_SECONDS=10
 
 ## A `make certs-rotate` gate says `✗`
 
-**Symptom.** After `rotate-ca`, the rotation stops with `talos plan after the rotation is outside the gate (N to add, N to change, N to destroy); nothing was applied. Not allowed:` and a list of resources, or with `no resource changes, but outputs change`, or `the talos root still plans changes after the apply`.
+**Symptom.** After `rotate-ca`, the rotation stops with `talos plan after the rotation is outside the gate (N to add, N to change, N to destroy); nothing was applied. Not allowed:` and a list of resources, or with `no resource changes, but outputs change`, or `applied, but a second plan still shows changes (talos)` (the rotation runs `verify --strict`, so there it is a `✗`, not the `⚠` of the other flows; see [the second plan](#applied-but-a-second-plan-still-shows-changes-or-the-second-plan-failed)).
 
 **Cause.** The saved plan of the talos root wants more than the config applies, the bootstrap's client configuration and the kubeconfig resource. The usual cause is the provider's import default: `talos_machine_secrets` updated in place (see below).
 

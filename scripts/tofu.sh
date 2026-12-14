@@ -16,7 +16,7 @@ tofu.sh: run OpenTofu in the machines/, talos/ or ovh/ root with its state outsi
 Usage: scripts/tofu.sh ROOT TOFU-ARGS...      ROOT is machines, talos or ovh
        scripts/tofu.sh ROOT apply|destroy [-var ...]     plan, summary, confirm, apply that plan (below)
        scripts/tofu.sh ROOT apply PLAN-FILE              apply a saved plan as it is
-       scripts/tofu.sh ROOT verify [PLAN-ARGS...]        a second plan after an apply: no change is the proof (below)
+       scripts/tofu.sh ROOT verify [--strict] [PLAN-ARGS...]  a second plan after an apply: no change is the proof (below)
        scripts/tofu.sh -h
 
 It runs `tofu init` first (the init output goes to stderr, so `output -raw` can be redirected into a file), then
@@ -35,7 +35,7 @@ ORRERY_YES it is exit 2), then `tofu apply <dir>/plan` (the -var arguments went 
 prompt. If the state changed between the plan and the apply: `✗ the state changed since the plan; run the target again`, exit 1. The directory is
 removed at exit. After the apply the same plan runs again with the same arguments (the verify step), and it must show no changes. With a plan file as the last argument (machines.sh, ovh-firewall.sh, certs.sh made it and asked), it is applied as it is, and its caller runs `verify` with the arguments it planned with.
 verify: `tofu plan -input=false -no-color PLAN-ARGS... -out=<private dir>/verify`. No change: `✓ a second plan shows no changes`. Changes on machines or ovh: `✗ applied, but a second plan still shows changes (ROOT)`, one line per
-address, exit 1. On talos the same text is a ⚠ with exit 0, until the timed rebuild proves its second plan clean. A plan that fails: `✗ the second plan failed (ROOT)`, exit 1. DRY_RUN=1 skips it.
+address, exit 1. On talos the same text is a ⚠ with exit 0, until the timed rebuild proves its second plan clean; `verify --strict` (first argument after verify, never sent to tofu; certs.sh rotate uses it) makes it a ✗ with exit 1 on any root. A plan that fails: `✗ the second plan failed (ROOT)`, exit 1. DRY_RUN=1 skips it.
 
 Environment:
   ORRERY_ENV         local (default) or ovh: the state directory (and, for talos, TF_VAR_env)
@@ -189,10 +189,14 @@ plan_changes() {
     die "could not read the plan (tofu show -json)"
 }
 
-# verify_step PLAN-ARGS...: a second plan with the same arguments as the first, read back after an apply. No change is the proof; a change on machines
-# or ovh is ✗ (exit 1), on talos ⚠ (exit 0) until the timed rebuild proves the talos root's second plan clean (R7-5).
+# verify_step [--strict] PLAN-ARGS...: a second plan with the same arguments as the first, read back after an apply. No change is the proof; a change on machines
+# or ovh is ✗ (exit 1), on talos ⚠ (exit 0; --strict makes it ✗ too) until the timed rebuild proves the talos root's second plan clean (R7-5).
 verify_step() {
-  local vdir text
+  local vdir text strict=0
+  [[ "${1:-}" != --strict ]] || {
+    strict=1
+    shift
+  }
   quiet=0 # data_script silenced the ✓ and info lines, and this flow talks to the person
   if dry; then
     info "verify skipped (DRY_RUN)"
@@ -205,13 +209,13 @@ verify_step() {
     return 0
   fi
   text="applied, but a second plan still shows changes (${root})"
-  if [[ "${root}" == talos ]]; then
+  if [[ "${root}" == talos && "${strict}" == 0 ]]; then
     alert "${text}; talos reports this until the timed rebuild proves its second plan clean"
   else
     fail "${text}"
   fi
   sed 's/\t/  /; s/^/  /' "${vdir}/changes" | redaction::stream >&2
-  [[ "${root}" == talos ]] || exit 1
+  [[ "${root}" == talos && "${strict}" == 0 ]] || exit 1
 }
 
 # apply_flow ACTION ARGS...: the saved-plan flow of apply and destroy (see usage). ARGS (the -var options) reach the plan, never the apply.
@@ -253,7 +257,12 @@ apply_flow() {
 }
 if [[ "$1" == verify ]]; then
   shift
-  verify_step -input=false -no-color "$@"
+  if [[ "${1:-}" == --strict ]]; then
+    shift
+    verify_step --strict -input=false -no-color "$@"
+  else
+    verify_step -input=false -no-color "$@"
+  fi
 elif [[ "$1" == apply || "$1" == destroy ]] && ! { [[ $# -gt 1 ]] && [[ -f "${!#}" ]]; }; then
   apply_flow "$@"
 else

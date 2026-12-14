@@ -47,6 +47,20 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [[ "${output}" != *"✗"* ]]
 }
 
+@test "verify --strict on talos: changes are ✗ and exit 1; no changes is ✓; --strict never reaches tofu" {
+  STUB_VERIFY_PLAN_JSON="${CHANGE}" run "${TOFU}" talos verify --strict -var x=1
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ applied, but a second plan still shows changes (talos)"* ]]
+  [[ "${output}" == *'libvirt_domain.this["cp1"]'* ]]
+  [[ "${output}" != *"timed rebuild"* ]]
+  : > "${BATS_TEST_TMPDIR}/calls"
+  run "${TOFU}" talos verify --strict
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓ a second plan shows no changes (talos)"* ]]
+  run ! grep -e '--strict' "${BATS_TEST_TMPDIR}/calls"
+  calls | grep -q 'talos plan -input=false -no-color -out=.*/verify$'
+}
+
 @test "verify on ovh with changes: ✗, exit 1, and a registered value in an address is masked" {
   export ORRERY_ENV=ovh STUB_SENTINEL=1
   export ORRERY_OVH_OPENSTACK_ENV_FILE="${BATS_TEST_TMPDIR}/os.env" ORRERY_OVH_ENV_FILE="${BATS_TEST_TMPDIR}/ovh.env"

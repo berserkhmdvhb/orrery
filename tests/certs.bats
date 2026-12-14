@@ -444,7 +444,7 @@ not_applied() { ! applied; }
   calls | grep -q "^tofu .* apply ${XDG_RUNTIME_DIR}/orrery-certs\..*/talos.plan$"
   calls | grep -q "^tofu .* show -json ${XDG_RUNTIME_DIR}/orrery-certs\..*/talos.plan$"
   calls | grep -q "^tofu .* plan .*-out=${XDG_RUNTIME_DIR}/orrery-certs\..*/talos.plan"
-  [ "$(calls | grep -c '^tofu .* plan ')" -eq 3 ] # the gate's plan, the verify plan, the second plan
+  [ "$(calls | grep -c '^tofu .* plan ')" -eq 2 ] # the gate's plan and the verify plan
   no_plaintext
 }
 
@@ -491,11 +491,11 @@ not_applied() { ! applied; }
   not_applied
 }
 
-@test "plan gate: a second plan that is not clean is ✗, with the resource headers only" {
-  STUB_PLAN2_OUT=$'  # talos_machine_configuration_apply.this["orrery-cp1"] will be updated in-place\n      ~ machine_configuration = "ATTR-VALUE-9f2c"\nPlan: 0 to add, 1 to change, 0 to destroy.' gate allowed
+@test "plan gate: a second plan that is not clean is ✗ (verify --strict), with the addresses only" {
+  STUB_VERIFY_PLAN_JSON='{"resource_changes":[{"address":"talos_machine_configuration_apply.this[\"orrery-cp1\"]","type":"x","change":{"actions":["update"],"after":{"machine_configuration":"ATTR-VALUE-9f2c"}}}]}' gate allowed
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"✗ the talos root still plans changes after the apply"* ]]
-  [[ "${output}" == *'  # talos_machine_configuration_apply.this["orrery-cp1"] will be updated in-place'* ]]
+  [[ "${output}" == *"✗ applied, but a second plan still shows changes (talos)"* ]]
+  [[ "${output}" == *'talos_machine_configuration_apply.this["orrery-cp1"]'* ]]
   [[ "${output}" != *ATTR-VALUE* ]]
   applied
 }

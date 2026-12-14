@@ -40,7 +40,7 @@ rotate   talosctl rotate-ca for the Talos and Kubernetes CAs on every control pl
          in $XDG_RUNTIME_DIR. A gate reads that plan (addresses and actions only): talos_machine_secrets.this no-op; talos_machine_bootstrap.this
          no-op or an update of client_configuration only; talos_machine_configuration_apply.this[*] no-op or update; talos_cluster_kubeconfig.this
          no-op, update or replace; data sources read. Anything else is ✗, naming it, and nothing is applied. Inside the gate it prints the
-         counts, asks to confirm, applies that exact saved plan, and a second plan must say No changes. Break-glass: asks to confirm first, and again
+         counts, asks to confirm, applies that exact saved plan, and `tofu.sh talos verify --strict` (a second plan) must show no changes. Break-glass: asks to confirm first, and again
          before the apply (ORRERY_BREAK_GLASS=certs-rotate answers both).
 restart  restart what holds the old Kubernetes CA in memory: every Pod in phase Running that mounts a service-account token and whose
          containers all started before TIME (--since, RFC3339 UTC; default: the notBefore of the API server's serving certificate; rotate passes
@@ -363,7 +363,6 @@ def changed: (.change.before // {}) as $b | (.change.after // {}) as $a | (.chan
     ($a[] | select(IN("create", "update", "delete")) | "CNT\t\(.)")
 '
 # headers FILE-TEXT: the resource header lines of a plan, never an attribute value.
-plan_headers() { { grep -E '^ *# .*(will be |must be replaced)' <<<"$1" || true; } | sed 's/^ *//; s/^/  /' >&2; }
 cmd_rotate() {
   need_cmd talosctl age age-keygen yq tofu jq kubectl kubectl-cnpg
   # Everything the steps after rotate-ca need is checked first: a rotated cluster with the old CAs in the bundle and the state is the failure to avoid.
@@ -430,15 +429,7 @@ cmd_rotate() {
     info "This applies the saved plan of the talos root (${add} to add, ${chg} to change, ${del} to destroy), all inside the gate."
     confirm_break_glass certs-rotate # the same operation: ORRERY_BREAK_GLASS=certs-rotate answers both asks
     run "${here}/tofu.sh" talos apply "${plan}"
-    run "${here}/tofu.sh" talos verify "${NODES_VAR[@]}"
-    local out
-    out=$("${here}/tofu.sh" talos plan -input=false -no-color "${NODES_VAR[@]}" 2>&1) || decline "tofu plan of the talos root failed (its output is not printed)"
-    if grep -q '^No changes' <<<"${out}"; then
-      pass "the talos root plans no changes after the apply"
-    else
-      fail "the talos root still plans changes after the apply"
-      plan_headers "${out}"
-    fi
+    run "${here}/tofu.sh" talos verify --strict "${NODES_VAR[@]}" # rotation insists on a clean second plan: a change is ✗
   fi
   summary "the CAs are rotated, the Pods restarted, the bundle re-imported and the talos root applied"
 }
