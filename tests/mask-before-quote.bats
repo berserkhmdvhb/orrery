@@ -20,7 +20,7 @@ probe() {
   local f="${BATS_TEST_TMPDIR}/probe.sh"
   printf '#!/usr/bin/env bash\nsource "%s/scripts/lib/common.sh"\nORRERY_BANNER=plain\nquiet=0\nredaction::add "${S}"\n%s\n' "${ROOT}" "$2" >"${f}"
   chmod +x "${f}"
-  S="$1" "${f}" 2>&1
+  S="$1" env -u ORRERY_BANNER_SHOWN "${f}" 2>&1
 }
 # no_leak SECRET OUTPUT: neither the raw value nor its %q form is in OUTPUT, and *** is.
 no_leak() {
