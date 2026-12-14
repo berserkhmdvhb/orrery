@@ -141,6 +141,19 @@ retry --attempts 1 --timeout 30 -- /bin/sleep 20'
   [[ "${stderr}" == *"--attempts needs a whole number of 1 or more"* ]]
 }
 
+@test "retry: a failing call under the ERR trap is named with its arguments, never as return" {
+  mk 'retry --attempts 1 --timeout 5 -- flaky 9 an-arg 7 --flag=2'
+  run --separate-stderr "${T}"
+  [ "${status}" -eq 7 ]
+  [[ "${stderr}" == *"command failed (exit 7): flaky 9 an-arg 7 --flag=2"* ]]
+  [[ "${stderr}" != *"return"* ]]
+  mk 'retry --timeout 5 -- no-such-command-xyz some-arg'
+  run --separate-stderr "${T}"
+  [ "${status}" -eq 127 ]
+  [[ "${stderr}" == *"command failed (exit 127): no-such-command-xyz some-arg"* ]]
+  [[ "${stderr}" != *"return"* ]]
+}
+
 @test "retry never wraps a non-idempotent command" {
   run scan_retry "${ROOT}/scripts"
   [ -z "${output}" ]
