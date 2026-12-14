@@ -704,6 +704,6 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 
 ### The mask ran after the quoting, so a secret with a space or `$` escaped it
 - **Happened:** found in review of the Lodestar infra library, which had the same order. `run`'s `▶` line, the ERR line and the banner quoted the command with `printf '%q'` and only then masked it. A value such as `FAKE$SENT inel` came out as `FAKE\$SENT\ inel`, and the mask, which matches the raw value, missed it. Secrets do not travel in argv, so no real run printed one; the mask is the second line of defence, and it had this hole.
-- **Fix:** PR #N. `_quote_argv` masks each argument raw (`redaction::stream`), then quotes it: a changed argument is single-quoted (`'` as `'\''`), any other keeps `%q`. `tests/redact-before-quote.bats` checks the `▶` line (with and without `redaction::run`), the ERR line and the banner for values with a space, `$`, `!`, `'`, `"` and `\`.
-- **Record:** PR #N.
+- **Fix:** PR #97. `_quote_argv` masks each argument raw (`redaction::stream`), then quotes it: a changed argument is single-quoted (`'` as `'\''`), any other keeps `%q`. `tests/redact-before-quote.bats` checks the `▶` line (with and without `redaction::run`), the ERR line and the banner for values with a space, `$`, `!`, `'`, `"` and `\`.
+- **Record:** PR #97.
 - **Lodestar:** applied in infra (its `_lib_quote`): mask the raw text first, quote after.
