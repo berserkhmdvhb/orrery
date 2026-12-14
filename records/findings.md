@@ -707,3 +707,9 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** PR #97. `_quote_argv` masks each argument raw (`redaction::stream`), then quotes it: a changed argument is single-quoted (`'` as `'\''`), any other keeps `%q`. `tests/redact-before-quote.bats` checks the `▶` line (with and without `redaction::run`), the ERR line and the banner for values with a space, `$`, `!`, `'`, `"` and `\`.
 - **Record:** PR #97.
 - **Lodestar:** applied in infra (its `_lib_quote`): mask the raw text first, quote after.
+
+### A refused confirmation repeated the answer, so a pasted secret would print
+- **Happened:** found while porting the library to Lodestar infra. `confirm` and `confirm_break_glass` refused a wrong answer with `not confirmed (you typed '<answer>', not yes)`, so a secret pasted at the prompt by mistake (easy right after exporting a token) would be printed and written to the run log.
+- **Fix:** PR #99. The two refusal lines no longer contain the answer: `not confirmed (the answer was not yes); nothing was changed`, and `… was not <operation>` for break-glass. `tests/common.bats` has two tests (one per function) that type a sentinel at the prompt on a terminal and check that the refusal line does not contain it.
+- **Record:** PR #99.
+- **Lodestar:** infra's `confirm_word` was fixed the same way (#74).
