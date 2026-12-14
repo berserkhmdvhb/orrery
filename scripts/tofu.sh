@@ -159,6 +159,8 @@ apply_flow() {
     redaction::stream <"${dir}/plan.out" >&2
     die "tofu plan failed (exit ${rc}); nothing was applied" "${rc}"
   fi
+  # the retry warnings of a plan that worked in the end (only lines of exactly retry's shape; the rest of plan.out stays unread)
+  grep -E "^${_ME}: ⚠ [^ ]+ failed \(exit [0-9]+\), attempt [0-9]+ of [0-9]+ in [0-9]+s\$" "${dir}/plan.out" >&2 || true
   _run_tf 0 tf_retry 120 -chdir="${here}/../${root}" show -json "${dir}/plan" >"${dir}/plan.json" || die "could not read the plan (tofu show -json)"
   # One line per change: the sign, the action, the address. Never a value. An output change is named by its output.
   jq -r '

@@ -111,6 +111,36 @@ scan_retry() {
   done < <(grep -rhE '(^|[^[:alnum:]_-])retry .*-- |tf_retry [0-9]' "$1" --include='*.sh' | grep -v '^ *#')
 }
 
+@test "retry: Ctrl-C reaches the command at once" {
+  mk 'trap "exit 130" INT
+retry --attempts 1 --timeout 30 -- /bin/sleep 20'
+  PATH=/usr/bin:/bin env --default-signal=INT setsid "${T}" &
+  pid=$!
+  /bin/sleep 1
+  SECONDS=0
+  kill -INT -- "-${pid}"
+  rc=0
+  wait "${pid}" || rc=$?
+  [ "${rc}" -eq 130 ]
+  [ "${SECONDS}" -lt 5 ]
+}
+
+@test "retry: a missing command and an interrupted one are not retried" {
+  mk 'retry --timeout 5 -- no-such-command-xyz || echo "rc=$?"; retry --timeout 5 -- flaky 9 x 130 || echo "rc=$?"'
+  run --separate-stderr "${T}"
+  [[ "${output}" == *"rc=127"*"rc=130"* ]]
+  [ "$(cat "${BATS_TEST_TMPDIR}/n")" -eq 1 ]
+  [ ! -e "${BATS_TEST_TMPDIR}/sleeps" ]
+  [[ "${stderr}" != *"⚠"* ]]
+}
+
+@test "retry: a number that is not a whole number of 1 or more is exit 2" {
+  mk 'retry --attempts 0 --timeout 5 -- true'
+  run --separate-stderr "${T}"
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"--attempts needs a whole number of 1 or more"* ]]
+}
+
 @test "retry never wraps a non-idempotent command" {
   run scan_retry "${ROOT}/scripts"
   [ -z "${output}" ]
@@ -209,4 +239,18 @@ tofu_calls() { grep -c "^tofu .* $1\( \|\$\)" "${BATS_TEST_TMPDIR}/calls" || tru
   [ "$(grep -c '^region=DE1 volume list' "${BATS_TEST_TMPDIR}/region-calls")" -eq 3 ]
   [[ "${stderr}" == *"⚠ openstack failed (exit 1), attempt 2 of 3 in 10s"* ]]
   [[ "${stderr}" != *"list failed"* ]]
+}
+
+@test "tofu.sh apply flow: a plan that fails once and then works shows one retry warning before the summary" {
+  tofu_env
+  mkdir -p "${BATS_TEST_TMPDIR}/flaky"
+  printf '#!/bin/bash\n[ "$1" = "-chdir=x" ] || true\ncase " $* " in *" plan "*) n=$(( $(cat "%s/pn" 2>/dev/null || echo 0) + 1 )); echo $n > "%s/pn"; [ "$n" -gt 1 ] || { echo "Error: boom" >&2; exit 1; } ;; esac\nexec "%s/stubs/tofu" "$@"\n' "${BATS_TEST_TMPDIR}" "${BATS_TEST_TMPDIR}" "${BATS_TEST_DIRNAME}" >"${BATS_TEST_TMPDIR}/flaky/tofu"
+  chmod +x "${BATS_TEST_TMPDIR}/flaky/tofu"
+  stub_path "${BATS_TEST_TMPDIR}/flaky" "${BATS_TEST_DIRNAME}/stubs" "${STUBS}"
+  STUB_PLAN_JSON='{"resource_changes":[{"address":"a.b","change":{"actions":["create"]}}]}' ORRERY_YES=1 \
+    run --separate-stderr "${ROOT}/scripts/tofu.sh" machines apply
+  [ "${status}" -eq 0 ]
+  [ "$(grep -c '⚠' <<<"${stderr}")" -eq 1 ]
+  [[ "${stderr}" != *"boom"* ]]
+  [[ "${stderr}" == *"⚠ tofu failed (exit 1), attempt 2 of 3 in 10s"*"1 changes"* ]]
 }
