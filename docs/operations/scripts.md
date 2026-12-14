@@ -311,7 +311,7 @@ One line per violation on stdout, `names: <RULE> <subject>: <why>`, then `names:
 | N5.3 | in `scripts/lib/<stem>.sh` other than `common.sh` (the flat core), a function that is not `<lib>::<name>` or `_<lib>::<name>`, `<lib>` being the stem with `-` written `_` |
 | N5.4 | `do_*` and `require_*` functions (`cmd_<verb>` and `need_<thing>`) |
 | N5.5 | an UPPER_SNAKE name assigned at two or more places in one file (bare `NAME=` or `NAME+=`; `local`, `readonly`, `export` and one-command prefixes do not count): "a global that changes is lower_snake"; an UPPER_SNAKE global of one or two letters; the old names `KC`, `KCFG`, `TC`, `PLAIN`, `KEY`, `BACKUP_S3`, `ORRERY_ROOT` |
-| N5.6 | a long option in a `case` pattern of a script (`--name)`, `-h \| --name=*)`) that is not kebab-case, `--[a-z0-9]+(-[a-z0-9]+)*`; short options are not read |
+| N5.6 | a long option in a `case` pattern of a script (`--name)`, `-h \| --name=*)`) that is not kebab-case, `--[a-z0-9]+(-[a-z0-9]+)*`; short options are not read, and neither is a `case` written on one line (option parsing here is always one pattern per line) |
 | N6.1 | an OpenTofu `resource`, `data`, `variable`, `output`, `module` or `locals` name that is not snake_case |
 | N6.3, N6.6 | a variable starting `enable_` (N6.3); a `versions.tf`, a `variable` block outside `variables.tf` or an `output` block outside `outputs.tf` (N6.6) |
 | N7.3 | a label or annotation key under our own prefix other than `lodestar-platform.github.io/` |
