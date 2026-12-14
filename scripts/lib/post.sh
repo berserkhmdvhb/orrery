@@ -9,20 +9,56 @@
 # The one function that waits and exits is post::check_talos_services, which cluster.sh up has always run.
 
 _post::good() { if [[ "${_POST_COUNT:-0}" == 1 ]]; then pass "$@"; else ok "$@"; fi; }
-# _post::hosts: "name ip" per node of the nodes file, in its order.
-_post::hosts() { python3 -I -c 'import json,sys; h = {x["name"]: x["ip"] for x in json.load(open(sys.argv[2]))}; [print(k, h[k]) for k in json.load(open(sys.argv[1]))]' "${NODES_FILE}" "${HOSTS_FILE}"; }
-# _post::cp_ip: the address of the first control plane of the nodes file.
-_post::cp_ip() { python3 -I -c 'import json,sys; h = {x["name"]: x["ip"] for x in json.load(open(sys.argv[2]))}; print(next(h[k] for k, n in json.load(open(sys.argv[1])).items() if n["role"] == "controlplane"))' "${NODES_FILE}" "${HOSTS_FILE}"; }
+# _post::node_list: the checked node list. Sets _POST_HOSTS ("name ip" per node, in the order of the nodes file). Returns 1 after a ✗ when the files
+# cannot be read, the nodes file lists no node, or a node has no address: no check passes over zero nodes or over some of them.
+_post::node_list() {
+  local out line nf hf bad=0
+  nf=$(display_path "${NODES_FILE}") hf=$(display_path "${HOSTS_FILE}")
+  _POST_HOSTS=""
+  if ! out=$(python3 -I -c '
+import json, sys
+h = {x["name"]: x["ip"] for x in json.load(open(sys.argv[2]))}
+for k in json.load(open(sys.argv[1])):
+    print(k, h.get(k, "-"))' "${NODES_FILE}" "${HOSTS_FILE}" 2>/dev/null); then
+    fail "the node list cannot be read from ${nf} and ${hf}: make machines-up writes them"
+    return 1
+  fi
+  if [[ -z "${out}" ]]; then
+    fail "${nf} lists no node: make machines-up writes it"
+    return 1
+  fi
+  while read -r line; do
+    if [[ "${line#* }" == - ]]; then
+      fail "${line% *} has no address in ${hf}: make machines-up writes it"
+      bad=1
+    fi
+  done <<<"${out}"
+  [[ "${bad}" -eq 0 ]] || return 1
+  _POST_HOSTS=${out}
+}
+# _post::cp_ip: sets _POST_CP to the address of the first control plane of the nodes file (after _post::node_list); a ✗ and 1 when there is none.
+_post::cp_ip() {
+  _POST_CP=$(python3 -I -c '
+import json, sys
+h = {x["name"]: x["ip"] for x in json.load(open(sys.argv[2]))}
+print(next((h[k] for k, n in json.load(open(sys.argv[1])).items() if n.get("role") == "controlplane" and k in h), ""))' "${NODES_FILE}" "${HOSTS_FILE}" 2>/dev/null) || _POST_CP=""
+  [[ -n "${_POST_CP}" ]] || {
+    fail "$(display_path "${NODES_FILE}") has no control plane: make machines-up writes it"
+    return 1
+  }
+}
 
 # post::talos_versions: every node of the nodes file shows the pinned Talos version (the Server tag of `talosctl version`). A node added after
 # an upgrade boots the old base image (machines/main.tf ignores changes to it), so an older one is a ✗ with the command that brings it to the pin.
 post::talos_versions() {
-  local pin n ip tag ep bad=0 state_dir
+  local pin n ip tag out ep bad=0 state_dir
   state_dir=$(orrery_state_dir)
+  _post::node_list && _post::cp_ip || return 1
   pin=$(tr -d '[:space:]' <"${ORRERY_PINS_DIR:-${REPO_ROOT}/image}/talos-version")
-  ep=$(talos_endpoint "$(_post::cp_ip)")
+  ep=$(talos_endpoint "${_POST_CP}")
   while read -r n ip; do
-    tag=$(talosctl --talosconfig "${state_dir}/talosconfig" --nodes "${ip}" --endpoints "${ep}" version 2>/dev/null | awk '/^Server:/ {s = 1} s && $1 == "Tag:" {print $2}') || tag=""
+    out=$(retry --attempts 1 --timeout 30 --discard-stderr -- talosctl --talosconfig "${state_dir}/talosconfig" --nodes "${ip}" --endpoints "${ep}" version) || out=""
+    tag=$(awk '/^Server:/ {s = 1} s && $1 == "Tag:" {print $2}' <<<"${out}")
     if [[ -z "${tag}" ]]; then
       fail "${n}: its Talos version cannot be read (talosctl version)"
       bad=1
@@ -30,7 +66,7 @@ post::talos_versions() {
       fail "${n} runs Talos ${tag}, older than the pin ${pin} (it was added after an upgrade and booted the old base image): make talos-upgrade TO_VERSION=${pin}"
       bad=1
     fi
-  done < <(_post::hosts)
+  done <<<"${_POST_HOSTS}"
   [[ "${bad}" -eq 0 ]] || return 1
   _post::good "every node runs Talos ${pin}"
 }
@@ -42,7 +78,8 @@ _post::services_read() {
   local n ip out ep state_dir
   state_dir=$(orrery_state_dir)
   _POST_BAD="" _POST_COUNT_NODES=0
-  ep=$(talos_endpoint "$(_post::cp_ip)")
+  _post::node_list && _post::cp_ip || return 1
+  ep=$(talos_endpoint "${_POST_CP}")
   _POST_EP=${ep}
   while read -r n ip; do
     _POST_COUNT_NODES=$((_POST_COUNT_NODES + 1))
@@ -71,7 +108,7 @@ if n == 0:
       out="- services cannot be read (talosctl get services)"
     fi
     [[ -z "${out}" ]] || _POST_BAD+="${n} ${ip} ${out//$'\n'/$'\n'"${n} ${ip} "}"$'\n'
-  done < <(_post::hosts)
+  done <<<"${_POST_HOSTS}"
 }
 # _post::services_report: a ✗ per bad service of _POST_BAD.
 _post::services_report() {
@@ -86,7 +123,7 @@ _post::services_report() {
 }
 # post::talos_services: every Talos service of every node runs and is healthy or has no health check; one read, no waiting.
 post::talos_services() {
-  _post::services_read
+  _post::services_read || return 1
   [[ -z "${_POST_BAD}" ]] || {
     _post::services_report
     return 1
@@ -99,9 +136,10 @@ post::talos_services() {
 post::check_talos_services() {
   local timeout="${ORRERY_SERVICES_TIMEOUT_SECONDS:-300}" poll="${ORRERY_SERVICES_POLL_SECONDS:-5}"
   local deadline=$((SECONDS + timeout))
-  step "waiting for every Talos service to run on $(_post::hosts | wc -l) nodes (up to ${timeout}s)"
+  _post::node_list || summary
+  step "waiting for every Talos service to run on $(wc -l <<<"${_POST_HOSTS}") nodes (up to ${timeout}s)"
   while :; do
-    _post::services_read
+    _post::services_read || summary
     [[ -n "${_POST_BAD}" ]] || break
     if [[ "${SECONDS}" -ge "${deadline}" ]]; then
       _post::services_report
@@ -117,6 +155,7 @@ post::check_talos_services() {
 # post::nodes_ready: every node of the nodes file is registered and Ready.
 post::nodes_ready() {
   local rows n st bad=0 count=0
+  _post::node_list || return 1
   if ! rows=$(retry --attempts 1 --timeout 30 -- "${KC[@]}" get nodes -o jsonpath='{range .items[*]}{.metadata.name}{" "}{range .status.conditions[?(@.type=="Ready")]}{.status}{end}{"\n"}{end}' 2>/dev/null); then
     fail "the nodes cannot be listed (kubectl get nodes): is the cluster up? make cluster-up"
     return 1
@@ -128,7 +167,7 @@ post::nodes_ready() {
       fail "${n} is not Ready (${st:-not registered}): wait a minute and run make status again; if it stays, talosctl dmesg on it"
       bad=1
     fi
-  done < <(_post::hosts)
+  done <<<"${_POST_HOSTS}"
   [[ "${bad}" -eq 0 ]] || return 1
   _post::good "every node is Ready (${count})"
 }
@@ -160,6 +199,7 @@ post::machines_up() {
   # shellcheck disable=SC2016 # the probe's script text: bash expands $1 and $2
   local -a probe=(bash -c 'exec 3<>/dev/tcp/$1/$2' _)
   [[ -z "${ORRERY_PORT_PROBE:-}" ]] || probe=("${ORRERY_PORT_PROBE}")
+  _post::node_list || return 1
   if ! list=$("${REPO_ROOT}/scripts/virt.sh" list --all 2>/dev/null); then
     fail "libvirt cannot be listed (virsh list --all): make status"
     return 1
@@ -174,7 +214,7 @@ post::machines_up() {
       fail "${n} (${ip}) does not answer on the Talos port 50000: wait and run make status; if it stays, make down and make up"
       bad=1
     fi
-  done < <(_post::hosts)
+  done <<<"${_POST_HOSTS}"
   [[ "${bad}" -eq 0 ]] || return 1
   _post::good "every VM runs and answers on the Talos port (${count})"
 }

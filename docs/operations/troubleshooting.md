@@ -217,6 +217,7 @@ If the image or its pin changed since the plan, make a new plan.
 - `✗ <node>: <service> is not running` or `is running but unhealthy`, `✗ <node>: services cannot be read`
 - `✗ the Application <name> is <sync>/<health>, not Synced/Healthy`; `⚠ no Argo CD Application can be read: make gitops-up installs Argo CD`
 - `✗ the root Application synced <sha>, but <revision> of <repo> is <sha>`; `✗ the root Application's synced revision cannot be read`; `⚠ cannot read <revision> of <repo> (git ls-remote), so the synced revision <sha> is not compared`
+- `✗ the node list cannot be read from <nodes file> and <hosts file>`, `✗ <nodes file> lists no node`, `✗ <node> has no address in <hosts file>`, `✗ <nodes file> has no control plane`: `make machines-up` writes both files; check `ORRERY_NODES_FILE` if you set it
 - `✗ the bundle was written but does not match the talosconfig's CA`
 - `✗ the lab is not fully gone` after `⚠ leftover ...` lines
 

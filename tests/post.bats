@@ -173,6 +173,58 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
   [[ "${output}" == *"rc=1" ]]
 }
 
+# The node list is a checked step: no check passes over zero nodes, or over only some of them. A node missing from the hosts file is orrery-cp9.
+@test "a node with no address in the hosts file is a ✗ naming it, and no check passes over the rest" {
+  printf '{"orrery-cp1": {"role": "controlplane"}, "orrery-cp9": {"role": "controlplane"}}\n' > "${BATS_TEST_TMPDIR}/nodes.json"
+  export ORRERY_NODES_FILE="${BATS_TEST_TMPDIR}/nodes.json" STUB_LIST="${RUNNING3}"
+  for f in post::nodes_ready post::talos_versions post::talos_services post::machines_up; do
+    run post "${f}"
+    [[ "${output}" == *"✗ orrery-cp9 has no address in network/hosts.json: make machines-up writes it"* ]] || { echo "${f}: ${output}"; false; }
+    [[ "${output}" == *"rc=1" ]]
+    [[ "${output}" != *"✓"* ]]
+  done
+}
+
+@test "an unreadable node list is a ✗ and never a ✓ over 0 nodes" {
+  export ORRERY_NODES_FILE="${BATS_TEST_TMPDIR}/missing.json" STUB_LIST="${RUNNING3}"
+  for f in post::nodes_ready post::talos_versions post::talos_services post::machines_up; do
+    run post "${f}"
+    [[ "${output}" == *"✗ the node list cannot be read from "*"missing.json and network/hosts.json: make machines-up writes them"* ]] || { echo "${f}: ${output}"; false; }
+    [[ "${output}" == *"rc=1" ]]
+    [[ "${output}" != *"✓"* && "${output}" != *"(0)"* ]]
+  done
+  printf '{}\n' > "${BATS_TEST_TMPDIR}/empty.json"
+  ORRERY_NODES_FILE="${BATS_TEST_TMPDIR}/empty.json" run post post::nodes_ready
+  [[ "${output}" == *"empty.json lists no node: make machines-up writes it"* ]]
+  [[ "${output}" == *"rc=1" ]]
+}
+
+@test "a nodes file with no control plane is a ✗, not a traceback" {
+  printf '{"orrery-w1": {"role": "worker"}}\n' > "${BATS_TEST_TMPDIR}/nodes.json"
+  export ORRERY_NODES_FILE="${BATS_TEST_TMPDIR}/nodes.json"
+  for f in post::talos_versions post::talos_services; do
+    run post "${f}"
+    [[ "${output}" == *"✗ "*"nodes.json has no control plane: make machines-up writes it"* ]]
+    [[ "${output}" != *Traceback* && "${output}" != *"✓"* ]]
+    [[ "${output}" == *"rc=1" ]]
+  done
+}
+
+@test "post::check_talos_services does not wait on an unreadable node list" {
+  export ORRERY_NODES_FILE="${BATS_TEST_TMPDIR}/missing.json" ORRERY_SERVICES_TIMEOUT_SECONDS=100
+  run post post::check_talos_services
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ the node list cannot be read"* ]]
+  [[ "${output}" != *"waiting for every Talos service"* ]]
+}
+
+@test "post::talos_versions: a talosctl version that fails on one node is a ✗ naming it, the others still checked" {
+  STUB_TALOS_AT="10.231.0.12=v1.13.0" STUB_TALOS_UNREADABLE=1 run post post::talos_versions
+  [[ "${output}" == *"✗ orrery-cp1: its Talos version cannot be read (talosctl version)"* ]]
+  [[ "${output}" == *"✗ orrery-cp3: its Talos version cannot be read"* ]]
+  [[ "${output}" == *"rc=1" ]]
+}
+
 @test "the post-checks only read: no call writes, applies, deletes or starts anything" {
   STUB_LIST="${RUNNING3}" run post post::machines_up
   run post post::cluster_up
