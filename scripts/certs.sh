@@ -118,7 +118,7 @@ STATE_FILE="${state_dir}/talos.tfstate"
 readonly BACKUP_KEY_FILE="${conf_dir}/backup-age.key"
 BUNDLE=$(orrery_secrets_bundle)
 readonly -a TALOSCTL=(talosctl --talosconfig "${TALOSCONFIG_FILE}")
-readonly -a KUBECTL=(kubectl --kubeconfig "${KUBECONFIG_FILE}")
+use_kubeconfig "${KUBECONFIG_FILE}"
 
 # The plaintext (a private directory under $XDG_RUNTIME_DIR) and the temporary names next to their targets are removed on EXIT, INT and TERM.
 plaintext_dir="" part_file="" rotate_dir=""
@@ -490,16 +490,16 @@ def hasowner($k; $ns; $n): (($w["\($k)/\($ns)/\($n)"].metadata.ownerReferences /
 '
 restart_plan() { # SINCE
   local pods wl
-  pods=$("${KUBECTL[@]}" get pods -A -o json) || return 1
-  wl=$("${KUBECTL[@]}" get deployments,replicasets,daemonsets,statefulsets -A -o json) || return 1
+  pods=$("${KC[@]}" get pods -A -o json) || return 1
+  wl=$("${KC[@]}" get deployments,replicasets,daemonsets,statefulsets -A -o json) || return 1
   jq -r --arg since "$1" --slurpfile wl <(printf '%s' "${wl}") "${RESTART_JQ}" <<<"${pods}"
 }
 # cnpg_healthy NS NAME SINCE: every instance Pod restarted, Ready, and the Cluster reports healthy with all its instances ready.
 cnpg_healthy() {
   # read in order (process substitutions would race, and the call log would follow)
   local pods cluster
-  pods=$("${KUBECTL[@]}" -n "$1" get pods -l "cnpg.io/cluster=$2" -o json) || return 1
-  cluster=$("${KUBECTL[@]}" -n "$1" get cluster.postgresql.cnpg.io "$2" -o json) || return 1
+  pods=$("${KC[@]}" -n "$1" get pods -l "cnpg.io/cluster=$2" -o json) || return 1
+  cluster=$("${KC[@]}" -n "$1" get cluster.postgresql.cnpg.io "$2" -o json) || return 1
   jq -e -s --arg since "$3" '
     .[0] as $p | .[1] as $c
     | ($c.status.phase == "Cluster in healthy state") and ($c.status.readyInstances == $c.spec.instances)
@@ -528,18 +528,18 @@ cmd_restart() {
     lk="${kind,,}"
     case "${mode}" in
       rollout)
-        run "${KUBECTL[@]}" -n "${ns}" rollout restart "${lk}/${name}"
-        run "${KUBECTL[@]}" -n "${ns}" rollout status "${lk}/${name}" --timeout=5m || fail "${lk}/${name} in ${ns}: the rollout did not finish"
+        run "${KC[@]}" -n "${ns}" rollout restart "${lk}/${name}"
+        run "${KCW[@]}" -n "${ns}" rollout status "${lk}/${name}" --timeout=5m || fail "${lk}/${name} in ${ns}: the rollout did not finish"
         ;;
       delete)
         # Owned by an operator (Prometheus, Alertmanager): a rollout restart would fight it. One Pod at a time, each replacement Ready first.
         for pod in ${pods//,/ }; do
-          run "${KUBECTL[@]}" -n "${ns}" delete pod "${pod}" --wait=true
+          run "${KCW[@]}" -n "${ns}" delete pod "${pod}" --wait=true
           if [[ "${lk}" == statefulset ]]; then
-            run "${KUBECTL[@]}" -n "${ns}" wait --for=create "pod/${pod}" --timeout=5m || fail "${pod} in ${ns}: no replacement appeared"
-            run "${KUBECTL[@]}" -n "${ns}" wait --for=condition=Ready "pod/${pod}" --timeout=5m || fail "${pod} in ${ns}: the replacement is not Ready"
+            run "${KCW[@]}" -n "${ns}" wait --for=create "pod/${pod}" --timeout=5m || fail "${pod} in ${ns}: no replacement appeared"
+            run "${KCW[@]}" -n "${ns}" wait --for=condition=Ready "pod/${pod}" --timeout=5m || fail "${pod} in ${ns}: the replacement is not Ready"
           else
-            run "${KUBECTL[@]}" -n "${ns}" rollout status "${lk}/${name}" --timeout=5m || fail "${lk}/${name} in ${ns}: the rollout did not finish"
+            run "${KCW[@]}" -n "${ns}" rollout status "${lk}/${name}" --timeout=5m || fail "${lk}/${name} in ${ns}: the rollout did not finish"
           fi
         done
         ;;

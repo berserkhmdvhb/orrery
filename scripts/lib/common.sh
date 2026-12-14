@@ -220,6 +220,15 @@ retry() {
   done
 }
 
+# use_kubeconfig FILE: the two kubectl arrays every call goes through (docs/operations/scripts.md, kubectl). KC: a short call (get, apply, patch,
+# delete, label, create), the API must answer within 30 s. KCW: a verb that waits (wait, rollout status, drain, logs, exec, port-forward),
+# no request timeout; the verb carries its own --timeout. A read inside a wait is `retry --attempts 1 --timeout 30 -- "${KC[@]}" ...`.
+# shellcheck disable=SC2034 # KC and KCW are read by the scripts that call this
+use_kubeconfig() {
+  KC=(kubectl --kubeconfig "$1" --request-timeout=30s)
+  KCW=(kubectl --kubeconfig "$1")
+}
+
 # Run CMD directly when the session is in the libvirt group, else through `sg libvirt -c`.
 with_libvirt_group() {
   if [[ " $(id -nG) " == *" libvirt "* ]]; then
@@ -265,7 +274,8 @@ need_secret_file() {
 need_cluster() {
   local kc="${1:-$(orrery_state_dir)/kubeconfig}"
   need_cmd kubectl
-  kubectl --kubeconfig "${kc}" --request-timeout=10s get --raw /readyz >/dev/null 2>&1 ||
+  local -a KC=(kubectl --kubeconfig "${kc}" --request-timeout=10s) # the 10 s probe, not the 30 s of use_kubeconfig
+  "${KC[@]}" get --raw /readyz >/dev/null 2>&1 ||
     _refuse "the Kubernetes API does not answer (kubeconfig $(display_path "${kc}")); run make status"
 }
 # backup_read: the owner's R2 file orrery_backup_s3_file (ORRERY_BACKUP_S3_FILE, checked with need_secret_file) into the array BK, read line by line as NAME=value

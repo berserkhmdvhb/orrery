@@ -633,6 +633,14 @@ finalizer the manifest does not list.
 `gitops/apps/templates/longhorn.yaml` does. Any add-on with a Helm `pre-delete` hook needs the same. After fixing the
 file, push and wait for root to sync (`make gitops-status`).
 
+## A kubectl call fails: `Unable to connect to the server: ... Client.Timeout exceeded`
+
+**Symptom.** A script stops with `Unable to connect to the server: net/http: request canceled (Client.Timeout exceeded while awaiting headers)`, or `context deadline exceeded`, from a `kubectl` it ran. A wait (`nodes.sh`, `upgrade.sh`, `etcd.sh`, `cluster.sh`) keeps saying "not yet" until its own timeout.
+
+**Cause.** Every short kubectl call has a 30 s request timeout (`KC`, docs/operations/scripts.md, kubectl): the API server did not answer in time. The control plane is down or overloaded, the VPN or the load balancer is not routing, or the kubeconfig names an address that is no longer the cluster's.
+
+**Fix.** Check the API directly: `kubectl --kubeconfig <state dir>/kubeconfig --request-timeout=60s get --raw /readyz`. If it answers slowly, wait and run the script again (the scripts that changed something resume; see its message). If it does not answer, see "`make up` stops with did not answer /readyz" below, and `talosctl health`. A verb that waits (`wait`, `rollout status`, `drain`) has no request timeout; it stops at its own `--timeout`.
+
 ## `make up` stops with "did not answer /readyz" or "not Ready"
 
 **Symptom.** `make up` (or `make cluster-up`) ends with `the API server did not answer /readyz within 300s`,

@@ -69,7 +69,7 @@ run_log_start "upgrade-${sub}"
 state_dir=$(orrery_state_dir)
 # kubectl plugins (kubectl-cnpg) shell out to a plain kubectl, which ignores --kubeconfig: no tool may fall back to the default cluster.
 export KUBECONFIG="${state_dir}/kubeconfig" TALOSCONFIG="${state_dir}/talosconfig"
-readonly -a KUBECTL=(kubectl --kubeconfig "${state_dir}/kubeconfig")
+use_kubeconfig "${state_dir}/kubeconfig"
 CNPG=(kubectl-cnpg --kubeconfig "${state_dir}/kubeconfig")
 readonly -a TALOSCTL=(talosctl --talosconfig "${state_dir}/talosconfig")
 timeout="${ORRERY_UPGRADE_TIMEOUT_SECONDS:-900}"

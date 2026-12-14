@@ -174,7 +174,7 @@ acks_file() { ls "${HOME}"/.local/state/orrery/local/drills/writer-*.acks; }
 @test "the script applies the Pod, waits for Running, follows its log with --kubeconfig, and deletes the Pod at the end" {
   run -1 "${W}" run --duration-seconds 4
   kc="${HOME}/.local/state/orrery/local/kubeconfig"
-  grep -q "^kubectl --kubeconfig ${kc} apply -f -" "${BATS_TEST_TMPDIR}/calls"
+  grep -q "^kubectl --kubeconfig ${kc} --request-timeout=30s apply -f -" "${BATS_TEST_TMPDIR}/calls"
   grep -q "^kubectl --kubeconfig ${kc} .*get pod writer-" "${BATS_TEST_TMPDIR}/calls"
   grep -q "^kubectl --kubeconfig ${kc} .*logs -f .*writer-" "${BATS_TEST_TMPDIR}/calls"
   [ "$(grep -c '^kubectl' "${BATS_TEST_TMPDIR}/calls")" -eq "$(grep -c "^kubectl --kubeconfig ${kc} " "${BATS_TEST_TMPDIR}/calls")" ]

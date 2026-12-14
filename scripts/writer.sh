@@ -99,6 +99,7 @@ need_cmd kubectl
 need_lab cluster
 state_dir=$(orrery_state_dir)
 readonly KUBECONFIG_FILE="${state_dir}/kubeconfig"
+use_kubeconfig "${KUBECONFIG_FILE}"
 # Every tool this script starts uses the orrery cluster, whatever the caller's environment holds.
 export KUBECONFIG="${KUBECONFIG_FILE}"
 ns=app
@@ -111,7 +112,7 @@ cluster_conf() {
     bootstrap_secret=bootstrap-secret database=app image=cluster-image
     return 0
   fi
-  out="$(kubectl --kubeconfig "${KUBECONFIG_FILE}" get cluster.postgresql.cnpg.io app-db -n "${ns}" \
+  out="$("${KC[@]}" get cluster.postgresql.cnpg.io app-db -n "${ns}" \
     -o jsonpath='{.spec.bootstrap.initdb.secret.name}|{.spec.bootstrap.initdb.database}|{.spec.imageName}' 2>/dev/null)" || out=''
   IFS='|' read -r bootstrap_secret database image <<<"${out}" || true
   database=${database:-app} # CloudNativePG's default database
@@ -137,9 +138,9 @@ if [[ "${sub}" == check ]]; then
   cleanup_add "${dir}"
   # Read-only: the numbers the table holds for this run, read on the primary through its local socket (the postgres user, no password).
   # The comparison is done here, so the query stays one fixed line. (kubectl-cnpg psql is not used: it runs a plain kubectl.)
-  primary="$(kubectl --kubeconfig "${KUBECONFIG_FILE}" get cluster.postgresql.cnpg.io app-db -n "${ns}" -o jsonpath='{.status.currentPrimary}')"
+  primary="$("${KC[@]}" get cluster.postgresql.cnpg.io app-db -n "${ns}" -o jsonpath='{.status.currentPrimary}')"
   [[ "${primary}" =~ ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$ ]] || die "✗ cannot read the primary of the Cluster app-db"
-  present="$(kubectl --kubeconfig "${KUBECONFIG_FILE}" exec -n "${ns}" "${primary}" -c postgres -- psql -d "${database}" -qAt \
+  present="$("${KCW[@]}" exec -n "${ns}" "${primary}" -c postgres -- psql -d "${database}" -qAt \
     -c "select n from writer_drill where run = '${run_id}'")"
   printf '%s\n' "${acked[@]}" | LC_ALL=C sort -u >"${dir}/acked"
   { [[ -z "${present}" ]] || printf '%s\n' "${present}"; } | LC_ALL=C sort -u >"${dir}/present"
@@ -163,7 +164,6 @@ dry || need_cluster "${KUBECONFIG_FILE}"
 run_id="$(date -u +%Y%m%dt%H%M%Sz)-$(od -An -N2 -tx1 /dev/urandom | tr -d ' \n')"
 pod="writer-${run_id}"
 acks="${state_dir}/drills/writer-${run_id}.acks"
-readonly -a KUBECTL=(kubectl --kubeconfig "${KUBECONFIG_FILE}")
 # The image is the database's own (the Cluster's imageName: Debian, GNU coreutils, psql), read by cluster_conf; app-images allows it for `app`.
 # (The allowlisted `postgres` image has a busybox date with no milliseconds.)
 
@@ -280,7 +280,7 @@ started=0
 pod_delete() {
   [[ "${started}" == 1 ]] || return 0
   started=0
-  run "${KUBECTL[@]}" delete pod "${pod}" -n "${ns}" --ignore-not-found --wait=false || true
+  run "${KC[@]}" delete pod "${pod}" -n "${ns}" --ignore-not-found --wait=false || true
 }
 exit_hook_add pod_delete
 
@@ -288,7 +288,7 @@ cluster_conf
 run_banner "writer"
 banner "writer" "run ${run_id}, ${secs} s"
 started=1
-run "${KUBECTL[@]}" apply -f - <<<"$(manifest)"
+run "${KC[@]}" apply -f - <<<"$(manifest)"
 if dry; then
   started=0
   summary "dry run: nothing started"
@@ -300,7 +300,7 @@ pod_json='{}'
 pod_failed() {
   local msg ev
   msg="$(jq -r '.status.containerStatuses[0].state.waiting.message // ""' <<<"${pod_json}" | tr '\n' ' ')"
-  ev="$("${KUBECTL[@]}" get events -n "${ns}" --field-selector "involvedObject.name=${pod}" -o json 2>/dev/null |
+  ev="$("${KC[@]}" get events -n "${ns}" --field-selector "involvedObject.name=${pod}" -o json 2>/dev/null |
     jq -r '.items | sort_by(.lastTimestamp // .eventTime // "") | .[-3:][] | "  \(.reason): \(.message)"')" || ev=''
   err "✗ ${pod} did not start: phase ${1:-unknown}, ${2:-no waiting reason}${msg:+: ${msg}}"
   [[ -z "${ev}" ]] || printf 'last events:\n%s\n' "${ev}" >&2
@@ -309,7 +309,7 @@ pod_failed() {
 }
 wait_deadline=$((EPOCHSECONDS + 60))
 while :; do
-  pod_json="$("${KUBECTL[@]}" get pod "${pod}" -n "${ns}" -o json 2>/dev/null)" || pod_json='{}'
+  pod_json="$("${KC[@]}" get pod "${pod}" -n "${ns}" -o json 2>/dev/null)" || pod_json='{}'
   IFS=$'\t' read -r phase reason <<<"$(jq -r '[.status.phase // "", (.status.containerStatuses[0].state.waiting.reason // "")] | @tsv' <<<"${pod_json}")"
   case "${reason:-}" in '' | ContainerCreating | PodInitializing) ;; *) pod_failed "${phase}" "${reason}" ;; esac
   case "${phase}" in
@@ -401,7 +401,7 @@ while ((window_closed == 0 && EPOCHSECONDS < deadline)); do
       emit_second
       cur=$((cur + 1))
     done
-  done < <(timeout $((deadline - EPOCHSECONDS > 1 ? deadline - EPOCHSECONDS : 1)) "${KUBECTL[@]}" logs "${logs_args[@]}" 2>/dev/null || true)
+  done < <(timeout $((deadline - EPOCHSECONDS > 1 ? deadline - EPOCHSECONDS : 1)) "${KCW[@]}" logs "${logs_args[@]}" 2>/dev/null || true)
   ((window_closed == 0)) || break
   [[ "${latest}" == 0 ]] || TZ=UTC printf -v since '%(%Y-%m-%dT%H:%M:%SZ)T' "$((latest - 3))"
   ((EPOCHSECONDS + 2 < deadline)) || break

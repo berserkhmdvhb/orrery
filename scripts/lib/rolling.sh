@@ -1,4 +1,4 @@
-# shellcheck shell=bash disable=SC2154,SC2034,SC2329 # KUBECTL, TALOSCTL, db, wait_for... are the caller's; order and cordoned are read by it; rolling::roll_node's helpers are called by name
+# shellcheck shell=bash disable=SC2154,SC2034,SC2329 # KC, KCW, TALOSCTL, db, wait_for... are the caller's; order and cordoned are read by it; rolling::roll_node's helpers are called by name
 # Needs lib/common.sh: sourced here when the caller has not.
 # shellcheck source=common.sh
 [[ -n "$(type -t ok)" ]] || source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
@@ -8,13 +8,13 @@ env_rename ORRERY_L2_TIMEOUT ORRERY_L2_TIMEOUT_SECONDS
 # standard maintenance order, moving what users depend on off the node before it is drained (records/0003-upgrades.md, U1): the same
 # pre-checks, switch the database primary over explicitly, hand the Gateway's L2 announcement to another node, drain, the disruptive
 # command, wait until the node is back, uncordon, remove the maintenance label.
-# The caller defines KUBECTL, CNPG, TALOSCTL, state_dir, db, db_ns, wait_for, decline and rerun_hint (the command that resumes a stopped run).
+# The caller defines KC and KCW (use_kubeconfig), CNPG, TALOSCTL, state_dir, db, db_ns, wait_for, decline and rerun_hint (the command that resumes a stopped run).
 
 # The Nodes: "name ip Ready-status kubelet-version" per line, in the order of the address plan; the control planes by name.
-rolling::nodes_table() { "${KUBECTL[@]}" get nodes -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.addresses[?(@.type=="InternalIP")].address}{" "}{range .status.conditions[?(@.type=="Ready")]}{.status}{end}{" "}{.status.nodeInfo.kubeletVersion}{"\n"}{end}'; }
+rolling::nodes_table() { retry --attempts 1 --timeout 30 -- "${KC[@]}" get nodes -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.addresses[?(@.type=="InternalIP")].address}{" "}{range .status.conditions[?(@.type=="Ready")]}{.status}{end}{" "}{.status.nodeInfo.kubeletVersion}{"\n"}{end}'; }
 rolling::load_cluster() {
   table=$(rolling::nodes_table)
-  cps=$("${KUBECTL[@]}" get nodes -l node-role.kubernetes.io/control-plane -o name | sed 's#^node/##')
+  cps=$("${KC[@]}" get nodes -l node-role.kubernetes.io/control-plane -o name | sed 's#^node/##')
   order=$(yq -r '.[].name' "${HOSTS_FILE}" | grep -Fx -f <(awk '{print $1}' <<<"${table}"))
 }
 rolling::ip_of() { awk -v n="$1" '$1 == n {print $2}' <<<"${table}"; }
@@ -46,22 +46,22 @@ rolling::precheck_cluster() {
   bad=$(_rolling::etcd_check) || decline "the etcd member ${bad} is unhealthy"
   while read -r app health; do
     [[ "${health}" == Healthy ]] || decline "the Application ${app} is ${health:-unknown}, not Healthy"
-  done < <("${KUBECTL[@]}" -n argocd get applications.argoproj.io -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.health.status}{"\n"}{end}')
+  done < <("${KC[@]}" -n argocd get applications.argoproj.io -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.health.status}{"\n"}{end}')
   ok "every node is Ready, every etcd member answers and every Application is Healthy"
 }
 # _rolling::db_pods: "pod node ready" per instance of the database (nothing when there is no Cluster).
-_rolling::db_pods() { "${KUBECTL[@]}" -n "${db_ns}" get pods -l "cnpg.io/cluster=${db}" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.nodeName}{" "}{range .status.conditions[?(@.type=="Ready")]}{.status}{end}{"\n"}{end}' 2>/dev/null; }
+_rolling::db_pods() { retry --attempts 1 --timeout 30 -- "${KC[@]}" -n "${db_ns}" get pods -l "cnpg.io/cluster=${db}" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.nodeName}{" "}{range .status.conditions[?(@.type=="Ready")]}{.status}{end}{"\n"}{end}' 2>/dev/null; }
 # _rolling::db_settled: the database Cluster reports a healthy state and no Longhorn volume is degraded or faulted (a detached volume reports
 # unknown and does not count). A read that fails is not settled, so the wait goes on instead of passing. Nothing to wait for without a database.
 _rolling::db_settled() {
   local phase vols
   [[ -n "$(_rolling::db_pods)" ]] || return 0
-  phase=$("${KUBECTL[@]}" -n "${db_ns}" get cluster.postgresql.cnpg.io "${db}" -o jsonpath='{.status.phase}') || return 1
+  phase=$(retry --attempts 1 --timeout 30 -- "${KC[@]}" -n "${db_ns}" get cluster.postgresql.cnpg.io "${db}" -o jsonpath='{.status.phase}') || return 1
   [[ "${phase}" == "Cluster in healthy state" ]] || return 1
-  vols=$("${KUBECTL[@]}" -n longhorn-system get volumes.longhorn.io -o jsonpath='{range .items[*]}{.status.robustness}{"\n"}{end}') || return 1
+  vols=$(retry --attempts 1 --timeout 30 -- "${KC[@]}" -n longhorn-system get volumes.longhorn.io -o jsonpath='{range .items[*]}{.status.robustness}{"\n"}{end}') || return 1
   ! grep -qxE 'degraded|faulted' <<<"${vols}"
 }
-_rolling::db_primary() { "${KUBECTL[@]}" -n "${db_ns}" get cluster.postgresql.cnpg.io "${db}" -o jsonpath='{.status.currentPrimary}' 2>/dev/null; }
+_rolling::db_primary() { retry --attempts 1 --timeout 30 -- "${KC[@]}" -n "${db_ns}" get cluster.postgresql.cnpg.io "${db}" -o jsonpath='{.status.currentPrimary}' 2>/dev/null; }
 # _rolling::primary_node: the node holding the primary of the database (nothing when there is no Cluster).
 _rolling::primary_node() {
   local p
@@ -81,9 +81,9 @@ rolling::switch_primary() {
   _rolling::new_primary_ready() {
     local ip
     [[ "$(_rolling::db_primary)" == "${other}" ]] || return 1
-    ip=$("${KUBECTL[@]}" -n "${db_ns}" get pod "${other}" -o jsonpath='{.status.podIP}')
-    [[ -n "${ip}" && "$("${KUBECTL[@]}" -n "${db_ns}" get endpointslices -l "kubernetes.io/service-name=${db}-rw" -o jsonpath='{range .items[*].endpoints[*]}{.addresses[0]}{" "}{.conditions.ready}{"\n"}{end}')" == "${ip} true" ]] || return 1
-    [[ "$("${KUBECTL[@]}" -n "${db_ns}" get cluster.postgresql.cnpg.io "${db}" -o jsonpath='{.status.phase}')" == "Cluster in healthy state" ]]
+    ip=$(retry --attempts 1 --timeout 30 -- "${KC[@]}" -n "${db_ns}" get pod "${other}" -o jsonpath='{.status.podIP}')
+    [[ -n "${ip}" && "$(retry --attempts 1 --timeout 30 -- "${KC[@]}" -n "${db_ns}" get endpointslices -l "kubernetes.io/service-name=${db}-rw" -o jsonpath='{range .items[*].endpoints[*]}{.addresses[0]}{" "}{.conditions.ready}{"\n"}{end}')" == "${ip} true" ]] || return 1
+    [[ "$(retry --attempts 1 --timeout 30 -- "${KC[@]}" -n "${db_ns}" get cluster.postgresql.cnpg.io "${db}" -o jsonpath='{.status.phase}')" == "Cluster in healthy state" ]]
   }
   wait_for "${other} is the primary of ${db}, ${db}-rw points at it and ${db} is healthy" _rolling::new_primary_ready
 }
@@ -93,7 +93,7 @@ rolling::switch_primary() {
 maint_label="orrery.lab/maintenance"
 labeled=""
 # _rolling::l2_leases: "lease holder" per L2 announcement lease (the holder is empty while the lease is free).
-_rolling::l2_leases() { "${KUBECTL[@]}" -n kube-system get leases -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.holderIdentity}{"\n"}{end}' | awk '$1 ~ /^cilium-l2announce-/'; }
+_rolling::l2_leases() { retry --attempts 1 --timeout 30 -- "${KC[@]}" -n kube-system get leases -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.holderIdentity}{"\n"}{end}' | awk '$1 ~ /^cilium-l2announce-/'; }
 # rolling::l2_handoff NODE: label NODE and wait (at most ORRERY_L2_TIMEOUT_SECONDS seconds, default 30) until every L2 lease it held has another holder.
 rolling::l2_handoff() {
   local node="$1" held deadline=$((SECONDS + ${ORRERY_L2_TIMEOUT_SECONDS:-30}))
@@ -102,7 +102,7 @@ rolling::l2_handoff() {
   held=$(_rolling::l2_leases | awk -v n="${node}" '$2 == n {print $1}')
   step "${node}: label it ${maint_label} so another node announces the Gateway's address"
   labeled="${node}"
-  run "${KUBECTL[@]}" label node "${node}" "${maint_label}=true" --overwrite
+  run "${KC[@]}" label node "${node}" "${maint_label}=true" --overwrite
   dry && return 0
   # moved: every lease NODE held has a holder, and it is not NODE (a lease it did not hold, such as another Service's, is not waited on)
   _rolling::l2_moved() { ! _rolling::l2_leases | awk -v n="${node}" -v held="${held}" 'BEGIN {split(held, h, "\n"); for (i in h) mine[h[i]] = 1} ($1 in mine) && (NF < 2 || $2 == n) {f = 1} END {exit !f}'; }
@@ -140,7 +140,7 @@ rolling::roll_node() {
   rolling::l2_handoff "${node}"
   step "${node}: drain"
   cordoned="${node}"
-  run "${KUBECTL[@]}" drain "${node}" --ignore-daemonsets --delete-emptydir-data --timeout=10m
+  run "${KCW[@]}" drain "${node}" --ignore-daemonsets --delete-emptydir-data --timeout=10m
   _rolling::no_primary() { [[ "$(_rolling::primary_node)" != "${node}" ]]; }
   wait_for "no ${db} primary is on ${node}" _rolling::no_primary
   step "${node}: ${label}"
@@ -152,10 +152,10 @@ rolling::roll_node() {
   }
   wait_for "${node} is Ready, etcd is healthy${waiting}" _rolling::node_back
   step "${node}: uncordon"
-  run "${KUBECTL[@]}" uncordon "${node}"
+  run "${KC[@]}" uncordon "${node}"
   cordoned=""
   step "${node}: remove the label ${maint_label}"
-  run "${KUBECTL[@]}" label node "${node}" "${maint_label}-"
+  run "${KC[@]}" label node "${node}" "${maint_label}-"
   labeled=""
   # The next node may hold the primary and needs a ready replica to take over: a replica still rejoining (and its Longhorn volume
   # rebuilding) after this node's reboot stopped the 2026-12-09 U5 run at its third node.

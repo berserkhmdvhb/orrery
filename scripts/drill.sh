@@ -48,7 +48,7 @@ KUBECONFIG_FILE="$(orrery_state_dir)/kubeconfig"
 readonly KUBECONFIG_FILE
 # Every tool this script starts uses the orrery cluster, whatever the caller's environment holds.
 export KUBECONFIG="${KUBECONFIG_FILE}"
-readonly -a KUBECTL=(kubectl --kubeconfig "${KUBECONFIG_FILE}")
+use_kubeconfig "${KUBECONFIG_FILE}"
 ns=app
 # A small public image, by digest: busybox 1.37.0's index (read from Docker Hub 2026-12-10). Not allowlisted, not the template's.
 unsigned='busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec'
@@ -67,9 +67,9 @@ backend='ghcr.io/lodestar-platform/fullstack_template/backend@sha256:placeholder
 kyverno='reg.kyverno.io/kyverno/kyverno@sha256:placeholder'
 if ! dry; then
   # The template's backend as the live Deployment spells it; Kyverno's image as its admission Pod runs it (the Deployment has the tag).
-  backend="$("${KUBECTL[@]}" get deploy -n "${ns}" -l app.kubernetes.io/component=backend -o jsonpath='{.items[0].spec.template.spec.containers[0].image}')"
+  backend="$("${KC[@]}" get deploy -n "${ns}" -l app.kubernetes.io/component=backend -o jsonpath='{.items[0].spec.template.spec.containers[0].image}')"
   [[ "${backend}" =~ ^[a-z0-9./_-]+@sha256:[0-9a-f]{64}$ ]] || die "cannot read the backend image (with a digest) from the Deployment in ${ns}"
-  kyverno="$("${KUBECTL[@]}" get pods -n kyverno -l app.kubernetes.io/component=admission-controller -o jsonpath='{.items[0].status.containerStatuses[0].imageID}')"
+  kyverno="$("${KC[@]}" get pods -n kyverno -l app.kubernetes.io/component=admission-controller -o jsonpath='{.items[0].status.containerStatuses[0].imageID}')"
   kyverno="${kyverno#docker-pullable://}"
   [[ "${kyverno}" =~ ^[a-z0-9./_-]+@sha256:[0-9a-f]{64}$ ]] || die "cannot read the digest of Kyverno's image from its admission Pod"
 fi
@@ -104,10 +104,10 @@ EOF
 check() {
   local what=$1 image=$2 kind=$3 out='' rc=0 rule='' other=''
   if dry; then
-    run "${KUBECTL[@]}" create --dry-run=server -o jsonpath='{.spec.containers[0].image}' -f - <<<"$(manifest "${image}")"
+    run "${KC[@]}" create --dry-run=server -o jsonpath='{.spec.containers[0].image}' -f - <<<"$(manifest "${image}")"
     return 0
   fi
-  out="$("${KUBECTL[@]}" create --dry-run=server -o jsonpath='{.spec.containers[0].image}' -f - 2>&1 <<<"$(manifest "${image}")")" || rc=$?
+  out="$("${KC[@]}" create --dry-run=server -o jsonpath='{.spec.containers[0].image}' -f - 2>&1 <<<"$(manifest "${image}")")" || rc=$?
   out="${out//$'\n'/ }"
   case "${kind}" in
     allowlist) rule=${r_allow} other=${r_sig} ;;

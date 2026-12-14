@@ -57,30 +57,30 @@ state_dir=$(orrery_state_dir)
 wait_ready() {
   local timeout="${ORRERY_READY_TIMEOUT_SECONDS:-300}" poll="${ORRERY_READY_POLL_SECONDS:-5}" want cp have=0 left
   local deadline=$((SECONDS + timeout))
-  local kc=(kubectl --kubeconfig "${state_dir}/kubeconfig")
+  use_kubeconfig "${state_dir}/kubeconfig"
   want=$(python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))))' "${NODES_FILE}")
   cp=$(python3 -I -c 'import json,sys; h = {x["name"]: x["ip"] for x in json.load(open(sys.argv[2]))}; print(next(h[k] for k, n in json.load(open(sys.argv[1])).items() if n["role"] == "controlplane"))' "${NODES_FILE}" "${HOSTS_FILE}")
   step "waiting for the API and ${want} Ready nodes (up to ${timeout}s)"
   not_ready() {
     err "$1"
-    "${kc[@]}" get nodes >&2 || true
+    "${KC[@]}" get nodes >&2 || true
     err "talosctl health, last lines:"
     local ep
     ep=$(talos_endpoint "${cp}")
     talosctl --talosconfig "${state_dir}/talosconfig" --nodes "${cp}" --endpoints "${ep}" health --wait-timeout 10s 2>&1 | tail -n 5 >&2 || true
     exit 1
   }
-  until "${kc[@]}" get --raw /readyz >/dev/null 2>&1; do
+  until retry --attempts 1 --timeout 30 -- "${KC[@]}" get --raw /readyz >/dev/null 2>&1; do
     [[ "${SECONDS}" -lt "${deadline}" ]] || not_ready "the API server did not answer /readyz within ${timeout}s"
     sleep "${poll}"
   done
-  until have=$("${kc[@]}" get nodes -o name 2>/dev/null | wc -l) && [[ "${have}" -ge "${want}" ]]; do
+  until have=$(retry --attempts 1 --timeout 30 -- "${KC[@]}" get nodes -o name 2>/dev/null | wc -l) && [[ "${have}" -ge "${want}" ]]; do
     [[ "${SECONDS}" -lt "${deadline}" ]] || not_ready "only ${have} of ${want} nodes registered within ${timeout}s"
     sleep "${poll}"
   done
   left=$((deadline - SECONDS))
   [[ "${left}" -ge 1 ]] || left=1
-  "${kc[@]}" wait --for=condition=Ready node --all --timeout="${left}s" >&2 || not_ready "nodes not Ready within ${timeout}s"
+  "${KCW[@]}" wait --for=condition=Ready node --all --timeout="${left}s" >&2 || not_ready "nodes not Ready within ${timeout}s"
 }
 # check_talos_versions: every node of the nodes file shows the pinned Talos version (the Server tag of `talosctl version`). A node
 # added after an upgrade boots the old base image (machines/main.tf ignores changes to it), so an older one ends the run with the
