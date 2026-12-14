@@ -59,7 +59,7 @@ no_leak() {
 
 @test "the banner's command line masks the secret" {
   for s in "${SECRETS[@]}"; do
-    run probe "${s}" 'argv=("${S}" "x: ${S}"); redaction::run run_banner t'
+    run probe "${s}" 'ORRERY_BANNER=group; argv=("${S}" "x: ${S}"); redaction::run run_banner t'
     no_leak "${s}" "${output}"
   done
 }

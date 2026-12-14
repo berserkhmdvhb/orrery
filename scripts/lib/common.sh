@@ -113,7 +113,7 @@ run_banner() {
   src="${BASH_SOURCE[${#BASH_SOURCE[@]} - 1]}"
   src="$(cd "$(dirname "${src}")" && pwd)/$(basename "${src}")"
   cmd="${src#"${REPO_ROOT}"/}"
-  [[ "${#argv[@]}" -eq 0 ]] || cmd+=" $(printf '%q ' "${argv[@]}")"
+  [[ "${#argv[@]}" -eq 0 ]] || cmd+=" $(_quote_argv "${argv[@]}")"
   cmd="$(_redact_api "${cmd% }")"
   if [[ "${ORRERY_BANNER_SHOWN:-}" == "${ORRERY_RUN_ID}" ]]; then # a script of this run already showed the header: one line
     printf '%s\n' "$(_cut 60 "── orrery · $1 · ${cmd}")" >&2
@@ -149,12 +149,22 @@ _end_group() {
 }
 
 # --- running commands -----------------------------------------------------------------------------------------------------
+# _quote_argv ARG...: the arguments as one pasteable line (trailing space), each masked raw first by redaction::stream, then quoted: a changed argument
+# is single-quoted (an embedded ' as '\''), any other is %q-quoted. Quoting first would escape a secret's space, $, ! or quote and the mask, which
+# matches the raw value, would miss it.
+_quote_argv() {
+  local a m
+  for a in "$@"; do
+    m="$(printf '%s' "${a}" | redaction::stream)"
+    if [[ "${m}" != "${a}" ]]; then printf "'%s' " "${m//\'/\'\\\'\'}"; else printf '%q ' "${a}"; fi
+  done
+}
 # run CMD...: print "▶ CMD..." (quoted so it can be pasted), then run it; DRY_RUN=1 prints without running.
 # Secrets never travel in argv (they go by stdin or the environment), so every command is safe to print.
 # _print_cmd CMD...: print "▶ CMD..." (quoted so it can be pasted, the load balancer address masked) unless quiet; run and certs.sh's show print through it.
 _print_cmd() {
   local s
-  s="$(_redact_api "$(printf '%q ' "$@")")"
+  s="$(_redact_api "$(_quote_argv "$@")")"
   [[ "${quiet}" == 1 ]] || printf '%s▶%s %s\n' "${C_DIM}" "${C_OFF}" "${s% }" >&2
 }
 _RUN_ARGV=() # the argv of the run in progress: _on_err prints it (the trap sees only the wrapper's "$@")
@@ -542,7 +552,7 @@ _on_err() {
   [[ "${i}" -lt "${n}" ]] || i=1
   # shellcheck disable=SC2016 # the literal texts of run's and retry's return, as BASH_COMMAND holds them
   if [[ "${FUNCNAME[1]:-}" == run && "$2" == '"$@"' ]]; then
-    cmd=$(_redact_api "$(printf '%q ' "${_RUN_ARGV[@]}")")
+    cmd=$(_redact_api "$(_quote_argv "${_RUN_ARGV[@]}")")
     cmd="${cmd% }"
   elif [[ "$2" == 'return "${retry_rc}"' ]]; then
     # the source line of the retry call (frame 1: the trap fires in the caller, after retry returned), unexpanded: no value in it
