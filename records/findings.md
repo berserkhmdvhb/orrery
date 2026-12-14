@@ -707,3 +707,9 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** PR #97. `_quote_argv` masks each argument raw (`redaction::stream`), then quotes it: a changed argument is single-quoted (`'` as `'\''`), any other keeps `%q`. `tests/redact-before-quote.bats` checks the `▶` line (with and without `redaction::run`), the ERR line and the banner for values with a space, `$`, `!`, `'`, `"` and `\`.
 - **Record:** PR #97.
 - **Lodestar:** applied in infra (its `_lib_quote`): mask the raw text first, quote after.
+
+### A wait that ran out of time exited 1, like any other failure
+- **Happened:** the waits in `etcd.sh`, `nodes.sh`, `upgrade.sh` (and its L2 handoff) and `cluster.sh up` (the API, the nodes, the Talos services) ended with exit 1 on a timeout, the same as a node reporting an error. A caller or a person could not tell "waited too long" from "something failed", and `retry` and `timeout` already use 124 for a time limit.
+- **Fix:** PR #N (scripts hardening, task 6d). A wait that runs out of time exits 124 (`die "..." 124`, or `exit 124` in `cluster.sh`); a wait that stops for another reason keeps its code. `docs/operations/scripts.md` lists 124.
+- **Record:** PR #N.
+- **Lodestar:** none yet: infra has no waits.
