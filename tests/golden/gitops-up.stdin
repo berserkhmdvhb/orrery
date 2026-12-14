@@ -1,11 +1,11 @@
---- kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --field-manager=orrery-gitops -f -
+--- kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s apply --server-side --field-manager=orrery-gitops -f -
 apiVersion: v1
 kind: Namespace
 metadata:
   name: argocd
---- kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --field-manager=argocd-controller -f -
+--- kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s apply --server-side --field-manager=argocd-controller -f -
 # rendered
---- kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --field-manager=orrery-gitops -f -
+--- kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s apply --server-side --field-manager=orrery-gitops -f -
 apiVersion: v1
 kind: Secret
 metadata:
@@ -19,14 +19,14 @@ stringData:
   url: "git@github.com:someone/thing.git"
 data:
   sshPrivateKey: <redacted>
---- kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --field-manager=orrery-gitops -f -
+--- kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s apply --server-side --field-manager=orrery-gitops -f -
 apiVersion: v1
 kind: Namespace
 metadata:
   name: monitoring
   labels:
     pod-security.kubernetes.io/enforce: privileged
---- kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --field-manager=orrery-gitops -f -
+--- kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s apply --server-side --field-manager=orrery-gitops -f -
 apiVersion: v1
 kind: Secret
 metadata:
@@ -36,7 +36,7 @@ type: Opaque
 data:
   admin-user: YWRtaW4=
   admin-password: <redacted>
---- kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --field-manager=orrery-gitops -f -
+--- kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s apply --server-side --field-manager=orrery-gitops -f -
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -45,7 +45,7 @@ metadata:
     pod-security.kubernetes.io/enforce: restricted
     pod-security.kubernetes.io/audit: restricted
     pod-security.kubernetes.io/warn: restricted
---- kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --field-manager=orrery-gitops -f -
+--- kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s apply --server-side --field-manager=orrery-gitops -f -
 apiVersion: v1
 kind: Secret
 metadata:
@@ -66,7 +66,7 @@ stringData:
   DB_USER: app
   DB_PASSWORD: <redacted>
   STATS_PASS: <redacted>
---- kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --force-conflicts --field-manager=orrery-gitops -f -
+--- kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s apply --server-side --force-conflicts --field-manager=orrery-gitops -f -
 # rendered
 kind: AppProject-stub
 # Both are set by the root Application (helm parameters), from `git remote get-url origin` and the REVISION of make gitops-up.
@@ -76,7 +76,7 @@ targetRevision: main
 # The environment (local or ovh), set by the root Application (a helm parameter, from ORRERY_ENV): the value files gitops/values/<env>/<app>.yaml
 # and the directories of cilium-config and gateway follow it.
 env: local
---- kubectl --kubeconfig <TMP>/kubeconfig apply --server-side --field-manager=orrery-gitops -f -
+--- kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s apply --server-side --field-manager=orrery-gitops -f -
 # The root Application (app of apps): it renders the chart in gitops/apps/, whose templates are the child
 # Applications. The repository URL contains the owner's login, so it is never written down here: `scripts/gitops.sh up`
 # replaces repoURL, targetRevision and the three helm parameters below from `git remote get-url origin`,

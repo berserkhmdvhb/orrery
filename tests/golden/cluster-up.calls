@@ -22,8 +22,8 @@ umask 0077
 tofu -chdir=<REPO>/scripts/../talos output -raw kubeconfig
 passphrase-in-env
 umask 0077
-kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig get --raw /readyz
-kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig get nodes -o name
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig --request-timeout=30s get --raw /readyz
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig --request-timeout=30s get nodes -o name
 kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig wait --for=condition=Ready node --all --timeout=<N>s
 talosctl --talosconfig <TMP>/home/.local/state/orrery/local/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 version
 age-keygen -y <TMP>/home/.config/orrery/backup-age.key
