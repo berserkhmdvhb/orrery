@@ -3,3 +3,5 @@ external-sources=true
 enable=require-variable-braces
 enable=check-unassigned-uppercase
 source-path=SCRIPTDIR
+# a library finds its siblings as lib/<name>.sh (use_lib in scripts/lib/common.sh): from scripts/lib, one level up is scripts/
+source-path=SCRIPTDIR/..
