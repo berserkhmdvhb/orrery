@@ -198,3 +198,9 @@ EOS
     grep -q 'org.qemu.guest_agent.0' "${ROOT}/machines/main.tf"
   fi
 }
+
+@test "curl time limits: the image download has 10 s to connect, 1800 s in all, and aborts below 10 KiB/s for 60 s" {
+  run --separate-stderr "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  grep -qF -- 'curl --fail --silent --show-error --proto =https --proto-redir =https --connect-timeout 10 --max-time 1800 --speed-limit 10240 --speed-time 60 --location -o ' "${BATS_TEST_TMPDIR}/calls"
+}
