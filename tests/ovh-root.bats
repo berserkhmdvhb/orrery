@@ -147,6 +147,9 @@ nodes_json() { printf '{"orrery-ovh-cp1":{"private_ip":"10.232.0.11","talos_port
   STUB_NODES_JSON="$(nodes_json)"
   STUB_API_JSON='"198.51.100.9"'
   export STUB_NODES_JSON STUB_API_JSON
+  # the read-back at the end of up (T7d) reads the servers and the Talos pools of the two nodes this test's endpoints file holds
+  export STUB_OS_SERVER='[{"Name":"orrery-ovh-cp1","Status":"ACTIVE"},{"Name":"orrery-ovh-cp2","Status":"ACTIVE"},{"Name":"orrery-ovh-cp3","Status":"ACTIVE"}]'
+  export STUB_OS_MEMBERS_50001='[{"name":"m1","operating_status":"ONLINE","protocol_port":50000}]' STUB_OS_MEMBERS_50002='[{"name":"m2","operating_status":"ONLINE","protocol_port":50000}]'
   ORRERY_YES=1 run "${ROOT}/scripts/machines.sh" up
   [ "${status}" -eq 0 ]
   [ "$(calls | grep -n '^preflight' | cut -d: -f1)" -lt "$(calls | grep -n '^image$' | cut -d: -f1)" ]

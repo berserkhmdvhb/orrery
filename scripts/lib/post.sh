@@ -3,6 +3,8 @@
 # Needs lib/common.sh: sourced here when the caller has not.
 # shellcheck source=common.sh
 [[ -n "$(type -t ok)" ]] || source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+# shellcheck source=ovh-env.sh
+[[ -n "$(type -t ovh_env::load)" ]] || source "$(dirname "${BASH_SOURCE[0]}")/ovh-env.sh"
 # The post-checks: what a target reads back after its own work, and what `make status` shows as the lab's health. Each post::<target> prints
 # ✓/✗/⚠ lines (✓ through ok, or through pass when _POST_COUNT=1) and returns 1 on a failure; none calls exit, so a caller can run several. They only
 # read: kubectl through KC (the caller ran use_kubeconfig), talosctl and port probes through retry, each with a time limit.
@@ -112,12 +114,14 @@ if n == 0:
 }
 # _post::services_report: a ✗ per bad service of _POST_BAD.
 _post::services_report() {
-  local n ip id state
+  local n ip id state shown
   while read -r n ip id state; do
+    shown=${ip}
+    [[ "${ORRERY_ENV}" != ovh ]] || shown="<ip of ${n}>" # no fixed address in an ovh line
     if [[ "${id}" == - ]]; then
-      fail "${n}: ${state}; run $(_redact_api "talosctl --nodes ${ip} -e ${_POST_EP} services")"
+      fail "${n}: ${state}; run $(_redact_api "talosctl --nodes ${shown} -e ${_POST_EP} services")"
     else
-      fail "${n}: ${id} is ${state}; the last event: $(_redact_api "talosctl --nodes ${ip} -e ${_POST_EP} services")"
+      fail "${n}: ${id} is ${state}; the last event: $(_redact_api "talosctl --nodes ${shown} -e ${_POST_EP} services")"
     fi
   done <<<"${_POST_BAD%$'\n'}"
 }
@@ -192,9 +196,13 @@ post::apps_synced() {
   _post::good "every Argo CD Application is Synced and Healthy (${count})"
 }
 
-# post::machines_up (laptop): every VM of the nodes file runs, and its Talos port (50000) answers. A fresh VM needs a minute to answer, so the
-# probe retries (ORRERY_TALOS_PORT_TRIES, default 8; ORRERY_PORT_PROBE replaces the probe command, for the tests).
+# post::machines_up: the laptop's or ovh's read-back, by ORRERY_ENV.
 post::machines_up() {
+  if [[ "${ORRERY_ENV}" == ovh ]]; then _post::servers_up; else _post::vms_running; fi
+}
+# _post::vms_running (laptop): every VM of the nodes file runs, and its Talos port (50000) answers. A fresh VM needs a minute to answer, so the
+# probe retries (ORRERY_TALOS_PORT_TRIES, default 8; ORRERY_PORT_PROBE replaces the probe command, for the tests).
+_post::vms_running() {
   local list n ip st bad=0 count=0
   # shellcheck disable=SC2016 # the probe's script text: bash expands $1 and $2
   local -a probe=(bash -c 'exec 3<>/dev/tcp/$1/$2' _)
@@ -266,12 +274,204 @@ post::talos_bundle() {
   fi
 }
 
-# post::machines_down (laptop): no orrery domain, volume, pool or network is left: scripts/status.sh --check, the read-back `make down` has always relied on.
+# post::machines_down: by ORRERY_ENV. Laptop: no orrery domain, volume, pool or network is left: scripts/status.sh --check, the read-back `make down` has always
+# relied on. ovh: post::resources_gone.
 post::machines_down() {
+  if [[ "${ORRERY_ENV}" == ovh ]]; then
+    post::resources_gone
+    return
+  fi
   if ! "${REPO_ROOT}/scripts/status.sh" --check; then
     fail "the lab is not fully gone (see the lines above): make status lists what is left"
     return 1
   fi
+}
+
+# --- ovh: what the OpenStack project shows ----------------------------------------------------------------------------------------
+# A line names a resource by its name: never an ID, an address, a CIDR or an endpoint. Every read is `_post::os`: after ovh_env::load (never source),
+# one try, 60 s, the client's stderr dropped (it can carry a token or an address); a read that fails is a ✗ of its check and the next check still runs.
+_post::os_load() {
+  [[ -z "${_POST_OS_LOADED:-}" ]] || return 0
+  ovh_env::load "$(orrery_ovh_openstack_env_file)"
+  _POST_OS_LOADED=1
+}
+# _post::os LABEL ARGS...: one read; call _post::os_load first, in the caller's shell (a load inside $(...) would not stay).
+_post::os() {
+  local label=$1
+  shift
+  retry --attempts 1 --timeout 60 --discard-stderr --label "${label}" -- openstack "$@"
+}
+# _post::servers_read: the region's servers as JSON in _POST_SERVERS, and _POST_SERVERS_N, _POST_SERVERS_ACTIVE (those named orrery-). A ✗ and 1 when unreadable.
+_post::servers_read() {
+  _post::os_load
+  if _POST_SERVERS=$(_post::os "the server list" server list -f json) && jq -e 'type == "array"' <<<"${_POST_SERVERS}" >/dev/null 2>&1; then
+    _POST_SERVERS_N=$(jq '[.[] | select(.Name | startswith("orrery-"))] | length' <<<"${_POST_SERVERS}")
+    _POST_SERVERS_ACTIVE=$(jq '[.[] | select((.Name | startswith("orrery-")) and .Status == "ACTIVE")] | length' <<<"${_POST_SERVERS}")
+    return 0
+  fi
+  _POST_SERVERS="" _POST_SERVERS_N=0 _POST_SERVERS_ACTIVE=0
+  fail "the servers cannot be listed (openstack server list): make status"
+  return 1
+}
+# post::servers_active: every server of the nodes file exists and is ACTIVE.
+post::servers_active() {
+  local n st bad=0 count=0
+  _post::node_list || return 1
+  _post::servers_read || return 1
+  while read -r n _; do
+    count=$((count + 1))
+    st=$(jq -r --arg n "${n}" '[.[] | select(.Name == $n) | .Status] | first // empty' <<<"${_POST_SERVERS}")
+    if [[ "${st}" != ACTIVE ]]; then
+      fail "${n} is ${st:-not found}, not ACTIVE: openstack server show ${n} says why; make machines-up again brings a missing one back"
+      bad=1
+    fi
+  done <<<"${_POST_HOSTS}"
+  [[ "${bad}" -eq 0 ]] || return 1
+  _post::good "every server is ACTIVE (${count})"
+}
+
+# _post::pool_ports: _POST_PORTS, the Talos listener ports (one per line), from the talos_port of each node in the endpoints file, which is the root's
+# `nodes` output (ovh/outputs.tf); the pools are orrery-api-<port> (ovh/main.tf, openstack_lb_pool_v2).
+_post::pool_ports() {
+  local f
+  f=$(orrery_endpoints_file)
+  _POST_PORTS=$(jq -r '[.nodes[].talos_port] | sort | .[]' "${f}" 2>/dev/null) || _POST_PORTS=""
+  [[ -n "${_POST_PORTS}" ]] || {
+    fail "the Talos listener ports cannot be read from $(display_path "${f}"): make machines-up writes it"
+    return 1
+  }
+}
+# _post::pools_read: one read of every Talos pool. _POST_POOL_LINES holds "<pool> <member> <port> <status>" per member, or "<pool> - - empty|unreadable"; _POST_POOL_BAD is 1 unless every member is ONLINE.
+_post::pools_read() {
+  local p pool out rows
+  _POST_POOL_LINES="" _POST_POOL_BAD=0
+  while read -r p; do
+    pool="orrery-api-${p}"
+    if out=$(_post::os "the members of ${pool}" loadbalancer member list "${pool}" -f json) &&
+      rows=$(jq -r --arg p "${pool}" 'if type == "array" then .[] | [$p, .name, (.protocol_port | tostring), .operating_status] | join(" ") else error end' <<<"${out}" 2>/dev/null); then
+      [[ -n "${rows}" ]] || rows="${pool} - - empty"
+    else
+      rows="${pool} - - unreadable"
+    fi
+    _POST_POOL_LINES+="${rows}"$'\n'
+    [[ "$(awk '{ if ($2 == "-" || $4 != "ONLINE") b = 1 } END { print b + 0 }' <<<"${rows}")" == 0 ]] || _POST_POOL_BAD=1
+  done <<<"${_POST_PORTS}"
+}
+# post::pools_online [TRIES]: every member of the Talos listener pools (50001 to 50003) is ONLINE. Up to TRIES reads (default 1) ORRERY_POOL_DELAY_SECONDS seconds
+# apart (default 10): right after an apply the members stay OFFLINE until Talos answers. Only the last read is printed.
+post::pools_online() {
+  local tries=${1:-1} n=1 pool m port st
+  _post::node_list || return 1
+  _post::pool_ports || return 1
+  _post::os_load
+  while :; do
+    _post::pools_read
+    [[ "${_POST_POOL_BAD}" -eq 0 || "${n}" -ge "${tries}" ]] && break
+    sleep "${ORRERY_POOL_DELAY_SECONDS:-10}"
+    n=$((n + 1))
+  done
+  while read -r pool m port st; do
+    [[ -n "${pool}" ]] || continue
+    case "${st}" in
+      unreadable) fail "the members of pool ${pool} cannot be listed (openstack loadbalancer member list)" ;;
+      empty) fail "pool ${pool} has no member: make machines-up creates them" ;;
+      ONLINE) _post::good "pool ${pool}: member ${m} (port ${port}) is ONLINE" ;;
+      *) fail "pool ${pool}: member ${m} (port ${port}) is ${st:-unknown}, not ONLINE: wait and run make status; if it stays, the node's Talos API does not answer (talosctl dmesg on it)" ;;
+    esac
+  done <<<"${_POST_POOL_LINES}"
+  return "${_POST_POOL_BAD}"
+}
+
+# _post::ext_net: _POST_EXTNET, the external network's name, from the root's data source (ovh/main.tf), the one place that names it.
+_post::ext_net() {
+  _POST_EXTNET=$(awk '/data "openstack_networking_network_v2"/ {b = 1} b && /name *=/ {gsub(/.*= *"|".*/, ""); print; exit}' "${REPO_ROOT}/ovh/main.tf" 2>/dev/null) || _POST_EXTNET=""
+  [[ -n "${_POST_EXTNET}" ]] || {
+    fail "the external network's name cannot be read from ovh/main.tf"
+    return 1
+  }
+}
+# post::no_ext_net_port: no server of the nodes file has a port on the external network (the nodes are private; the load balancer is the way in).
+post::no_ext_net_port() {
+  local n out k bad=0 count=0
+  _post::node_list || return 1
+  _post::ext_net || return 1
+  _post::os_load
+  while read -r n _; do
+    count=$((count + 1))
+    if ! out=$(_post::os "the ports of ${n} on ${_POST_EXTNET}" port list --server "${n}" --network "${_POST_EXTNET}" -f json) ||
+      ! k=$(jq 'if type == "array" then length else error end' <<<"${out}" 2>/dev/null); then
+      fail "the ports of ${n} cannot be listed (openstack port list)"
+      bad=1
+    elif [[ "${k}" -gt 0 ]]; then
+      fail "${n} has a port on ${_POST_EXTNET}: the nodes have only their private port (ovh/main.tf); make down and make up recreate the server"
+      bad=1
+    fi
+  done <<<"${_POST_HOSTS}"
+  [[ "${bad}" -eq 0 ]] || return 1
+  _post::good "no server has a port on ${_POST_EXTNET} (${count})"
+}
+
+# _post::servers_up (ovh): servers ACTIVE, the Talos pools ONLINE (waiting ORRERY_POOL_TRIES reads, default 30, when the servers are up), no Ext-Net port.
+_post::servers_up() {
+  local rc=0 tries=${ORRERY_POOL_TRIES:-30}
+  post::servers_active || {
+    rc=1
+    tries=1
+  }
+  post::pools_online "${tries}" || rc=1
+  post::no_ext_net_port || rc=1
+  return "${rc}"
+}
+
+# post::resources_gone (ovh): no orrery- server, volume, port, load balancer, router or network is left in the region, and no floating IP carries the
+# project's tag (orrery=lab, ovh/main.tf: tags on the floating IP). Images are not counted. A floating IP has no name, so the tag is the only way to tell it.
+post::resources_gone() {
+  local bad=0 spec kind plural cmd out names n k
+  local -a words
+  _post::os_load
+  for spec in "server|servers|server list" "volume|volumes|volume list" "port|ports|port list" "load balancer|load balancers|loadbalancer list" "router|routers|router list" "network|networks|network list"; do
+    IFS='|' read -r kind plural cmd <<<"${spec}"
+    read -ra words <<<"${cmd}"
+    if ! out=$(_post::os "the ${plural}" "${words[@]}" -f json) ||
+      ! names=$(jq -r 'if type == "array" then .[] | (.Name // .name // empty) | select(startswith("orrery-")) else error end' <<<"${out}" 2>/dev/null); then
+      fail "the ${plural} in ${OS_REGION_NAME} cannot be listed (openstack ${cmd}), so they are not known to be gone"
+      bad=1
+      continue
+    fi
+    while read -r n; do
+      [[ -n "${n}" ]] || continue
+      fail "${kind} ${n} is left in ${OS_REGION_NAME}: make down destroys it, or delete it in the OVHcloud manager"
+      bad=1
+    done <<<"${names}"
+  done
+  if ! out=$(_post::os "the floating IPs" floating ip list --tags orrery=lab -f json) || ! k=$(jq 'if type == "array" then length else error end' <<<"${out}" 2>/dev/null); then
+    fail "the floating IPs in ${OS_REGION_NAME} cannot be listed (openstack floating ip list), so they are not known to be gone"
+    bad=1
+  elif [[ "${k}" -gt 0 ]]; then
+    fail "${k} floating IP tagged orrery=lab is left in ${OS_REGION_NAME}: it costs money until released (make ovh-check counts it; release it in the OVHcloud manager)"
+    bad=1
+  fi
+  [[ "${bad}" -eq 0 ]] || return 1
+  _post::good "nothing of orrery is left in ${OS_REGION_NAME} (servers, volumes, ports, load balancers, routers, networks, floating IPs)"
+}
+
+# post::image_agent: the Talos image has hw_qemu_guest_agent=yes. Nova adds the guest-agent channel only for it; without it the boot sequence times out
+# after about 70 minutes and Talos reboots (troubleshooting.md). The image is the one scripts/ovh-image.sh names: orrery-talos-<version>-<first 12 of the schematic>.
+post::image_agent() {
+  local pins=${ORRERY_PINS_DIR:-${REPO_ROOT}/image} name out val
+  name="orrery-talos-$(tr -d '[:space:]' <"${pins}/talos-version")-$(tr -d '[:space:]' <"${pins}/schematic.id" | cut -c1-12)"
+  _post::os_load
+  if ! out=$(_post::os "the image ${name}" image show "${name}" -f json -c properties); then
+    fail "the image ${name} cannot be read (openstack image show): ORRERY_ENV=ovh make ovh-image makes it"
+    return 1
+  fi
+  # properties is an object (new clients) or one string "a='b', hw_qemu_guest_agent='yes'" (old ones): only the exact key=value counts
+  val=$(jq -r '.properties as $p | if ($p | type) == "object" then ($p.hw_qemu_guest_agent // "" | tostring) elif ($p | type) == "string" then (if ($p | test("(^|[, ])hw_qemu_guest_agent='?yes'?(,|$)")) then "yes" else "" end) else "" end' <<<"${out}" 2>/dev/null) || val=""
+  if [[ "${val}" != yes ]]; then
+    fail "the image ${name} does not have hw_qemu_guest_agent=yes: the nodes get no guest-agent channel and reboot about every 70 minutes; ORRERY_ENV=ovh make ovh-image sets it, then make down and make up recreate the servers"
+    return 1
+  fi
+  _post::good "the image ${name} has hw_qemu_guest_agent=yes"
 }
 
 # Run directly, this file is only a library.
@@ -281,7 +481,8 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
 Usage: source scripts/lib/post.sh
 
 The post-checks of the local targets and the health section of `make status`: post::machines_up, post::cluster_up, post::gitops_up, post::talos_bundle,
-post::machines_down, and the parts post::nodes_ready, post::talos_services, post::talos_versions and post::apps_synced. Source it after common.sh; it does nothing when run.
+post::machines_down (both choose by ORRERY_ENV), and the parts post::nodes_ready, post::talos_services, post::talos_versions and post::apps_synced; for ovh
+post::servers_active, post::pools_online, post::no_ext_net_port, post::resources_gone and post::image_agent. Source it after common.sh; it does nothing when run.
 EOS
     help_common
   }

@@ -270,7 +270,7 @@ lab_env() {
   [[ "${output}" != *"the machines are up"* ]]
 }
 
-@test "machines.sh up under DRY_RUN=1 and under ovh runs no read-back" {
+@test "machines.sh up under DRY_RUN=1 runs no read-back" {
   lab_env
   DRY_RUN=1 run "${ROOT}/scripts/machines.sh" up
   [ "${status}" -eq 0 ]

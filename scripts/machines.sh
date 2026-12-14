@@ -119,8 +119,12 @@ print("Plan: %d to add, %d to change, %d to destroy." % (n["create"], n["update"
     step "tofu apply (machines)"
     run "${here}/tofu.sh" "${root}" apply "${NODES_VAR[@]}"
   fi
-  if [[ "${ORRERY_ENV}" != ovh ]] && ! dry; then
-    step "post-check: every node runs and its Talos port answers"
+  if ! dry; then
+    if [[ "${ORRERY_ENV}" == ovh ]]; then
+      step "post-check: every server is ACTIVE, every Talos listener member is ONLINE, no server is on Ext-Net"
+    else
+      step "post-check: every node runs and its Talos port answers"
+    fi
     post::machines_up || summary
   fi
   summary "the machines are up"
@@ -138,8 +142,12 @@ else
     export TF_VAR_image_file=/nonexistent/destroy-placeholder.qcow2
     ORRERY_YES=1 run "${here}/tofu.sh" "${root}" destroy "${NODES_VAR[@]}" # confirmed just above: asked once
   fi
-  if [[ "${ORRERY_ENV}" != ovh ]] && ! dry; then
-    step "post-check: no domain, volume, pool or network is left"
+  if ! dry; then
+    if [[ "${ORRERY_ENV}" == ovh ]]; then
+      step "post-check: no server, volume, port, load balancer, router, network or tagged floating IP is left"
+    else
+      step "post-check: no domain, volume, pool or network is left"
+    fi
     post::machines_down || summary
   fi
   summary "the machines are destroyed"

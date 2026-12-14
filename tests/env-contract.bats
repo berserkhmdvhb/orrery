@@ -57,15 +57,27 @@ unexcused() {
 }
 
 @test "local-only scripts refuse ovh and run no virsh" {
-  for s in virt.sh stop.sh start.sh status.sh; do
+  for s in virt.sh stop.sh start.sh; do
     args=()
     [ "${s}" != virt.sh ] || args=(list)
     ORRERY_ENV=ovh run -2 scripts/"${s}" ${args[@]+"${args[@]}"}
     [ "${status}" -eq 2 ]
     [[ "${output}" == *"${s} works on the local environment only"* ]]
   done
-  ORRERY_ENV=ovh run -2 scripts/status.sh
-  [[ "${output}" == *"on ovh, use make ovh-check"* ]]
+  [ ! -e "${BATS_TEST_TMPDIR}/virsh-calls" ]
+}
+
+# status.sh was local-only until T7d: on ovh it reads the OpenStack project instead (tests/post-ovh.bats), and still runs no virsh.
+@test "status.sh on ovh reads openstack and runs no virsh" {
+  printf '#!/bin/bash\necho "openstack $*" >> "%s/os-calls"\necho "[]"\n' "${BATS_TEST_TMPDIR}" >"${BATS_TEST_TMPDIR}/openstack"
+  chmod +x "${BATS_TEST_TMPDIR}/openstack"
+  mkdir -p "${HOME}/.config/orrery"
+  printf 'OS_AUTH_URL=u\nOS_IDENTITY_API_VERSION=3\nOS_USER_DOMAIN_NAME=d\nOS_PROJECT_DOMAIN_NAME=d\nOS_PROJECT_ID=p\nOS_USERNAME=n\nOS_PASSWORD=w\nOS_REGION_NAME=DE1\n' >"${HOME}/.config/orrery/ovh-openstack.env"
+  chmod 600 "${HOME}/.config/orrery/ovh-openstack.env"
+  PATH="${BATS_TEST_TMPDIR}:${PATH}" ORRERY_ENV=ovh run scripts/status.sh
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"no lab in the region"* ]]
+  [ -s "${BATS_TEST_TMPDIR}/os-calls" ]
   [ ! -e "${BATS_TEST_TMPDIR}/virsh-calls" ]
 }
 
