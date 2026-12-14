@@ -407,7 +407,7 @@ write_private() {
   fi
 }
 
-# pass TEXT / fail TEXT: one ✓ or ✗ line per thing compared; summary counts them.
+# pass TEXT / fail TEXT: one ✓ or ✗ line per thing compared; summary counts them (alert, below, does not).
 pass() {
   _PASS=$((_PASS + 1))
   [[ "${quiet}" == 1 ]] || printf '%s✓%s %s\n' "${C_GRN}" "${C_OFF}" "$*" >&2
@@ -416,6 +416,11 @@ fail() {
   _FAIL=$((_FAIL + 1))
   printf '%s✗ %s%s\n' "${C_RED}" "$*" "${C_OFF}" >&2
   ! _gha || printf '::error::%s\n' "$*" >&2
+}
+# alert TEXT: one ⚠ line for a thing that needs a look but is not counted as a check (no prefix, like pass and fail).
+alert() {
+  printf '%s⚠ %s%s\n' "${C_YEL}" "$*" "${C_OFF}" >&2
+  ! _gha || printf '::warning::%s\n' "$*" >&2
 }
 _plural() { [[ "$1" == 1 ]] && printf 'check' || printf 'checks'; }
 # summary [TEXT]: the result line with the time taken; exits 1 when a check failed. TEXT is the result when no check was counted.

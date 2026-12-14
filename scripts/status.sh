@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# What orrery has in libvirt: domains, then leftovers (networks, pools, volumes, the -data volumes included).
+# What orrery has in libvirt. With domains: the lab (its nodes, network, pool, volumes) and any stray orrery- object as a leftover.
+# Without domains: every orrery- network, pool and volume is a leftover (the -data volumes included).
 # Volumes are listed only when orrery-pool exists (a missing pool is the clean case). A virsh error is a failure.
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
@@ -15,7 +16,9 @@ script_opt() {
 }
 usage() {
   cat <<'EOS'
-status.sh: what orrery has in libvirt: the domains, then the leftovers (networks, pools, volumes, the -data volumes included).
+status.sh: what orrery has in libvirt. While orrery- domains exist (running or shut off) they and their network, pool and volumes
+are the lab (✓ lines); an orrery- object that is not the lab's is a leftover. With no domain, every orrery- network, pool and
+volume is a leftover, one ⚠ line each.
 
 Usage: scripts/status.sh [--check] [-q]
        scripts/status.sh -h
@@ -39,7 +42,7 @@ need_local "on ovh, use make ovh-check"
 need_lab
 
 run_banner "status"
-banner "status" "orrery- domains and leftovers in libvirt"
+banner "status" "what orrery has in libvirt"
 broken=0 dom='' net='' pool='' vol=''
 # find_orrery VAR VIRSH-ARGS...: VAR gets the orrery- lines; a virsh error is a ✗ (once), never a clean answer.
 find_orrery() {
@@ -60,17 +63,60 @@ find_orrery net net-list --all
 find_orrery pool pool-list --all
 if awk '$1=="orrery-pool"{f=1} END{exit !f}' <<<"${pool}"; then find_orrery vol vol-list --pool=orrery-pool; fi
 
-if [ -n "${dom}" ]; then printf '%s\n' "${dom}"; elif [ "${broken}" -eq 0 ]; then pass 'no orrery- domains'; fi
+lab_net=orrery-net lab_pool=orrery-pool
+# names_of TEXT: the first column of each line (a network, pool or volume name).
+names_of() { awk 'NF{print $1}' <<<"$1"; }
 left=0
-report() { # KIND TEXT
-  [ -z "$2" ] && return 0
-  while IFS= read -r l; do warn "leftover $1: ${l}"; done <<<"$2"
+leftover() {
+  alert "leftover $1: $2"
   left=1
-}
-report network "${net}"
-report pool "${pool}"
-report volume "${vol}"
-[ -z "${dom}" ] || left=1
+} # KIND TEXT
+if [ -n "${dom}" ]; then
+  left=1
+  mapfile -t states < <(awk '$2 ~ /^orrery-/ {s=$3; for(i=4;i<=NF;i++) s=s " " $i; print s}' <<<"${dom}")
+  nodes=$(awk '$2 ~ /^orrery-/ {print $2}' <<<"${dom}")
+  count=$(wc -l <<<"${nodes}")
+  summary_states=''
+  while IFS= read -r st; do
+    n=0
+    for x in "${states[@]}"; do [ "${x}" != "${st}" ] || n=$((n + 1)); done
+    summary_states+="${summary_states:+, }${n} ${st}"
+  done < <(printf '%s\n' "${states[@]}" | sort -u)
+  pass "the lab is defined: ${count} node$([ "${count}" -eq 1 ] || printf s) (${summary_states})"
+  info "nodes: $(tr '\n' ' ' <<<"${nodes}")"
+  net_ok=0 pool_ok=0 labvols=0
+  while IFS= read -r n; do
+    [ -n "${n}" ] || continue
+    if [ "${n}" = "${lab_net}" ]; then net_ok=1; else leftover network "${n} ($(awk -v n="${n}" '$1==n{print $2}' <<<"${net}"))"; fi
+  done < <(names_of "${net}")
+  while IFS= read -r n; do
+    [ -n "${n}" ] || continue
+    if [ "${n}" = "${lab_pool}" ]; then pool_ok=1; else leftover pool "${n} ($(awk -v n="${n}" '$1==n{print $2}' <<<"${pool}"))"; fi
+  done < <(names_of "${pool}")
+  while IFS= read -r v; do
+    [ -n "${v}" ] || continue
+    mine=0
+    case "${v}" in orrery-talos-*) mine=1 ;; esac
+    while IFS= read -r d; do case "${v}" in "${d}"*) mine=1 ;; esac done <<<"${nodes}"
+    if [ "${mine}" -eq 1 ]; then labvols=$((labvols + 1)); else leftover volume "${v}"; fi
+  done < <(names_of "${vol}")
+  [ "${net_ok}" -eq 1 ] || alert "the lab's network ${lab_net} is missing"
+  [ "${pool_ok}" -eq 1 ] || alert "the lab's pool ${lab_pool} is missing"
+  if [ "${net_ok}" -eq 1 ] && [ "${pool_ok}" -eq 1 ]; then
+    pass "its network, pool and ${labvols} volume$([ "${labvols}" -eq 1 ] || printf s) are present"
+  fi
+else
+  [ "${broken}" -ne 0 ] || pass 'no orrery- domains'
+  while IFS= read -r n; do
+    [ -n "${n}" ] && leftover network "${n} ($(awk -v n="${n}" '$1==n{print $2}' <<<"${net}"))"
+  done < <(names_of "${net}")
+  while IFS= read -r n; do
+    [ -n "${n}" ] && leftover pool "${n} ($(awk -v n="${n}" '$1==n{print $2}' <<<"${pool}"))"
+  done < <(names_of "${pool}")
+  while IFS= read -r v; do
+    [ -n "${v}" ] && leftover volume "${v}"
+  done < <(names_of "${vol}")
+fi
 if [ "${broken}" -eq 1 ]; then
   :
 elif [ "${left}" -eq 0 ]; then
