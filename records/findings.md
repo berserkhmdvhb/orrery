@@ -773,5 +773,5 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Before:** every printer wrote its glyph as a literal, so a terminal without UTF-8 showed garbage, a script's flags were its own (no `-n`, `-y` or `-t`), the timestamps existed only in the run log and `upgrade.sh`, a run ended with no list of what took the time, and an old bash failed with a syntax error far from the cause.
 - **Fix:** the library gained glyph variables with an ASCII fallback (`ORRERY_ASCII=1`, or a locale that names no UTF-8), the leading flags `-n`, `-y` and `-t`, `start_output` for `ORRERY_TS=1`, a step table before the closing line, `use_lib NAME` and a bash 5 check as its first statements. By default every message is byte-identical to before; the call sites move in the next PRs (task 9).
 - **After:** `tests/glyphs.bats`, `tests/flags.bats` (a pty test shows `confirm`'s prompt before the answer under stamping), `tests/steps.bats` and `tests/use-lib.bats`.
-- **Record:** PR #110.
+- **Record:** PR #N.
 - **Lodestar:** none yet.
