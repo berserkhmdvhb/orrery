@@ -30,11 +30,12 @@ EOS
 parse_args "$@"
 [ ${#args[@]} -eq 0 ] || usage_error "no arguments expected, got: ${args[*]}"
 
-# S61: the post-check reads the outcome back through retry (S53, S54) (an external command, a time limit, a label) and prints one ✓ or ✗
+# S61: the post-check reads the outcome back, not the exit code, and prints one ✓ or ✗
 # (a library post-check is post::<name> in scripts/lib/post.sh; a script's own function is snake_case, N5.2)
 post_skeleton_file() {
   local got
-  got=$(retry --attempts 2 --delay 1 --timeout 10 --label "read ${1}" -- cat "${1}") || got=""
+  # S53, S54: a network read goes through retry, for example: retry --attempts 3 --timeout 30 --label "the nodes" -- kubectl ... get nodes
+  got=$(cat "${1}") || got=""
   if [[ "${got}" == "${2}" ]]; then pass "$(display_path "${1}") holds what the run wrote"; else fail "$(display_path "${1}") does not hold what the run wrote"; fi
 }
 
@@ -52,8 +53,8 @@ file="$(orrery_state_dir)/skeleton.txt"
 text="hello from the skeleton"
 # S25, S43: the action goes through run, which prints the ▶ line and runs nothing under DRY_RUN
 run write_private "${file}" printf '%s\n' "${text}"
-# S71: output that can hold secrets goes through redaction::run (here a harmless read)
-run redaction::run cat "${file}" >/dev/null || :
+# S71: a read whose output can hold secrets goes through redaction::run, as in tofu.sh (here a harmless read)
+dry || redaction::run cat "${file}"
 # S61, S26: the post-check reads the outcome back (not under DRY_RUN, which changed nothing), and summary ends the run
 dry || post_skeleton_file "${file}" "${text}"
 summary "nothing changed (DRY_RUN)"
