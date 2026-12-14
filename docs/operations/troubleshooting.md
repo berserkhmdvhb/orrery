@@ -2283,3 +2283,19 @@ talosctl --nodes <ip> --endpoints <node listener> services | grep ext-qemu-guest
 **Cause.** curl exit 28 means a time limit ended the call. Now the schematic request gives up after 10 s to connect and 60 s in all, and the image download after 10 s to connect, 1800 s in all (30 minutes), or when it moves less than 10 KiB/s for 60 s. Before, a stalled connection waited for the operating system, for hours. The tool downloads give up after 10 s to connect and 300 s in all, and the Gateway API CRD file after 10 s to connect and 120 s per try (it tries up to 6 times). A dead link to the host, a captive network or a very slow line causes it.
 
 **Fix.** Check that factory.talos.dev answers from this machine, then run the same target again: it downloads from the start and keeps a cached, verified image. On a line too slow to finish the image in 30 minutes, download over a faster line, then run the target again.
+
+## CI's `Scripts (shellcheck, shfmt, bats)` job is cancelled, and `CI OK` fails
+
+**Symptom.** A CI run shows the Scripts job as cancelled (not failed) after about its time limit, with no `not ok` line in its log, and `CI OK` fails because of it.
+
+**Check.**
+
+```
+gh run view <run id> --json jobs -q '.jobs[] | "\(.name): \(.conclusion) \(.startedAt) \(.completedAt)"'
+```
+
+*Expected:* the Scripts job ran close to its `timeout-minutes` in `.github/workflows/ci.yml`.
+
+**Cause.** The job hit its time limit while the tests were still running. The suite grows with every change: with 1313 tests it took 8 to 10 minutes on the runner, so the old 10-minute limit cancelled a run on `main` on 2026-12-14 (PR #97). The limit is now 20 minutes.
+
+**Fix.** Re-run the failed job (`gh run rerun <run id> --failed`). If runs come close to the limit again, raise `timeout-minutes` in a pull request, or make bats run its files in parallel. A cancel that is not near the limit is a hung test: read the last lines of the job's log to find it.
