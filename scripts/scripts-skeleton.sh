@@ -38,8 +38,11 @@ post_skeleton_file() {
   if [[ "${got}" == "${2}" ]]; then pass "$(display_path "${1}") holds what the run wrote"; else fail "$(display_path "${1}") does not hold what the run wrote"; fi
 }
 
-# S30: the guards come first, before anything changes (S35: need_local for a local-only script; S33: need_lab for one that needs the VMs)
+# S30: the guards come first, before anything changes: need_cmd for every tool
 need_cmd cat
+# S33: root refusal, for a script that touches machines, clusters or cloud accounts
+refuse_root
+# S35: need_local for a local-only script (one environment's inputs); S60: need_lab for a script that needs the VMs (pre-checks before a change)
 # S24: the run banner, once, after the arguments are checked
 run_banner "skeleton"
 # S46: the run lock, for a script that changes state (it does nothing under DRY_RUN)
