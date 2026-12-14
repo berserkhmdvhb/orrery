@@ -236,6 +236,8 @@ ALL_SCRIPTS() { find "${ROOT}/scripts" -name '*.sh' | sort; }
 
 @test "every script answers -h with its usage and exit 0" {
   while read -r s; do
+    # scripts-skeleton.sh is a template: mode 644 on purpose, so it is not run by path; tests/skeleton.bats runs it with bash -h
+    case ${s} in */scripts/scripts-skeleton.sh) continue ;; esac
     run --separate-stderr "${s}" -h
     [ "${status}" -eq 0 ] || { echo "${s} -h: status ${status}"; return 1; }
     [[ "${output}" == *"Usage:"* ]] || { echo "${s} -h: no Usage"; return 1; }
@@ -247,6 +249,8 @@ ALL_SCRIPTS() { find "${ROOT}/scripts" -name '*.sh' | sort; }
 
 @test "every script answers an unknown option with the usage on stderr and exit 2" {
   while read -r s; do
+    # scripts-skeleton.sh is a template: mode 644 on purpose, so it is not run by path; tests/skeleton.bats runs it with bash -h
+    case ${s} in */scripts/scripts-skeleton.sh) continue ;; esac
     run --separate-stderr "${s}" --no-such-option
     [ "${status}" -eq 2 ] || { echo "${s} --no-such-option: status ${status}"; return 1; }
     [[ "${stderr}" == *"Usage:"* ]] || { echo "${s}: no usage on stderr"; return 1; }
