@@ -195,7 +195,7 @@ writes() { calls | grep -E ' (drain|uncordon|upgrade|upgrade-k8s|promote|label) 
 
 @test "talos fails when a node does not show the version after its upgrade, and does not touch the next node" {
   STUB_NO_UPGRADE=1 run "${UPGRADE}" talos --to-version v1.14.7
-  [ "${status}" -eq 1 ]
+  [ "${status}" -eq 124 ]
   [ "$(writes | grep -c ' upgrade ')" -eq 1 ]
   [[ "$(writes)" != *uncordon* ]]
 }
@@ -277,7 +277,7 @@ writes() { calls | grep -E ' (drain|uncordon|upgrade|upgrade-k8s|promote|label) 
 
 @test "a failure after a drain names the node left cordoned and the two ways out" {
   STUB_NO_UPGRADE=1 run "${UPGRADE}" talos --to-version v1.14.7
-  [ "${status}" -eq 1 ]
+  [ "${status}" -eq 124 ]
   [[ "${output}" == *"orrery-cp1 is left cordoned"* && "${output}" == *"Re-run scripts/upgrade.sh talos --to-version v1.14.7"* && "${output}" == *"kubectl --kubeconfig"*"uncordon orrery-cp1"* ]]
   STUB_UPGRADE_FAILS=1 run "${UPGRADE}" talos --to-version v1.14.7
   [ "${status}" -ne 0 ]
@@ -330,7 +330,7 @@ writes() { calls | grep -E ' (drain|uncordon|upgrade|upgrade-k8s|promote|label) 
 
 @test "the old ORRERY_L2_TIMEOUT still works as ORRERY_L2_TIMEOUT_SECONDS, with the ⚠ once" {
   STUB_L2_STUCK=1 ORRERY_L2_TIMEOUT=1 run "${UPGRADE}" talos --to-version v1.14.7
-  [ "${status}" -eq 1 ]
+  [ "${status}" -eq 124 ]
   [[ "${output}" == *"still held by orrery-cp1"* ]]
   [ "$(grep -cF '⚠ ORRERY_L2_TIMEOUT is now ORRERY_L2_TIMEOUT_SECONDS; ORRERY_L2_TIMEOUT stops working on 2027-01-15' <<<"${output}")" -eq 1 ]
 }

@@ -249,7 +249,7 @@ no_temp() { if compgen -G "${HOME}/.local/state/orrery/local/*.??????" >/dev/nul
 
 @test "ORRERY_NODES_FILE: cluster.sh up waits for the node count of that file (4), not of nodes.json (3)" {
   ORRERY_NODES_FILE="${ROOT}/tests/fixtures/nodes-grow.json" ORRERY_READY_TIMEOUT_SECONDS=3 ORRERY_READY_POLL_SECONDS=1 STUB_NODE_COUNT=3 run "${ROOT}/scripts/cluster.sh" up
-  [ "${status}" -eq 1 ]
+  [ "${status}" -eq 124 ]
   [[ "${output}" == *"only 3 of 4 nodes registered"* ]]
 }
 
