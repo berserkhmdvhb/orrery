@@ -130,10 +130,14 @@ unexcused() {
       [[ "${out}" == *"the OVHcloud servers, their data volumes"* ]]
       [[ "${out}" != *libvirt* ]]
     else
-      [[ "${out}" != *-ovh* ]] || {
-        echo "local output names an -ovh file"
-        false
-      }
+      # the ovh environment's files, not the substring -ovh (the banner prints the branch and the ▶ lines the checkout path, and either may end in -ovh):
+      # its state folder, its credentials file, and the old -ovh file names (nodes-ovh.json, hosts-ovh.json, talos-secrets-ovh.yaml.age, -ovh.env)
+      for bad in "${HOME}/.local/state/orrery/ovh/" ovh-openstack.env -ovh.json -ovh.yaml -ovh.env; do
+        [[ "${out}" != *"${bad}"* ]] || {
+          echo "local output names the ovh file ${bad}"
+          false
+        }
+      done
       [[ "${out}" == *"${S}/talosconfig"* ]]
       [[ "${out}" == *"the libvirt VMs, their disks and the network"* ]]
     fi
