@@ -739,3 +739,10 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** `tofu.sh ROOT verify [ARGS...]` is a second plan with the first plan's arguments. `apply_flow` runs it after every apply it makes, and `machines.sh up`, `certs.sh rotate` (as `verify --strict`, a ✗ on talos too, replacing its own second plan), `ovh-firewall.sh` and `ovh-allowlist-check.sh` run it after their saved-plan applies. Changes on `machines` or `ovh`: `✗`, exit 1; on `talos`: `⚠`, exit 0, until the timed rebuild proves the talos root clean. The stub `tofu` gained `STUB_VERIFY_PLAN_JSON`. `docs/operations/scripts.md` and `troubleshooting.md` describe it.
 - **Record:** PR #105.
 - **Lodestar:** none yet.
+
+### A target counted as done on its commands' exit codes
+- **Happened:** `cluster-up` passed with a Talos service stuck (`ext-qemu-guest-agent` waiting for its virtio channel); the nodes rebooted 70 minutes later. The same trust in exit codes meant a VM that never started, a Talos port that never answered, a node NotReady, an Application OutOfSync or a bundle that did not match the cluster all passed their target.
+- **Cause:** each target ended when its own commands exited 0; nothing read the state back.
+- **Fix:** `scripts/lib/post.sh` holds a read-only post-check per local target, run last: `post::machines_up`, `post::cluster_up`, `post::gitops_up` (the root Application's synced revision against `git ls-remote`, a `⚠` when the remote cannot be read), `post::talos_bundle` (`certs.sh check-bundle`) and `post::machines_down` (`status.sh --check`). `make status` gains a health section from the same parts. The ovh rows follow in T7d. The stubs gained opt-in variables (`STUB_NODES_STATUS`, `STUB_ROOT_REVISION`, `STUB_LIST_AFTER_APPLY`, `tests/stubs/git`).
+- **Record:** PR #106.
+- **Lodestar:** none yet.

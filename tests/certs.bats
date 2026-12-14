@@ -156,6 +156,8 @@ mkcerts() {
 # --- bundle -----------------------------------------------------------------------------------------------------------------
 
 @test "bundle: the machine config of a control plane, a secrets bundle from it, age to the recipient, a 600 file, no plaintext left" {
+  # the post-check decrypts the bundle it wrote and compares its CA with the talosconfig's
+  post_plain
   run "${CERTS}" bundle
   echo "${output}"
   [ "${status}" -eq 0 ]
@@ -167,10 +169,35 @@ mkcerts() {
   calls | grep -q "^talosctl --talosconfig ${STATE}/talosconfig --nodes 10.231.0.11 --endpoints 10.231.0.11 get machineconfig v1alpha1 -o yaml"
   calls | grep -q '^talosctl gen secrets --from-controlplane-config '
   calls | grep -q '^age -r age1stubrecipient -o '
+  [ "$(calls | grep -c '^age -d')" -eq 1 ] # only the post-check's: the bundle is never decrypted to be written
+}
+
+@test "bundle: ends with check-bundle on the file it wrote, after the write and before the closing line" {
+  post_plain
+  run "${CERTS}" bundle
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"written (mode 600), the plaintext removed"*"post-check: the bundle just written belongs to this cluster"*"belongs to the local cluster (its CA is the talosconfig's)"*"the secrets bundle is written"* ]]
+}
+
+@test "bundle: a bundle whose CA is not the talosconfig's ends with ✗ and exit 1, and names the fix" {
+  "${BATS_TEST_DIRNAME}/stubs/certs/mkca" "${BATS_TEST_TMPDIR}/other"
+  plain_bundle "${BATS_TEST_TMPDIR}/other/os-ca.crt" "${BATS_TEST_TMPDIR}/plain.yaml"
+  STUB_AGE_PLAIN="${BATS_TEST_TMPDIR}/plain.yaml" run "${CERTS}" bundle
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ the bundle was written but does not match the talosconfig's CA: make talos-secrets-check shows why; make talos-secrets-export writes it again"* ]]
+  [[ "${output}" != *"the secrets bundle is written"* ]]
+  no_plaintext
+}
+
+@test "bundle under DRY_RUN=1 runs no post-check" {
+  DRY_RUN=1 run "${CERTS}" bundle
+  [[ "${output}" != *"post-check:"* ]]
   no_call '^age -d'
 }
 
 @test "bundle keeps the previous bundle as .prev with mode 600" {
+  # the post-check decrypts the bundle it wrote and compares its CA with the talosconfig's
+  post_plain
   run "${CERTS}" bundle
   [ "${status}" -eq 0 ]
   [ "$(stat -c %a "${BUNDLE}.prev")" = 600 ]
@@ -655,6 +682,8 @@ ovh_env() {
   export STUB_OS_CA="${BATS_TEST_TMPDIR}/ovhca/os-ca.crt"
 }
 secrets_bundle() { bash -c 'source "$1"; orrery_secrets_bundle' _ "${ROOT}/scripts/lib/common.sh"; }
+# post_plain: STUB_AGE_PLAIN is a bundle holding the CA of the talosconfig in use (STUB_OS_CA), for the post-check of `bundle`.
+post_plain() { plain_bundle "${STUB_OS_CA}" "${BATS_TEST_TMPDIR}/plain.yaml" && export STUB_AGE_PLAIN="${BATS_TEST_TMPDIR}/plain.yaml"; }
 # plain_bundle CA OUT: a decrypted bundle whose certs.os.crt is the CA file (base64), as STUB_AGE_PLAIN.
 plain_bundle() { printf 'certs:\n  os:\n    crt: %s\n    key: SENTINEL-NOT-A-KEY-4b1e\n' "$(base64 -w0 < "$1")" > "$2"; }
 
@@ -673,6 +702,8 @@ plain_bundle() { printf 'certs:\n  os:\n    crt: %s\n    key: SENTINEL-NOT-A-KEY
 
 @test "bundle under ovh writes its own file and leaves the local environment's bundle byte-identical, with no .prev" {
   ovh_env
+  # the post-check decrypts the bundle it wrote and compares its CA with the talosconfig's
+  post_plain
   cp -p "${BUNDLE}" "${BATS_TEST_TMPDIR}/local.before"
   run "${CERTS}" bundle
   echo "${output}"
@@ -685,6 +716,8 @@ plain_bundle() { printf 'certs:\n  os:\n    crt: %s\n    key: SENTINEL-NOT-A-KEY
 }
 
 @test "bundle on local leaves an ovh bundle untouched, with no ovh .prev" {
+  # the post-check decrypts the bundle it wrote and compares its CA with the talosconfig's
+  post_plain
   mkdir -p "${CONF}/ovh"
   printf 'OVHCIPHERTEXT\n' > "${CONF}/ovh/talos-secrets.yaml.age"
   cp -p "${CONF}/ovh/talos-secrets.yaml.age" "${BATS_TEST_TMPDIR}/ovh.before"

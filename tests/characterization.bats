@@ -10,7 +10,7 @@ load lib/stub-path
 
 setup() {
   REPO="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
-  stub_path "${BATS_TEST_DIRNAME}/stubs"
+  stub_path "${BATS_TEST_DIRNAME}/stubs/git" "${BATS_TEST_DIRNAME}/stubs"
   unset CI GITHUB_ACTIONS
   export ORRERY_YES=1
   export STUB_PLAN_JSON='{"resource_changes":[{"address":"stub_thing.this","type":"stub_thing","change":{"actions":["create"]}}]}' # one change: tofu.sh applies it (no change, no apply)
@@ -159,6 +159,9 @@ certs_env() {
   chmod 600 "${HOME}/.config/orrery/backup-age.key"
   "${BATS_TEST_DIRNAME}/stubs/certs/mkca" "${BATS_TEST_TMPDIR}/os"
   export STUB_OS_CA="${BATS_TEST_TMPDIR}/os/os-ca.crt" STUB_TALOSCONFIG_FILE="${BATS_TEST_TMPDIR}/os/talosconfig"
+  # the post-check of the bundle decrypts what was written: it holds the talosconfig's CA
+  printf 'certs:\n  os:\n    crt: %s\n' "$(base64 -w0 < "${STUB_OS_CA}")" > "${BATS_TEST_TMPDIR}/plain.yaml"
+  export STUB_AGE_PLAIN="${BATS_TEST_TMPDIR}/plain.yaml"
 }
 
 @test "cluster up: tofu apply, then the two client files, then the encrypted secrets bundle" {

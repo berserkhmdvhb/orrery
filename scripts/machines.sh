@@ -3,6 +3,8 @@
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+# shellcheck source=lib/post.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/post.sh"
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(orrery_machines_root) # machines, or ovh with ORRERY_ENV=ovh
 
@@ -117,6 +119,10 @@ print("Plan: %d to add, %d to change, %d to destroy." % (n["create"], n["update"
     step "tofu apply (machines)"
     run "${here}/tofu.sh" "${root}" apply "${NODES_VAR[@]}"
   fi
+  if [[ "${ORRERY_ENV}" != ovh ]] && ! dry; then
+    step "post-check: every node runs and its Talos port answers"
+    post::machines_up || summary
+  fi
   summary "the machines are up"
 else
   run_banner "machines down"
@@ -131,6 +137,10 @@ else
     confirm "This destroys the libvirt machines: the VMs, their disks (the Longhorn data disks included), the network and the pool."
     export TF_VAR_image_file=/nonexistent/destroy-placeholder.qcow2
     ORRERY_YES=1 run "${here}/tofu.sh" "${root}" destroy "${NODES_VAR[@]}" # confirmed just above: asked once
+  fi
+  if [[ "${ORRERY_ENV}" != ovh ]] && ! dry; then
+    step "post-check: no domain, volume, pool or network is left"
+    post::machines_down || summary
   fi
   summary "the machines are destroyed"
 fi

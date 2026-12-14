@@ -206,6 +206,38 @@ TF_VAR_image_file="$(scripts/image.sh)" scripts/tofu.sh machines apply "${HOME}/
 
 If the image or its pin changed since the plan, make a new plan.
 
+## A post-check fails
+
+**Symptom.** `make machines-up`, `cluster-up`, `gitops-up`, `talos-secrets-export` (`certs.sh bundle`) or `machines-down` did its work and then ends with one of these lines and exit 1, or `make status` prints it under the lab report and exits 1:
+
+- `✗ <node> is shut off, not running: make start boots it, or run make machines-up again` (or `is not defined`)
+- `✗ <node> (<ip>) does not answer on the Talos port 50000: wait and run make status`
+- `✗ <node> is not Ready (<status>)`, `✗ the nodes cannot be listed (kubectl get nodes)`
+- `✗ <node> runs Talos <tag>, older than the pin <pin>`, `✗ <node>: its Talos version cannot be read`
+- `✗ <node>: <service> is not running` or `is running but unhealthy`, `✗ <node>: services cannot be read`
+- `✗ the Application <name> is <sync>/<health>, not Synced/Healthy`; `⚠ no Argo CD Application can be read: make gitops-up installs Argo CD`
+- `✗ the root Application synced <sha>, but <revision> of <repo> is <sha>`; `✗ the root Application's synced revision cannot be read`; `⚠ cannot read <revision> of <repo> (git ls-remote), so the synced revision <sha> is not compared`
+- `✗ the bundle was written but does not match the talosconfig's CA`
+- `✗ the lab is not fully gone` after `⚠ leftover ...` lines
+
+**Check.** Run `make status` first: it shows the lab, then the same health checks, and changes nothing. Then, per line:
+
+```
+scripts/virt.sh list --all                               # a VM shut off or missing
+talosctl --nodes <ip> --endpoints <ip> services          # a Talos service and its last event
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig get nodes
+make gitops-status                                       # the Applications and their state
+make talos-secrets-check                                 # the bundle against the talosconfig
+```
+
+**Cause and fix.**
+- A VM shut off or not defined, or a Talos port that stays silent after about four minutes: a VM that did not boot. `make start` boots a stopped lab; if the port stays silent, read the console (`virt-viewer --connect qemu:///system <node>`, see operate.md "The console") and see [A node has no IP](#a-node-has-no-ip-and-talosctl-gets-no-answer).
+- A node NotReady or a Talos service not running: usually a boot still in progress, so wait a minute and run `make status` again. One that stays is a stuck service (see the OVH entry on `ext-qemu-guest-agent` for the usual cause); `make down` and `make up` rebuild. An older Talos on one node: run the `make talos-upgrade TO_VERSION=<pin>` the line names.
+- An Application OutOfSync or Degraded: Argo CD has not finished, or an add-on is broken. `make gitops-status`, then the Application's events in the Argo CD UI.
+- The root Application's revision differs from the remote's: Argo CD has not synced the newest commit yet (it polls every 60 s), or it follows another revision. Wait and run `make status`; a push after `gitops-up` started also does this. The `⚠` means the laptop could not read the remote (network, or the deploy key is not usable by ssh): the comparison was skipped, nothing is wrong with the lab.
+- The bundle does not match: the cluster was rebuilt and the bundle is an older one. `make talos-secrets-check` shows which; `make talos-secrets-export` writes it again from the running cluster.
+- A leftover after `machines-down`: libvirt kept an object. Remove it with `scripts/virt.sh` as `make status` names it, or run `make down` again.
+
 ## `applied, but a second plan still shows changes`, or `the second plan failed`
 
 **Symptom.** After an apply, `tofu.sh ROOT verify` (run by `tofu.sh` itself, `machines.sh`, `certs.sh`, `ovh-firewall.sh` or `ovh-allowlist-check.sh`) prints `✗ applied, but a second plan still shows changes (<root>)` and exit 1, with one line per address (`~ update  <address>`). On the talos root the same text is a `⚠` with `; talos reports this until the timed rebuild proves its second plan clean`, and exit 0. Or `✗ the second plan failed (<root>)`, exit 1, with the plan's text.

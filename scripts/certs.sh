@@ -4,6 +4,8 @@
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+# shellcheck source=lib/post.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/post.sh"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() {
@@ -614,6 +616,10 @@ case "${sub}" in
     ;;
   bundle)
     cmd_bundle
+    if ! dry; then
+      step "post-check: the bundle just written belongs to this cluster (check-bundle)"
+      post::talos_bundle || summary
+    fi
     summary "the secrets bundle is written"
     ;;
   check-bundle) cmd_check_bundle ;;

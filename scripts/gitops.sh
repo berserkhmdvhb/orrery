@@ -27,6 +27,8 @@
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+# shellcheck source=lib/post.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/post.sh"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() {
@@ -496,6 +498,8 @@ cmd_up() {
     bad="$(not_ready)"
     [[ -n "${bad}" ]] || {
       ok "every Application is Synced and Healthy"
+      step "post-check: the root Application synced the revision the remote shows"
+      post::gitops_up "${url}" "${revision}" || summary
       export_ca
       summary "Argo CD is up and every Application is Synced and Healthy"
       return 0
