@@ -1,14 +1,28 @@
 tofu -chdir=<REPO>/scripts/../talos init -input=false -backend-config=path=<TMP>/home/.local/state/orrery/local/talos.tfstate
 passphrase-in-env
 umask 0077
-tofu -chdir=<REPO>/scripts/../talos destroy
+tofu -chdir=<REPO>/scripts/../talos plan -input=false -no-color -destroy -out=<TMP>/run/orrery-X/plan
+passphrase-in-env
+umask 0077
+tofu -chdir=<REPO>/scripts/../talos show -json <TMP>/run/orrery-X/plan
+passphrase-in-env
+umask 0077
+tofu -chdir=<REPO>/scripts/../talos apply <TMP>/run/orrery-X/plan
 passphrase-in-env
 umask 0077
 tofu -chdir=<REPO>/scripts/../machines init -input=false -backend-config=path=<TMP>/home/.local/state/orrery/local/machines.tfstate
 passphrase-in-env
 umask 0077
 image_file=/nonexistent/destroy-placeholder.qcow2
-tofu -chdir=<REPO>/scripts/../machines destroy
+tofu -chdir=<REPO>/scripts/../machines plan -input=false -no-color -destroy -out=<TMP>/run/orrery-X/plan
+passphrase-in-env
+umask 0077
+image_file=/nonexistent/destroy-placeholder.qcow2
+tofu -chdir=<REPO>/scripts/../machines show -json <TMP>/run/orrery-X/plan
+passphrase-in-env
+umask 0077
+image_file=/nonexistent/destroy-placeholder.qcow2
+tofu -chdir=<REPO>/scripts/../machines apply <TMP>/run/orrery-X/plan
 passphrase-in-env
 umask 0077
 image_file=/nonexistent/destroy-placeholder.qcow2

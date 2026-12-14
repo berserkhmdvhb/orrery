@@ -1,7 +1,13 @@
 tofu -chdir=<REPO>/scripts/../talos init -input=false -backend-config=path=<TMP>/home/.local/state/orrery/local/talos.tfstate
 passphrase-in-env
 umask 0077
-tofu -chdir=<REPO>/scripts/../talos apply
+tofu -chdir=<REPO>/scripts/../talos plan -input=false -no-color -out=<TMP>/run/orrery-X/plan
+passphrase-in-env
+umask 0077
+tofu -chdir=<REPO>/scripts/../talos show -json <TMP>/run/orrery-X/plan
+passphrase-in-env
+umask 0077
+tofu -chdir=<REPO>/scripts/../talos apply <TMP>/run/orrery-X/plan
 passphrase-in-env
 umask 0077
 tofu -chdir=<REPO>/scripts/../talos init -input=false -backend-config=path=<TMP>/home/.local/state/orrery/local/talos.tfstate
