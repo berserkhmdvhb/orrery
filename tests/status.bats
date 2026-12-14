@@ -1,4 +1,4 @@
-# shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
+# shellcheck shell=bats disable=SC2154,SC2016,SC2030,SC2031 # BATS_* are bats's; single quotes hold script text
 load lib/stub-path
 
 setup() {
@@ -65,4 +65,71 @@ setup() {
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"leftover pool:"*"orrery-pool-old"* ]]
   [ "$(grep -c 'vol-list' "${BATS_TEST_TMPDIR}/calls")" -eq 0 ]
+}
+
+# A defined lab: three shut-off nodes, its network and pool, and its volumes (disk and -data per node, plus the base image).
+lab_fixture() {
+  export STUB_LIST=$' -   orrery-cp-1   shut off\n -   orrery-w-1   shut off\n -   orrery-w-2   shut off\n'
+  export STUB_NETS=$' orrery-net   active   yes   yes\n'
+  export STUB_POOLS=$' orrery-pool   active   yes\n'
+  export STUB_VOLS=$' orrery-cp-1-disk   /p/orrery-cp-1-disk\n orrery-cp-1-data   /p/orrery-cp-1-data\n orrery-w-1-disk   /p/a\n orrery-w-1-data   /p/b\n orrery-w-2-disk   /p/c\n orrery-w-2-data   /p/d\n orrery-talos-abc-v1.13.0   /p/e\n'
+}
+
+@test "a stopped lab is reported as the lab, with no leftovers" {
+  lab_fixture
+  run "${STATUS}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓ the lab is defined: 3 nodes (3 shut off)"* ]]
+  [[ "${output}" == *"✓ its network, pool and 7 volumes are present"* ]]
+  [[ "${output}" != *leftover* ]]
+}
+
+@test "a lab in mixed states lists each state" {
+  lab_fixture
+  export STUB_LIST=$' 1   orrery-cp-1   running\n 2   orrery-w-1   running\n -   orrery-w-2   shut off\n'
+  run "${STATUS}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"the lab is defined: 3 nodes (2 running, 1 shut off)"* ]]
+}
+
+@test "an orrery- volume that belongs to no node is a leftover even when the lab is defined" {
+  lab_fixture
+  export STUB_VOLS="${STUB_VOLS} orrery-old-data   /p/old"$'\n'
+  run "${STATUS}"
+  [ "${status}" -eq 0 ]
+  [ "$(grep -c leftover <<<"${output}")" -eq 1 ]
+  [[ "${output}" == *"⚠ leftover volume: orrery-old-data"* ]]
+  [[ "${output}" == *"7 volumes are present"* ]]
+}
+
+@test "a defined lab without its network is a warning, exit 0 without --check" {
+  lab_fixture
+  export STUB_NETS=$' default   active   yes   yes\n'
+  run "${STATUS}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"⚠ the lab's network orrery-net is missing"* ]]
+  run "${STATUS}" --check
+  [ "${status}" -eq 1 ]
+}
+
+@test "with no domain each leftover is one plain line, with no padded columns or warning prefix" {
+  STUB_NETS=$' orrery-net   active   yes   yes\n' STUB_POOLS=$' orrery-pool   inactive   yes\n' STUB_VOLS=$' orrery-cp-1-data   /p/x\n' run "${STATUS}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"⚠ leftover network: orrery-net (active)"* ]]
+  [[ "${output}" == *"⚠ leftover pool: orrery-pool (inactive)"* ]]
+  [[ "${output}" == *"⚠ leftover volume: orrery-cp-1-data"* ]]
+  [[ "${output}" != *"status.sh: warning:"* ]]
+  [[ "${output}" != *"  "* ]]
+}
+
+@test "a volume whose name only starts like a node's is a leftover (n10 is not n1)" {
+  export STUB_LIST=$' -   orrery-n1   shut off\n'
+  export STUB_NETS=$' orrery-net   active   yes   yes\n'
+  export STUB_POOLS=$' orrery-pool   active   yes\n'
+  export STUB_VOLS=$' orrery-n1-disk   /p/a\n orrery-n1-data   /p/b\n orrery-n10-disk   /p/c\n'
+  run "${STATUS}"
+  [ "${status}" -eq 0 ]
+  [ "$(grep -c leftover <<<"${output}")" -eq 1 ]
+  [[ "${output}" == *"⚠ leftover volume: orrery-n10-disk"* ]]
+  [[ "${output}" == *"its network, pool and 2 volumes are present"* ]]
 }
