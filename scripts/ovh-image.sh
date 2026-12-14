@@ -102,7 +102,7 @@ else
   part="${xz_file}.part"
   cleanup_add "${part}"
   step "downloading ${file}"
-  curl "${curl_flags[@]}" --location -o "${part}" "${base}/image/${id}/${version}/openstack-amd64.raw.xz"
+  curl "${curl_flags[@]}" --connect-timeout 10 --max-time 1800 --speed-limit 10240 --speed-time 60 --location -o "${part}" "${base}/image/${id}/${version}/openstack-amd64.raw.xz"
   got=$(sum_of "${part}")
   if [[ -n "${pin}" ]]; then
     [[ "${got}" = "${pin}" ]] || die "sha256 mismatch for ${file}: pinned ${pin}, downloaded ${got}"

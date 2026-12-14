@@ -107,7 +107,7 @@ fetch_sha() {
   mkdir -p "${dir}"
   case "${url}" in
     https://*/releases/download/*)
-      curl --fail --silent --show-error --location --retry 5 --retry-all-errors -o "${dir}/${name}-${ver}.yaml" "${url}"
+      curl --fail --silent --show-error --location --connect-timeout 10 --max-time 120 --retry 5 --retry-all-errors -o "${dir}/${name}-${ver}.yaml" "${url}"
       sha256sum "${dir}/${name}-${ver}.yaml" | cut -d' ' -f1
       return
       ;;

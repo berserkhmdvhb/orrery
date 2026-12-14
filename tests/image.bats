@@ -131,3 +131,15 @@ sum_of() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
   [ "$(grep -cF '⚠ make image is now make image-fetch' <<<"${output}")" -eq 1 ]
   [[ "${output}" == *"scripts/image.sh fetch"* ]]
 }
+
+@test "curl time limits: the schematic POST has 10 s to connect and 60 s in all" {
+  run --separate-stderr "${IMAGE}"
+  [ "${status}" -eq 0 ]
+  grep -qF -- 'curl --fail --silent --show-error --proto =https --proto-redir =https --connect-timeout 10 --max-time 60 -X POST ' "${BATS_TEST_TMPDIR}/calls"
+}
+
+@test "curl time limits: the image download has 10 s to connect, 1800 s in all, and aborts below 10 KiB/s for 60 s" {
+  run --separate-stderr "${IMAGE}"
+  [ "${status}" -eq 0 ]
+  grep -qF -- 'curl --fail --silent --show-error --proto =https --proto-redir =https --connect-timeout 10 --max-time 1800 --speed-limit 10240 --speed-time 60 --location -o ' "${BATS_TEST_TMPDIR}/calls"
+}

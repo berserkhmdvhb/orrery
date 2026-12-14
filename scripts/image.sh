@@ -42,7 +42,7 @@ banner "image" "Talos disk image"
 version=$(tr -d '[:space:]' <"${pins}/talos-version")
 
 step "schematic ID from the factory"
-reply=$(curl "${curl_flags[@]}" -X POST --data-binary "@${dir}/schematic.yaml" "${base}/schematics")
+reply=$(curl "${curl_flags[@]}" --connect-timeout 10 --max-time 60 -X POST --data-binary "@${dir}/schematic.yaml" "${base}/schematics")
 id=$(printf '%s' "${reply}" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["id"])')
 [[ "${id}" =~ ^[0-9a-f]{64}$ ]] || die "refusing: the factory returned no valid schematic ID"
 
@@ -77,7 +77,7 @@ mkdir -p "${cache}" && chmod 700 "${cache}"
 part="${image}.part"
 cleanup_add "${part}"
 step "downloading ${name}"
-curl "${curl_flags[@]}" --location -o "${part}" "${base}/image/${id}/${version}/metal-amd64.qcow2"
+curl "${curl_flags[@]}" --connect-timeout 10 --max-time 1800 --speed-limit 10240 --speed-time 60 --location -o "${part}" "${base}/image/${id}/${version}/metal-amd64.qcow2"
 got=$(sum_of "${part}")
 
 if [ -n "${pin}" ]; then
