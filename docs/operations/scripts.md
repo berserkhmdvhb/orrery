@@ -174,7 +174,7 @@ A target that changes something reads the result back before it says it is done:
 
 | Target | What it reads back | Message on failure |
 |---|---|---|
-| `machines-up`, laptop | every VM of the nodes file runs (`virt.sh list --all`) and its Talos port 50000 answers (`retry`, `ORRERY_TALOS_PORT_ATTEMPTS`, default 8 tries) | `✗ <node> is shut off, not running`, `✗ <node> (<ip>) does not answer on the Talos port 50000` |
+| `machines-up`, laptop | every VM of the nodes file runs (`virt.sh list --all`) and its Talos port 50000 answers (`retry`, `ORRERY_TALOS_PORT_TRIES`, default 8 tries) | `✗ <node> is shut off, not running`, `✗ <node> (<ip>) does not answer on the Talos port 50000` |
 | `cluster-up` | every node Ready (`post::nodes_ready`), every node on the pinned Talos version (`post::talos_versions`), every Talos service running (`post::talos_services`, one read) | `✗ <node> is not Ready`, `✗ <node> runs Talos <tag>, older than the pin`, `✗ <node>: <service> is not running` |
 | `gitops-up` | the wait of `gitops.sh` (`ORRERY_GITOPS_TIMEOUT_SECONDS`, default 1200) is the outcome check; then the root Application's synced revision equals `git ls-remote <repo> <revision>` | `✗ the root Application synced <sha>, but <revision> of <repo> is <sha>`; `⚠ cannot read <revision> of <repo> (git ls-remote)` when the remote cannot be read (never a `✗`) |
 | `talos-bundle` (`certs.sh bundle`, also run by `cluster-up`) | `certs.sh check-bundle` on the file just written | `✗ the bundle was written but does not match the talosconfig's CA` |

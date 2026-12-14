@@ -499,7 +499,7 @@ cmd_up() {
     [[ -n "${bad}" ]] || {
       ok "every Application is Synced and Healthy"
       step "post-check: the root Application synced the revision the remote shows"
-      post::gitops_up "${url}" "${revision}" || summary
+      post::gitops_up "${url}" "${revision}" "${DEPLOY_KEY_FILE}" || summary
       export_ca
       summary "Argo CD is up and every Application is Synced and Healthy"
       return 0

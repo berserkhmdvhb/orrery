@@ -15,7 +15,7 @@ setup() {
   chmod 600 "${HOME}/.config/orrery/state-passphrase"
   : > "${STATE}/talosconfig"
   : > "${STATE}/kubeconfig"
-  export ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh" ORRERY_PORT_PROBE=true ORRERY_TALOS_PORT_ATTEMPTS=1
+  export ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh" ORRERY_PORT_PROBE=true ORRERY_TALOS_PORT_TRIES=1
   RUNNING3=$' 1   orrery-cp1   running\n 2   orrery-cp2   running\n 3   orrery-cp3   running\n'
   # post FUNCTION [ARG...]: the library function, run from a script that sources it as a target would; its return code is printed last
   printf '#!/usr/bin/env bash\nset -Eeuo pipefail\nsource "%s/scripts/lib/common.sh"\nsource "%s/scripts/lib/post.sh"\nuse_kubeconfig "%s/kubeconfig"\nrc=0\n"$@" || rc=$?\necho "rc=${rc}"\n' "${ROOT}" "${ROOT}" "${STATE}" > "${BATS_TEST_TMPDIR}/harness.sh"
@@ -55,7 +55,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 @test "post::machines_up: the probe is retried before it fails" {
   printf '#!/bin/bash\necho probe "$*" >> "$BATS_TEST_TMPDIR/calls"\nexit 1\n' > "${BATS_TEST_TMPDIR}/probe"
   chmod +x "${BATS_TEST_TMPDIR}/probe"
-  ORRERY_PORT_PROBE="${BATS_TEST_TMPDIR}/probe" ORRERY_TALOS_PORT_ATTEMPTS=2 STUB_LIST=$' 1   orrery-cp1   running\n' run post post::machines_up
+  ORRERY_PORT_PROBE="${BATS_TEST_TMPDIR}/probe" ORRERY_TALOS_PORT_TRIES=2 STUB_LIST=$' 1   orrery-cp1   running\n' run post post::machines_up
   [ "$(calls | grep -c '^probe 10.231.0.11 50000')" -eq 2 ]
 }
 
@@ -151,7 +151,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 @test "post::gitops_up: a remote that cannot be read is a ⚠ naming the repository, exit 0, and never the key" {
   key="${BATS_TEST_TMPDIR}/deploy-key"
   printf 'FAKE-PRIVATE-KEY-SENTINEL\n' > "${key}"
-  DEPLOY_KEY_FILE="${key}" STUB_LSREMOTE_FAILS=1 run post post::gitops_up git@github.com:someone/thing.git main
+  STUB_LSREMOTE_FAILS=1 run post post::gitops_up git@github.com:someone/thing.git main "${key}"
   [[ "${output}" == *"⚠ cannot read main of git@github.com:someone/thing.git (git ls-remote), so the synced revision 0123456789ab is not compared"* ]]
   [[ "${output}" == *"rc=0" ]]
   [[ "${output}" != *"✗"* ]]

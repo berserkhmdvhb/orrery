@@ -154,7 +154,7 @@ post::apps_synced() {
 }
 
 # post::machines_up (laptop): every VM of the nodes file runs, and its Talos port (50000) answers. A fresh VM needs a minute to answer, so the
-# probe retries (ORRERY_TALOS_PORT_ATTEMPTS, default 8; ORRERY_PORT_PROBE replaces the probe command, for the tests).
+# probe retries (ORRERY_TALOS_PORT_TRIES, default 8; ORRERY_PORT_PROBE replaces the probe command, for the tests).
 post::machines_up() {
   local list n ip st bad=0 count=0
   # shellcheck disable=SC2016 # the probe's script text: bash expands $1 and $2
@@ -170,7 +170,7 @@ post::machines_up() {
     if [[ "${st}" != running ]]; then
       fail "${n} is ${st:-not defined}, not running: make start boots it, or run make machines-up again"
       bad=1
-    elif ! retry --attempts "${ORRERY_TALOS_PORT_ATTEMPTS:-8}" --delay 5 --timeout 5 --discard-stderr -- "${probe[@]}" "${ip}" 50000; then
+    elif ! retry --attempts "${ORRERY_TALOS_PORT_TRIES:-8}" --delay 5 --timeout 5 --discard-stderr -- "${probe[@]}" "${ip}" 50000; then
       fail "${n} (${ip}) does not answer on the Talos port 50000: wait and run make status; if it stays, make down and make up"
       bad=1
     fi
@@ -188,19 +188,19 @@ post::cluster_up() {
   return "${rc}"
 }
 
-# post::gitops_up URL REVISION: the root Application's synced revision is the one `git ls-remote URL REVISION` shows. The wait in gitops.sh is the
+# post::gitops_up URL REVISION [KEYFILE]: the root Application's synced revision is the one `git ls-remote URL REVISION` shows. The wait in gitops.sh is the
 # outcome check; this proves Argo CD synced what is on the remote. An unreadable remote is a ⚠, never a ✗, and names the repository only.
-# The deploy key (DEPLOY_KEY_FILE, when the caller has it) is used by path.
+# The deploy key, when KEYFILE is a file, is used by path (never read or printed).
 post::gitops_up() {
-  local url=$1 rev=$2 synced remote raw
+  local url=$1 rev=$2 key=${3:-} synced remote raw
   local -a ssh_cmd=(ssh -o BatchMode=yes)
   if ! synced=$(retry --attempts 1 --timeout 30 -- "${KC[@]}" -n argocd get application root -o jsonpath='{.status.sync.revision}' 2>/dev/null) || [[ -z "${synced}" ]]; then
     fail "the root Application's synced revision cannot be read: make status"
     return 1
   fi
-  [[ ! -f "${DEPLOY_KEY_FILE:-}" ]] || ssh_cmd+=(-i "${DEPLOY_KEY_FILE}" -o IdentitiesOnly=yes)
+  [[ ! -f "${key}" ]] || ssh_cmd+=(-i "${key}" -o IdentitiesOnly=yes)
   remote=""
-  if raw=$(GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="${ssh_cmd[*]}" retry --attempts 1 --timeout 30 --discard-stderr -- git ls-remote "${url}" "${rev}"); then
+  if raw=$(retry --attempts 1 --timeout 30 --discard-stderr -- git -c "core.sshCommand=${ssh_cmd[*]}" ls-remote "${url}" "${rev}"); then
     remote=$(awk 'NR == 1 {print $1}' <<<"${raw}")
   fi
   if [[ -z "${remote}" ]]; then
