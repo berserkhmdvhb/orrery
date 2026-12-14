@@ -31,3 +31,14 @@ setup() {
   [ "${#lines[@]}" -eq 3 ]
   for l in "${lines[@]}"; do [[ "${l}" == "${ROOT}/tests/stubs/"* ]]; done
 }
+
+@test "under stub_path, git refuses every transport but local files, so a missed stub never reaches the network" {
+  load lib/stub-path
+  stub_path "${BATS_TEST_TMPDIR}"
+  run git ls-remote git@github.com:someone/thing.git main
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"transport 'ssh' not allowed"* ]]
+  run git ls-remote https://github.com/someone/thing.git main
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"transport 'https' not allowed"* ]]
+}

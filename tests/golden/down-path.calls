@@ -40,3 +40,6 @@ tofu -chdir=<REPO>/scripts/../machines show -json <TMP>/run/orrery-X/verify
 passphrase-in-env
 umask 0077
 image_file=/nonexistent/destroy-placeholder.qcow2
+virsh -c qemu:///system list --all
+virsh -c qemu:///system net-list --all
+virsh -c qemu:///system pool-list --all

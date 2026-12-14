@@ -7,4 +7,6 @@ stub_path() {
   root="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   for dir in "$@"; do front+="${dir}:"; done
   export PATH="${front}${root}/.tools/bin:${PATH}"
+  # a git call that misses its stub must fail at once, never reach a remote: only local paths are a transport (AGENTS.md rule 4)
+  export GIT_ALLOW_PROTOCOL=file
 }

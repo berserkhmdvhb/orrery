@@ -448,6 +448,8 @@ make status
 
 *Expected:* on a defined lab (running or stopped), `✓ the lab is defined: 3 nodes (3 shut off)` and `✓ its network, pool and 7 volumes are present`; an `orrery-` volume no node owns is `⚠ leftover volume: NAME`, and a missing network or pool is a `⚠ the lab's network orrery-net is missing` line. With no domain, `✓ no orrery- domains`, then `✓ no orrery- leftovers` or one `⚠ leftover network|pool|volume: NAME` line per object still in libvirt.
 
+*Is it healthy?* While a node runs and the client files exist, a health section follows the lab report: `✓ every Talos service runs on 3 nodes`, `✓ every node is Ready (3)` and `✓ every Argo CD Application is Synced and Healthy (N)`, or a `✗` that names the node, service or Application. The exit is 1 when one fails. On a stopped lab it says `the lab is stopped: start it with make start to check its health` and calls nothing. Each `✗` is explained in [troubleshooting.md](troubleshooting.md#a-post-check-fails).
+
 More detail:
 
 ```

@@ -27,10 +27,17 @@ setup() {
   chmod 600 "${HOME}/.config/orrery/backup-age.key"
   "${BATS_TEST_DIRNAME}/stubs/certs/mkca" "${BATS_TEST_TMPDIR}/os"
   export STUB_OS_CA="${BATS_TEST_TMPDIR}/os/os-ca.crt" STUB_TALOSCONFIG_FILE="${BATS_TEST_TMPDIR}/os/talosconfig"
+  # machines up and cluster up end with a post-check that reads back: the VMs the apply made and their Talos port (the probe is `true`), and the
+  # bundle cluster up just wrote (the decrypted bundle holds the talosconfig's CA)
+  export STUB_LIST_AFTER_APPLY=$' 1   orrery-cp1   running\n 2   orrery-cp2   running\n 3   orrery-cp3   running\n' ORRERY_PORT_PROBE=true
+  printf 'certs:\n  os:\n    crt: %s\n' "$(base64 -w0 < "${BATS_TEST_TMPDIR}/os/os-ca.crt")" > "${BATS_TEST_TMPDIR}/plain.yaml"
+  export STUB_AGE_PLAIN="${BATS_TEST_TMPDIR}/plain.yaml"
   : > "${BATS_TEST_TMPDIR}/calls"
 }
 
 calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
+# the four VMs of tests/fixtures/nodes-grow.json, as the post-check of machines up lists them after the apply
+GROW_LIST=$' 1   orrery-cp1   running\n 2   orrery-cp2   running\n 3   orrery-w1   running\n 4   orrery-w2   running\n'
 # a plan with one change: an apply or destroy that skips "No changes"
 CHANGE='{"resource_changes":[{"address":"stub_thing.this","type":"stub_thing","change":{"actions":["create"]}}]}'
 
@@ -45,7 +52,7 @@ CHANGE='{"resource_changes":[{"address":"stub_thing.this","type":"stub_thing","c
 
 @test "machines.sh up: the apply of the guard-approved plan is followed by a verify plan with the plan's arguments" {
   f="${ROOT}/tests/fixtures/nodes-grow.json"
-  ORRERY_YES=1 ORRERY_NODES_FILE="${f}" run "${ROOT}/scripts/machines.sh" up
+  STUB_LIST_AFTER_APPLY="${GROW_LIST}" ORRERY_YES=1 ORRERY_NODES_FILE="${f}" run "${ROOT}/scripts/machines.sh" up
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"a second plan shows no changes (machines)"* ]]
   [ "$(calls | grep -n 'machines apply .*/plan$' | cut -d: -f1)" -lt "$(calls | grep -n 'machines plan .*-out=.*/verify$' | cut -d: -f1)" ]
@@ -154,12 +161,27 @@ no_temp() { if compgen -G "${HOME}/.local/state/orrery/local/*.??????" >/dev/nul
 @test "cluster.sh up: every node runs the pinned Talos, or the run ends with the node and the exact upgrade command" {
   run "${ROOT}/scripts/cluster.sh" up
   [ "${status}" -eq 0 ]
-  [ "$(calls | grep -c 'talosctl .* version')" -eq 4 ] # one per node, then the probe of certs.sh bundle
+  [ "$(calls | grep -c 'talosctl .* version')" -eq 7 ] # one per node, the probe of certs.sh bundle, then the post-check's read of each node
   pin=$(tr -d '[:space:]' < "${ROOT}/image/talos-version")
   STUB_TALOS_AT="10.231.0.12=v1.13.0" run "${ROOT}/scripts/cluster.sh" up
   echo "${output}"
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"✗"*"orrery-cp2"*"v1.13.0"*"make talos-upgrade TO_VERSION=${pin}"* ]]
+  [[ "${output}" != *"the cluster is up"* ]]
+}
+
+@test "cluster.sh up: the post-check reads the nodes, the versions and the services again, last, before the closing line" {
+  run "${ROOT}/scripts/cluster.sh" up
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"post-check: the nodes, the Talos versions and the Talos services, read back"*"every node is Ready (3)"*"✓ the cluster is up"* ]]
+  [ "$(calls | grep -n 'get nodes -o jsonpath' | cut -d: -f1)" -gt "$(calls | grep -n 'get --raw /readyz' | tail -1 | cut -d: -f1)" ]
+  [ "$(calls | grep -n 'get services -o json' | tail -1 | cut -d: -f1)" -gt "$(calls | grep -n '^age ' | tail -1 | cut -d: -f1)" ]
+}
+
+@test "cluster.sh up: a node that is not Ready at the end ends the run with ✗ and exit 1, naming it" {
+  STUB_NODES_STATUS="orrery-cp2=False" run "${ROOT}/scripts/cluster.sh" up
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ orrery-cp2 is not Ready (False)"* ]]
   [[ "${output}" != *"the cluster is up"* ]]
 }
 
@@ -240,7 +262,7 @@ no_temp() { if compgen -G "${HOME}/.local/state/orrery/local/*.??????" >/dev/nul
 # make up NODES_FILE=<file>: the Makefile exports ORRERY_NODES_FILE (absolute); every tofu apply and destroy then gets -var nodes_file=<file>.
 @test "ORRERY_NODES_FILE: machines up and down, cluster up and down pass -var nodes_file= to tofu; unset, they pass none" {
   f="${ROOT}/tests/fixtures/nodes-grow.json"
-  ORRERY_YES=1 ORRERY_NODES_FILE="${f}" run "${ROOT}/scripts/machines.sh" up
+  STUB_LIST_AFTER_APPLY="${GROW_LIST}" ORRERY_YES=1 ORRERY_NODES_FILE="${f}" run "${ROOT}/scripts/machines.sh" up
   [ "${status}" -eq 0 ]
   calls | grep -qF "machines plan -input=false -out="
   calls | grep -qF -- "-var nodes_file=${f}"
@@ -327,7 +349,7 @@ ADD='{"resource_changes":[{"address":"libvirt_domain.this[\"orrery-cp2\"]","type
   run "${ROOT}/scripts/cluster.sh" up
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"✓ every Talos service runs on 3 nodes"* ]]
-  [ "$(calls | grep -c 'talosctl .* get services -o json')" -eq 3 ]
+  [ "$(calls | grep -c 'talosctl .* get services -o json')" -eq 6 ] # the wait, then the post-check's read
   calls | grep -q 'talosctl .*--nodes 10.231.0.12 --endpoints 10.231.0.11 get services -o json'
 }
 
@@ -346,7 +368,7 @@ ADD='{"resource_changes":[{"address":"libvirt_domain.this[\"orrery-cp2\"]","type
   ORRERY_SERVICES_TIMEOUT_SECONDS=30 ORRERY_SERVICES_POLL_SECONDS=0 STUB_SVC_BAD_POLLS=1 STUB_SVC_BAD="10.231.0.12=ext-qemu-guest-agent=down" run "${ROOT}/scripts/cluster.sh" up
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"✓ every Talos service runs on 3 nodes"* ]]
-  [ "$(cat "${BATS_TEST_TMPDIR}/svc-polls-10.231.0.12")" -eq 2 ]
+  [ "$(cat "${BATS_TEST_TMPDIR}/svc-polls-10.231.0.12")" -eq 3 ] # bad, good, then the post-check's read
 }
 
 @test "cluster.sh up: a running service that stays unhealthy fails too" {

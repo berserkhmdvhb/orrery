@@ -17,5 +17,7 @@ helm template root <TMP>/repo/gitops/apps --show-only templates/projects.yaml --
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s apply --server-side --force-conflicts --field-manager=orrery-gitops -f -
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s apply --server-side --field-manager=orrery-gitops -f -
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n argocd get applications -o jsonpath={range .items[*]}{.metadata.name} {.status.sync.status} {.status.health.status}{"\n"}{end}
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n argocd get application root -o jsonpath={.status.sync.revision}
+git ls-remote git@github.com:someone/thing.git main
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s get clusterissuer orrery-ca
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n cert-manager get secret orrery-ca -o jsonpath={.data.ca\.crt}

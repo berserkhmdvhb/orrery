@@ -5,6 +5,8 @@
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+# shellcheck source=lib/post.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/post.sh"
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 CHECK=0
@@ -27,6 +29,10 @@ Volumes are listed when orrery-pool exists; a missing pool is the clean case. If
 or list, net-list or pool-list fails) it prints a failure and exits 1, with or without --check.
 Without --check the exit is otherwise 0 (it only reports). With --check it exits 1 when anything is left: the test that
 `make down` really cleaned up.
+
+Without --check, when at least one node runs and the client files exist, a health section follows: the Talos services, the nodes (every node
+Ready) and the Argo CD Applications (each Synced and Healthy), each a ✓ or a ✗ naming what is wrong; a failed check makes the exit 1. A lab
+that is not defined, a stopped lab or missing client files get one info line instead, and no talosctl or kubectl call.
 
 Options:
   --check   exit 1 when a domain or a leftover exists
@@ -83,7 +89,7 @@ if [ -n "${dom}" ]; then
     summary_states+="${summary_states:+, }${n} ${st}"
   done < <(printf '%s\n' "${states[@]}" | sort -u)
   pass "the lab is defined: ${count} node$([ "${count}" -eq 1 ] || printf s) (${summary_states})"
-  info "nodes: $(tr '\n' ' ' <<<"${nodes}")"
+  info "nodes: $(paste -sd' ' <<<"${nodes}")"
   net_ok=0 pool_ok=0 labvols=0
   while IFS= read -r n; do
     [ -n "${n}" ] || continue
@@ -123,5 +129,26 @@ elif [ "${left}" -eq 0 ]; then
   pass 'no orrery- leftovers'
 elif [ "${CHECK}" -eq 1 ]; then
   fail 'orrery- domains or leftovers remain (see above)'
+fi
+# The health section: the post-check parts `make cluster-up` and `make gitops-up` use. Not under --check (the teardown read-back).
+if [ "${broken}" -eq 0 ] && [ "${CHECK}" -eq 0 ]; then
+  running=0
+  for x in "${states[@]:-}"; do [ "${x}" != running ] || running=$((running + 1)); done
+  state_dir=$(orrery_state_dir)
+  if [ -z "${dom}" ]; then
+    info "no health section: no lab is defined (make up builds one)"
+  elif [ "${running}" -eq 0 ]; then
+    info "the lab is stopped: start it with make start to check its health"
+  elif [ ! -f "${state_dir}/talosconfig" ] || [ ! -f "${state_dir}/kubeconfig" ]; then
+    f=talosconfig
+    [ -f "${state_dir}/talosconfig" ] && f=kubeconfig
+    info "no health section: $(display_path "${state_dir}/${f}") is missing (make cluster-up writes it)"
+  else
+    _POST_COUNT=1
+    use_kubeconfig "${state_dir}/kubeconfig"
+    post::talos_services || :
+    post::nodes_ready || :
+    post::apps_synced || :
+  fi
 fi
 summary 'reported (use --check to fail when anything is left)'

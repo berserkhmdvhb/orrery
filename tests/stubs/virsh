@@ -10,7 +10,12 @@ st="$BATS_TEST_TMPDIR/state"
 for a in "$@"; do last=$a; done
 # STUB_LIST, STUB_NETS, STUB_POOLS, STUB_VOLS: text printed by list, net-list, pool-list, vol-list.
 case " $* " in
-  *" list "*) printf '%s' "${STUB_LIST:-}" ;;
+  *" list "*)
+    # STUB_LIST_AFTER_APPLY (off by default; set, even empty): what list prints once the calls file holds a tofu apply, in place of STUB_LIST: the VMs
+    # the apply made, or none after a destroy (a plan with -destroy).
+    if [ -n "${STUB_LIST_AFTER_APPLY+x}" ] && grep -q '^tofu .* apply ' "$BATS_TEST_TMPDIR/calls" 2>/dev/null; then
+      grep -q '^tofu .* -destroy' "$BATS_TEST_TMPDIR/calls" || printf '%s' "$STUB_LIST_AFTER_APPLY"
+    else printf '%s' "${STUB_LIST:-}"; fi ;;
   *" net-list "*) printf '%s' "${STUB_NETS:-}" ;;
   *" pool-list "*) printf '%s' "${STUB_POOLS:-}" ;;
   *" vol-list "*) [ -n "${STUB_VOLS+x}" ] || { echo "error: failed to get pool 'orrery-pool'" >&2; exit 1; }; printf '%s' "$STUB_VOLS" ;;

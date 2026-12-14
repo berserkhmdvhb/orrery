@@ -7,7 +7,7 @@ runbooks then show only what is specific to a step.
 
 | Directory | What | Runs in CI |
 |---|---|---|
-| `scripts/lib/` | `common.sh`, the library (it sources `redaction.sh`, the redaction library). Source it; run directly it only says so. | n/a |
+| `scripts/lib/` | `common.sh`, the library (it sources `redaction.sh`, the redaction library); `post.sh`, the post-checks (below). Source them; run directly they only say so. | n/a |
 | `scripts/check/` | The check scripts: `tools`, `versions`, `rules`, `render`, `actions`, `scripts`, `names`, `tofu`, `gitops-lint`. CI calls them only through the same `make` targets you run locally, so the two cannot drift. They never call `need_lab`. | yes |
 | `scripts/` (lab) | `machines`, `cluster`, `down`, `stop`, `start`, `status`, `gitops`, `nodes`, `upgrade`, `capacity`, `etcd`, `etcd-offsite` (`backup`, the default, and `fetch`: `make etcd-offsite-fetch SNAPSHOT_NAME= BUILD_ID= OUTPUT_DIR= KEEP=1`), `certs`, `writer`, `state` (`move`: the one-off move to the per-environment layout). They need libvirt and the VMs (gitops and writer: the cluster). They call `need_lab`, which exits 2 under `CI` or `GITHUB_ACTIONS=true`, and when `qemu:///system` is not reachable (not with `ORRERY_ENV=ovh`: there is no libvirt, so only the CI refusal stays). | never |
 | `scripts/` (helpers) | `host` (read-only: reads /proc), `addons` (verify and render-check run in CI), `image`, `ovh-image`, `ovh-firewall`, `ovh-allowlist-check`, `ovh-check`, `preflight`, `ovh-preflight`, `tofu`, `virt`, `redact` (a filter for people: see Redaction). Called by the others. | partly |
@@ -83,7 +83,7 @@ ORRERY_ENV=ovh scripts/tofu.sh talos plan    # tofu state ~/.local/state/orrery/
 ORRERY_ENV=ovh scripts/cluster.sh up         # talosconfig and kubeconfig in ~/.local/state/orrery/ovh
 ```
 
-`scripts/cluster.sh up` ends its checks (after `wait_ready` and `check_talos_versions`) with `check_talos_services`: on every node `talosctl get services -o json` must show every Talos service running and healthy (or with no health check). It polls until all pass or `ORRERY_SERVICES_TIMEOUT_SECONDS` (default 300 s), then prints one `✗` per bad service with the node name, the service and its state, and the hint `talosctl --nodes <ip> services`, and exits 1. Kubernetes can show Ready while a Talos service never starts.
+`scripts/cluster.sh up` runs its checks (after `wait_ready`: `post::talos_versions`, then `post::check_talos_services`, both in `scripts/lib/post.sh`) and then the post-check `post::cluster_up`. `post::check_talos_services`: on every node `talosctl get services -o json` must show every Talos service running and healthy (or with no health check). It polls until all pass or `ORRERY_SERVICES_TIMEOUT_SECONDS` (default 300 s), then prints one `✗` per bad service with the node name, the service and its state, and the hint `talosctl --nodes <ip> services`, and exits 1. Kubernetes can show Ready while a Talos service never starts.
 
 Every per-environment value (state directory, machines root, address plan, nodes file, secrets bundle, endpoints file, the words for what `machines down` destroys, the environment's label) comes from one function in `lib/common.sh`; no other script names those files. A local-only script (`virt.sh`, `stop.sh`, `start.sh`, `status.sh`) calls `need_local` and exits 2 under `ORRERY_ENV=ovh`. `tests/env-contract.bats` enforces both: a static scan for the file names, a run of each local-only script under ovh, a scan for libvirt wording in messages ovh can print, and a dry-run matrix of `down`, `cluster` and `machines down` in both environments.
 
@@ -168,6 +168,26 @@ With no terminal and no `ORRERY_YES=1` it refuses with exit 2 and changes nothin
 
 When the last argument is an existing regular file (a saved plan that `machines.sh up`, `ovh-firewall.sh`, `ovh-allowlist-check.sh` or `certs.sh rotate` made and asked about), `tofu.sh` passes it straight to `tofu apply`, and the caller then runs `tofu.sh ROOT verify` with the arguments it planned with (one array holds them, so the two cannot differ). `tofu.sh ROOT verify [ARGS...]` is also a command of its own. `tofu.sh` takes no lock itself: its callers hold it.
 
+## Every target checks its outcome
+
+A target that changes something reads the result back before it says it is done: a command's exit code is not proof. The checks are the functions of `scripts/lib/post.sh` (`post::<target>`); each prints `✓`, `✗` or `⚠` lines, only reads (kubectl through `KC`, `talosctl` and the port probe through `retry` with a time limit), returns 1 on a `✗` and never calls `exit`. The target runs its check last, before its closing line; a `✗` ends the target with exit 1. `DRY_RUN=1` runs none of them. `make status` runs the same parts (below).
+
+| Target | What it reads back | Message on failure |
+|---|---|---|
+| `machines-up`, laptop | every VM of the nodes file runs (`virt.sh list --all`) and its Talos port 50000 answers (`retry`, `ORRERY_TALOS_PORT_TRIES`, default 8 tries) | `✗ <node> is shut off, not running`, `✗ <node> (<ip>) does not answer on the Talos port 50000` |
+| `cluster-up` | every node Ready (`post::nodes_ready`), every node on the pinned Talos version (`post::talos_versions`), every Talos service running (`post::talos_services`, one read) | `✗ <node> is not Ready`, `✗ <node> runs Talos <tag>, older than the pin`, `✗ <node>: <service> is not running` |
+| `gitops-up` | the wait of `gitops.sh` (`ORRERY_GITOPS_TIMEOUT_SECONDS`, default 1200) is the outcome check; then the root Application's synced revision equals `git ls-remote <repo> <revision>` | `✗ the root Application synced <sha>, but <revision> of <repo> is <sha>`; `⚠ cannot read <revision> of <repo> (git ls-remote)` when the remote cannot be read (never a `✗`) |
+| `talos-bundle` (`certs.sh bundle`, also run by `cluster-up`) | `certs.sh check-bundle` on the file just written | `✗ the bundle was written but does not match the talosconfig's CA` |
+| `machines-down`, laptop | no orrery domain, volume, pool or network is left (`status.sh --check`, the read-back `make down` has always used) | `✗ the lab is not fully gone` after the `⚠ leftover` lines |
+| `machines-up` and `machines-down`, ovh | every server ACTIVE, the Talos listener members ONLINE, no server port on Ext-Net; nothing `orrery-` left in the region | T7d (next PR) |
+| an apply through the apply flow, or a saved-plan apply | `tofu.sh ROOT verify` (above) | `✗ applied, but a second plan still shows changes` |
+
+`ORRERY_PORT_PROBE` replaces the port probe command (the tests; it is called as `<command> <ip> 50000`).
+
+### The health section of `make status`
+
+After the lab report (not under `--check`, the teardown read-back), `status.sh` runs the same parts, in this order: `post::talos_services`, `post::nodes_ready`, `post::apps_synced` (each Argo CD Application Synced and Healthy; a `✗` names each one that is not; no readable Application is a `⚠`, since `gitops-up` may not have run). It runs only when a node runs and `talosconfig` and `kubeconfig` exist. A lab that is not defined gets `no health section: no lab is defined (make up builds one)`, a stopped lab `the lab is stopped: start it with make start to check its health`, and a missing client file `no health section: <path> is missing (make cluster-up writes it)`: none of the three calls talosctl or kubectl, so nothing waits on a stopped VM. Without `--check` the exit is 1 when a health check fails; the lab report's own lines (a defined lab, a missing network or pool) never fail it.
+
 ## PATH
 
 `common.sh` puts `<repo>/.tools/bin` first on `PATH` unless it is already there (the Makefile puts it first too). So
@@ -225,7 +245,7 @@ When the last argument is an existing regular file (a saved plan that `machines.
 
 ## Retries
 
-`retry` (`lib/common.sh`) repeats a call that can be repeated, with a timeout on every try. The calls that use it: `tofu.sh` `init` (300 s), `plan` including `plan -destroy` (900 s), `show` and `output` (120 s), through its `tf_retry`; the OpenStack reads of `ovh-preflight.sh`, `ovh-check.sh` and `ovh-image.sh` (list and show; 60 s); and the `talosctl` and `kubectl` reads inside the waits of `etcd.sh`, `upgrade.sh`, `lib/rolling.sh` and `cluster.sh` (30 s, one try: the wait already polls, so a failed read is the answer "not yet").
+`retry` (`lib/common.sh`) repeats a call that can be repeated, with a timeout on every try. Its warning names the command's base name, or `--label TEXT` when given (the Talos port probe uses it: `the Talos port probe of orrery-cp1`; a label never holds an address or a secret). The calls that use it: `tofu.sh` `init` (300 s), `plan` including `plan -destroy` (900 s), `show` and `output` (120 s), through its `tf_retry`; the OpenStack reads of `ovh-preflight.sh`, `ovh-check.sh` and `ovh-image.sh` (list and show; 60 s); and the `talosctl` and `kubectl` reads inside the waits of `etcd.sh`, `upgrade.sh`, `lib/rolling.sh` and `cluster.sh` (30 s, one try: the wait already polls, so a failed read is the answer "not yet").
 
 - **Retried:** a read, or a step whose repeat changes nothing: `tofu init`, `plan`, `show`, `output`; `openstack ... show|list|issue`, `quota show`, `limits show`; `talosctl ... version|get|etcd status|etcd members|service`. In the saved-plan flow only the `plan` and `show -json` steps are retried.
 - **Never retried:** `tofu apply` and `destroy`, `openstack ... create|set|delete`, `kubectl apply|delete|patch`, and `talosctl apply-config|upgrade|reboot`. A failed apply prints the make target to run again, which plans again; repeating a destroy plans what is left. The allow-list restore keeps its own loop (`ORRERY_ALLOWLIST_RESTORE_TRIES`), which plans again on each try and has no timeout, because a killed apply can leave the state lock held.

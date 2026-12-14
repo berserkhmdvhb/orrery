@@ -1,0 +1,21 @@
+#!/bin/bash
+# git stub for post::gitops_up, which asks the remote what `git ls-remote URL REVISION` shows: records the call and prints
+# STUB_LSREMOTE_SHA (default 0123456789abcdef0123456789abcdef01234567, the revision the kubectl stub's root Application synced) for refs/heads/REVISION;
+# STUB_LSREMOTE_FAILS=1: the call fails as an unreachable remote does. Every other subcommand (with its -c pair) runs the real git (the fixture repositories of tests/gitops.bats).
+# post::gitops_up calls `git -c core.sshCommand=... ls-remote URL REVISION`; the -c pair is not recorded
+all=("$@")
+[ "${1:-}" != -c ] || set -- "${@:3}"
+if [ "${1:-}" = ls-remote ]; then
+  printf 'git %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+  [ -z "${STUB_LSREMOTE_FAILS:-}" ] || { echo "ssh: connect to host github.com port 22: Network is unreachable" >&2; exit 128; }
+  printf '%s\trefs/heads/%s\n' "${STUB_LSREMOTE_SHA-0123456789abcdef0123456789abcdef01234567}" "${3:-}"
+  exit 0
+fi
+self=$(dirname "$(readlink -f "$0")")
+IFS=:
+for d in $PATH; do
+  [ "$(readlink -f "$d")" != "$self" ] || continue
+  [ ! -f "$d/git" ] || [ ! -x "$d/git" ] || exec "$d/git" "${all[@]}"
+done
+echo "git stub: no real git on PATH" >&2
+exit 127

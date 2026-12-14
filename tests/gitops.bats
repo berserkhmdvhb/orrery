@@ -7,7 +7,7 @@ load lib/stub-path
 
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
-  stub_path "${BATS_TEST_DIRNAME}/stubs"
+  stub_path "${BATS_TEST_DIRNAME}/stubs/git" "${BATS_TEST_DIRNAME}/stubs"
   # A fixture repository: the real gitops/ tree, the Kubernetes version, and a fake origin.
   export ORRERY_GITOPS_DIR="${BATS_TEST_TMPDIR}/repo"
   mkdir -p "${ORRERY_GITOPS_DIR}/image"
@@ -40,6 +40,31 @@ setup() {
 }
 
 calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
+
+# The post-check of up: after the wait, the root Application's synced revision is compared with `git ls-remote <repo> <revision>`.
+@test "up: the root Application's synced revision is compared with the remote's, after the wait, before the CA export; a match passes" {
+  run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓ the root Application is synced to main of git@github.com:someone/thing.git (0123456789ab)"* ]]
+  calls | grep -qxF 'git ls-remote git@github.com:someone/thing.git main'
+  [ "$(calls | grep -n 'get applications' | tail -1 | cut -d: -f1)" -lt "$(calls | grep -n '^git ls-remote' | cut -d: -f1)" ]
+  [[ "${output}" == *"post-check: the root Application synced the revision the remote shows"*"Argo CD is up and every Application is Synced and Healthy"* ]]
+}
+
+@test "up: a synced revision that differs from the remote's ends the run with ✗ and exit 1" {
+  STUB_LSREMOTE_SHA=fedcba9876543210fedcba9876543210fedcba98 run "${GITOPS}" up
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ the root Application synced 0123456789ab, but main of git@github.com:someone/thing.git is fedcba987654"* ]]
+  [[ "${output}" != *"Argo CD is up"* ]]
+}
+
+@test "up: a remote that cannot be read is a ⚠ naming the repository, and the run still succeeds, with no key in the output" {
+  STUB_LSREMOTE_FAILS=1 run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"⚠ cannot read main of git@github.com:someone/thing.git (git ls-remote)"* ]]
+  [[ "${output}" == *"Argo CD is up"* ]]
+  [[ "${output}" != *"$(cat "${ORRERY_DEPLOY_KEY_FILE}")"* ]]
+}
 
 @test "up refuses a missing key file and names it" {
   rm "${ORRERY_DEPLOY_KEY_FILE}"
