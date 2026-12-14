@@ -695,3 +695,9 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** none yet (PR #95, scripts hardening, task 6b, records it). The calls pass `--kubeconfig` and run as `run` steps, so a hung API server shows as a stalled step; a timeout needs the plugin to accept one, or a `timeout` around it.
 - **Record:** PR #95 (scripts hardening, task 6b).
 - **Lodestar:** applied in plans: a wrapper that adds a timeout covers only the calls it starts; a plugin that shells out to the tool needs its own.
+
+### A stalled download waited for the operating system
+- **Happened:** the Talos image downloads (`image.sh`, `ovh-image.sh`) and the schematic POST had no curl time limit, so a dead or very slow link to the image factory could hang `make image-fetch` for hours with no message.
+- **Fix:** PR #N (scripts hardening, task 6c). The downloads get `--connect-timeout 10 --max-time 1800 --speed-limit 10240 --speed-time 60`, the schematic POST `--connect-timeout 10 --max-time 60`; curl exit 28 ends the call. Not retried: a failed download starts again from the target. `tests/image.bats` and `tests/ovh-image.bats` check the exact flags. Other curl calls: `check/tools.sh` has none and `addons.sh` has `--retry 5` but no `--max-time` (open).
+- **Record:** PR #N (scripts hardening, task 6c).
+- **Lodestar:** applied in plans: every download carries a connect timeout, a total time limit and a minimum speed, so a stall fails loudly.

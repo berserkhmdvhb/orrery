@@ -2275,3 +2275,11 @@ talosctl --nodes <ip> --endpoints <node listener> services | grep ext-qemu-guest
 **Cause.** A read failed on the network (DNS, a connection reset, a call that hung past its timeout: exit 124). Since PR #94 `init`, `plan`, `show` and `output` of `tofu.sh`, the OpenStack reads and the `talosctl` reads in the waits are retried automatically: up to 3 tries, 10 s then 20 s apart, each with its own timeout (300, 900, 120 and 60 s). An apply, a create, a set and a delete are never retried.
 
 **Fix.** Nothing, when the next try works. If the third try fails too, the run stops with that try's exit status and error: read it, fix the network or the credentials, and run the target again, which plans again. A flavor or image that is truly missing also takes the three tries (30 s of pauses) before it is reported.
+
+## `curl: (28) Operation timed out` or `Operation too slow` while downloading the image
+
+**Symptom.** `make image-fetch` or `make ovh-image` stops at `downloading <file>` (or at `schematic ID from the factory`) with `curl: (28) Operation timed out after ... milliseconds`, or `curl: (28) Operation too slow. Less than 10240 bytes/sec transferred the last 60 seconds`. The `.part` file is removed.
+
+**Cause.** curl exit 28 means a time limit ended the call. Now the schematic request gives up after 10 s to connect and 60 s in all, and the image download after 10 s to connect, 1800 s in all (30 minutes), or when it moves less than 10 KiB/s for 60 s. Before, a stalled connection waited for the operating system, for hours. A dead link to factory.talos.dev, a captive network or a very slow line causes it.
+
+**Fix.** Check that factory.talos.dev answers from this machine, then run the same target again: it downloads from the start and keeps a cached, verified image. On a line too slow to finish the image in 30 minutes, download over a faster line, then run the target again.
