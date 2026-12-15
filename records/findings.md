@@ -854,5 +854,5 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Cause:** each task of the hardening plan tested its own rules and documented its own functions; nothing compared the whole.
 - **Fix:** `scripts.md` has a Conformance table (every rule mapped to its test, or to who reviews it) and a Deviations list; `tests/shell-standard.bats` holds the rules no other file tested (S01, S03, S05, S12, S40, S54, S80, S82, S85, S94), checks that the table names tests that exist and covers the standard's rules (S90), and that every `# standard SNN:` comment has its row (S91); `tests/docs.bats` compares the library's public functions with the table, both ways (S88). The three libraries other than `common.sh` lost their shebang; `common.sh` keeps it, with a `# standard S01:` comment. The skeleton shows `make_private_dir`, a `step` and `fail_usage` now, and `tests/skeleton.bats` checks it. `tests/gitops.bats` checks that the generated database password never reaches a command line.
 - **After:** the tests above. Not checked statically, and held by review: S06, S28, S31 (the library has no `need_env`; a required variable is checked by hand), S60. `make <target> -v` is make's own `--version`: `troubleshooting.md` and `scripts.md` say so (verbose with make is `V=1`).
-- **Record:** PR #N.
+- **Record:** PR #120.
 - **Lodestar:** none yet.
