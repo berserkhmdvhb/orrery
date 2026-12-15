@@ -912,3 +912,32 @@ plain_bundle() { printf 'certs:\n  os:\n    crt: %s\n    key: SENTINEL-NOT-A-KEY
   [[ "${output}" == *"✓ talos plan after the rotation: 0 to add, 0 to change, 0 to destroy"* ]]
   not_applied
 }
+
+# --- S52: private temporary directories, outputs through a temporary name ---------------------------------------------------
+
+@test "temp directories are private and certs outputs keep their modes" {
+  local lib="${ROOT}/scripts/lib/common.sh" d f
+  # the helper: mode 700, under XDG_RUNTIME_DIR when it is set, else under TMPDIR, else /tmp; a base argument wins; no global umask change
+  d="$(XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR}" bash -c 'source "$1"; umask >"$2"; make_private_dir' _ "${lib}" "${BATS_TEST_TMPDIR}/umask.after")"
+  [[ "${d}" == "${XDG_RUNTIME_DIR}/"* ]]
+  [ "$(stat -c %a "${d}")" = 700 ]
+  [ "$(cat "${BATS_TEST_TMPDIR}/umask.after")" = "$(umask)" ]
+  mkdir "${BATS_TEST_TMPDIR}/tmp"
+  d="$(env -u XDG_RUNTIME_DIR TMPDIR="${BATS_TEST_TMPDIR}/tmp" bash -c 'source "$1"; make_private_dir' _ "${lib}")"
+  [[ "${d}" == "${BATS_TEST_TMPDIR}/tmp/"* ]]
+  [ "$(stat -c %a "${d}")" = 700 ]
+  d="$(XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR}" TMPDIR="${BATS_TEST_TMPDIR}/tmp" bash -c 'source "$1"; make_private_dir "$TMPDIR"' _ "${lib}")"
+  [[ "${d}" == "${BATS_TEST_TMPDIR}/tmp/"* ]]
+  # certs.sh: every output is mode 600, and the kubeconfig is written through a temporary name (never the final path) and renamed
+  run "${CERTS}" rotate
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+  for f in "${BUNDLE}" "${BUNDLE}.prev" "${STATE}/talos.tfstate.pre-import" "${STATE}/talosconfig" "${STATE}/kubeconfig" \
+    "${STATE}/talosconfig.pre-rotate" "${STATE}/kubeconfig.pre-rotate"; do
+    [ "$(stat -c %a "${f}")" = 600 ] || { echo "${f}: $(stat -c %a "${f}")"; false; }
+  done
+  [ "$(stat -c %a "${BUNDLE%/*}")" = 700 ]
+  calls | grep -q -- "kubeconfig --force --merge=false ${STATE}/kubeconfig\.part\$"
+  no_call -- "kubeconfig --force --merge=false ${STATE}/kubeconfig\$"
+  no_leftover
+}
