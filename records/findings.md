@@ -790,6 +790,20 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Record:** PR #112.
 - **Lodestar:** none yet.
 
+### Whole-second durations in two test assertions turned main red after PR #112
+- **Before:** after PR #112 merged, CI on main failed one test: `tests/glyphs.bats` "UTF-8: the printers print the characters they always printed". It expected the exact line "✗ 1 of 2 checks failed (0s)" and the runner printed (1s); the same test passed on the PR's own CI run. The check runner and the step table measure in whole SECONDS, so a run that starts late in a second reads 1s even with no sleep. The first table test in `tests/steps.bats` asserted 0s three times in the same way; its duration test had already been fixed in PR #111 by setting SECONDS by hand.
+- **Fix:** the assertions accept any whole-second duration (`[0-9]+s`), since those tests check glyphs and order.
+- **After:** the duration itself stays pinned by the `tests/steps.bats` test that sets SECONDS by hand. No other test asserts a measured duration; the "within 1s" lines in `tests/lab.bats` are configured timeouts.
+- **Record:** PR #113.
+- **Lodestar:** none yet.
+
+### -t lost or delayed the last lines at exit: its filters were never waited for
+- **Before:** after PR #113 merged, CI on main (run 49479407733) failed one test: the pty test in `tests/flags.bats` ("on a terminal, confirm's prompt shows before the answer is typed, under stamping") did not see `confirmed-done`. The test looked flaky (it passed on the PR's CI and after #110 and #111) and was right. `stamp_output` ran `exec > >(_stamp_lines) 2> >(_stamp_lines >&2)`, and bash never waits for a process substitution, so at exit the last lines could still be inside a filter: lost when `script(1)` closed the pty, late in a file, printed after the shell prompt on a terminal.
+- **Fix:** `stamp_output` saves the original stdout and stderr and records the filters' PIDs; the EXIT trap (`_stamp_finish`, after the run log's closing) restores the descriptors, so each filter sees EOF, and waits for both (at most 5 s each). The exit status is unchanged.
+- **After:** `tests/flags.bats`: the order test (2000 lines on each stream into files, all there and stamped when the script returns), the exit-status test and the `-t` plus run log test.
+- **Record:** PR #114.
+- **Lodestar:** none yet.
+
 ### A wrong ORRERY_ENV exited 1, a failure, in three scripts and 2 in the rest
 - **Before:** `need_local`, `ovh-firewall.sh` and an unknown `ORRERY_ENV` refused with exit 2, but `ovh-check.sh`, `ovh-allowlist-check.sh` and `tofu.sh` (a root that does not belong to the environment) ended with the result line's exit 1, so a caller could not tell a wrong environment from a failed check.
 - **Fix:** the three refusals print the same lines and exit 2, through one library function `fail_usage MESSAGE` (the ✗ line, the result line, exit 2; `summary` takes the failing code from a variable only `common.sh` sets). `tofu.sh`'s "root must be machines, talos or ovh" is a wrong argument and exits 2 too. No caller in the scripts, the Makefile or the workflows tests those scripts' status.
