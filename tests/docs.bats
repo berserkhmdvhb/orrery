@@ -36,8 +36,9 @@ copy() {
 
 @test "every script the runbooks name answers -h with exit 0" {
   while read -r s; do
-    # a file without the execute bit (the skeleton, a library) is never run by path; tests/skeleton.bats runs the skeleton with bash -h
-    [ -x "${ROOT}/${s}" ] || continue
+    # skipped by path, not by mode (tests/script-headers.bats checks the execute bit): the skeleton (tests/skeleton.bats runs it with bash -h) and the
+    # libraries other than common.sh (sourced, never run)
+    case ${s} in scripts/scripts-skeleton.sh | scripts/lib/ovh-env.sh | scripts/lib/post.sh | scripts/lib/redaction.sh | scripts/lib/rolling.sh) continue ;; esac
     run "${ROOT}/${s}" -h
     [ "${status}" -eq 0 ] || { echo "${s} -h exited ${status}"; false; }
   done < <("${CHECK[@]}" "${ROOT}" scripts-named)

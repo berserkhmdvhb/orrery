@@ -85,6 +85,14 @@ scripts() { ls "${ROOT}"/scripts/*.sh "${ROOT}"/scripts/check/*.sh; }
   done
 }
 
+@test "every script in scripts/ and scripts/check/ is executable, except the skeleton" {
+  local f
+  for f in $(scripts); do
+    [ "${f##*/}" != scripts-skeleton.sh ] || continue
+    [ -x "${f}" ] || { echo "${f#"${ROOT}"/} is not executable"; false; }
+  done
+}
+
 @test "a data script says which subcommands write data to stdout" {
   local f name line items item found=()
   for f in $(scripts); do
