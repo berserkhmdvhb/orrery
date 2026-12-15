@@ -51,6 +51,15 @@ EOS
 parse_args "$@"
 set -- "${args[@]}"
 sub="${1:-}"
+# check_needs_file: check without a file: the option, the make variable and the newest acks file of this environment (a glob and ls -t, never find).
+check_needs_file() {
+  local dir newest
+  dir="$(orrery_state_dir)/drills"
+  # shellcheck disable=SC2012 # a glob of names this script wrote; ls -t sorts them by time
+  newest=$(ls -t -- "${dir}"/writer-*.acks 2>/dev/null | head -n 1) || newest=''
+  if [[ -n "${newest}" ]]; then newest="the newest is $(display_path "${newest}")"; else newest="none yet in $(display_path "${dir}")"; fi
+  usage_error "check needs --acks-file FILE (with make: ACKS_FILE=FILE); ${newest}"
+}
 # add_avoid NAME: one node name to keep the Pod off (a DNS-1123 name).
 avoid=()
 add_avoid() {
@@ -83,6 +92,7 @@ case "${sub}" in
       esac
       shift 2
     done
+    [[ -n "${secs}" ]] || usage_error "run needs --duration-seconds N (with make: DURATION_SECONDS=N)"
     [[ "${secs}" =~ ^[1-9][0-9]{0,3}$ && "${secs}" -le 3600 ]] || usage_error "--duration-seconds must be a positive integer, at most 3600"
     ;;
   check | verify)
@@ -90,11 +100,13 @@ case "${sub}" in
     if [[ $# -eq 3 && "$2" == --acks-file ]]; then
       file=$3
     else
-      [[ $# -eq 2 && "$2" != -* ]] || usage_error "check needs --acks-file FILE"
+      [[ $# -ge 2 ]] || check_needs_file
+      [[ $# -eq 2 && "$2" != -* ]] || usage_error "check needs --acks-file FILE (with make: ACKS_FILE=FILE)"
       renamed_warn "verify FILE" "check --acks-file FILE"
       file=$2
     fi
-    [[ -n "${file}" ]] || usage_error "check needs --acks-file FILE"
+    [[ -n "${file}" ]] || check_needs_file
+    file=$(expand_home "${file}")
     sub=check
     ;;
   '') usage_error "a subcommand is required: run --duration-seconds N, or check --acks-file FILE" ;;

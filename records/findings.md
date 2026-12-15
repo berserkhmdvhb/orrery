@@ -810,3 +810,18 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **After:** `tests/env-contract.bats` "every wrong-environment refusal exits 2" runs every refusing script under the wrong and an unknown environment; the three scripts' own tests assert 2.
 - **Record:** PR #115.
 - **Lodestar:** none yet.
+
+### A usage error dumped the whole help, a `~` path read as missing, and a stopped lab said "run make status"
+- **Before:** the owner's three reports of 2026-12-15. `make writer-check` without `ACKS_FILE` printed one useful line, then the whole `-h` (about 50 lines); it named `--acks-file`, not the variable used. `ACKS_FILE=~/...` typed in zsh reached the script as a literal `~` (zsh expands `~` only at the start of a word), and "~/... is missing" looked like a real home path. With the lab stopped, the API guard said "run make status", and `make status` then said "run make start".
+- **Fix:** `usage_error` prints the message, the `Usage:` block of the script's own `-h` (`usage_synopsis`) and `Run <script> -h for the full help.`; a missing required option names its make variable (writer check and run, probe run, etcd recover, nodes reboot, upgrade, host report), and `writer.sh check` names the newest acks file; `expand_home` reads every file or directory option, and `need_file` says when the `~` is still literal; `need_cluster` on a local lab reads the VM states and says `the lab is stopped (N of N nodes shut off): run make start`.
+- **Fourth report:** `make ovh-check` in the default environment ended `✗ 1 of 1 check failed`, with no command to run. A wrong-environment refusal (`fail_usage`, `need_local`) now adds `run it as: ORRERY_ENV=<env> make <target>` (the banner's target; without make, the script call), and the result line says `✗ refused (exit 2, Ns)`.
+- **After:** `tests/common.bats` ("a usage error prints the message, the Usage: lines and a pointer to -h, never the whole help", the `expand_home` tests), `tests/guards.bats` (the four stopped-lab cases), and one test per script for the variable name or the `~` path.
+- **Record:** PR #116.
+- **Lodestar:** none yet.
+
+### Tests wrote into the real state directory: a test run on 2026-12-14 left 30 run logs there, and the newest-30 pruning deleted the owner's real run logs
+- **Before:** a test run with the owner's real HOME wrote 30 `*-down.log` run logs into `~/.local/state/orrery/local/logs` within 17 seconds and touched the lock there. The run log keeps the newest 30, so these test logs pruned every real run log older than them. Each test file set its own HOME in `setup`, so one file did not, or a run used a HOME the file did not replace. Rerunning every test file of the 2026-12-14 tree with an empty scratch HOME left nothing in it, so the writing file was not found; the class of fault, not one file, is what is fixed.
+- **Fix:** `tests/setup_suite.bash` now exports `HOME` to a directory under `BATS_RUN_TMPDIR` and unsets `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` and `XDG_DATA_HOME` (`XDG_RUNTIME_DIR` stays), for every test file; a file that sets its own HOME still does.
+- **After:** `tests/glyphs.bats` "every test file runs with a suite HOME, never the caller's" runs a nested suite under a fake caller HOME and asserts the HOME it sees is the suite's and the caller's stays empty; the whole suite ran with an empty scratch HOME that stayed empty.
+- **Record:** PR #116.
+- **Lodestar:** none yet.

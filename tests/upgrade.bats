@@ -354,3 +354,8 @@ writes() { calls | grep -E ' (drain|uncordon|upgrade|upgrade-k8s|promote|label) 
   [[ "${output}" == *'scripts/upgrade.sh kubernetes --to-version "v1.36.7"'* ]]
   [ "$(grep -cF '⚠ make upgrade-k8s is now make k8s-upgrade' <<< "${output}")" -eq 1 ]
 }
+
+@test "a version missing names the make variable too" {
+  run -2 --separate-stderr "${ROOT}/scripts/upgrade.sh" talos
+  [[ "${stderr}" == *"talos needs --to-version VERSION (with make: TO_VERSION=VERSION)"* ]]
+}

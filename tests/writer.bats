@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# shellcheck shell=bats disable=SC2154,SC2016,SC2030,SC2031 # BATS_* are bats's; single quotes hold script text
+# shellcheck shell=bats disable=SC2154,SC2016,SC2030,SC2031,SC2088 # BATS_* are bats's; single quotes hold script text
 
 # scripts/writer.sh: run --duration-seconds N applies a Pod that inserts five rows a second, reads its log and prints a line per second; check --acks-file FILE
 # counts the acknowledged numbers missing from the table. kubectl, kubectl-cnpg and psql are the stubs of tests/stubs/writer: nothing
@@ -548,4 +548,29 @@ warned() { grep -cF -- "⚠ $1 is now " <<< "${stderr}" || true; }
   [[ "${output}" == *'--acks-file "x.acks"'* ]]
   [ "$(grep -cF '⚠ make writer-verify is now make writer-check' <<< "${output}")" -eq 1 ]
   [ "$(warned 'FILE')" -eq 1 ]
+}
+
+# --- usability: the make variable, the newest file, a literal ~ -------------------------------------------------------------
+
+@test "check without --acks-file names the make variable and the newest acks file, or says there is none yet" {
+  run -2 --separate-stderr "${W}" check
+  [[ "${stderr}" == *"check needs --acks-file FILE (with make: ACKS_FILE=FILE); none yet in ~/.local/state/orrery/local/drills"* ]]
+  mkdir -p "${HOME}/.local/state/orrery/local/drills"
+  d="${HOME}/.local/state/orrery/local/drills"
+  : > "${d}/writer-20261210t101500z-aaaa.acks"
+  : > "${d}/writer-20261211t101500z-bbbb.acks"
+  touch -d '2026-12-10 10:00:00' "${d}/writer-20261211t101500z-bbbb.acks"
+  touch -d '2026-12-11 10:00:00' "${d}/writer-20261210t101500z-aaaa.acks"
+  run -2 --separate-stderr "${W}" check
+  [[ "${stderr}" == *"check needs --acks-file FILE (with make: ACKS_FILE=FILE); the newest is ~/.local/state/orrery/local/drills/writer-20261210t101500z-aaaa.acks"* ]]
+  [[ "${stderr}" != *"Common options:"* ]]
+}
+
+@test 'a file argument given as a literal ~/path is read from \$HOME' {
+  mkacks 1 5
+  seq 1 5 > "${BATS_TEST_TMPDIR}/present"
+  cp "${BATS_TEST_TMPDIR}/w.acks" "${HOME}/w.acks"
+  STUB_PRESENT="${BATS_TEST_TMPDIR}/present" run "${W}" check --acks-file '~/w.acks'
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓ all 5 acknowledged writes are in the table"* ]]
 }

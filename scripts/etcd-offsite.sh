@@ -66,7 +66,7 @@ if [[ "${1:-}" == fetch ]]; then
       --to | --output-dir)
         [[ "$1" != --to ]] || renamed_warn --to --output-dir
         [[ -n "${2:-}" ]] || usage_error "$1 needs a directory"
-        to=$2
+        to=$(expand_home "$2")
         shift
         ;;
       --snapshot-name)

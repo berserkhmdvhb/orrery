@@ -55,6 +55,7 @@ case "${sub}" in
     if [[ $# -eq 3 && "$2" == --snapshot-file ]]; then
       set -- recover "$3"
     else
+      [[ $# -ge 2 ]] || usage_error "recover needs --snapshot-file FILE (with make: SNAPSHOT_FILE=FILE)"
       [[ $# -eq 2 && "$2" != -* ]] || usage_error "recover takes --snapshot-file FILE"
       renamed_warn "recover FILE" "recover --snapshot-file FILE"
     fi
@@ -62,7 +63,7 @@ case "${sub}" in
   '') usage_error "a subcommand is required" ;;
   *) usage_error "unknown subcommand: $1" ;;
 esac
-file="${2:-}"
+file="$(expand_home "${2:-}")"
 if [[ "${sub}" == snapshot ]]; then need_lab cluster; else need_lab; fi
 [[ "${sub}" != recover ]] || run_log_start etcd-recover
 

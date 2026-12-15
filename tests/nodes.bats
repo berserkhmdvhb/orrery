@@ -168,3 +168,9 @@ writes() { calls | grep -E ' (cordon|drain|patch|delete|promote|destroy|reset|la
   [ "${status}" -eq 7 ]
   [[ "${output}" == *"✗ nodes.sh failed (exit 7, "* ]]
 }
+
+@test "reboot without --node names the make variable too" {
+  run -2 --separate-stderr "${ROOT}/scripts/nodes.sh" reboot
+  [[ "${stderr}" == *"reboot needs --node NODE (with make: NODE=NODE)"* ]]
+  [[ "${stderr}" != *"Common options:"* ]]
+}

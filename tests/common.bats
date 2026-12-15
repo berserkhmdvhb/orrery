@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
+# shellcheck shell=bats disable=SC2154,SC2016,SC2030,SC2031 # BATS_* are bats's; single quotes hold script text
 
 bats_require_minimum_version 1.5.0
 
@@ -234,8 +234,8 @@ false'
   run --separate-stderr "${T}"
   [ "${status}" -eq 2 ]
   [ "${output}" = "" ]
-  [[ "${stderr}" =~ ^"✓ a"$'\n'"✗ wrong place"$'\n'"✗ 1 of 2 checks failed (".*"s)" ]]
-  [ "$(grep -c 'checks\? failed' <<<"${stderr}")" -eq 1 ]
+  [[ "${stderr}" =~ ^"✓ a"$'\n'"✗ wrong place"$'\n'"✗ refused (exit 2, "[0-9]+"s)" ]]
+  [ "$(grep -c 'checks\? failed' <<<"${stderr}")" -eq 0 ]
   [[ "${stderr}" != *"failed (exit"* ]]
 }
 
@@ -243,7 +243,7 @@ false'
   mk 'banner Title; fail_usage "wrong place"'
   GITHUB_ACTIONS=true run --separate-stderr "${T}"
   [ "${status}" -eq 2 ]
-  [[ "${stderr}" == *"::group::"*Title*"::error::wrong place"*"✗ 1 of 1 check failed"*"::endgroup::"* ]]
+  [[ "${stderr}" == *"::group::"*Title*"::error::wrong place"*"✗ refused (exit 2, "*"::endgroup::"* ]]
 }
 
 @test "-q keeps the failures and the result line only" {
@@ -463,4 +463,72 @@ EOS
   [ "${status}" -eq 0 ]
   [[ "$(<"${BATS_TEST_TMPDIR}/dir")" == "${HOME}/.local/state/orrery/local/orrery-"* ]]
   [ ! -e "$(<"${BATS_TEST_TMPDIR}/dir")" ]
+}
+
+# --- usability: short usage errors, ~ paths, a stopped lab -------------------------------------------------------------------
+
+# test_home: a HOME of this test, never the real one.
+test_home() {
+  export HOME="${BATS_TEST_TMPDIR}/home"
+  mkdir -p "${HOME}"
+}
+
+@test "a usage error prints the message, the Usage: lines and a pointer to -h, never the whole help" {
+  local s n=0 first last
+  test_home
+  while read -r s; do
+    case ${s} in */scripts/scripts-skeleton.sh | */scripts/lib/ovh-env.sh | */scripts/lib/post.sh | */scripts/lib/redaction.sh | */scripts/lib/rolling.sh) continue ;; esac
+    run --separate-stderr "${s}" --no-such-option
+    [ "${status}" -eq 2 ] || { echo "${s}: status ${status}"; return 1; }
+    first="$(sed -n 1p <<<"${stderr}")"
+    last="$(tail -n1 <<<"${stderr}")"
+    [[ "${first}" == *"--no-such-option"* ]] || { echo "${s}: first line: ${first}"; return 1; }
+    [[ "${stderr}" == *$'\n'"Usage: "* ]] || { echo "${s}: no Usage: block"; return 1; }
+    [[ "${last}" == "Run ${s} -h for the full help." ]] || { echo "${s}: last line: ${last}"; return 1; }
+    [[ "${stderr}" != *"Common options:"* && "${stderr}" != *"Exit codes:"* && "${stderr}" != *"Examples:"* ]] || { echo "${s}: the whole help"; return 1; }
+    n=$((n + 1))
+  done < <(ALL_SCRIPTS)
+  [ "${n}" -ge 30 ]
+}
+
+@test "expand_home turns a leading ~ into HOME" {
+  mk 'HOME=/h/me; expand_home "~/a/b"; expand_home "~"'
+  run "${T}"
+  [ "${output}" == $'/h/me/a/b\n/h/me' ]
+}
+
+@test "expand_home leaves other paths alone" {
+  mk 'HOME=/h/me; for p in /abs/p rel/p "~user/x" "/a/~/b" "a~b" "" "~x"; do expand_home "${p}"; done'
+  run "${T}"
+  [ "${output}" == $'/abs/p\nrel/p\n~user/x\n/a/~/b\na~b\n\n~x' ]
+}
+
+@test "need_file: a path that still starts with a literal ~ says the shell did not expand it" {
+  test_home
+  mk 'need_file "~/no/such"'
+  run --separate-stderr "${T}"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *'~/no/such is missing (the shell did not expand ~: use $HOME)'* ]]
+  mk 'need_file /no/such'
+  run --separate-stderr "${T}"
+  [[ "${stderr}" == *"/no/such is missing"* && "${stderr}" != *"did not expand"* ]]
+}
+
+@test "a wrong-environment refusal names the command to run, with make and without" {
+  test_home
+  ORRERY_ENV=local run -2 --separate-stderr "${ROOT}/scripts/ovh-check.sh"
+  [[ "${stderr}" == *"run it as: ORRERY_ENV=ovh scripts/ovh-check.sh"* ]]
+  ORRERY_ENV=local ORRERY_MAKE_TARGET=ovh-check run -2 --separate-stderr "${ROOT}/scripts/ovh-check.sh"
+  [[ "${stderr}" == *"run it as: ORRERY_ENV=ovh make ovh-check"* ]]
+  ORRERY_ENV=ovh ORRERY_MAKE_TARGET=start run -2 --separate-stderr "${ROOT}/scripts/start.sh"
+  [[ "${stderr}" == *"run it as: ORRERY_ENV=local make start"* ]]
+  ORRERY_ENV=ovh run -2 --separate-stderr "${ROOT}/scripts/start.sh"
+  [[ "${stderr}" == *"run it as: ORRERY_ENV=local scripts/start.sh"* ]]
+}
+
+@test "after a refusal the result line says refused, never N of M checks failed" {
+  test_home
+  ORRERY_ENV=local run -2 --separate-stderr "${ROOT}/scripts/ovh-check.sh"
+  [[ "${stderr}" =~ "✗ refused (exit 2, "[0-9]+"s)" ]]
+  [[ "${stderr}" != *"checks failed"* && "${stderr}" != *"check failed"* ]]
 }
