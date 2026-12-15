@@ -24,6 +24,14 @@ df -h ~/.local/state/orrery/local "${TMPDIR:-/tmp}"
 
 **Fix.** Make the directory writable (`chmod 700`), free the space, then rerun. The output of the run that warned is only on the terminal.
 
+## `orrery needs bash 5 or newer (found 3.2.57); install it with your package manager`
+
+**Symptom.** Any script stops at once with that line and exit 2, before it prints a banner.
+
+**Cause.** The library uses bash 5 features (`{fd}` redirections, `wait -n`, `${var,,}`). macOS ships bash 3.2, and some systems have 4.x as `/bin/bash`.
+
+**Fix.** Install a newer bash (`brew install bash`, or your package manager) and put it first on `PATH`; `bash --version` shows it. The scripts start with `#!/usr/bin/env bash`, so the first bash on `PATH` runs them.
+
 ## `another orrery run holds the local lock`
 
 **Symptom.** A mutating run (`make up`, `machines-up`, `gitops-up`, `certs-rotate`, `nodes`, `upgrade`, ...) stops at once with `✗ another orrery run holds the local lock: pid=N target=T run=ID started=UTC (~/.local/state/orrery/local/.lock)` (`ovh` for `ORRERY_ENV=ovh`) and exit 2.

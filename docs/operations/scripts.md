@@ -54,6 +54,22 @@ runbooks then show only what is specific to a step.
   `▶ kubectl --kubeconfig /home/you/.local/state/orrery/local/kubeconfig delete namespace monitoring --ignore-not-found --timeout=600s`.
   Secrets never travel in argv (they go by stdin or the environment), so every printed line is safe to share.
 - **Strict mode** (`set -Eeuo pipefail`) and an ERR trap that prints `file:line: command failed (exit N): <command>`. The file and line are those of the first frame outside `scripts/lib/`; a command that failed inside `run` shows the expanded argv (quoted and masked like its `▶` line), never the source text `"$@"`.
+- **Leading flags** (`parse_args`): `-n`/`--dry-run` (`DRY_RUN=1`), `-y`/`--yes` (`ORRERY_YES=1`; it never answers a break-glass operation: that exits 2 and names `ORRERY_BREAK_GLASS`) and `-t`/`--timestamps` (`ORRERY_TS=1`, which only sets the variable). Each is exported, so a child script sees it.
+  They are leading options only: in `script.sh sub -n` the `-n` is left to the script. `-h` of a script does not list them yet (task 9b adds them with the call sites).
+- **Timestamps** (`-t` or `ORRERY_TS=1`): from `run_log_start`, or `start_output` in a script without a log, every terminal line starts with the UTC time `HH:MM:SSZ`, the closing `log:` line too. A child script of the run does not stamp again (`ORRERY_TS_ACTIVE`). While the output is stamped, `confirm` and `confirm_break_glass` write their prompt to `/dev/tty`, because the line filter holds back a partial line. Off by default.
+- **Glyphs** come from variables, never literals: `G_OK` (`✓`), `G_FAIL` (`✗`), `G_WARN` (`⚠`), `G_RUN` (`▶`), `G_ELLIPSIS` (`…`), `G_DOT` (`·`), `G_ARROW` (`→`), `G_DASH` (`─`) and the box `G_BOX_TL`, `G_BOX_TR`, `G_BOX_BL`, `G_BOX_BR`, `G_BOX_H`, `G_BOX_V` (`╔╗╚╝═║`).
+  They are ASCII (`ok`, `x`, `!`, `>`, `-` for the dot and dash, `->`, `...`, and `+-|` for the box) when `ORRERY_ASCII=1`, or when `LC_ALL`, else `LC_CTYPE`, else `LANG` is set and does not name UTF-8 (`C`, `POSIX`); with all three unset they are UTF-8. The tests run under `LC_ALL=C.UTF-8` (`tests/lib/stub-path.bash`).
+- **A step table** (S26) before the closing line of a script that called `step`: `steps:` then one line per step, its name (cut at 48 characters) and its seconds (to the next step, or to the result line), 60 columns at most:
+
+  ```
+  steps:
+    build the machines                                   41s
+    wait for the nodes                                  118s
+  ✓ 2 checks passed (161s)
+  ```
+
+  Under `GITHUB_ACTIONS` it sits in its own `::group::steps`. Not under `-q`, in a `data_script`, or without a `step`. A child script prints its own. A run that dies prints it before `✗ <name> failed`.
+- **Bash 5 or newer.** The first statements of `common.sh` refuse an older bash: `orrery needs bash 5 or newer (found 4.4.20); install it with your package manager`, exit 2 (macOS ships 3.2: `brew install bash`).
 - **Colour** only on a terminal, never with `NO_COLOR` or `TERM=dumb`. Under `GITHUB_ACTIONS=true` a banner opens a `::group::`,
   the summary closes it, and errors are `::error::` lines.
 
@@ -65,6 +81,8 @@ runbooks then show only what is specific to a step.
 | `ORRERY_YES=1` | Answers `confirm` for an unattended run. It does not answer a break-glass operation (see Confirmations). |
 | `ORRERY_BREAK_GLASS=OP` | Answers `confirm_break_glass OP`, and only that operation: `etcd-recover`, `certs-rotate` or `talos-secrets-import`. |
 | `NO_COLOR=1` | No colour. |
+| `ORRERY_TS=1` | Stamp every terminal line with the UTC time (`HH:MM:SSZ`); `-t` sets it. Applied by `run_log_start` or `start_output`, never by `parse_args`. |
+| `ORRERY_ASCII=1` | ASCII glyphs (`ok`, `x`, `!`, `>`, `+-|`, `...`) in place of the UTF-8 ones. They are ASCII too under a locale that names no UTF-8 (`LC_ALL=C`). |
 | `ORRERY_ENV` | The environment: `local` (the default, with it unset) or `ovh`; `laptop` is accepted as `local` with a `⚠` until 2027-01-15; any other value fails with a `✗` line naming the accepted ones, exit 2. It picks the state directory and the machines root (see below). |
 
 ### Environments
@@ -208,7 +226,12 @@ After the lab report (not under `--check`, the teardown read-back), `status.sh` 
 |---|---|
 | `info`, `ok`, `warn`, `err` | One line to stderr with the script's name. |
 | `die MSG [CODE]` | `err`, then exit (1; 2 for misuse; 127 for a missing tool). |
-| `banner TITLE [SUB]`, `step TEXT` | Headings. |
+| `banner TITLE [SUB]` | A heading. |
+| `step TEXT` | The `==>` heading; the name and start time go into the step table (see "A step table"). |
+| `start_output` | Applies `ORRERY_TS=1`: stamps stdout and stderr with the UTC time. `run_log_start` calls it; a script without a run log calls it itself, after `parse_args`. Once per run. |
+| `stamp_output` | The stamping itself (the line filter); `start_output` decides when. |
+| `use_lib NAME` | Sources the library `NAME` of `scripts/lib/` (`ovh-env`, `post`, `redaction`, `rolling`); an unknown name exits 2. Scripts load a library other than `common.sh` only through it (no script does yet: task 9b). |
+| `G_OK`, `G_FAIL`, `G_WARN`, `G_RUN`, `G_ELLIPSIS`, `G_DOT`, `G_ARROW`, `G_DASH`, `G_BOX_*` | The glyph variables (see "Glyphs"), `readonly`. |
 | `run_banner TITLE` | The run's header: what, where, when, command (see "A run banner"). Once per script, after the arguments are checked. |
 | `run CMD...` | Print `▶ CMD...`, then run it; under `DRY_RUN=1` only print. `dry` is true under `DRY_RUN=1`. |
 | `is_on NAME [DEFAULT]` | The reader of every boolean setting (`DRY_RUN`, `ORRERY_YES`, `ORRERY_LOG_ENABLED`, `ORRERY_OVH_SECURITY_GROUP_ENABLED`): returns 0 for `1`, `true`, `yes` and `on`, and 1 for `0`, `false`, `no`, `off`, empty or unset (unset is DEFAULT when given). Anything else prints `✗ NAME=<value>: use 1 or 0` and exits 2 (see troubleshooting). So `DRY_RUN=0` is off. |
@@ -240,7 +263,7 @@ After the lab report (not under `--check`, the teardown read-back), `status.sh` 
 | `write_private FILE CMD...` | CMD's stdout becomes FILE (mode 600), atomically: a temp file in the same directory, renamed only when CMD (every stage of a pipeline) succeeded; on failure the old FILE stays, or none. Returns 1 on failure. |
 | `pass TEXT`, `fail TEXT`, `summary [TEXT]` | The `✓`/`✗` lines, and the result line with the time taken (exit 1 if any `fail`). |
 | `alert TEXT` | One `⚠ TEXT` line (yellow, no script-name prefix); not counted by `summary`. `status.sh` uses it for leftovers and a missing lab network or pool. |
-| `parse_args "$@"` | The leading `-h` and `-q`; other leading options go to the script's `script_opt`; the rest is in the array `args`. |
+| `parse_args "$@"` | The leading `-h`, `-q`, `-n`/`--dry-run`, `-y`/`--yes` and `-t`/`--timestamps`; other leading options go to the script's `script_opt`; the rest is in the array `args`. |
 | `REPO_ROOT` | The repository root, worked out from `common.sh`'s own location: `readonly`, never exported, never read from the environment. `scripts/addons.sh` takes `--repo-root DIR` (tests, and `gitops.sh`) instead. |
 | `library_direct_run USAGE_FUNCTION "$@"` | What a library does when it is run instead of sourced: `-h` prints its `<library>::usage` and exits 0; anything else says it is a library and exits 2. |
 | `talos_endpoint IP` | Where talosctl connects for the node at IP; assign it first: `ep=$(talos_endpoint "${ip}")`, then `--nodes "${ip}" --endpoints "${ep}"`. Laptop: the IP. `ovh`: `<api_address>:<talos_port>` from `endpoints.json` (see below). |

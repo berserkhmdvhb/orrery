@@ -6,6 +6,15 @@
 # checks (need_cmd, need_file, the guards (refuse_root, need_secret_file, need_cluster), confirm, need_lab), cleanup and result line (pass, fail, summary).
 # Presentation goes to stderr, so a script's stdout stays data. Colour only on a terminal, never with NO_COLOR or TERM=dumb.
 # Sourced twice (a library sourcing the library) is a no-op; not exported, so a child script still loads its own copy.
+# S05, the first statements, in syntax bash 3 parses: _bash_ok MAJOR refuses a bash older than 5 (exit 2); a function so a test can give it a number
+# (BASH_VERSINFO is read-only).
+_bash_ok() {
+  [[ "$1" -ge 5 ]] && return 0
+  printf 'orrery needs bash 5 or newer (found %s); install it with your package manager\n' "${BASH_VERSION%%[!0-9.]*}" >&2
+  _SUMMARIZED=1 # the exit trap, when it is set (a test calls this late), adds no line of its own
+  exit 2
+}
+_bash_ok "${BASH_VERSINFO[0]}"
 [[ -z "${_ORRERY_COMMON_SOURCED:-}" ]] || return 0
 _ORRERY_COMMON_SOURCED=1
 set -Eeuo pipefail
@@ -43,7 +52,7 @@ is_on() {
     1 | true | yes | on) return 0 ;;
     0 | false | no | off | '') return 1 ;;
     *)
-      err "✗ $1=${!1}: use 1 or 0"
+      err "${G_FAIL} $1=${!1}: use 1 or 0"
       _SUMMARIZED=1
       exit 2
       ;;
@@ -52,7 +61,7 @@ is_on() {
 
 # --- logging: all of it on stderr, with the script's name -----------------------------------------------------------------
 info() { [[ "${quiet}" == 1 ]] || printf '%s: %s\n' "${_ME}" "$*" >&2; }
-ok() { [[ "${quiet}" == 1 ]] || printf '%s: %s✓%s %s\n' "${_ME}" "${C_GRN}" "${C_OFF}" "$*" >&2; }
+ok() { [[ "${quiet}" == 1 ]] || printf '%s: %s%s%s %s\n' "${_ME}" "${C_GRN}" "${G_OK}" "${C_OFF}" "$*" >&2; }
 warn() {
   if _gha; then printf '::warning::%s: %s\n' "${_ME}" "$*" >&2; else printf '%s: %swarning:%s %s\n' "${_ME}" "${C_YEL}" "${C_OFF}" "$*" >&2; fi
 }
@@ -65,6 +74,23 @@ die() {
   exit "${2:-1}"
 }
 
+# --- glyphs (S21): UTF-8, or ASCII when ORRERY_ASCII=1 or the locale names no UTF-8 (LC_ALL, else LC_CTYPE, else LANG; all unset is UTF-8) --
+# Every printer takes its symbols from here, never a literal. The ASCII set: ok, x, !, >, +-| for the box, ... for the ellipsis.
+_ascii_wanted() {
+  is_on ORRERY_ASCII && return 0
+  local loc="${LC_ALL:-${LC_CTYPE:-${LANG:-}}}"
+  [[ -n "${loc}" ]] || return 1
+  case "${loc,,}" in *utf-8* | *utf8*) return 1 ;; esac
+  return 0
+}
+G_OK=✓ G_FAIL=✗ G_WARN=⚠ G_RUN=▶ G_ELLIPSIS=… G_DOT=· G_ARROW=→ G_DASH=─
+G_BOX_TL=╔ G_BOX_TR=╗ G_BOX_BL=╚ G_BOX_BR=╝ G_BOX_H=═ G_BOX_V=║
+if _ascii_wanted; then
+  G_OK=ok G_FAIL=x G_WARN='!' G_RUN='>' G_ELLIPSIS=... G_DOT=- G_ARROW='->' G_DASH=-
+  G_BOX_TL=+ G_BOX_TR=+ G_BOX_BL=+ G_BOX_BR=+ G_BOX_H=- G_BOX_V='|'
+fi
+readonly G_OK G_FAIL G_WARN G_RUN G_ELLIPSIS G_DOT G_ARROW G_DASH G_BOX_TL G_BOX_TR G_BOX_BL G_BOX_BR G_BOX_H G_BOX_V
+
 # --- output ---------------------------------------------------------------------------------------------------------------
 # banner TITLE [SUBTITLE]: opens a ::group:: under GitHub Actions.
 banner() {
@@ -73,11 +99,36 @@ banner() {
     _GROUP=1
     printf '::group::%s\n' "$1" >&2
   else
-    printf '%s══ %s ══%s\n' "${C_BOLD}" "$1" "${C_OFF}" >&2
+    printf '%s%s%s %s %s%s%s\n' "${C_BOLD}" "${G_BOX_H}" "${G_BOX_H}" "$1" "${G_BOX_H}" "${G_BOX_H}" "${C_OFF}" >&2
   fi
   [[ -z "${2:-}" ]] || printf '%s%s%s\n' "${C_DIM}" "$2" "${C_OFF}" >&2
 }
-step() { [[ "${quiet}" == 1 ]] || printf '%s==>%s %s\n' "${C_BOLD}" "${C_OFF}" "$*" >&2; }
+# step TEXT: the ==> line, and the step's name and start time for the step table (S26).
+_STEP_NAMES=() _STEP_STARTS=()
+step() {
+  _STEP_NAMES+=("$*")
+  _STEP_STARTS+=("${SECONDS}")
+  [[ "${quiet}" == 1 ]] || printf '%s==>%s %s\n' "${C_BOLD}" "${C_OFF}" "$*" >&2
+}
+# _step_table: before the closing line, one line per step (its name cut to 48 characters, its duration in seconds up to the next step or now),
+# 60 columns at most like the banner; in a ::group:: under GITHUB_ACTIONS. Nothing under -q, in a data_script (they set quiet) or without a step.
+# Printed once: the list is emptied.
+_step_table() {
+  local i end n="${#_STEP_NAMES[@]}"
+  [[ "${quiet}" != 1 && "${n}" -gt 0 ]] || return 0
+  if _gha; then
+    _end_group
+    printf '::group::steps\n' >&2
+  else
+    printf '%ssteps:%s\n' "${C_DIM}" "${C_OFF}" >&2
+  fi
+  for ((i = 0; i < n; i++)); do
+    end="${_STEP_STARTS[i + 1]:-${SECONDS}}"
+    printf '  %-48s %7s\n' "$(_cut 48 "${_STEP_NAMES[i]}")" "$((end - _STEP_STARTS[i]))s" >&2
+  done
+  ! _gha || printf '::endgroup::\n' >&2
+  _STEP_NAMES=() _STEP_STARTS=()
+}
 # run_banner TITLE: the run's header on stderr: what runs (title), where (environment, region once loaded, git state), when (UTC) and the
 # command (make target → script and arguments, masked like the ▶ lines). Once per run: a script started by one that showed it prints one line.
 # Form: ORRERY_BANNER=box|plain|group (off: test-only, prints nothing), else a box on a terminal, a ::group:: under GITHUB_ACTIONS, plain lines otherwise. Nothing under -q or data_script.
@@ -101,46 +152,46 @@ run_banner() {
       [[ "${line}" =~ ^OS_REGION_NAME=([A-Za-z0-9_-]+)$ ]] && region="${BASH_REMATCH[1]}"
     done <"$(orrery_ovh_openstack_env_file)"
   fi
-  [[ -z "${region}" ]] || envl+=" · region ${region}"
+  [[ -z "${region}" ]] || envl+=" ${G_DOT} region ${region}"
   if command -v git >/dev/null && [[ "$(git -C "${REPO_ROOT}" rev-parse --is-inside-work-tree 2>/dev/null)" == true ]]; then
     br=$(git -C "${REPO_ROOT}" rev-parse --abbrev-ref HEAD 2>/dev/null) || br=HEAD
     sha=$(git -C "${REPO_ROOT}" rev-parse --short HEAD 2>/dev/null) || sha=''
     dirty=clean
     [[ -z "$(git -C "${REPO_ROOT}" status --porcelain 2>/dev/null)" ]] || dirty=dirty
-    envl+=" · ${br}@${sha} (${dirty})"
+    envl+=" ${G_DOT} ${br}@${sha} (${dirty})"
   fi
-  when="$(TZ=UTC printf '%(%Y-%m-%d %H:%M:%SZ)T' -1) · run ${ORRERY_RUN_ID}"
+  when="$(TZ=UTC printf '%(%Y-%m-%d %H:%M:%SZ)T' -1) ${G_DOT} run ${ORRERY_RUN_ID}"
   src="${BASH_SOURCE[${#BASH_SOURCE[@]} - 1]}"
   src="$(cd "$(dirname "${src}")" && pwd)/$(basename "${src}")"
   cmd="${src#"${REPO_ROOT}"/}"
   [[ "${#argv[@]}" -eq 0 ]] || cmd+=" $(_quote_argv "${argv[@]}")"
   cmd="$(_redact_api "${cmd% }")"
   if [[ "${ORRERY_BANNER_SHOWN:-}" == "${ORRERY_RUN_ID}" ]]; then # a script of this run already showed the header: one line
-    printf '%s\n' "$(_cut 60 "── orrery · $1 · ${cmd}")" >&2
+    printf '%s\n' "$(_cut 60 "${G_DASH}${G_DASH} orrery ${G_DOT} $1 ${G_DOT} ${cmd}")" >&2
     return 0
   fi
-  [[ -z "${ORRERY_MAKE_TARGET+x}" ]] || cmd="make${ORRERY_MAKE_TARGET:+ ${ORRERY_MAKE_TARGET}} → ${cmd}"
+  [[ -z "${ORRERY_MAKE_TARGET+x}" ]] || cmd="make${ORRERY_MAKE_TARGET:+ ${ORRERY_MAKE_TARGET}} ${G_ARROW} ${cmd}"
   cmd="command: ${cmd}"
   export ORRERY_BANNER_SHOWN="${ORRERY_RUN_ID}"
   if [[ "${form}" == box ]]; then
     printf -v rule '%58s' ''
-    printf '╔%s╗\n' "${rule// /═}" >&2
-    for line in "orrery · $1" "${envl}" "${when}" "${cmd}"; do
+    printf '%s%s%s\n' "${G_BOX_TL}" "${rule// /${G_BOX_H}}" "${G_BOX_TR}" >&2
+    for line in "orrery ${G_DOT} $1" "${envl}" "${when}" "${cmd}"; do
       line="$(_cut 56 "${line}")"
-      printf '║ %s%*s ║\n' "${line}" $((56 - ${#line})) '' >&2
+      printf '%s %s%*s %s\n' "${G_BOX_V}" "${line}" $((56 - ${#line})) '' "${G_BOX_V}" >&2
     done
-    printf '╚%s╝\n' "${rule// /═}" >&2
+    printf '%s%s%s\n' "${G_BOX_BL}" "${rule// /${G_BOX_H}}" "${G_BOX_BR}" >&2
   elif [[ "${form}" == group ]]; then
     _GROUP=1
-    printf '::group::orrery · %s\n%s\n%s\n%s\n' "$1" "${envl}" "${when}" "${cmd}" >&2
+    printf '::group::orrery %s %s\n%s\n%s\n%s\n' "${G_DOT}" "$1" "${envl}" "${when}" "${cmd}" >&2
   else
-    printf '%s\n%s\n%s\n%s\n' "$(_cut 60 "orrery · $1")" "$(_cut 60 "${envl}")" "$(_cut 60 "${when}")" "$(_cut 60 "${cmd}")" >&2
+    printf '%s\n%s\n%s\n%s\n' "$(_cut 60 "orrery ${G_DOT} $1")" "$(_cut 60 "${envl}")" "$(_cut 60 "${when}")" "$(_cut 60 "${cmd}")" >&2
   fi
 }
 # _cut N TEXT: TEXT, cut to N characters with … when longer.
 _cut() {
   local LC_ALL=C.UTF-8
-  if [[ "${#2}" -gt "$1" ]]; then printf '%s…' "${2:0:$1-1}"; else printf '%s' "$2"; fi
+  if [[ "${#2}" -gt "$1" ]]; then printf '%s%s' "${2:0:$1-${#G_ELLIPSIS}}" "${G_ELLIPSIS}"; else printf '%s' "$2"; fi
 }
 _end_group() {
   [[ "${_GROUP}" == 1 ]] || return 0
@@ -165,7 +216,7 @@ _quote_argv() {
 _print_cmd() {
   local s
   s="$(_redact_api "$(_quote_argv "$@")")"
-  [[ "${quiet}" == 1 ]] || printf '%s▶%s %s\n' "${C_DIM}" "${C_OFF}" "${s% }" >&2
+  [[ "${quiet}" == 1 ]] || printf '%s%s%s %s\n' "${C_DIM}" "${G_RUN}" "${C_OFF}" "${s% }" >&2
 }
 _RUN_ARGV=() # the argv of the run in progress: _on_err prints it (the trap sees only the wrapper's "$@")
 run() {
@@ -226,7 +277,7 @@ retry() {
     # not transient: not executable, not found, interrupted
     case "${retry_rc}" in 126 | 127 | 130) return "${retry_rc}" ;; esac
     [[ "${retry_rc}" != 0 && "${n}" -lt "${attempts}" ]] || return "${retry_rc}"
-    printf '%s: ⚠ %s failed (exit %s), attempt %s of %s in %ss\n' "${_ME}" "${label:-$(basename "$1")}" "${retry_rc}" $((n + 1)) "${attempts}" "${delay}" >&2
+    printf '%s: %s %s failed (exit %s), attempt %s of %s in %ss\n' "${_ME}" "${G_WARN}" "${label:-$(basename "$1")}" "${retry_rc}" $((n + 1)) "${attempts}" "${delay}" >&2
     sleep "${delay}"
     n=$((n + 1))
     delay=$((delay * 2 > 60 ? 60 : delay * 2))
@@ -267,7 +318,7 @@ need_file() {
   [[ -z "${2:-}" || "$(stat -c %a "$1")" == "$2" ]] || die "$1 must have mode $2 (run: chmod $2 $1)"
 }
 # _refuse MSG: a guard's ✗ line, exit 2 (nothing has run yet).
-_refuse() { die "✗ $1" 2; }
+_refuse() { die "${G_FAIL} $1" 2; }
 # _uid: the user id; a function so a test can stub it.
 _uid() { id -u; }
 # refuse_root: orrery never needs root (a root run would also leave root-owned state); need_lab calls it, scripts/check/* never does.
@@ -315,6 +366,11 @@ backup_read() {
   done
   [[ "${BK[S3_ENDPOINT]}" == https://* ]] || die "S3_ENDPOINT in ${file} must start with https:// (the value is not shown)"
 }
+# _prompt TEXT: a prompt (no newline). While the output is stamped (start_output) it goes to /dev/tty: the line filter holds back a partial line.
+_prompt() {
+  if [[ -n "${ORRERY_TS_ACTIVE:-}" ]] && { printf '%s' "$1" >/dev/tty; } 2>/dev/null; then return 0; fi
+  printf '%s' "$1" >&2
+}
 # confirm PROMPT: type yes. ORRERY_YES=1 answers for you; with no terminal and no ORRERY_YES it refuses.
 confirm() {
   local ans=''
@@ -323,7 +379,7 @@ confirm() {
     return 0
   fi
   if ! [[ -t 0 ]] || ! _tty2; then die "$1 Refusing without a terminal: set ORRERY_YES=1 to confirm unattended." 2; fi
-  printf '%s%s%s Type yes to continue: ' "${C_BOLD}" "$1" "${C_OFF}" >&2
+  _prompt "$(printf '%s%s%s Type yes to continue: ' "${C_BOLD}" "$1" "${C_OFF}")"
   IFS= read -r ans || ans=''
   [[ "${ans}" == yes ]] || die "not confirmed (the answer was not yes); nothing was changed"
 }
@@ -336,9 +392,9 @@ confirm_break_glass() {
     return 0
   fi
   if ! [[ -t 0 ]] || ! _tty2; then
-    die "✗ ${op} is a break-glass operation: ORRERY_YES=1 and -y do not answer it. Refusing without a terminal: set ORRERY_BREAK_GLASS=${op} to confirm unattended." 2
+    die "${G_FAIL} ${op} is a break-glass operation: ORRERY_YES=1 and -y do not answer it. Refusing without a terminal: set ORRERY_BREAK_GLASS=${op} to confirm unattended." 2
   fi
-  printf '%sBreak-glass: %s. Type %s to continue: %s' "${C_BOLD}" "${op}" "${op}" "${C_OFF}" >&2
+  _prompt "$(printf '%sBreak-glass: %s. Type %s to continue: %s' "${C_BOLD}" "${op}" "${op}" "${C_OFF}")"
   IFS= read -r ans || ans=''
   [[ "${ans}" == "${op}" ]] || die "not confirmed (the answer was not ${op}); nothing was changed"
 }
@@ -348,6 +404,16 @@ refuse_policy() {
   (summary) || :
   _SUMMARIZED=1
   exit 3
+}
+# start_output: applies ORRERY_TS=1 (-t): from here on the terminal's lines carry the UTC time, for a script without a run log (run_log_start calls it
+# first). Once per run: a child script of a stamping run inherits ORRERY_TS_ACTIVE and does not stamp again. The terminal stays the terminal for
+# confirm and the log: ORRERY_TTY2 is exported before stderr becomes a pipe.
+start_output() {
+  is_on ORRERY_TS || return 0
+  [[ -z "${ORRERY_TS_ACTIVE:-}" ]] || return 0
+  ! _tty2 || export ORRERY_TTY2=1
+  export ORRERY_TS_ACTIVE=1
+  stamp_output
 }
 # stamp_output: from here on, prefix every line of stdout and stderr with the UTC time (HH:MM:SSZ). The script's exit status is
 # unchanged (the filters are process substitutions). Not before a prompt: a partial line waits in the filter until its newline.
@@ -412,16 +478,16 @@ write_private() {
 # pass TEXT / fail TEXT: one ✓ or ✗ line per thing compared; summary counts them (alert, below, does not).
 pass() {
   _PASS=$((_PASS + 1))
-  [[ "${quiet}" == 1 ]] || printf '%s✓%s %s\n' "${C_GRN}" "${C_OFF}" "$*" >&2
+  [[ "${quiet}" == 1 ]] || printf '%s%s%s %s\n' "${C_GRN}" "${G_OK}" "${C_OFF}" "$*" >&2
 }
 fail() {
   _FAIL=$((_FAIL + 1))
-  printf '%s✗ %s%s\n' "${C_RED}" "$*" "${C_OFF}" >&2
+  printf '%s%s %s%s\n' "${C_RED}" "${G_FAIL}" "$*" "${C_OFF}" >&2
   ! _gha || printf '::error::%s\n' "$*" >&2
 }
 # alert TEXT: one ⚠ line for a thing that needs a look but is not counted as a check (no prefix, like pass and fail).
 alert() {
-  printf '%s⚠ %s%s\n' "${C_YEL}" "$*" "${C_OFF}" >&2
+  printf '%s%s %s%s\n' "${C_YEL}" "${G_WARN}" "$*" "${C_OFF}" >&2
   ! _gha || printf '::warning::%s\n' "$*" >&2
 }
 _plural() { [[ "$1" == 1 ]] && printf 'check' || printf 'checks'; }
@@ -429,15 +495,16 @@ _plural() { [[ "$1" == 1 ]] && printf 'check' || printf 'checks'; }
 summary() {
   local total=$((_PASS + _FAIL)) secs=$((SECONDS - _T0))
   _SUMMARIZED=1
+  _step_table
   if [[ "${_FAIL}" -gt 0 ]]; then
-    printf '%s✗ %s of %s %s failed%s (%ss)\n' "${C_RED}" "${_FAIL}" "${total}" "$(_plural "${total}")" "${C_OFF}" "${secs}" >&2
+    printf '%s%s %s of %s %s failed%s (%ss)\n' "${C_RED}" "${G_FAIL}" "${_FAIL}" "${total}" "$(_plural "${total}")" "${C_OFF}" "${secs}" >&2
     _end_group
     exit 1
   fi
   if [[ "${total}" -gt 0 ]]; then
-    printf '%s✓ %s %s passed%s (%ss)\n' "${C_GRN}" "${total}" "$(_plural "${total}")" "${C_OFF}" "${secs}" >&2
+    printf '%s%s %s %s passed%s (%ss)\n' "${C_GRN}" "${G_OK}" "${total}" "$(_plural "${total}")" "${C_OFF}" "${secs}" >&2
   else
-    printf '%s✓ %s%s (%ss)\n' "${C_GRN}" "${1:-done}" "${C_OFF}" "${secs}" >&2
+    printf '%s%s %s%s (%ss)\n' "${C_GRN}" "${G_OK}" "${1:-done}" "${C_OFF}" "${secs}" >&2
   fi
   _end_group
 }
@@ -455,8 +522,9 @@ data_script() {
 # merges them line by line into a third FIFO and the logger (awk) masks and appends. The logger reads the values to mask from the
 # registrations file of that directory (redaction::add and _redaction::api_set append to it while ORRERY_LOG_REGS is set), so a value
 # registered after this call, or by a child, is masked too. The EXIT trap closes the streams, waits for the logger and removes the directory.
-_LOG_DIR='' _LOG_FILE='' _LOG_OUT='' _LOG_ERR='' _LOG_LW='' _LOG_TO='' _LOG_TE='' _LOG_FO='' _LOG_FE='' _LOG_LG=''
+_LOG_PRESTAMPED=0 _LOG_DIR='' _LOG_FILE='' _LOG_OUT='' _LOG_ERR='' _LOG_LW='' _LOG_TO='' _LOG_TE='' _LOG_FO='' _LOG_FE='' _LOG_LG=''
 run_log_start() {
+  start_output
   { is_on ORRERY_LOG_ENABLED 1 && [[ -z "${ORRERY_LOG_ACTIVE:-}" ]]; } || return 0
   local d ldir f v fs n base ovh=0
   base="$(_log_base)"
@@ -479,6 +547,7 @@ run_log_start() {
     [[ -z "${_REDACT_API}" ]] || printf 'A%s\n' "${_REDACT_API}"
   } >>"${d}/regs"
   _LOG_DIR="${d}" _LOG_FILE="${f}"
+  _LOG_PRESTAMPED="${_STAMPED}" # 1: start_output stamped before the log, so the terminal's fds _log_finish restores stamp the closing line themselves
   export ORRERY_LOG_ACTIVE=1 ORRERY_LOG_REGS="${d}/regs"
   ! _tty2 || export ORRERY_TTY2=1
   [[ "${ORRERY_ENV}" != ovh ]] || ovh=1
@@ -534,7 +603,7 @@ _log_finish() {
   _log_wait "${_LOG_FO}"
   _log_wait "${_LOG_FE}"
   line="log: $(display_path "${_LOG_FILE}")"
-  if [[ "${_STAMPED}" == 1 ]]; then # the terminal's lines are stamped (stamp_output): so is this one
+  if [[ "${_STAMPED}" == 1 && "${_LOG_PRESTAMPED}" != 1 ]]; then # stamp_output came after the log: the restored terminal is not stamped, so stamp this line
     TZ=UTC printf '%(%H:%M:%SZ)T %s%s%s\n' -1 "${C_DIM}" "${line}" "${C_OFF}" >&2
   else
     printf '%s%s%s\n' "${C_DIM}" "${line}" "${C_OFF}" >&2
@@ -587,7 +656,8 @@ _on_exit() {
     eval "${h}" || true
   done
   if [[ "${rc}" -ne 0 && "${rc}" -ne 141 && "${_SUMMARIZED}" != 1 ]]; then
-    printf '%s✗ %s failed (exit %s, %ss)%s\n' "${C_RED}" "${_ME}" "${rc}" "$((SECONDS - _T0))" "${C_OFF}" >&2
+    _step_table
+    printf '%s%s %s failed (exit %s, %ss)%s\n' "${C_RED}" "${G_FAIL}" "${_ME}" "${rc}" "$((SECONDS - _T0))" "${C_OFF}" >&2
   fi
   _end_group
   _log_finish || true
@@ -605,7 +675,7 @@ _on_exit() {
 # the EXIT trap (_on_exit) then runs the hooks, the run log's closing and the cleanup. A foreground child finishes first (bash defers the trap).
 _on_signal() {
   _SUMMARIZED=1
-  printf '%s✗ %s stopped by SIG%s (exit %s, %ss)%s\n' "${C_RED}" "${_ME}" "$1" "$2" "$((SECONDS - _T0))" "${C_OFF}" >&2
+  printf '%s%s %s stopped by SIG%s (exit %s, %ss)%s\n' "${C_RED}" "${G_FAIL}" "${_ME}" "$1" "$2" "$((SECONDS - _T0))" "${C_OFF}" >&2
   exit "$2"
 }
 trap '_on_err "$?" "$BASH_COMMAND"' ERR
@@ -647,6 +717,31 @@ env_lock() {
   fi
   printf 'pid=%s target=%s run=%s started=%s\n' "$$" "$1" "${ORRERY_RUN_ID}" "$(TZ=UTC printf '%(%Y-%m-%d %H:%M:%SZ)T' -1)" >"${f}"
   export ORRERY_LOCK_HELD="${ORRERY_RUN_ID}"
+}
+
+# --- libraries ------------------------------------------------------------------------------------------------------------
+# use_lib NAME: source the library scripts/lib/NAME.sh (S04: the one way a script loads a library other than this one). One case per library, each with
+# its literal shellcheck directive so the linter follows it. The library is sourced inside this function, so a top-level declare, typeset or local in it would make a local variable that vanishes on return (tests/use-lib.bats). An unknown name exits 2. Every file of scripts/lib/ other than common.sh has its case (tests/use-lib.bats).
+use_lib() {
+  case "${1:-}" in
+    ovh-env)
+      # shellcheck source=lib/ovh-env.sh disable=SC1091 # followed from scripts/, never from scripts/lib/ (a library as the root would cycle)
+      source "${REPO_ROOT}/scripts/lib/ovh-env.sh"
+      ;;
+    post)
+      # shellcheck source=lib/post.sh disable=SC1091 # followed from scripts/, never from scripts/lib/ (a library as the root would cycle)
+      source "${REPO_ROOT}/scripts/lib/post.sh"
+      ;;
+    redaction)
+      # shellcheck source=lib/redaction.sh disable=SC1091 # followed from scripts/, never from scripts/lib/ (a library as the root would cycle)
+      source "${REPO_ROOT}/scripts/lib/redaction.sh"
+      ;;
+    rolling)
+      # shellcheck source=lib/rolling.sh disable=SC1091 # followed from scripts/, never from scripts/lib/ (a library as the root would cycle)
+      source "${REPO_ROOT}/scripts/lib/rolling.sh"
+      ;;
+    *) die "use_lib: unknown library: ${1:-(none)}" 2 ;;
+  esac
 }
 
 # --- help and arguments ---------------------------------------------------------------------------------------------------
@@ -693,7 +788,8 @@ library_direct_run() {
   _SUMMARIZED=1
   exit 2
 }
-# parse_args "$@": the leading -h/--help and -q/--quiet; any other leading option goes to script_opt (if the script defines it:
+# parse_args "$@": the leading -h/--help, -q/--quiet, -n/--dry-run (DRY_RUN=1), -y/--yes (ORRERY_YES=1; it never answers a break-glass operation)
+# and -t/--timestamps (ORRERY_TS=1), leading only: `script.sh sub -n` leaves -n to the script. Any other leading option goes to script_opt (if the script defines it:
 # return 0 when it took the option), else it is a usage error. The rest is left in args: `set -- "${args[@]}"`.
 args=()
 argv=() # the script's own arguments as given, for run_banner
@@ -707,6 +803,9 @@ parse_args() {
         exit 0
         ;;
       -q | --quiet) quiet=1 ;;
+      -n | --dry-run) export DRY_RUN=1 ;;
+      -y | --yes) export ORRERY_YES=1 ;;
+      -t | --timestamps) export ORRERY_TS=1 ;; # only sets the variable: run_log_start or start_output applies it
       --)
         shift
         break
@@ -731,7 +830,7 @@ readonly RENAMES_END=2027-01-15
 # A pipe filter (scripts/redact.sh) sets _renames_quiet before sourcing this file: the script it filters prints each ⚠ itself.
 renamed_warn() {
   [[ -z "${_renames_quiet:-}" && "${ORRERY_RENAMES_WARNED:-}" != *":$1:"* ]] || return 0
-  printf '%s: %s⚠ %s is now %s; %s stops working on %s%s\n' "${_ME}" "${C_YEL}" "$1" "$2" "$1" "${RENAMES_END}" "${C_OFF}" >&2
+  printf '%s: %s%s %s is now %s; %s stops working on %s%s\n' "${_ME}" "${C_YEL}" "${G_WARN}" "$1" "$2" "$1" "${RENAMES_END}" "${C_OFF}" >&2
   export ORRERY_RENAMES_WARNED="${ORRERY_RENAMES_WARNED:-}:$1:"
 }
 # env_rename OLD NEW: OLD set and NEW not -> export NEW with OLD's value, with the warning; both set to different values -> one ✗ line naming
@@ -741,7 +840,7 @@ env_rename() {
   local old="$1" new="$2" label="${3:-$2}"
   [[ -n "${!old:-}" ]] || return 0
   if [[ -n "${!new:-}" && "${!new}" != "${!old}" ]]; then
-    err "✗ ${old} and ${label} are both set, to different values; set only ${label}"
+    err "${G_FAIL} ${old} and ${label} are both set, to different values; set only ${label}"
     _SUMMARIZED=1
     exit 2
   fi
@@ -832,7 +931,7 @@ _layout_check() {
 # _layout_warn KEY TEXT: a ⚠ line once per run (the marker is shared with renamed_warn, so a child script stays quiet).
 _layout_warn() {
   [[ -z "${_renames_quiet:-}" && "${ORRERY_RENAMES_WARNED:-}" != *":$1:"* ]] || return 0
-  printf '%s: %s⚠ %s%s\n' "${_ME}" "${C_YEL}" "$2" "${C_OFF}" >&2
+  printf '%s: %s%s %s%s\n' "${_ME}" "${C_YEL}" "${G_WARN}" "$2" "${C_OFF}" >&2
   export ORRERY_RENAMES_WARNED="${ORRERY_RENAMES_WARNED:-}:$1:"
 }
 _layout_check
