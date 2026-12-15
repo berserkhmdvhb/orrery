@@ -135,3 +135,16 @@ copy() {
   [ "${status}" -eq 0 ] || { echo "${output}"; false; }
 }
 
+# S88: the library table of docs/operations/scripts.md and the functions of scripts/lib/*.sh say the same. Public: not starting with _, and for
+# name::sub, a sub not starting with _. A row's names are the first word of each code span in its first cell that is written as a function
+# (lower case); G_OK, REPO_ROOT and the like are variables and are not compared.
+@test "every public library function has a scripts.md row, and every row names a function that exists" {
+  defined=$(grep -hoE '^ *[a-z_][A-Za-z0-9_]*(::[A-Za-z0-9_]+)?\(\) *\{' "${ROOT}"/scripts/lib/*.sh | sed -E 's/^ +//; s/\(\).*//' | grep -vE '^_|::_' | sort -u)
+  [ -n "${defined}" ]
+  rows=$(awk '/^## The library$/ { f = 1; next } /^## / { f = 0 } f && /^\| `/ { sub(/^\| /, ""); sub(/ \| .*/, ""); print }' "${ROOT}/docs/operations/scripts.md" \
+    | grep -oE '`[^`]+`' | tr -d '`' | awk '{ print $1 }' | grep -E '^[a-z_][a-z0-9_]*(::[a-z_][a-z0-9_]*)?$' | sort -u)
+  [ -n "${rows}" ]
+  missing=$(comm -23 <(echo "${defined}") <(echo "${rows}"))
+  extra=$(comm -13 <(echo "${defined}") <(echo "${rows}"))
+  [ -z "${missing}${extra}" ] || { echo "no row for: ${missing//$'\n'/ }"; echo "row without a function: ${extra//$'\n'/ }"; false; }
+}
