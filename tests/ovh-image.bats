@@ -204,3 +204,24 @@ EOS
   [ "${status}" -eq 0 ]
   grep -qF -- 'curl --fail --silent --show-error --proto =https --proto-redir =https --connect-timeout 10 --max-time 1800 --speed-limit 10240 --speed-time 60 --location -o ' "${BATS_TEST_TMPDIR}/calls"
 }
+
+@test "-n prints the download and the upload as ▶ and runs neither: no download, no cache, no upload" {
+  rm "${ORRERY_IMAGE_DIR}/openstack.sha256"
+  run --separate-stderr "${SCRIPT}" -n
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" == *"▶ curl "*"openstack-amd64.raw.xz"* ]]
+  [[ "${stderr}" == *"▶ openstack image create "* ]]
+  [[ "${stderr}" == *"was not uploaded"* ]]
+  [ ! -s "${BATS_TEST_TMPDIR}/downloads" ]
+  [ "$(grep -c "image create" "${BATS_TEST_TMPDIR}/calls")" = 0 ]
+  [ ! -e "${ORRERY_IMAGE_DIR}/openstack.sha256" ]
+  [ ! -e "${ORRERY_CACHE_DIR}" ]
+  [ -z "${output}" ]
+}
+
+@test "-n prints the property set on a reused image as ▶ and does not set it" {
+  STUB_OS_LIST="99999999-aaaa-bbbb-cccc-dddddddddddd" run --separate-stderr "${SCRIPT}" -n
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" == *"▶ openstack image set --property hw_qemu_guest_agent=yes "* ]]
+  [ "$(grep -c "image set" "${BATS_TEST_TMPDIR}/calls")" = 0 ]
+}
