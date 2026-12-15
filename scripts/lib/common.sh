@@ -417,12 +417,27 @@ start_output() {
   stamp_output
 }
 # stamp_output: from here on, prefix every line of stdout and stderr with the UTC time (HH:MM:SSZ). The script's exit status is
-# unchanged (the filters are process substitutions). Not before a prompt: a partial line waits in the filter until its newline.
-_STAMPED=0
+# unchanged (the filters are process substitutions; _stamp_finish, from the EXIT trap, waits for them). Not before a prompt: a partial line
+# waits in the filter until its newline.
+_STAMPED=0 _STAMP_OUT='' _STAMP_ERR='' _STAMP_PO='' _STAMP_PE=''
 stamp_output() {
   [[ "${_STAMPED}" == 0 ]] || return 0
   _STAMPED=1
-  exec > >(_stamp_lines) 2> >(_stamp_lines >&2)
+  exec {_STAMP_OUT}>&1 {_STAMP_ERR}>&2
+  exec > >(_stamp_lines)
+  _STAMP_PO=$!
+  exec 2> >(_stamp_lines >&2)
+  _STAMP_PE=$!
+}
+# _stamp_finish: restore stdout and stderr, which closes the script's ends of the filters' pipes, then wait for both filters (_log_wait: at most
+# 5 s each), so no line is lost or late once the script returns. Once only; a child script that did not stamp has no filters to wait for.
+_stamp_finish() {
+  [[ -n "${_STAMP_PO}" ]] || return 0
+  local po="${_STAMP_PO}" pe="${_STAMP_PE}"
+  _STAMP_PO='' _STAMP_PE=''
+  exec 1>&"${_STAMP_OUT}" 2>&"${_STAMP_ERR}" {_STAMP_OUT}>&- {_STAMP_ERR}>&-
+  _log_wait "${po}"
+  _log_wait "${pe}"
 }
 _stamp_lines() {
   local l
@@ -597,6 +612,7 @@ _log_finish() {
   [[ -n "${_LOG_DIR}" ]] || return 0
   local d="${_LOG_DIR}" line
   _LOG_DIR=''
+  [[ "${_LOG_PRESTAMPED}" == 1 ]] || _stamp_finish # stamping came after the log: its filters sit on top of the log's tees, so they end first
   exec 1>&"${_LOG_OUT}" 2>&"${_LOG_ERR}" {_LOG_OUT}>&- {_LOG_ERR}>&-
   _log_wait "${_LOG_TO}"
   _log_wait "${_LOG_TE}"
@@ -661,6 +677,7 @@ _on_exit() {
   fi
   _end_group
   _log_finish || true
+  _stamp_finish || true
   for p in ${_CLEAN[@]+"${_CLEAN[@]}"}; do
     [[ -n "${p}" && "${p}" != / ]] || continue
     keep=0

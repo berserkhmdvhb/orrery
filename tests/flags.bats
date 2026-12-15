@@ -122,6 +122,37 @@ mk() {
   [[ "${after}" == *yes* ]]
 }
 
+@test "with -t the last lines reach a file before the script returns: the filters are waited for" {
+  mk 'start_output; for i in $(seq 1 2000); do echo "o$i"; echo "e$i" >&2; done'
+  for _ in 1 2 3; do
+    "${T}" -t >"${BATS_TEST_TMPDIR}/o" 2>"${BATS_TEST_TMPDIR}/e"
+    [ "$(wc -l <"${BATS_TEST_TMPDIR}/o")" -eq 2000 ]
+    [ "$(wc -l <"${BATS_TEST_TMPDIR}/e")" -eq 2000 ]
+    [ "$(grep -c "^${STAMP}[oe][0-9]*$" "${BATS_TEST_TMPDIR}/o" "${BATS_TEST_TMPDIR}/e" | tr '\n' ' ')" == "${BATS_TEST_TMPDIR}/o:2000 ${BATS_TEST_TMPDIR}/e:2000 " ]
+    [[ "$(tail -n1 "${BATS_TEST_TMPDIR}/o")" == *' o2000' ]]
+    [[ "$(tail -n1 "${BATS_TEST_TMPDIR}/e")" == *' e2000' ]]
+  done
+}
+
+@test "with -t the exit status is unchanged" {
+  mk 'start_output; echo x; exit 0'
+  run "${T}" -t
+  [ "${status}" -eq 0 ]
+  mk 'start_output; echo x; exit 3'
+  run "${T}" -t
+  [ "${status}" -eq 3 ]
+}
+
+@test "with -t and a run log, the log and the terminal both get the last line" {
+  mk 'run_log_start t; for i in $(seq 1 500); do echo "o$i"; done; echo last-line'
+  "${T}" -t >"${BATS_TEST_TMPDIR}/o" 2>"${BATS_TEST_TMPDIR}/e"
+  [[ "$(grep -v '^$' "${BATS_TEST_TMPDIR}/o" | tail -n1)" == *' last-line' ]]
+  [[ "$(tail -n1 "${BATS_TEST_TMPDIR}/e")" == *'log: '* ]]
+  local lg
+  lg="$(cat "${HOME}"/.local/state/orrery/*/logs/*.log 2>/dev/null || find "${HOME}" -name '*.log' -exec cat {} +)"
+  [[ "${lg}" == *' last-line'* ]]
+}
+
 @test "-h of every script names -n/--dry-run, -y/--yes (never break-glass) and -t/--timestamps (R9a-11)" {
   local s out
   for s in "${ROOT}"/scripts/*.sh; do
