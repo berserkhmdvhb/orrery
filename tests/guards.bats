@@ -270,3 +270,81 @@ cluster_scan() {
   [[ -z "${missing}" ]] || { echo "no need_cluster at all in:${missing}"; return 1; }
   [[ -z "${bad}" ]] || { echo "a cluster call before need_cluster (script:unit:line):${bad}"; return 1; }
 }
+
+# --- every external tool call is shown: through run (a write, ▶) or run_read (a read, ▷) ---
+
+# direct_tool_scan FILE: one line "line: text" per direct call of curl, virsh, talosctl, kubectl (kubectl-cnpg), tofu, openstack, helm or qemu-img, or of
+# a tool array (KC, KCW, CNPG, TALOSCTL, probe, tf) or ORRERY_VIRSH, that does not go through run or run_read (retry is not a wrapper: `retry -- tool` is a direct call, `retry -- run_read tool` is not). Comments, heredocs, need_cmd and command -v lines and the definitions of the arrays are not calls.
+direct_tool_scan() {
+  awk -v tools='curl|virsh|talosctl|kubectl|kubectl-cnpg|tofu|openstack|helm|qemu-img' -v arrays='KC|KCW|CNPG|TALOSCTL|probe|tf' '
+    BEGIN {
+      tool_re = "(^|[;&|`{!]|\\$\\(|[ \t](then|do|else|--))[ \t]*(env[ \t]+[A-Za-z_]+=[^ \t]+[ \t]+)?(with_libvirt_group[ \t]+)?(" tools ")([ \t]|$)"
+      arr_re = "\"\\$\\{((" arrays ")\\[@\\]|ORRERY_VIRSH:-virsh)\\}\""
+      wrap_re = "(^|[^A-Za-z_])(run|run_read)[ \t]+$"
+    }
+    hd != "" { if ($0 == hd) hd = ""; next }
+    match($0, /<<-?[ ]*["\047]?[A-Z_0-9]+/) { h = substr($0, RSTART, RLENGTH); gsub(/<<-?[ ]*["\047]?/, "", h); hd = h }
+    /^[[:space:]]*#/ { next }
+    /need_cmd|command -v/ { next }
+    /^[[:space:]]*((local|readonly|declare)[[:space:]]+-a[[:space:]]+)?[A-Za-z_]+=\(/ { next }
+    {
+      line = $0
+      sub(/[ \t]#.*/, "", line)
+      bad = 0
+      if (line ~ tool_re) bad = 1
+      rest = line
+      pre = ""
+      while (match(rest, arr_re)) {
+        pre = pre substr(rest, 1, RSTART - 1)
+        if (pre !~ wrap_re) bad = 1
+        pre = pre substr(rest, RSTART, RLENGTH)
+        rest = substr(rest, RSTART + RLENGTH)
+      }
+      if (bad) print FNR ": " $0
+    }' "$1"
+}
+
+@test "every call to an external tool is shown: through run or the read wrapper, or listed with its reason" {
+  # path under scripts/ -> why its direct calls stay (a whole file: every call in it)
+  declare -A exempt=(
+    [virt.sh]="the virsh wrapper itself: its callers show the call, through run or run_read"
+    [addons.sh]="S95b: not converted yet"
+    [capacity.sh]="S95b: not converted yet"
+    [ca.sh]="S95b: not converted yet"
+    [certs.sh]="S95b: not converted yet"
+    [cluster.sh]="S95b: not converted yet"
+    [drill.sh]="S95b: not converted yet"
+    [etcd-offsite.sh]="S95b: not converted yet"
+    [etcd.sh]="S95b: not converted yet"
+    [gitops.sh]="S95b: not converted yet"
+    [naming-sync.sh]="S95b: not converted yet"
+    [nodes.sh]="S95b: not converted yet"
+    [ovh-check.sh]="S95b: not converted yet"
+    [ovh-image.sh]="S95b: not converted yet"
+    [ovh-preflight.sh]="S95b: not converted yet"
+    [probe.sh]="S95b: not converted yet"
+    [tofu.sh]="S95b: not converted yet"
+    [upgrade.sh]="S95b: not converted yet"
+    [writer.sh]="S95b: not converted yet"
+    [lib/post.sh]="S95b: not converted yet"
+    [lib/rolling.sh]="S95b: not converted yet"
+    [check/tools.sh]="S95b: not converted yet"
+    [check/gitops-lint.sh]="S95b: not converted yet"
+  )
+  local s name bad="" stale="" out arr
+  # every array whose elements start with a tool is one of the scanned names
+  while IFS= read -r arr; do
+    [[ "${arr}" =~ ^(KC|KCW|CNPG|TALOSCTL|probe)$ ]] || { echo "the tool array ${arr} is not in direct_tool_scan's list"; return 1; }
+  done < <(grep -hoE '[A-Za-z_]+=\((kubectl|kubectl-cnpg|talosctl|tofu|virsh|openstack|helm|curl|qemu-img)[ )]' "${ROOT}"/scripts/*.sh "${ROOT}"/scripts/lib/*.sh "${ROOT}"/scripts/check/*.sh | sed 's/=(.*//' | sort -u)
+  for s in "${ROOT}"/scripts/*.sh "${ROOT}"/scripts/lib/*.sh "${ROOT}"/scripts/check/*.sh; do
+    name="${s#"${ROOT}"/scripts/}"
+    out="$(direct_tool_scan "${s}")"
+    if [[ -n "${exempt[${name}]:-}" ]]; then
+      [[ -n "${out}" ]] || stale+=" ${name}"
+    elif [[ -n "${out}" ]]; then
+      bad+="${s#"${ROOT}"/}:"$'\n'"${out}"$'\n'
+    fi
+  done
+  [[ -z "${stale}" ]] || { echo "an exception without a direct call (remove it):${stale}"; return 1; }
+  [[ -z "${bad}" ]] || { echo "a tool call that is neither run nor run_read (line: text):"; echo "${bad}"; return 1; }
+}

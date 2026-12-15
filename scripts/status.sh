@@ -107,7 +107,7 @@ find_orrery() {
   shift
   printf -v "${var}" ''
   [ "${broken}" -eq 0 ] || return 0
-  if out=$("${here}/virt.sh" "$@" 2>/dev/null); then
+  if out=$(run_read "${here}/virt.sh" "$@" 2>/dev/null); then
     printf -v "${var}" '%s' "$(printf '%s\n' "${out}" | grep orrery- || true)"
   else
     broken=1

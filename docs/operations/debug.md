@@ -8,6 +8,10 @@ runbook set is in [end-to-end.md](end-to-end.md#9-when-something-fails). All com
 cd ~/Documents/projects/k8s/repo/orrery
 ```
 
+## See what a script runs
+
+To see every command a script runs, add `-v` (`scripts/<script>.sh -v ...`) or `V=1` (`make <target> V=1`). Commands that change something print with `▶`, reads with `▷`, both masked. Never use `bash -x`: it prints secrets. `DRY_RUN=1 make <target>` prints the `▶` lines and runs none of them (the `▷` reads still run).
+
 ## Gather evidence first
 
 Before you delete, restart or re-sync anything, capture what the cluster says now. A deleted namespace or a restarted Pod takes

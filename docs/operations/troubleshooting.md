@@ -281,6 +281,14 @@ make talos-secrets-check                                 # the bundle against th
 
 **Fix.** Run the line it names (`ORRERY_ENV=ovh make ovh-check`, or `ORRERY_ENV=local ...` for a local-only script).
 
+## You cannot see what a script runs, or `make <target> -n` prints only the recipe
+
+**Symptom.** You want the commands a script runs, or `make <target> -n` printed the recipe and nothing else.
+
+**Cause.** `-n` after a make target is make's own flag: it prints the recipe and runs nothing, so the script never starts. The script's dry run is `DRY_RUN=1 make <target>` or `scripts/<script>.sh -n ...`.
+
+**Fix.** Add `-v` (`scripts/<script>.sh -v ...`) or `V=1` (`make <target> V=1`): every command prints, `▶` for what changes something and `▷` for a read, secrets masked. Never use `bash -x`: it prints secrets. `-v` cannot be combined with `-q` (exit 2).
+
 ## A usage error shows three lines, not the whole help
 
 **Symptom.** `writer.sh: check needs --acks-file FILE (with make: ACKS_FILE=FILE); the newest is ~/.local/state/orrery/local/drills/writer-....acks`, then the `Usage:` lines and `Run scripts/writer.sh -h for the full help.`, exit 2.
