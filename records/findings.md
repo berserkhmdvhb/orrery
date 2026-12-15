@@ -827,6 +827,13 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Record:** PR #117.
 - **Lodestar:** none yet.
 
+### `make image-fetch -n` downloaded the image: a curl that bypassed run, and reads that nobody could see
+- **Before:** the owner asked (2026-12-15) what a `-n` run of `make image-fetch` runs. `image.sh` called `curl` directly for the factory's schematic POST and for the 1800 s image download: neither printed a line, and `-n` still downloaded the image into the cache, checked it against the pin, wrote `image.sha256` and `schematic.id`, and moved it into place. Reads in every script ran silently; the only way to see them was `bash -x`, which prints secrets.
+- **Fix:** `-v` / `ORRERY_VERBOSE=1` / `make <target> V=1` print each read as a masked `▷` line (`run_read`); the download goes through `run` (`▶`), and under `-n` `image.sh` prints it and ends with `dry run: <name> was not downloaded` (no download, no pin, no move). The POST is a read and still runs under `-n`.
+- **After:** `tests/verbose.bats` and `tests/guards.bats` ("every call to an external tool is shown"), a static scan with a list of reasoned exceptions; the scripts not yet converted are listed there as S95b.
+- **Record:** PR #N.
+- **Lodestar:** none yet.
+
 ### Tests wrote into the real state directory: a test run on 2026-12-14 left 30 run logs there, and the newest-30 pruning deleted the owner's real run logs
 - **Before:** a test run with the owner's real HOME wrote 30 `*-down.log` run logs into `~/.local/state/orrery/local/logs` within 17 seconds and touched the lock there. The run log keeps the newest 30, so these test logs pruned every real run log older than them. Each test file set its own HOME in `setup`, so one file did not, or a run used a HOME the file did not replace. Rerunning every test file of the 2026-12-14 tree with an empty scratch HOME left nothing in it, so the writing file was not found; the class of fault, not one file, is what is fixed.
 - **Fix:** `tests/setup_suite.bash` now exports `HOME` to a directory under `BATS_RUN_TMPDIR` and unsets `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` and `XDG_DATA_HOME` (`XDG_RUNTIME_DIR` stays), for every test file; a file that sets its own HOME still does.
