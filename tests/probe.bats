@@ -234,3 +234,8 @@ ovh_state() {
   [ "${status}" -eq 2 ]
   [[ "${stderr}" == *"PROBE_HOST and --host are both set, to different values; set only --host"* ]]
 }
+
+@test "run without --duration-seconds names the make variable too" {
+  run -2 --separate-stderr "${ROOT}/scripts/probe.sh" run
+  [[ "${stderr}" == *"run needs --duration-seconds N (with make: DURATION_SECONDS=N)"* ]]
+}

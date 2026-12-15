@@ -56,6 +56,7 @@ while [[ $# -gt 0 ]]; do
   esac
   shift 2
 done
+[[ -n "${secs}" ]] || usage_error "run needs --duration-seconds N (with make: DURATION_SECONDS=N)"
 [[ "${secs}" =~ ^[1-9][0-9]*$ ]] || usage_error "--duration-seconds must be a positive integer"
 # PROBE_HOST, PROBE_CACERT and PROBE_ADDR were these options' values until 2027-01-15.
 env_rename PROBE_HOST host --host
@@ -65,7 +66,7 @@ export -n host cacert addr
 need_cmd curl
 
 host="${host:-app.orrery.test}"
-cacert="${cacert:-$(orrery_state_dir)/orrery-ca.crt}"
+cacert="$(expand_home "${cacert:-$(orrery_state_dir)/orrery-ca.crt}")"
 [[ -f "${cacert}" ]] || die "${cacert} is missing: run make ca-export"
 if [[ -z "${addr}" && "${ORRERY_ENV}" == ovh ]]; then
   # The Gateway runs on the host network behind the load balancer: the address is the floating IP, which only the state dir knows.

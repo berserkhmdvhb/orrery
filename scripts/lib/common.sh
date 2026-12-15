@@ -314,7 +314,12 @@ need_cmd() {
 }
 # need_file PATH [MODE [HINT]]: the file exists and, when MODE is given, has that mode.
 need_file() {
-  [[ -f "$1" ]] || die "$(display_path "$1") is missing${3:+ ($3)}"
+  if [[ ! -f "$1" ]]; then
+    local lit=''
+    # shellcheck disable=SC2088 # the literal ~ is what is matched
+    [[ "$1" != '~'* ]] || lit=' (the shell did not expand ~: use $HOME)'
+    die "$(display_path "$1") is missing${3:+ ($3)}${lit}"
+  fi
   [[ -z "${2:-}" || "$(stat -c %a "$1")" == "$2" ]] || die "$(display_path "$1") must have mode $2 (run: chmod $2 $(display_path "$1"))"
 }
 # _refuse MSG: a guard's ✗ line, exit 2 (nothing has run yet).
@@ -334,13 +339,29 @@ need_secret_file() {
   [[ "${owner}" == "${EUID}" ]] || _refuse "${p} is owned by another user (uid ${owner}); it must be yours"
   (((8#${mode} & 8#077) == 0)) || _refuse "${p} must have mode 600 (run: chmod 600 ${p})"
 }
+# _lab_nodes_off: "OFF TOTAL" (the orrery- VMs that are shut off, and all of them) read from libvirt as status.sh does, read-only; nothing
+# and a failure when the environment is not local, libvirt is not there or answers no orrery- VM.
+_lab_nodes_off() {
+  local list
+  [[ "${ORRERY_ENV}" == local && (-n "${ORRERY_VIRSH:-}" || -n "$(type -P virsh)") ]] || return 1
+  list=$("${REPO_ROOT}/scripts/virt.sh" list --all 2>/dev/null) || return 1
+  awk '$2 ~ /^orrery-/ { n++; if ($3 " " $4 == "shut off") off++ } END { if (!n) exit 1; print off + 0, n }' <<<"${list}"
+}
 # need_cluster [KUBECONFIG]: the API answers /readyz (a read, 10 s at most), with the environment's kubeconfig unless one is given.
+# A local lab with VMs shut off says so and names make start.
 need_cluster() {
   local kc="${1:-$(orrery_state_dir)/kubeconfig}"
   need_cmd kubectl
   local -a probe=(kubectl --kubeconfig "${kc}" --request-timeout=10s) # the 10 s probe, not the 30 s of use_kubeconfig
-  "${probe[@]}" get --raw /readyz >/dev/null 2>&1 ||
-    _refuse "the Kubernetes API does not answer (kubeconfig $(display_path "${kc}")); run make status"
+  "${probe[@]}" get --raw /readyz >/dev/null 2>&1 && return 0
+  local off total
+  read -r off total < <(_lab_nodes_off) || off=0
+  if [[ "${off:-0}" -gt 0 && "${off}" == "${total}" ]]; then
+    _refuse "the lab is stopped (${off} of ${total} nodes shut off): run make start"
+  elif [[ "${off:-0}" -gt 0 ]]; then
+    _refuse "the Kubernetes API does not answer (${off} of ${total} nodes shut off): run make start"
+  fi
+  _refuse "the Kubernetes API does not answer (kubeconfig $(display_path "${kc}")); run make status"
 }
 # backup_read: the owner's R2 file orrery_backup_s3_file (ORRERY_BACKUP_S3_FILE, checked with need_secret_file) into the array BK, read line by line as NAME=value
 # (an optional pair of quotes around the value is dropped), never sourced, so nothing in it runs. Used by gitops.sh and etcd-offsite.sh.
@@ -452,6 +473,15 @@ display_path() {
   else
     printf '%s\n' "$1"
   fi
+}
+# expand_home PATH: a leading ~/ is $HOME/ and a lone ~ is $HOME (zsh leaves the ~ in NAME=~/x, so a script gets it literally); ~user and any other path are unchanged.
+# shellcheck disable=SC2088 # the literal ~ is what is matched
+expand_home() {
+  case "$1" in
+    '~') printf '%s\n' "${HOME}" ;;
+    '~/'*) printf '%s/%s\n' "${HOME}" "${1#'~/'}" ;;
+    *) printf '%s\n' "$1" ;;
+  esac
 }
 # need_lab [cluster]: a lab script needs the VMs, so it refuses in CI and when libvirt is not there. `cluster` skips the libvirt
 # check (gitops talks to the cluster, not to libvirt). ORRERY_VIRSH set means a test double: nothing to look for. ORRERY_ENV=ovh has no
@@ -789,10 +819,13 @@ Exit codes:
   127  a required tool is missing (make tools)
 EOS
 }
-# usage_error MSG: the message and the usage on stderr, exit 2.
+# usage_synopsis: the Usage: block of the script's own -h (from the line starting Usage: to the first blank line), so it never drifts from -h.
+usage_synopsis() { usage | awk '/^Usage:/ { p = 1 } p && /^$/ { p = 0; done = 1 } p && !done'; }
+# usage_error MSG: the message, the synopsis and a pointer to -h on stderr (never the whole help), exit 2.
 usage_error() {
   err "$1"
-  usage >&2
+  usage_synopsis >&2
+  printf 'Run %s -h for the full help.\n' "$0" >&2
   _SUMMARIZED=1
   exit 2
 }

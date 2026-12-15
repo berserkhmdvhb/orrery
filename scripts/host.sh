@@ -89,6 +89,7 @@ cmd_watch() {
   done
   [[ "${interval}" =~ ^[0-9]+$ ]] || usage_error "--interval-seconds takes whole seconds, got: ${interval}"
   [[ "${count}" =~ ^[0-9]+$ ]] || usage_error "--count takes a number, got: ${count}"
+  out=$(expand_home "${out}")
   [[ -n "${out}" ]] || out="$(orrery_state_dir)/host/watch-$(date +%Y%m%d-%H%M%S).tsv"
   run_banner "host watch"
   mkdir -p "$(dirname "${out}")"
@@ -142,7 +143,8 @@ cmd_report() {
     shift
   done
   [[ -z "${scratch}" || "${scratch}" =~ ^[0-9]+$ ]] || usage_error "--scratch-gib takes whole GiB, got: ${scratch}"
-  [[ -n "${file}" ]] || usage_error "report needs --watch-file FILE (the file of a watch)"
+  [[ -n "${file}" ]] || usage_error "report needs --watch-file FILE (with make: WATCH_FILE=FILE), the file of a watch"
+  file=$(expand_home "${file}")
   [[ -f "${file}" ]] || die "${file} is not a file"
   [[ -z "${margin}" || "${margin}" =~ ^[0-9]+$ ]] || usage_error "--margin-gib takes whole GiB, got: ${margin}"
   [[ "$(awk 'NR > 1 && NF >= 16 { n++ } END { print n + 0 }' FS=$'\t' "${file}")" -ge 2 ]] || die "${file} has fewer than 2 samples: let the watch run longer"

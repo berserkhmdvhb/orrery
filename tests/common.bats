@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
+# shellcheck shell=bats disable=SC2154,SC2016,SC2030,SC2031 # BATS_* are bats's; single quotes hold script text
 
 bats_require_minimum_version 1.5.0
 
@@ -463,4 +463,53 @@ EOS
   [ "${status}" -eq 0 ]
   [[ "$(<"${BATS_TEST_TMPDIR}/dir")" == "${HOME}/.local/state/orrery/local/orrery-"* ]]
   [ ! -e "$(<"${BATS_TEST_TMPDIR}/dir")" ]
+}
+
+# --- usability: short usage errors, ~ paths, a stopped lab -------------------------------------------------------------------
+
+# test_home: a HOME of this test, never the real one.
+test_home() {
+  export HOME="${BATS_TEST_TMPDIR}/home"
+  mkdir -p "${HOME}"
+}
+
+@test "a usage error prints the message, the Usage: lines and a pointer to -h, never the whole help" {
+  local s n=0 first last
+  test_home
+  while read -r s; do
+    case ${s} in */scripts/scripts-skeleton.sh | */scripts/lib/ovh-env.sh | */scripts/lib/post.sh | */scripts/lib/redaction.sh | */scripts/lib/rolling.sh) continue ;; esac
+    run --separate-stderr "${s}" --no-such-option
+    [ "${status}" -eq 2 ] || { echo "${s}: status ${status}"; return 1; }
+    first="$(sed -n 1p <<<"${stderr}")"
+    last="$(tail -n1 <<<"${stderr}")"
+    [[ "${first}" == *"--no-such-option"* ]] || { echo "${s}: first line: ${first}"; return 1; }
+    [[ "${stderr}" == *$'\n'"Usage: "* ]] || { echo "${s}: no Usage: block"; return 1; }
+    [[ "${last}" == "Run ${s} -h for the full help." ]] || { echo "${s}: last line: ${last}"; return 1; }
+    [[ "${stderr}" != *"Common options:"* && "${stderr}" != *"Exit codes:"* && "${stderr}" != *"Examples:"* ]] || { echo "${s}: the whole help"; return 1; }
+    n=$((n + 1))
+  done < <(ALL_SCRIPTS)
+  [ "${n}" -ge 30 ]
+}
+
+@test "expand_home turns a leading ~ into HOME" {
+  mk 'HOME=/h/me; expand_home "~/a/b"; expand_home "~"'
+  run "${T}"
+  [ "${output}" == $'/h/me/a/b\n/h/me' ]
+}
+
+@test "expand_home leaves other paths alone" {
+  mk 'HOME=/h/me; for p in /abs/p rel/p "~user/x" "/a/~/b" "a~b" "" "~x"; do expand_home "${p}"; done'
+  run "${T}"
+  [ "${output}" == $'/abs/p\nrel/p\n~user/x\n/a/~/b\na~b\n\n~x' ]
+}
+
+@test "need_file: a path that still starts with a literal ~ says the shell did not expand it" {
+  test_home
+  mk 'need_file "~/no/such"'
+  run --separate-stderr "${T}"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *'~/no/such is missing (the shell did not expand ~: use $HOME)'* ]]
+  mk 'need_file /no/such'
+  run --separate-stderr "${T}"
+  [[ "${stderr}" == *"/no/such is missing"* && "${stderr}" != *"did not expand"* ]]
 }

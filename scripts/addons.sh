@@ -57,11 +57,11 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --repo-root)
       [[ $# -ge 2 ]] || usage_error "--repo-root needs a directory"
-      repo_root="$2"
+      repo_root=$(expand_home "$2")
       shift 2
       ;;
     --repo-root=*)
-      repo_root="${1#--repo-root=}"
+      repo_root=$(expand_home "${1#--repo-root=}")
       shift
       ;;
     *)

@@ -68,6 +68,7 @@ case "${sub}" in
     if [[ $# -eq 3 && "$2" == --node ]]; then
       set -- reboot "$3"
     else
+      [[ $# -ge 2 ]] || usage_error "reboot needs --node NODE (with make: NODE=NODE)"
       [[ $# -eq 2 && "$2" != -* ]] || usage_error "reboot takes --node NODE"
       renamed_warn "reboot NODE" "reboot --node NODE"
     fi

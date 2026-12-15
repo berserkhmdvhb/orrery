@@ -168,3 +168,59 @@ echo ran'
   run --separate-stderr "${T}" "${F}"
   [[ "${stderr}" == *"✗ ~/secret is owned by another user"* && "${stderr}" != *"${HOME}"* ]]
 }
+
+# --- usability: a stopped lab ---
+
+# lab_virsh BODY: a per-test virsh that prints BODY for `list`.
+lab_virsh() {
+  stub_dir kubectl 'exit 1'
+  stub_dir virsh "$(printf 'cat <<EOF\n%s\nEOF' "$1")"
+}
+
+@test "need_cluster: a lab with every node shut off says so and names make start" {
+  lab_virsh ' Id   Name         State
+-------------------------------
+ -    orrery-cp1   shut off
+ -    orrery-w1    shut off
+ -    orrery-w2    shut off'
+  mk 'need_cluster'
+  run --separate-stderr "${T}"
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"✗ the lab is stopped (3 of 3 nodes shut off): run make start"* ]]
+  [[ "${stderr}" != *"run make status"* ]]
+}
+
+@test "need_cluster: some nodes shut off are counted, and make start is named" {
+  lab_virsh ' Id   Name         State
+-------------------------------
+ 1    orrery-cp1   running
+ -    orrery-w1    shut off
+ -    orrery-w2    shut off'
+  mk 'need_cluster'
+  run --separate-stderr "${T}"
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"✗ the Kubernetes API does not answer (2 of 3 nodes shut off): run make start"* ]]
+}
+
+@test "need_cluster: every node running, or a virsh that fails, keeps the message about make status" {
+  lab_virsh ' Id   Name         State
+-------------------------------
+ 1    orrery-cp1   running
+ 2    orrery-w1    running'
+  mk 'need_cluster'
+  run --separate-stderr "${T}"
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"✗ the Kubernetes API does not answer (kubeconfig ~/.local/state/orrery/local/kubeconfig); run make status"* ]]
+  stub_dir virsh 'echo "error: failed to connect" >&2; exit 1'
+  run --separate-stderr "${T}"
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"run make status"* ]]
+}
+
+@test "need_cluster: ORRERY_ENV=ovh never reads libvirt" {
+  lab_virsh ' -    orrery-cp1   shut off'
+  mk 'need_cluster'
+  ORRERY_ENV=ovh run --separate-stderr "${T}"
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"run make status"* && "${stderr}" != *"lab is stopped"* ]]
+}

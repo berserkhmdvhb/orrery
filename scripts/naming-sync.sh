@@ -40,11 +40,11 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --from)
       [[ $# -ge 2 ]] || usage_error "--from needs a file or a URL"
-      from_source="$2"
+      from_source=$(expand_home "$2")
       shift 2
       ;;
     --from=*)
-      from_source="${1#--from=}"
+      from_source=$(expand_home "${1#--from=}")
       shift
       ;;
     *)

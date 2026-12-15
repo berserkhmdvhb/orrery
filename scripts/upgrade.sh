@@ -57,6 +57,7 @@ case "${sub}" in
     if [[ $# -eq 3 && "$2" == --to-version ]]; then
       set -- "${sub}" "$3"
     else
+      [[ $# -ge 2 ]] || usage_error "${sub} needs --to-version VERSION (with make: TO_VERSION=VERSION)"
       [[ $# -eq 2 && "$2" != -* ]] || usage_error "${sub} takes --to-version VERSION (vX.Y.Z)"
       renamed_warn "${sub} VERSION" "${sub} --to-version VERSION"
     fi

@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
+# shellcheck shell=bats disable=SC2154,SC2016,SC2088 # BATS_* are bats's; single quotes hold script text
 
 # scripts/host.sh (make host-watch, make host-report): measures the laptop's budget for the VMs. Fixtures in tests/fixtures/host:
 # proc/ is a fake /proc (ORRERY_PROC_DIR) with two qemu processes named guest=orrery-cp1 and -cp2, a qemu of another guest and a bash;
@@ -193,4 +193,17 @@ EOS
   for v in FILE:WATCH_FILE MARGIN:MARGIN_GIB SCRATCH:SCRATCH_GIB; do
     [ "$(grep -cF "⚠ ${v%%:*} is now ${v#*:}; " <<<"${stderr}")" -eq 1 ]
   done
+}
+
+@test 'a file argument given as a literal ~/path is read from $HOME (watch writes there, report reads it)' {
+  run --separate-stderr "${HOST}" watch --count 2 --interval-seconds 0 --output-file '~/w.tsv'
+  [ "${status}" -eq 0 ]
+  [ -s "${HOME}/w.tsv" ]
+  run --separate-stderr "${HOST}" report --watch-file '~/missing.tsv'
+  [[ "${stderr}" == *"${HOME}/missing.tsv is not a file"* ]]
+}
+
+@test "report without --watch-file names the make variable too" {
+  run -2 --separate-stderr "${HOST}" report
+  [[ "${stderr}" == *"report needs --watch-file FILE (with make: WATCH_FILE=FILE)"* ]]
 }

@@ -388,3 +388,8 @@ no_secret() {
   [[ "${output}" == *'scripts/etcd.sh recover --snapshot-file "x.db.age"'* ]]
   [ "$(grep -cF '⚠ FILE is now SNAPSHOT_FILE; FILE stops working on 2027-01-15' <<< "${stderr}")" -eq 1 ]
 }
+
+@test "recover without --snapshot-file names the make variable too" {
+  run -2 --separate-stderr "${ROOT}/scripts/etcd.sh" recover
+  [[ "${stderr}" == *"recover needs --snapshot-file FILE (with make: SNAPSHOT_FILE=FILE)"* ]]
+}
