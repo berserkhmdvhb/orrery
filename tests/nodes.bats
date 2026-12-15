@@ -174,3 +174,13 @@ writes() { calls | grep -E ' (cordon|drain|patch|delete|promote|destroy|reset|la
   [[ "${stderr}" == *"reboot needs --node NODE (with make: NODE=NODE)"* ]]
   [[ "${stderr}" != *"Common options:"* ]]
 }
+
+@test "remove with -v shows each talosctl and kubectl read as a ▷ line; without -v none" {
+  STUB_ETCD_UNHEALTHY=10.231.0.12 run --separate-stderr "${NODES}" -v remove orrery-cp3
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"▷ kubectl "*"get nodes"* ]]
+  [[ "${stderr}" == *"▷ talosctl "*"etcd members"* ]]
+  [[ "${stderr}" == *"▷ talosctl "*"etcd status"* ]]
+  STUB_ETCD_UNHEALTHY=10.231.0.12 run --separate-stderr "${NODES}" remove orrery-cp3
+  [[ "${stderr}" != *"▷"* ]]
+}

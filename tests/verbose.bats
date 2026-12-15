@@ -140,3 +140,21 @@ mk() {
   [ "${output}" = $'hi\nv=unset' ]
   [ -z "${stderr}" ]
 }
+
+@test "retry runs a read through run_read: each attempt prints its own ▷ line with -v, none without" {
+  mk 'retry --attempts 2 --delay 1 --timeout 5 -- run_read bash -c "echo try; exit 3" || echo "rc=$?"'
+  run --separate-stderr "${T}" -v
+  [ "$(grep -c '^▷ bash -c ' <<<"${stderr}")" -eq 2 ]
+  [ "$(grep -c '^try$' <<<"${output}")" -eq 2 ]
+  [[ "${output}" == *"rc=3" ]]
+  run --separate-stderr "${T}"
+  [[ "${stderr}" != *"▷"* ]]
+}
+
+@test "retry refuses a write: retry … -- run CMD exits 2 with its message, and CMD never runs" {
+  mk 'retry --timeout 5 -- run touch "'"${BATS_TEST_TMPDIR}"'/made"'
+  run --separate-stderr "${T}"
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"a write is never retried"* ]]
+  [ ! -e "${BATS_TEST_TMPDIR}/made" ]
+}

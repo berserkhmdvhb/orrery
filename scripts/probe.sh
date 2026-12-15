@@ -147,7 +147,7 @@ for ((s = 0; s < secs; s++)); do
     fi
     (
       rc=0
-      code="$(curl --silent --cacert "${cacert}" --resolve "${host}:443:${addr}" --max-time 1 -o /dev/null -w '%{http_code}' \
+      code="$(run_read curl --silent --cacert "${cacert}" --resolve "${host}:443:${addr}" --max-time 1 -o /dev/null -w '%{http_code}' \
         "https://${host}${paths[i % 2]}" 2>/dev/null)" || rc=$?
       printf '%s %s' "${code}" "${rc}" >"${dir}/${s}.${i}"
     ) &

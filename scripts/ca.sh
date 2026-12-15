@@ -41,7 +41,7 @@ use_kubeconfig "${KUBECONFIG_FILE}"
 
 # secret_key KEY: the base64 value of one key of the CA Secret, decoded (the certificate, which is public).
 secret_key() {
-  "${KC[@]}" -n cert-manager get secret orrery-ca -o "jsonpath={.data.$1}" | base64 -d
+  run_read "${KC[@]}" -n cert-manager get secret orrery-ca -o "jsonpath={.data.$1}" | base64 -d
 }
 
 run_banner "ca export"

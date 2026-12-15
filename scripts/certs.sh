@@ -228,7 +228,7 @@ first_cp() {
   local i ep
   for i in "${!ips[@]}"; do
     ep=$(talos_endpoint "${ips[i]}")
-    if "${TALOSCTL[@]}" --nodes "${ips[i]}" --endpoints "${ep}" version >/dev/null 2>&1; then
+    if run_read "${TALOSCTL[@]}" --nodes "${ips[i]}" --endpoints "${ep}" version >/dev/null 2>&1; then
       FIRST_NAME="${cps[i]}" FIRST_IP="${ips[i]}"
       ok "the talosconfig is accepted by ${FIRST_NAME}"
       return 0
@@ -288,7 +288,9 @@ cmd_bundle() {
   step "the machine config of ${FIRST_NAME}, then the secrets bundle from it"
   local ep
   ep=$(talos_endpoint "${FIRST_IP}")
+  # not wrapped: printed here (▶) with its pipe, and the output goes to a private file, which run cannot do
   print_command "${TALOSCTL[@]}" --nodes "${FIRST_IP}" --endpoints "${ep}" get machineconfig v1alpha1 -o yaml "|" yq -r .spec ">" "${plaintext_dir}/machine.yaml"
+  # not wrapped: printed by the print_command above
   if ! dry; then (umask 077 && "${TALOSCTL[@]}" --nodes "${FIRST_IP}" --endpoints "${ep}" get machineconfig v1alpha1 -o yaml | yq -r '.spec' >"${plaintext_dir}/machine.yaml"); fi
   run talosctl gen secrets --from-controlplane-config "${plaintext_dir}/machine.yaml" -o "${plaintext_dir}/secrets.yaml"
   dry || check_bundle
@@ -393,9 +395,11 @@ cmd_rotate() {
   run copy_private "${TALOSCONFIG_FILE}" "${TALOSCONFIG_FILE}.pre-rotate"
   run copy_private "${KUBECONFIG_FILE}" "${KUBECONFIG_FILE}.pre-rotate"
   step "rotate the Talos and Kubernetes CAs (rotate-ca prints CA keys: its output goes to a private file and is never shown)"
+  # not wrapped: printed here (▶) and its output goes to a private file (it holds CA keys), which run cannot do
   print_command "${TALOSCTL[@]}" --nodes "${FIRST_IP}" --endpoints "${ep}" rotate-ca --dry-run=false --talos=true --kubernetes=true \
     --with-docs=false --with-examples=false --control-plane-nodes "${csv}" --output "${state_dir}/talosconfig.new" ">" "${rotate_dir}/rotate-ca.out" "2>&1"
   if ! dry; then
+    # not wrapped: printed by the print_command above
     (umask 077 && "${TALOSCTL[@]}" --nodes "${FIRST_IP}" --endpoints "${ep}" rotate-ca --dry-run=false --talos=true --kubernetes=true \
       --with-docs=false --with-examples=false --control-plane-nodes "${csv}" --output "${state_dir}/talosconfig.new" >"${rotate_dir}/rotate-ca.out" 2>&1) || rc=$?
   fi
@@ -497,16 +501,16 @@ def hasowner($k; $ns; $n): (($w["\($k)/\($ns)/\($n)"].metadata.ownerReferences /
 '
 restart_plan() { # SINCE
   local pods wl
-  pods=$("${KC[@]}" get pods -A -o json) || return 1
-  wl=$("${KC[@]}" get deployments,replicasets,daemonsets,statefulsets -A -o json) || return 1
+  pods=$(run_read "${KC[@]}" get pods -A -o json) || return 1
+  wl=$(run_read "${KC[@]}" get deployments,replicasets,daemonsets,statefulsets -A -o json) || return 1
   jq -r --arg since "$1" --slurpfile wl <(printf '%s' "${wl}") "${RESTART_JQ}" <<<"${pods}"
 }
 # cnpg_healthy NS NAME SINCE: every instance Pod restarted, Ready, and the Cluster reports healthy with all its instances ready.
 cnpg_healthy() {
   # read in order (process substitutions would race, and the call log would follow)
   local pods cluster
-  pods=$("${KC[@]}" -n "$1" get pods -l "cnpg.io/cluster=$2" -o json) || return 1
-  cluster=$("${KC[@]}" -n "$1" get cluster.postgresql.cnpg.io "$2" -o json) || return 1
+  pods=$(run_read "${KC[@]}" -n "$1" get pods -l "cnpg.io/cluster=$2" -o json) || return 1
+  cluster=$(run_read "${KC[@]}" -n "$1" get cluster.postgresql.cnpg.io "$2" -o json) || return 1
   jq -e -s --arg since "$3" '
     .[0] as $p | .[1] as $c
     | ($c.status.phase == "Cluster in healthy state") and ($c.status.readyInstances == $c.spec.instances)

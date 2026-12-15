@@ -59,7 +59,7 @@ post::talos_versions() {
   pin=$(tr -d '[:space:]' <"${ORRERY_PINS_DIR:-${REPO_ROOT}/image}/talos-version")
   ep=$(talos_endpoint "${_POST_CP}")
   while read -r n ip; do
-    out=$(retry --attempts 1 --timeout 30 --discard-stderr -- talosctl --talosconfig "${state_dir}/talosconfig" --nodes "${ip}" --endpoints "${ep}" version) || out=""
+    out=$(retry --attempts 1 --timeout 30 --discard-stderr -- run_read talosctl --talosconfig "${state_dir}/talosconfig" --nodes "${ip}" --endpoints "${ep}" version) || out=""
     tag=$(awk '/^Server:/ {s = 1} s && $1 == "Tag:" {print $2}' <<<"${out}")
     if [[ -z "${tag}" ]]; then
       fail "${n}: its Talos version cannot be read (talosctl version)"
@@ -85,7 +85,7 @@ _post::services_read() {
   _POST_EP=${ep}
   while read -r n ip; do
     _POST_COUNT_NODES=$((_POST_COUNT_NODES + 1))
-    if out=$(retry --attempts 1 --timeout 30 -- talosctl --talosconfig "${state_dir}/talosconfig" --nodes "${ip}" --endpoints "${ep}" get services -o json 2>/dev/null); then
+    if out=$(retry --attempts 1 --timeout 30 -- run_read talosctl --talosconfig "${state_dir}/talosconfig" --nodes "${ip}" --endpoints "${ep}" get services -o json 2>/dev/null); then
       # one line per bad service: "<id> not running" or "<id> running but unhealthy"; none for a good one
       out=$(python3 -I -c '
 import json, sys
@@ -160,7 +160,7 @@ post::check_talos_services() {
 post::nodes_ready() {
   local rows n st bad=0 count=0
   _post::node_list || return 1
-  if ! rows=$(retry --attempts 1 --timeout 30 -- "${KC[@]}" get nodes -o jsonpath='{range .items[*]}{.metadata.name}{" "}{range .status.conditions[?(@.type=="Ready")]}{.status}{end}{"\n"}{end}' 2>/dev/null); then
+  if ! rows=$(retry --attempts 1 --timeout 30 -- run_read "${KC[@]}" get nodes -o jsonpath='{range .items[*]}{.metadata.name}{" "}{range .status.conditions[?(@.type=="Ready")]}{.status}{end}{"\n"}{end}' 2>/dev/null); then
     fail "the nodes cannot be listed (kubectl get nodes): is the cluster up? make cluster-up"
     return 1
   fi
@@ -180,7 +180,7 @@ post::nodes_ready() {
 # not installed yet), is a ⚠: the lab is not broken, gitops-up has not run.
 post::apps_synced() {
   local rows n s h bad=0 count=0
-  if ! rows=$(retry --attempts 1 --timeout 30 -- "${KC[@]}" -n argocd get applications -o jsonpath='{range .items[*]}{.metadata.name} {.status.sync.status} {.status.health.status}{"\n"}{end}' 2>/dev/null) || [[ -z "${rows//[$' \t\n']/}" ]]; then
+  if ! rows=$(retry --attempts 1 --timeout 30 -- run_read "${KC[@]}" -n argocd get applications -o jsonpath='{range .items[*]}{.metadata.name} {.status.sync.status} {.status.health.status}{"\n"}{end}' 2>/dev/null) || [[ -z "${rows//[$' \t\n']/}" ]]; then
     alert "no Argo CD Application can be read: make gitops-up installs Argo CD"
     return 0
   fi
@@ -218,7 +218,7 @@ _post::vms_running() {
     if [[ "${st}" != running ]]; then
       fail "${n} is ${st:-not defined}, not running: make start boots it, or run make machines-up again"
       bad=1
-    elif ! retry --attempts "${ORRERY_TALOS_PORT_TRIES:-8}" --delay 5 --timeout 5 --discard-stderr --label "the Talos port probe of ${n}" -- "${probe[@]}" "${ip}" 50000; then
+    elif ! retry --attempts "${ORRERY_TALOS_PORT_TRIES:-8}" --delay 5 --timeout 5 --discard-stderr --label "the Talos port probe of ${n}" -- run_read "${probe[@]}" "${ip}" 50000; then
       fail "${n} (${ip}) does not answer on the Talos port 50000: wait and run make status; if it stays, make down and make up"
       bad=1
     fi
@@ -242,7 +242,7 @@ post::cluster_up() {
 post::gitops_up() {
   local url=$1 rev=$2 key=${3:-} synced remote raw
   local -a ssh_cmd=(ssh -o BatchMode=yes)
-  if ! synced=$(retry --attempts 1 --timeout 30 -- "${KC[@]}" -n argocd get application root -o jsonpath='{.status.sync.revision}' 2>/dev/null) || [[ -z "${synced}" ]]; then
+  if ! synced=$(retry --attempts 1 --timeout 30 -- run_read "${KC[@]}" -n argocd get application root -o jsonpath='{.status.sync.revision}' 2>/dev/null) || [[ -z "${synced}" ]]; then
     fail "the root Application's synced revision cannot be read: make status"
     return 1
   fi
@@ -299,7 +299,7 @@ _post::os_load() {
 _post::os() {
   local label=$1
   shift
-  retry --attempts 1 --timeout 60 --discard-stderr --label "${label}" -- openstack "$@"
+  retry --attempts 1 --timeout 60 --discard-stderr --label "${label}" -- run_read openstack "$@"
 }
 # _post::servers_read: the region's servers as JSON in _POST_SERVERS, and _POST_SERVERS_N, _POST_SERVERS_ACTIVE (those named orrery-). A ✗ and 1 when unreadable.
 _post::servers_read() {

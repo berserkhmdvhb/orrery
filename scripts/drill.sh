@@ -73,9 +73,9 @@ kyverno='reg.kyverno.io/kyverno/kyverno@sha256:placeholder'
 if ! dry; then
   need_cluster
   # The template's backend as the live Deployment spells it; Kyverno's image as its admission Pod runs it (the Deployment has the tag).
-  backend="$("${KC[@]}" get deploy -n "${ns}" -l app.kubernetes.io/component=backend -o jsonpath='{.items[0].spec.template.spec.containers[0].image}')"
+  backend="$(run_read "${KC[@]}" get deploy -n "${ns}" -l app.kubernetes.io/component=backend -o jsonpath='{.items[0].spec.template.spec.containers[0].image}')"
   [[ "${backend}" =~ ^[a-z0-9./_-]+@sha256:[0-9a-f]{64}$ ]] || die "cannot read the backend image (with a digest) from the Deployment in ${ns}"
-  kyverno="$("${KC[@]}" get pods -n kyverno -l app.kubernetes.io/component=admission-controller -o jsonpath='{.items[0].status.containerStatuses[0].imageID}')"
+  kyverno="$(run_read "${KC[@]}" get pods -n kyverno -l app.kubernetes.io/component=admission-controller -o jsonpath='{.items[0].status.containerStatuses[0].imageID}')"
   kyverno="${kyverno#docker-pullable://}"
   [[ "${kyverno}" =~ ^[a-z0-9./_-]+@sha256:[0-9a-f]{64}$ ]] || die "cannot read the digest of Kyverno's image from its admission Pod"
 fi
@@ -113,7 +113,7 @@ check() {
     run "${KC[@]}" create --dry-run=server -o jsonpath='{.spec.containers[0].image}' -f - <<<"$(manifest "${image}")"
     return 0
   fi
-  out="$("${KC[@]}" create --dry-run=server -o jsonpath='{.spec.containers[0].image}' -f - 2>&1 <<<"$(manifest "${image}")")" || rc=$?
+  out="$(run_read "${KC[@]}" create --dry-run=server -o jsonpath='{.spec.containers[0].image}' -f - 2>&1 <<<"$(manifest "${image}")")" || rc=$?
   out="${out//$'\n'/ }"
   case "${kind}" in
     allowlist) rule=${r_allow} other=${r_sig} ;;

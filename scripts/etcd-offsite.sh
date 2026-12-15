@@ -136,7 +136,7 @@ if [[ "${mode}" == fetch ]]; then
   fi
   if [[ -z "${build}" ]]; then
     need_cluster
-    build="$(k_uid=$("${KC[@]}" get namespace kube-system -o jsonpath='{.metadata.uid}') && printf '%s' "${k_uid:0:8}")" ||
+    build="$(k_uid=$(run_read "${KC[@]}" get namespace kube-system -o jsonpath='{.metadata.uid}') && printf '%s' "${k_uid:0:8}")" ||
       die "could not read the kube-system namespace UID, the source of the build id (the cluster is gone? use --build-id ID)"
     [[ -n "${build}" ]] || die "the kube-system namespace UID is empty: use --build-id ID"
   fi
@@ -207,7 +207,7 @@ if dry; then
 fi
 
 need_cluster
-build_id="$(k_uid=$("${KC[@]}" get namespace kube-system -o jsonpath='{.metadata.uid}') && printf '%s' "${k_uid:0:8}")" ||
+build_id="$(k_uid=$(run_read "${KC[@]}" get namespace kube-system -o jsonpath='{.metadata.uid}') && printf '%s' "${k_uid:0:8}")" ||
   die "could not read the kube-system namespace UID, the source of the build id in the backup path"
 [[ -n "${build_id}" ]] || die "the kube-system namespace UID is empty, so there is no build id for the backup path (s3://<bucket>/orrery/<build id>)"
 prefix="s3://${BK[S3_BUCKET]}/orrery/${build_id}/etcd/"

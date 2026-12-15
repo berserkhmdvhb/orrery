@@ -59,7 +59,7 @@ agent=hw_qemu_guest_agent=yes
 # agent_prop ID: the image's hw_qemu_guest_agent, read back; "" when absent or unparseable. properties is an object (new clients) or one
 # string like "a='b', hw_qemu_guest_agent='yes'" (old ones): only the exact key=value counts, so nothing unclear reads as yes.
 agent_prop() {
-  retry --discard-stderr --timeout 60 -- openstack image show "$1" -f json -c properties | jq -r '
+  retry --discard-stderr --timeout 60 -- run_read openstack image show "$1" -f json -c properties | jq -r '
     .properties as $p
     | if ($p | type) == "object" then ($p.hw_qemu_guest_agent // "" | tostring)
       elif ($p | type) == "string" then (if ($p | test("(^|[, ])hw_qemu_guest_agent=\u0027?yes\u0027?(,|$)")) then "yes" else "" end)
@@ -75,12 +75,17 @@ agent_ready() {
 }
 
 step "looking for ${name}"
-found=$(retry --discard-stderr --timeout 60 -- openstack image list --private --status active "${props[@]}" -f value -c ID | head -n 1)
+found=$(retry --discard-stderr --timeout 60 -- run_read openstack image list --private --status active "${props[@]}" -f value -c ID | head -n 1)
 if [[ -n "${found}" ]]; then
   info "reusing ${name}"
   if [[ "$(agent_prop "${found}")" != yes ]]; then
     info "setting ${agent} on ${found} (Nova adds the guest-agent channel only for it)"
-    openstack image set --property "${agent}" "${found}"
+    run openstack image set --property "${agent}" "${found}"
+    # the property is only read back after a real set
+    if dry; then
+      summary "dry run: ${name} was not changed"
+      exit 0
+    fi
   fi
   agent_ready "${found}"
   printf '%s %s\n' "${name}" "${found}"
@@ -99,31 +104,43 @@ if [[ -f "${pin_file}" ]]; then
 fi
 sum_of() { sha256sum "$1" | cut -d' ' -f1; }
 
-mkdir -p "${cache}" && chmod 700 "${cache}"
+run mkdir -p "${cache}" && run chmod 700 "${cache}"
 if [[ -n "${pin}" && -f "${xz_file}" && "$(sum_of "${xz_file}")" = "${pin}" ]]; then
   info "reusing cached ${file}"
 else
   part="${xz_file}.part"
   cleanup_add "${part}"
   step "downloading ${file}"
-  curl "${curl_flags[@]}" --connect-timeout 10 --max-time 1800 --speed-limit 10240 --speed-time 60 --location -o "${part}" "${base}/image/${id}/${version}/openstack-amd64.raw.xz"
-  got=$(sum_of "${part}")
-  # standard S63: the factory publishes no checksum; the pin is committed after the first download and every later run is verified
-  if [[ -n "${pin}" ]]; then
-    [[ "${got}" = "${pin}" ]] || die "sha256 mismatch for ${file}: pinned ${pin}, downloaded ${got}"
+  run curl "${curl_flags[@]}" --connect-timeout 10 --max-time 1800 --speed-limit 10240 --speed-time 60 --location -o "${part}" "${base}/image/${id}/${version}/openstack-amd64.raw.xz"
+  if dry; then
+    info "dry run: ${file} was not downloaded"
   else
-    info "recording first pin for ${file}"
-    printf '%s  %s\n' "${got}" "${file}" >"${pin_file}"
+    got=$(sum_of "${part}")
+    # standard S63: the factory publishes no checksum; the pin is committed after the first download and every later run is verified
+    if [[ -n "${pin}" ]]; then
+      [[ "${got}" = "${pin}" ]] || die "sha256 mismatch for ${file}: pinned ${pin}, downloaded ${got}"
+    else
+      info "recording first pin for ${file}"
+      printf '%s  %s\n' "${got}" "${file}" >"${pin_file}"
+    fi
+    mv "${part}" "${xz_file}"
   fi
-  mv "${part}" "${xz_file}"
 fi
 
 cleanup_add "${raw}.part" "${raw}"
 step "decompressing to ${raw}"
-xz -dc "${xz_file}" >"${raw}.part"
-mv "${raw}.part" "${raw}"
+if dry; then
+  info "dry run: ${file} was not decompressed"
+else
+  xz -dc "${xz_file}" >"${raw}.part"
+  mv "${raw}.part" "${raw}"
+fi
 step "uploading ${name}"
-new=$(openstack image create --private --disk-format raw --container-format bare --file "${raw}" "${props[@]}" --property "${agent}" -f value -c id "${name}")
+new=$(run openstack image create --private --disk-format raw --container-format bare --file "${raw}" "${props[@]}" --property "${agent}" -f value -c id "${name}")
+if dry; then
+  summary "dry run: ${name} was not uploaded"
+  exit 0
+fi
 rm -f "${raw}"
 agent_ready "${new}"
 printf '%s %s\n' "${name}" "${new}"

@@ -174,7 +174,7 @@ install_pin() { # uses NAME VER URL SHA
       tmp_dir="$(make_private_dir "${TMPDIR:-/tmp}")"
       cleanup_add "${tmp_dir}"
       file="${tmp_dir}/${URL##*/}"
-      curl -fsSL --proto "${ORRERY_TOOLS_PROTO:-=https}" --proto-redir =https --connect-timeout 10 --max-time 300 -o "${file}" "${URL}"
+      run_read curl -fsSL --proto "${ORRERY_TOOLS_PROTO:-=https}" --proto-redir =https --connect-timeout 10 --max-time 300 -o "${file}" "${URL}"
       verify "${file}" "${SHA}"
       part_dir="${dest}.part"
       cleanup_add "${part_dir}"

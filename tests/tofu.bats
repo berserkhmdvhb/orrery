@@ -97,3 +97,40 @@ scratch_repo() {
   [ "${status}" -eq 0 ]
   grep -qx 'pins_dir=/some/pins' "${BATS_TEST_TMPDIR}/calls"
 }
+
+@test "with -v the tofu output read is a ▷ line; without -v none" {
+  fixture
+  run --separate-stderr "${TOFU}" -v machines output -json
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" == *"▷ "*"tofu -chdir="*"output -json"* ]]
+  run --separate-stderr "${TOFU}" machines output -json
+  [[ "${stderr}" != *"▷"* ]]
+}
+
+@test "an apply of a saved plan file is shown as ▶, and -n runs it not" {
+  fixture
+  : > "${BATS_TEST_TMPDIR}/saved.plan"
+  run --separate-stderr "${TOFU}" -n machines apply "${BATS_TEST_TMPDIR}/saved.plan"
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" == *"▶ "*"tofu -chdir="*" apply "* ]]
+  run ! grep -q ' apply ' "${BATS_TEST_TMPDIR}/calls"
+}
+
+@test "the apply after the summary is shown as ▶ (the apply output is piped to a file, so on stdout), and -n runs it not" {
+  fixture
+  export XDG_RUNTIME_DIR="${BATS_TEST_TMPDIR}/run"
+  mkdir -p "${XDG_RUNTIME_DIR}" && chmod 700 "${XDG_RUNTIME_DIR}"
+  PLAN='{"resource_changes":[{"address":"libvirt_pool.this","type":"libvirt_pool","change":{"actions":["create"]}}]}'
+  STUB_PLAN_JSON="${PLAN}" ORRERY_YES=1 run "${TOFU}" -n machines apply
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"▶ "*"tofu -chdir="*" apply "* ]]
+  run ! grep -q ' apply ' "${BATS_TEST_TMPDIR}/calls"
+}
+
+@test "any other tofu command is shown as ▶, and -n runs it not" {
+  fixture
+  run --separate-stderr "${TOFU}" -n machines validate
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" == *"▶ "*"tofu -chdir="*" validate"* ]]
+  run ! grep -q ' validate' "${BATS_TEST_TMPDIR}/calls"
+}

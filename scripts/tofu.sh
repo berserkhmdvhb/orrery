@@ -146,9 +146,9 @@ tf_retry() {
   local secs="$1"
   shift
   if [[ "${root}" == ovh || " $(id -nG) " == *" libvirt "* ]]; then
-    retry --timeout "${secs}" -- "${tofu}" "$@"
+    retry --timeout "${secs}" -- run_read "${tofu}" "$@"
   else
-    retry --timeout "${secs}" -- sg libvirt -c "$(printf '%q ' "${tofu}" "$@")"
+    retry --timeout "${secs}" -- run_read sg libvirt -c "$(printf '%q ' "${tofu}" "$@")"
   fi
 }
 [[ "${root}" != ovh ]] || _redaction::api_load
@@ -250,7 +250,7 @@ apply_flow() {
     redaction::stream >&2
   confirm "apply these ${n_total} changes to ${root} ($(orrery_env_label))?"
   # The output goes to the terminal and to a file: a stale plan is the one failure that has its own message.
-  { _run_tf 1 "${tf[@]}" -chdir="${here}/../${root}" apply "${dir}/plan" 2>&1 | tee "${dir}/apply.out"; } || rc=$?
+  { _run_tf 1 run "${tf[@]}" -chdir="${here}/../${root}" apply "${dir}/plan" 2>&1 | tee "${dir}/apply.out"; } || rc=$?
   if [[ "${rc}" != 0 ]]; then
     ! grep -q 'Saved plan is stale' "${dir}/apply.out" || die "${G_FAIL} the state changed since the plan; run the target again"
     die "tofu apply failed (exit ${rc})" "${rc}"
@@ -278,6 +278,7 @@ else
   if [[ -n "${secs}" ]]; then
     _run_tf "${text}" tf_retry "${secs}" -chdir="${here}/../${root}" "$@"
   else
-    _run_tf "${text}" "${tf[@]}" -chdir="${here}/../${root}" "$@"
+    quiet=0 # data_script silenced the ▶ line, and this is a command that changes or checks something
+    _run_tf "${text}" run "${tf[@]}" -chdir="${here}/../${root}" "$@"
   fi
 fi

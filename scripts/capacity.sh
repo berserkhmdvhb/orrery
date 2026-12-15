@@ -71,8 +71,8 @@ def mib($s): if $s == null then 0 else q($s) / 1048576 end;
 def mcpu($s): if $s == null then 0 else q($s) * 1000 end;
 EOJ
 
-"${KC[@]}" get nodes -o json >"${work}/nodes.json" || die "cannot read the nodes"
-"${KC[@]}" get pods -A -o json >"${work}/pods.json" || die "cannot read the Pods"
+run_read "${KC[@]}" get nodes -o json >"${work}/nodes.json" || die "cannot read the nodes"
+run_read "${KC[@]}" get pods -A -o json >"${work}/pods.json" || die "cannot read the Pods"
 jq -r "${JQLIB}"' .items[] | [.metadata.name, mib(.status.allocatable.memory), mcpu(.status.allocatable.cpu)] | @tsv' "${work}/nodes.json" >"${work}/nodes.tsv"
 # node, class (static: held by the kubelet; daemon: one per node; moves: the rest), request memory MiB, request CPU m: a Pod's
 # effective request is the larger of the sum of its containers and its largest init container.
@@ -101,7 +101,7 @@ tail -n +2 "${allow_file}" | awk -F'\t' 'NF >= 5 {print $1 "\t" $2 "\t" $3 "\t" 
 # namespace, pod, container, working set MiB, the node: what each node uses now (the table).
 : >"${work}/use.tsv"
 while IFS=$'\t' read -r n _ _; do
-  "${KC[@]}" get --raw "/api/v1/nodes/${n}/proxy/metrics/resource" >"${work}/metrics-${n}.txt" || die "cannot read the kubelet metrics of ${n}"
+  run_read "${KC[@]}" get --raw "/api/v1/nodes/${n}/proxy/metrics/resource" >"${work}/metrics-${n}.txt" || die "cannot read the kubelet metrics of ${n}"
   awk -v node="${n}" '/^container_memory_working_set_bytes\{/ {
       c = $0; sub(/.*container="/, "", c); sub(/".*/, "", c)
       ns = $0; sub(/.*namespace="/, "", ns); sub(/".*/, "", ns)
@@ -115,7 +115,7 @@ done <"${work}/nodes.tsv"
 prom() { # PROMQL: the query's result as TSV: namespace, pod, container, value
   local q
   q="$(jq -rn --arg q "$1" '$q | @uri')"
-  "${KC[@]}" get --raw "/api/v1/namespaces/monitoring/services/monitoring-kube-prometheus-prometheus:9090/proxy/api/v1/query?query=${q}" |
+  run_read "${KC[@]}" get --raw "/api/v1/namespaces/monitoring/services/monitoring-kube-prometheus-prometheus:9090/proxy/api/v1/query?query=${q}" |
     jq -r '.data.result[] | [.metric.namespace, .metric.pod, .metric.container, .value[1]] | @tsv'
 }
 prom_ok=1

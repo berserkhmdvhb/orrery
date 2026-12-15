@@ -274,8 +274,8 @@ only_reads() { ! calls | grep -E '^openstack .*(create|delete|set|add|remove) ' 
 }
 
 @test "every openstack read of post.sh goes through retry with a time limit, one try, stderr discarded and a label" {
-  [ "$(grep -c -- '-- openstack ' "${ROOT}/scripts/lib/post.sh")" -eq 1 ]
-  grep -qF 'retry --attempts 1 --timeout 60 --discard-stderr --label "${label}" -- openstack "$@"' "${ROOT}/scripts/lib/post.sh"
+  [ "$(grep -c -- '-- run_read openstack ' "${ROOT}/scripts/lib/post.sh")" -eq 1 ]
+  grep -qF 'retry --attempts 1 --timeout 60 --discard-stderr --label "${label}" -- run_read openstack "$@"' "${ROOT}/scripts/lib/post.sh"
 }
 
 # --- the image ----------------------------------------------------------------------------------------------------------------
