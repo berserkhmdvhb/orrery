@@ -4,8 +4,7 @@ set -Eeuo pipefail
 umask 077
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
-# shellcheck source=lib/ovh-env.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/ovh-env.sh"
+use_lib ovh-env
 data_script # stdout can be `output -raw`, and the callers print their own banner
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
@@ -170,10 +169,10 @@ plan_changes() {
     die "${msg}" "${rc}"
   fi
   # the retry warnings of a plan that worked in the end (only lines of exactly retry's shape; the rest of the plan's text stays unread)
-  grep -E "^${_ME}: ⚠ [^ ]+ failed \(exit [0-9]+\), attempt [0-9]+ of [0-9]+ in [0-9]+s\$" "${dir}/${name}.out" >&2 || true
+  grep -E "^${_ME}: ${G_WARN} [^ ]+ failed \(exit [0-9]+\), attempt [0-9]+ of [0-9]+ in [0-9]+s\$" "${dir}/${name}.out" >&2 || true
   _run_tf 0 tf_retry 120 -chdir="${here}/../${root}" show -json "${dir}/${name}" >"${dir}/${name}.json" || die "could not read the plan (tofu show -json)"
   # An output change is named by its output.
-  jq -r '
+  jq -r --arg arrow "${G_ARROW}" '
     def sign: if . == ["create"] then "+ create" elif . == ["update"] then "~ update" elif . == ["delete"] then "- destroy"
       elif . == ["delete", "create"] or . == ["create", "delete"] then "-/+ replace" elif . == ["forget"] then "! forget" else "? " + join(",") end;
     def idle: . == ["no-op"] or . == ["read"];
@@ -183,7 +182,7 @@ plan_changes() {
       | ($c.change.importing != null) as $imp
       | select(($c.change.actions | idle | not) or $moved != null or $imp)
       | if ($c.change.actions | idle) then
-          (if $imp then "< import\t\($c.address)" else "> move\t\($moved) → \($c.address)" end)
+          (if $imp then "< import\t\($c.address)" else "> move\t\($moved) \($arrow) \($c.address)" end)
         else "\($c.change.actions | sign)\t\($c.address)" + (if $moved != null then " (moved from \($moved))" else "" end) + (if $imp then " (imported)" else "" end) end),
     ((.output_changes // {}) | to_entries[] | select(.value.actions != ["no-op"]) | "\(.value.actions | sign)\toutput.\(.key)")' "${dir}/${name}.json" >"${dir}/changes" ||
     die "could not read the plan (tofu show -json)"
@@ -203,7 +202,7 @@ verify_step() {
     return 0
   fi
   orrery_tmpdir vdir
-  plan_changes verify "${vdir}" "✗ the second plan failed (${root})" "$@"
+  plan_changes verify "${vdir}" "${G_FAIL} the second plan failed (${root})" "$@"
   if [[ ! -s "${vdir}/changes" ]]; then
     pass "a second plan shows no changes (${root})"
     return 0
@@ -250,7 +249,7 @@ apply_flow() {
   # The output goes to the terminal and to a file: a stale plan is the one failure that has its own message.
   { _run_tf 1 "${tf[@]}" -chdir="${here}/../${root}" apply "${dir}/plan" 2>&1 | tee "${dir}/apply.out"; } || rc=$?
   if [[ "${rc}" != 0 ]]; then
-    ! grep -q 'Saved plan is stale' "${dir}/apply.out" || die "✗ the state changed since the plan; run the target again"
+    ! grep -q 'Saved plan is stale' "${dir}/apply.out" || die "${G_FAIL} the state changed since the plan; run the target again"
     die "tofu apply failed (exit ${rc})" "${rc}"
   fi
   verify_step "${plan_args[@]}" "$@"

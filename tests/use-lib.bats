@@ -48,3 +48,11 @@ setup() {
     [ "${status}" -eq 1 ]
   done
 }
+
+@test "no script in scripts/ sources a library other than common.sh directly: it uses use_lib (S04)" {
+  run bash -c 'grep -nE "^[[:space:]]*(source|\.)[[:space:]].*lib/[a-z-]+\.sh" "$@" | grep -v "lib/common\.sh"' _ "${ROOT}"/scripts/*.sh "${ROOT}"/scripts/check/*.sh
+  [ "${status}" -eq 1 ] || {
+    printf '%s\n' "${output}"
+    false
+  }
+}

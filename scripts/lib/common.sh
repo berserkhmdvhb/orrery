@@ -314,8 +314,8 @@ need_cmd() {
 }
 # need_file PATH [MODE [HINT]]: the file exists and, when MODE is given, has that mode.
 need_file() {
-  [[ -f "$1" ]] || die "$1 is missing${3:+ ($3)}"
-  [[ -z "${2:-}" || "$(stat -c %a "$1")" == "$2" ]] || die "$1 must have mode $2 (run: chmod $2 $1)"
+  [[ -f "$1" ]] || die "$(display_path "$1") is missing${3:+ ($3)}"
+  [[ -z "${2:-}" || "$(stat -c %a "$1")" == "$2" ]] || die "$(display_path "$1") must have mode $2 (run: chmod $2 $(display_path "$1"))"
 }
 # _refuse MSG: a guard's ✗ line, exit 2 (nothing has run yet).
 _refuse() { die "${G_FAIL} $1" 2; }
@@ -346,14 +346,15 @@ need_cluster() {
 # (an optional pair of quotes around the value is dropped), never sourced, so nothing in it runs. Used by gitops.sh and etcd-offsite.sh.
 declare -A BK=()
 backup_read() {
-  local line key val n=0 k file
+  local line key val n=0 k file shown
   file="$(orrery_backup_s3_file)"
+  shown="$(display_path "${file}")"
   need_secret_file "${file}"
   while IFS= read -r line || [[ -n "${line}" ]]; do
     n=$((n + 1))
     line="${line%$'\r'}"
     [[ "${line}" =~ ^[[:space:]]*(#.*)?$ ]] && continue
-    [[ "${line}" =~ ^[[:space:]]*([A-Z0-9_]+)=(.*)$ ]] || die "${file}, line ${n}, is neither a comment nor NAME=value (its content is not shown)"
+    [[ "${line}" =~ ^[[:space:]]*([A-Z0-9_]+)=(.*)$ ]] || die "${shown}, line ${n}, is neither a comment nor NAME=value (its content is not shown)"
     key="${BASH_REMATCH[1]}"
     val="${BASH_REMATCH[2]}"
     [[ "${val}" =~ ^\"(.*)\"$ || "${val}" =~ ^\'(.*)\'$ ]] && val="${BASH_REMATCH[1]}"
@@ -362,9 +363,9 @@ backup_read() {
   k="${BK[S3_ENDPOINT]:-}"
   redaction::add "${k}" "${k#https://}" "${BK[S3_BUCKET]:-}" "${BK[S3_ACCESS_KEY_ID]:-}" "${BK[S3_SECRET_ACCESS_KEY]:-}"
   for k in S3_ENDPOINT S3_BUCKET S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY; do
-    [[ -n "${BK[${k}]:-}" ]] || die "${file} has no value for ${k}"
+    [[ -n "${BK[${k}]:-}" ]] || die "${shown} has no value for ${k}"
   done
-  [[ "${BK[S3_ENDPOINT]}" == https://* ]] || die "S3_ENDPOINT in ${file} must start with https:// (the value is not shown)"
+  [[ "${BK[S3_ENDPOINT]}" == https://* ]] || die "S3_ENDPOINT in ${shown} must start with https:// (the value is not shown)"
 }
 # _prompt TEXT: a prompt (no newline). While the output is stamped (start_output) it goes to /dev/tty: the line filter holds back a partial line.
 _prompt() {
@@ -482,8 +483,7 @@ pass() {
 }
 fail() {
   _FAIL=$((_FAIL + 1))
-  printf '%s%s %s%s\n' "${C_RED}" "${G_FAIL}" "$*" "${C_OFF}" >&2
-  ! _gha || printf '::error::%s\n' "$*" >&2
+  if _gha; then printf '::error::%s\n' "$*" >&2; else printf '%s%s %s%s\n' "${C_RED}" "${G_FAIL}" "$*" "${C_OFF}" >&2; fi # under Actions the annotation is the line
 }
 # alert TEXT: one ⚠ line for a thing that needs a look but is not counted as a check (no prefix, like pass and fail).
 alert() {
@@ -532,7 +532,7 @@ run_log_start() {
   ldir="$(orrery_state_dir)/logs"
   f="${ldir}/$(TZ=UTC printf '%(%Y%m%dT%H%M%SZ)T' -1)-${ORRERY_RUN_ID}-$1.log"
   if ! d=$(umask 077 && mkdir -p "${ldir}" && chmod 700 "${ldir}" && : >>"${f}" && mktemp -d "${base}/orrery-run.XXXXXX" 2>/dev/null); then
-    warn "no run log: cannot write ${ldir}"
+    warn "no run log: cannot write $(display_path "${ldir}")"
     return 0
   fi
   chmod 600 "${f}"
@@ -750,8 +750,11 @@ help_common() {
   cat <<'EOS'
 
 Common options:
-  -h, --help   print this help and exit 0
-  -q, --quiet  print only failures and the result line
+  -h, --help        print this help and exit 0
+  -q, --quiet       print only failures and the result line
+  -n, --dry-run     the same as DRY_RUN=1
+  -y, --yes         the same as ORRERY_YES=1: answers the confirmation; it never answers a break-glass operation
+  -t, --timestamps  start every output line with the UTC time (ORRERY_TS=1)
 Common environment:
   DRY_RUN=1    print each command that would change something (the ▶ lines) and run none of them
   NO_COLOR=1   no colour (colour only ever shows on a terminal)
@@ -986,13 +989,13 @@ talos_endpoint() {
     return 0
   fi
   f="$(orrery_endpoints_file)"
-  [[ -f "${f}" ]] || die "${f} is missing: run ORRERY_ENV=ovh make machines-up first"
+  [[ -f "${f}" ]] || die "$(display_path "${f}") is missing: run ORRERY_ENV=ovh make machines-up first"
   name=$(jq -r --arg ip "${ip}" '.[] | select(.ip == $ip) | .name' "${HOSTS_FILE}" | head -n 1)
   [[ -n "${name}" ]] || die "${ip} is not a node of ${HOSTS_FILE}"
   api=$(jq -r '.api_address // empty' "${f}")
   port=$(jq -r --arg n "${name}" '.nodes[$n].talos_port // empty' "${f}")
   _redaction::api_set "${api}"
-  [[ -n "${api}" && -n "${port}" ]] || die "${f} has no api_address or no talos_port for ${name}: run ORRERY_ENV=ovh make machines-up first"
+  [[ -n "${api}" && -n "${port}" ]] || die "$(display_path "${f}") has no api_address or no talos_port for ${name}: run ORRERY_ENV=ovh make machines-up first"
   printf '%s:%s\n' "${api}" "${port}"
 }
 

@@ -121,3 +121,16 @@ mk() {
   [[ "${before}" != *yes* ]]
   [[ "${after}" == *yes* ]]
 }
+
+@test "-h of every script names -n/--dry-run, -y/--yes (never break-glass) and -t/--timestamps (R9a-11)" {
+  local s out
+  for s in "${ROOT}"/scripts/*.sh; do
+    out="$("${s}" -h 2>&1)" || continue
+    [[ "${out}" == *"Common options:"* ]] || continue
+    [[ "${out}" == *"-n, --dry-run"* && "${out}" == *"-y, --yes"* && "${out}" == *"-t, --timestamps"* ]] || {
+      echo "${s##*/}: -h lacks a shared flag"
+      false
+    }
+    [[ "${out}" == *"never answers a break-glass"* ]]
+  done
+}

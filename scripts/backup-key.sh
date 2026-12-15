@@ -33,13 +33,13 @@ esac
 
 run_banner "backup keygen"
 banner "backup keygen" "the age key for etcd snapshots"
-[[ ! -e "${BACKUP_KEY_FILE}" ]] || die "${BACKUP_KEY_FILE} already exists; not overwriting it"
+[[ ! -e "${BACKUP_KEY_FILE}" ]] || die "$(display_path "${BACKUP_KEY_FILE}") already exists; not overwriting it"
 need_cmd age-keygen
 (
   umask 077
   dry || mkdir -p "$(dirname "${BACKUP_KEY_FILE}")"
   # age-keygen prints the public key on stderr: it is dropped, and so is nothing else that matters (a failure is the exit status).
-  printf '%s▶%s age-keygen -o %s\n' "${C_DIM}" "${C_OFF}" "${BACKUP_KEY_FILE}" >&2
+  printf '%s%s%s age-keygen -o %s\n' "${C_DIM}" "${G_RUN}" "${C_OFF}" "${BACKUP_KEY_FILE}" >&2
   dry || age-keygen -o "${BACKUP_KEY_FILE}" >/dev/null 2>&1 || exit $?
 ) || {
   rc=$?
@@ -49,5 +49,5 @@ need_cmd age-keygen
 }
 dry || chmod 600 "${BACKUP_KEY_FILE}"
 dry || need_secret_file "${BACKUP_KEY_FILE}"
-ok "wrote ${BACKUP_KEY_FILE} (mode 600); copy it somewhere off this computer, then run: make etcd-snapshot"
+ok "wrote $(display_path "${BACKUP_KEY_FILE}") (mode 600); copy it somewhere off this computer, then run: make etcd-snapshot"
 summary "backup key written"

@@ -139,7 +139,7 @@ if [[ "${sub}" == check ]]; then
   # Read-only: the numbers the table holds for this run, read on the primary through its local socket (the postgres user, no password).
   # The comparison is done here, so the query stays one fixed line. (kubectl-cnpg psql is not used: it runs a plain kubectl.)
   primary="$("${KC[@]}" get cluster.postgresql.cnpg.io app-db -n "${ns}" -o jsonpath='{.status.currentPrimary}')"
-  [[ "${primary}" =~ ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$ ]] || die "✗ cannot read the primary of the Cluster app-db"
+  [[ "${primary}" =~ ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$ ]] || die "${G_FAIL} cannot read the primary of the Cluster app-db"
   present="$("${KCW[@]}" exec -n "${ns}" "${primary}" -c postgres -- psql -d "${database}" -qAt \
     -c "select n from writer_drill where run = '${run_id}'")"
   printf '%s\n' "${acked[@]}" | LC_ALL=C sort -u >"${dir}/acked"
@@ -148,12 +148,12 @@ if [[ "${sub}" == check ]]; then
   total=$(wc -l <"${dir}/acked")
   _SUMMARIZED=1
   if ((${#missing[@]} == 0)); then
-    printf '✓ all %s acknowledged writes are in the table\n' "${total}"
+    printf '%s all %s acknowledged writes are in the table\n' "${G_OK}" "${total}"
     exit 0
   fi
   more=''
   ((${#missing[@]} <= 10)) || more=' ...'
-  printf '✗ %s of %s acknowledged writes are missing: %s%s\n' "${#missing[@]}" "${total}" "${missing[*]:0:10}" "${more}"
+  printf '%s %s of %s acknowledged writes are missing: %s%s\n' "${G_FAIL}" "${#missing[@]}" "${total}" "${missing[*]:0:10}" "${more}"
   exit 1
 fi
 
@@ -302,7 +302,7 @@ pod_failed() {
   msg="$(jq -r '.status.containerStatuses[0].state.waiting.message // ""' <<<"${pod_json}" | tr '\n' ' ')"
   ev="$("${KC[@]}" get events -n "${ns}" --field-selector "involvedObject.name=${pod}" -o json 2>/dev/null |
     jq -r '.items | sort_by(.lastTimestamp // .eventTime // "") | .[-3:][] | "  \(.reason): \(.message)"')" || ev=''
-  err "✗ ${pod} did not start: phase ${1:-unknown}, ${2:-no waiting reason}${msg:+: ${msg}}"
+  err "${G_FAIL} ${pod} did not start: phase ${1:-unknown}, ${2:-no waiting reason}${msg:+: ${msg}}"
   [[ -z "${ev}" ]] || printf 'last events:\n%s\n' "${ev}" >&2
   _SUMMARIZED=1
   exit 1
@@ -334,10 +334,10 @@ emit_second() {
   local stamp a=${acks_in[${cur}]:-0}
   printf -v stamp '%(%H:%M:%S)T' "${cur}"
   if ((a >= 5)); then
-    printf '✓ %s 5/5\n' "${stamp}"
+    printf '%s %s 5/5\n' "${G_OK}" "${stamp}"
     run_len=0
   else
-    printf '✗ %s %s/5\n' "${stamp}" "${a}"
+    printf '%s %s %s/5\n' "${G_FAIL}" "${stamp}" "${a}"
     bad=1
     ((run_len > 0)) || run_start=${stamp}
     run_len=$((run_len + 1))
@@ -364,7 +364,7 @@ while ((window_closed == 0 && EPOCHSECONDS < deadline)); do
   fi
   [[ -z "${since}" ]] || logs_args+=("--since-time=${since}")
   while read -r kind n ts; do
-    if [[ "${kind}" == error && "${n}" == clock ]]; then die "✗ the writer image's date has no milliseconds"; fi
+    if [[ "${kind}" == error && "${n}" == clock ]]; then die "${G_FAIL} the writer image's date has no milliseconds"; fi
     if [[ "${kind}" == setup-fail ]]; then
       last_setup="${n} ${ts}"
       [[ -n "${seen_setup[${last_setup}]:-}" ]] || warn "setup-fail: ${last_setup}"
@@ -408,7 +408,7 @@ while ((window_closed == 0 && EPOCHSECONDS < deadline)); do
   sleep 2
   reconnects=$((reconnects + 1))
 done
-[[ -n "${maxs}" ]] || die "✗ the log of ${pod} held no ack or fail line${last_setup:+; the last setup-fail: ${last_setup}}"
+[[ -n "${maxs}" ]] || die "${G_FAIL} the log of ${pod} held no ack or fail line${last_setup:+; the last setup-fail: ${last_setup}}"
 while ((cur <= maxs)); do
   emit_second
   cur=$((cur + 1))
@@ -417,10 +417,10 @@ done
 
 _SUMMARIZED=1
 if ((total_fail > 0 || bad == 1)); then
-  printf '✗ %s acknowledged, %s failed; longest failed run %s s from %s\n' "${total_ack}" "${total_fail}" "${longest}" "${longest_start:-none}"
+  printf '%s %s acknowledged, %s failed; longest failed run %s s from %s\n' "${G_FAIL}" "${total_ack}" "${total_fail}" "${longest}" "${longest_start:-none}"
   rc=1
 else
-  printf '✓ %s acknowledged, 0 failed; longest failed run 0 s\n' "${total_ack}"
+  printf '%s %s acknowledged, 0 failed; longest failed run 0 s\n' "${G_OK}" "${total_ack}"
   rc=0
 fi
 printf 'acknowledged numbers: %s\n' "${acks}"

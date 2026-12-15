@@ -8,22 +8,23 @@
 # names the key or the line number, never a value. It must have mode 600. Nothing is exported unless the whole file is valid.
 OVH_ENV_KEYS=(OS_AUTH_URL OS_IDENTITY_API_VERSION OS_USER_DOMAIN_NAME OS_PROJECT_DOMAIN_NAME OS_PROJECT_ID OS_USERNAME OS_PASSWORD OS_REGION_NAME)
 ovh_env::load() {
-  local file="$1" line n=0 key k ok
+  local file="$1" line n=0 key k ok shown
+  shown="$(display_path "${file}")"
   local -A seen=()
   need_secret_file "${file}" "ORRERY_OVH_OPENSTACK_ENV_FILE names another path"
   while IFS= read -r line || [[ -n "${line}" ]]; do
     n=$((n + 1))
     [[ -z "${line}" || "${line}" == '#'* ]] && continue
-    [[ "${line}" =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]] || die "${file}: line ${n} is not NAME=value"
+    [[ "${line}" =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]] || die "${shown}: line ${n} is not NAME=value"
     key="${BASH_REMATCH[1]}"
     ok=0
     for k in "${OVH_ENV_KEYS[@]}"; do [[ "${k}" == "${key}" ]] && ok=1; done
-    [[ "${ok}" == 1 ]] || die "${file}: line ${n}: unknown key ${key}"
-    [[ -z "${seen[${key}]+x}" ]] || die "${file}: line ${n}: ${key} is set twice"
+    [[ "${ok}" == 1 ]] || die "${shown}: line ${n}: unknown key ${key}"
+    [[ -z "${seen[${key}]+x}" ]] || die "${shown}: line ${n}: ${key} is set twice"
     seen[${key}]="${BASH_REMATCH[2]}"
   done <"${file}"
   for k in "${OVH_ENV_KEYS[@]}"; do
-    [[ -n "${seen[${k}]:-}" ]] || die "${file}: ${k} is missing or empty"
+    [[ -n "${seen[${k}]:-}" ]] || die "${shown}: ${k} is missing or empty"
   done
   for k in "${OVH_ENV_KEYS[@]}"; do
     export "${k}=${seen[${k}]}"
@@ -36,18 +37,19 @@ ovh_env::load() {
 # /128: 0.0.0.0/0, ::/0 and anything broader is refused. A failure names the key, the line or the entry's position, never a value:
 # the value is the owner's address.
 ovh_env::load_owner_cidrs() {
-  local file="$1" line n=0 value="" found=0 out
+  local file="$1" line n=0 value="" found=0 out shown
+  shown="$(display_path "${file}")"
   need_secret_file "${file}" "ORRERY_OVH_ENV_FILE names another path"
   while IFS= read -r line || [[ -n "${line}" ]]; do
     n=$((n + 1))
     [[ -z "${line}" || "${line}" == '#'* ]] && continue
-    [[ "${line}" =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]] || die "${file}: line ${n} is not NAME=value"
-    [[ "${BASH_REMATCH[1]}" == OWNER_CIDRS ]] || die "${file}: line ${n}: unknown key ${BASH_REMATCH[1]}"
-    [[ "${found}" == 0 ]] || die "${file}: line ${n}: OWNER_CIDRS is set twice"
+    [[ "${line}" =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]] || die "${shown}: line ${n} is not NAME=value"
+    [[ "${BASH_REMATCH[1]}" == OWNER_CIDRS ]] || die "${shown}: line ${n}: unknown key ${BASH_REMATCH[1]}"
+    [[ "${found}" == 0 ]] || die "${shown}: line ${n}: OWNER_CIDRS is set twice"
     found=1
     value="${BASH_REMATCH[2]}"
   done <"${file}"
-  [[ -n "${value}" ]] || die "${file}: OWNER_CIDRS is missing or empty"
+  [[ -n "${value}" ]] || die "${shown}: OWNER_CIDRS is missing or empty"
   out=$(printf '%s' "${value}" | python3 -I -c '
 import ipaddress, json, re, sys
 cidrs = []
@@ -63,7 +65,7 @@ for i, e in enumerate(sys.stdin.read().split(","), 1):
         print(i)
         sys.exit(1)
     cidrs.append(e)
-print(json.dumps(cidrs, separators=(",", ":")))') || die "${file}: OWNER_CIDRS entry ${out:-?} is not an IPv4 CIDR from /24 to /32 or an IPv6 CIDR from /56 to /128 (the world and broad blocks are refused)"
+print(json.dumps(cidrs, separators=(",", ":")))') || die "${shown}: OWNER_CIDRS entry ${out:-?} is not an IPv4 CIDR from /24 to /32 or an IPv6 CIDR from /56 to /128 (the world and broad blocks are refused)"
   export TF_VAR_owner_cidrs="${out}"
   while IFS= read -r line; do redaction::add "${line}" "${line%%/*}"; done < <(jq -r '.[]' <<<"${out}")
 }

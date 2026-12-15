@@ -775,3 +775,10 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **After:** `tests/glyphs.bats`, `tests/flags.bats` (a pty test shows `confirm`'s prompt before the answer under stamping), `tests/steps.bats` and `tests/use-lib.bats`.
 - **Record:** PR #110.
 - **Lodestar:** none yet.
+
+### The scripts still had their own source lines, bare glyphs and absolute paths
+- **Before:** 14 scripts sourced `post`, `ovh-env` or `rolling` by path, 7 scripts printed a literal `✓`, `✗`, `⚠` or `▶` (so `ORRERY_ASCII=1` left them as they were), `fail` printed both a `✗` line and an `::error::` line under Actions, `-h` did not name `-n`, `-y` and `-t`, and messages named a state or config path with the whole home directory (`/home/<user>/.local/state/orrery/...`).
+- **Fix:** the scripts load libraries with `use_lib`, print every glyph from a `G_*` variable, `fail` prints the annotation only under Actions, `help_common` lists the shared flags, and every message that names a state or config path prints it through `display_path` (`~/...`; the `▶` lines keep the real path).
+- **After:** `tests/use-lib.bats` (no direct `source` of a library), `tests/glyphs.bats` (no bare glyph outside `common.sh`), `tests/paths-display.bats` (no message names the test `HOME`) and `tests/flags.bats` (`-h` names the flags).
+- **Record:** PR #111.
+- **Lodestar:** none yet.

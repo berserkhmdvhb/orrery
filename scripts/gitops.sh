@@ -27,8 +27,7 @@
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
-# shellcheck source=lib/post.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/post.sh"
+use_lib post
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() {
@@ -333,7 +332,7 @@ backup_velero() {
 }
 backup_objectstore() {
   if [[ ! -e "${backup_s3_file}" ]]; then
-    info "⚠ ${backup_s3_file} does not exist: no backup Secret and no ObjectStore are made, so WAL archiving will fail until the file exists and up has run again (docs/operations/build.md)"
+    info "${G_WARN} $(display_path "${backup_s3_file}") does not exist: no backup Secret and no ObjectStore are made, so WAL archiving will fail until the file exists and up has run again (docs/operations/build.md)"
     return 0
   fi
   need_secret_file "${backup_s3_file}" "the R2 credentials for the database backups"
@@ -379,7 +378,7 @@ not_ready() {
 }
 
 cmd_keygen() {
-  [[ ! -e "${DEPLOY_KEY_FILE}" && ! -e "${DEPLOY_KEY_FILE}.pub" ]] || die "${DEPLOY_KEY_FILE} already exists; not overwriting it"
+  [[ ! -e "${DEPLOY_KEY_FILE}" && ! -e "${DEPLOY_KEY_FILE}.pub" ]] || die "$(display_path "${DEPLOY_KEY_FILE}") already exists; not overwriting it"
   run_banner "gitops keygen"
   banner "gitops keygen" "the read-only deploy key"
   need_cmd ssh-keygen
@@ -389,7 +388,7 @@ cmd_keygen() {
     run ssh-keygen -q -t ed25519 -N '' -C orrery-argocd -f "${DEPLOY_KEY_FILE}"
   )
   dry || chmod 600 "${DEPLOY_KEY_FILE}"
-  ok "wrote ${DEPLOY_KEY_FILE} (mode 600) and ${DEPLOY_KEY_FILE}.pub; add the public key to the repository as a read-only deploy key (docs/operations/setup.md)"
+  ok "wrote $(display_path "${DEPLOY_KEY_FILE}") (mode 600) and $(display_path "${DEPLOY_KEY_FILE}").pub; add the public key to the repository as a read-only deploy key (docs/operations/setup.md)"
   summary "deploy key written"
 }
 
@@ -431,7 +430,7 @@ bootstrap_coredns() {
     ready="$(k -n kube-system get endpointslices -l kubernetes.io/service-name=kube-dns -o jsonpath='{range .items[*].endpoints[*]}{.conditions.ready}{"\n"}{end}' | grep -c '^true$' || true)"
     [[ "${ready:-0}" -ge 1 ]] && break
     if [[ "${SECONDS}" -ge "${deadline}" ]]; then
-      err "✗ no ready kube-dns endpoint ${wait_s}s after applying gitops/coredns (kubectl -n kube-system get pods -l k8s-app=kube-dns)"
+      err "${G_FAIL} no ready kube-dns endpoint ${wait_s}s after applying gitops/coredns (kubectl -n kube-system get pods -l k8s-app=kube-dns)"
       exit 1
     fi
     sleep "${POLL}"
@@ -624,9 +623,9 @@ orphan_webhooks() {
       done
       [[ -n "${hit}" ]] || continue
       if dry; then
-        info "⚠ DRY_RUN: would delete the orphaned ${kind} ${name} (created ${ts}; its Service namespace ${hit} is deleted)"
+        info "${G_WARN} DRY_RUN: would delete the orphaned ${kind} ${name} (created ${ts}; its Service namespace ${hit} is deleted)"
       else
-        info "⚠ deleting the orphaned ${kind} ${name} (created ${ts}; its Service namespace ${hit} is deleted)"
+        info "${G_WARN} deleting the orphaned ${kind} ${name} (created ${ts}; its Service namespace ${hit} is deleted)"
         kcw delete "${kind}" "${name}" --ignore-not-found || warn "could not delete ${name}; the final check will fail on it"
       fi
     done <<<"${out}"

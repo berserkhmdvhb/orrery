@@ -5,8 +5,7 @@ set -Eeuo pipefail
 _renames_quiet=1
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
-# shellcheck source=lib/ovh-env.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/ovh-env.sh"
+use_lib ovh-env
 data_script
 
 usage() {
@@ -34,7 +33,7 @@ load() {
 }
 backup_s3_file="$(orrery_backup_s3_file)"
 readonly backup_s3_file
-if [[ -f "${backup_s3_file}" ]]; then backup_read; else warn "not loaded: ${backup_s3_file} is missing, so its values are not masked"; fi
+if [[ -f "${backup_s3_file}" ]]; then backup_read; else warn "not loaded: $(display_path "${backup_s3_file}") is missing, so its values are not masked"; fi
 if [[ "${ORRERY_ENV}" == ovh ]]; then
   load "$(orrery_ovh_openstack_env_file)" ovh_env::load
   load "$(orrery_ovh_owner_file)" ovh_env::load_owner_cidrs

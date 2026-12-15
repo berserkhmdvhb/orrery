@@ -116,6 +116,18 @@ on_tty() { script -qec "$(printf '%q ' "$@")" /dev/null; }
   [[ "${output}" == *"::error::"*broke* ]]
 }
 
+@test "with GITHUB_ACTIONS=true, fail prints the ::error:: line only, not the ✗ line as well" {
+  mk 'fail oops; summary'
+  GITHUB_ACTIONS=true run "${T}"
+  [ "${status}" -eq 1 ]
+  [ "$(grep -c oops <<<"${output}")" -eq 1 ]
+  [[ "${output}" == *"::error::oops"* ]]
+  [[ "${output}" != *"✗ oops"* ]]
+  run "${T}"
+  [[ "${output}" == *"✗ oops"* ]]
+  [[ "${output}" != *"::error::"* ]]
+}
+
 @test "with GITHUB_ACTIONS=true, a banner opens a group and the summary closes it" {
   mk 'banner Title; pass one; summary'
   GITHUB_ACTIONS=true run "${T}"

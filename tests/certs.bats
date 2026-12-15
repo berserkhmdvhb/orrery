@@ -416,8 +416,8 @@ BUNDLE_FIELDS="cluster.id cluster.secret secrets.bootstraptoken secrets.secretbo
   echo "${output}"
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"✗ talosctl rotate-ca failed; nothing after it ran."* ]]
-  [[ "${output}" == *"${STATE}/talosconfig.pre-rotate"* && "${output}" == *"${STATE}/kubeconfig.pre-rotate"* ]]
-  [[ "${output}" == *"talosctl --talosconfig ${STATE}/talosconfig.new version"* ]]
+  [[ "${output}" == *"~/.local/state/orrery/local/talosconfig.pre-rotate and ~/.local/state/orrery/local/kubeconfig.pre-rotate"* ]]
+  [[ "${output}" == *"talosctl --talosconfig ~/.local/state/orrery/local/talosconfig.new version"* ]]
   no_call '^(age|tofu) '
   no_call ' (kubeconfig|get) '
   no_sentinel
@@ -759,7 +759,7 @@ plain_bundle() { printf 'certs:\n  os:\n    crt: %s\n    key: SENTINEL-NOT-A-KEY
   STUB_AGE_PLAIN="${BATS_TEST_TMPDIR}/plain.yaml" run "${CERTS}" check-bundle
   echo "${output}"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"✓ the bundle ${BUNDLE} belongs to the local cluster (its CA is the talosconfig's)"* ]]
+  [[ "${output}" == *"✓ the bundle ~/.config/orrery/local/talos-secrets.yaml.age belongs to the local cluster (its CA is the talosconfig's)"* ]]
   no_plaintext
   no_sentinel
   [[ "${output}" != *BEGIN* ]]
@@ -772,12 +772,12 @@ plain_bundle() { printf 'certs:\n  os:\n    crt: %s\n    key: SENTINEL-NOT-A-KEY
   plain_bundle "${STUB_OS_CA}" "${BATS_TEST_TMPDIR}/plain.yaml"
   STUB_AGE_PLAIN="${BATS_TEST_TMPDIR}/plain.yaml" run "${CERTS}" check-bundle
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"✓ the bundle ${OBUNDLE} belongs to the ovh cluster"* ]]
+  [[ "${output}" == *"✓ the bundle ~/.config/orrery/ovh/talos-secrets.yaml.age belongs to the ovh cluster"* ]]
   plain_bundle "${BATS_TEST_TMPDIR}/os/os-ca.crt" "${BATS_TEST_TMPDIR}/other.yaml"
   STUB_AGE_PLAIN="${BATS_TEST_TMPDIR}/other.yaml" run "${CERTS}" check-bundle
   echo "${output}"
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"✗ the bundle ${OBUNDLE} does not belong to the ovh cluster"* ]]
+  [[ "${output}" == *"✗ the bundle ~/.config/orrery/ovh/talos-secrets.yaml.age does not belong to the ovh cluster"* ]]
   no_plaintext
   no_sentinel
   [[ "${output}" != *BEGIN* ]]
