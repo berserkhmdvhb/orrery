@@ -566,7 +566,7 @@ warned() { grep -cF -- "⚠ $1 is now " <<< "${stderr}" || true; }
   [[ "${stderr}" != *"Common options:"* ]]
 }
 
-@test 'a file argument given as a literal ~/path is read from $HOME' {
+@test 'a file argument given as a literal ~/path is read from \$HOME' {
   mkacks 1 5
   seq 1 5 > "${BATS_TEST_TMPDIR}/present"
   cp "${BATS_TEST_TMPDIR}/w.acks" "${HOME}/w.acks"

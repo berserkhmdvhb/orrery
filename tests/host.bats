@@ -195,7 +195,7 @@ EOS
   done
 }
 
-@test 'a file argument given as a literal ~/path is read from $HOME (watch writes there, report reads it)' {
+@test 'a file argument given as a literal ~/path is read from \$HOME (watch writes there, report reads it)' {
   run --separate-stderr "${HOST}" watch --count 2 --interval-seconds 0 --output-file '~/w.tsv'
   [ "${status}" -eq 0 ]
   [ -s "${HOME}/w.tsv" ]
