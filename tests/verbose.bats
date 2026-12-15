@@ -140,3 +140,23 @@ mk() {
   [ "${output}" = $'hi\nv=unset' ]
   [ -z "${stderr}" ]
 }
+
+@test "retry runs a read through run_read: each attempt prints its own ▷ line with -v, none without" {
+  mk 'retry --attempts 2 --delay 1 --timeout 5 -- run_read bash -c "echo try; exit 3" || echo "rc=$?"'
+  run --separate-stderr "${T}" -v
+  [ "$(grep -c '^▷ bash -c ' <<<"${stderr}")" -eq 2 ]
+  [ "$(grep -c '^try$' <<<"${output}")" -eq 2 ]
+  [[ "${output}" == *"rc=3" ]]
+  run --separate-stderr "${T}"
+  [[ "${stderr}" != *"▷"* ]]
+}
+
+@test "retry runs a write through run: each attempt prints ▶, and DRY_RUN runs nothing" {
+  mk 'retry --attempts 2 --delay 1 --timeout 5 -- run bash -c "echo wrote; exit 3" || echo "rc=$?"'
+  run --separate-stderr "${T}"
+  [ "$(grep -c '^▶ bash -c ' <<<"${stderr}")" -eq 2 ]
+  [ "$(grep -c '^wrote$' <<<"${output}")" -eq 2 ]
+  run --separate-stderr "${T}" -n
+  [[ "${stderr}" == *"▶ bash -c "* ]]
+  [[ "${output}" != *wrote* ]]
+}

@@ -280,13 +280,14 @@ _redact_api() {
 # --foreground: without it timeout moves the command to a new process group and a terminal Ctrl-C never reaches it (a 900 s plan would
 # ignore it). The cost: on a timeout only the command itself is signalled, not its children (tofu stops its own providers).
 # 126, 127 and 130 return at once: they are not transient.
+# CMD may start with run_read (a read) or run (a write): retry prints the ▷ or ▶ line for each try itself and runs the rest under timeout.
 # --label TEXT: the warning names TEXT in place of the command's base name (a wrapper such as `bash -c` says nothing about what is awaited); TEXT must not hold a secret or an address.
 # --discard-stderr drops CMD's own stderr (it can carry a token or an address) and keeps the warning, which a caller's 2>/dev/null would hide.
 # The two failing returns of retry carry the same text, `return "${retry_rc}"`: _on_err then prints the source line of the call (the text, never the values), where for run it prints the expanded argv.
 # _retry_num NAME VALUE: a whole number of 1 or more, else exit 2.
 _retry_num() { [[ "$2" =~ ^[1-9][0-9]*$ ]] || die "retry: --$1 needs a whole number of 1 or more" 2; }
 retry() {
-  local attempts=3 delay=10 limit="" quiet_cmd=0 n=1 retry_rc label=""
+  local attempts=3 delay=10 limit="" quiet_cmd=0 n=1 retry_rc label="" wrap=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --attempts) attempts="${2:-}" && _retry_num attempts "${attempts}" && shift 2 ;;
@@ -300,8 +301,18 @@ retry() {
   done
   [[ -n "${limit}" ]] || die "retry: --timeout is required" 2
   [[ $# -gt 0 ]] || die "retry: no command" 2
+  # `retry … -- run_read CMD…` (a read) and `retry … -- run CMD…` (a write): timeout cannot execute a shell function, so the wrapper's
+  # job is done here, once per try (the ▷ or ▶ line), and timeout gets CMD alone. A write under DRY_RUN prints and runs nothing.
+  case "$1" in run | run_read) wrap="$1" && shift ;; esac
+  [[ $# -gt 0 ]] || die "retry: no command" 2
+  [[ "${wrap}" != run ]] || ! is_on DRY_RUN || { _print_cmd "$@" && return 0; }
   while :; do
     retry_rc=0
+    _RUN_ARGV=("$@")
+    case "${wrap}" in
+      run) _print_cmd "$@" ;;
+      run_read) ! is_on ORRERY_VERBOSE || _print_line "${G_READ}" "$@" >&"${_VERBOSE_FD}" ;;
+    esac
     if [[ "${quiet_cmd}" == 1 ]]; then
       timeout --foreground --kill-after=10 "${limit}" "$@" 2>/dev/null || retry_rc=$?
     else
@@ -898,7 +909,7 @@ args=()
 argv=() # the script's own arguments as given, for run_banner
 parse_args() {
   argv=("$@")
-  local verbose_flag=0
+  local verbose_flag=0 quiet_flag=0
   while [[ $# -gt 0 ]]; do
     case $1 in
       -h | --help)
@@ -906,7 +917,7 @@ parse_args() {
         _SUMMARIZED=1
         exit 0
         ;;
-      -q | --quiet) quiet=1 ;;
+      -q | --quiet) quiet=1 quiet_flag=1 ;;
       -v | --verbose) export ORRERY_VERBOSE=1 verbose_flag=1 ;;
       -n | --dry-run) export DRY_RUN=1 ;;
       -y | --yes) export ORRERY_YES=1 ;;
@@ -923,7 +934,8 @@ parse_args() {
     shift
   done
   # -q and -v together are a usage error; -q with ORRERY_VERBOSE=1 from the environment (make V=1) wins: verbose is off for this run and its children.
-  if [[ "${quiet}" == 1 ]]; then
+  # (a data_script sets quiet itself, before this: only a -q on the command line counts)
+  if [[ "${quiet_flag}" == 1 ]]; then
     [[ "${verbose_flag}" == 0 ]] || usage_error "-q and -v cannot be used together (-v prints more, -q less)"
     unset ORRERY_VERBOSE
   fi
