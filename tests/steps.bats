@@ -37,7 +37,8 @@ mk() {
 }
 
 @test "a step's duration runs to the next step; the last one to the result line" {
-  mk 'step one; sleep 2; step two; sleep 1; summary x'
+  # SECONDS is set by hand: a sleep across whole-second SECONDS can read one more or less
+  mk 'SECONDS=100; step one; SECONDS=102; step two; SECONDS=103; summary x'
   run --separate-stderr "${T}"
   [[ "${stderr}" =~ one\ +2s ]]
   [[ "${stderr}" =~ two\ +1s ]]
