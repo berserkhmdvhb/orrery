@@ -1974,3 +1974,23 @@ banner_first() {
   [[ "${output}" == *'scripts/gitops.sh up --revision "feat/x"'* ]]
   [ "$(grep -cF '⚠ GITOPS_REVISION is now REVISION' <<<"${stderr}")" -eq 1 ]
 }
+
+# The generated database password (the `pw` of the heredoc in create_app_secrets) never reaches a command line: a stub `od` in this test's own
+# directory makes the random bytes a sentinel, and the stubs record every argv in `calls` and every `-f -` stdin in `stdin`.
+@test "gitops.sh up never passes the DB password in argv: no SENTINEL in any stub's recorded argv" {
+  mkdir -p "${BATS_TEST_TMPDIR}/od"
+  printf '#!/bin/bash\ncat >/dev/null\nprintf "%%s\\n" SENTINEL-DB-PASSWORD\n' >"${BATS_TEST_TMPDIR}/od/od"
+  chmod +x "${BATS_TEST_TMPDIR}/od/od"
+  stub_path "${BATS_TEST_TMPDIR}/od" "${BATS_TEST_DIRNAME}/stubs/git" "${BATS_TEST_DIRNAME}/stubs"
+  run "${GITOPS}" up
+  [ "${status}" -eq 0 ] || { echo "${output}"; false; }
+  # the Secrets were created, so the sentinel did go somewhere: to kubectl, on stdin
+  grep -q 'DB_PASSWORD: SENTINEL-DB-PASSWORD' "${BATS_TEST_TMPDIR}/stdin"
+  grep -q 'password: SENTINEL-DB-PASSWORD' "${BATS_TEST_TMPDIR}/stdin"
+  # and never to a command line, nor to the terminal
+  if grep -q 'SENTINEL' "${BATS_TEST_TMPDIR}/calls"; then
+    grep 'SENTINEL' "${BATS_TEST_TMPDIR}/calls"
+    false
+  fi
+  [[ "${output}" != *SENTINEL* ]]
+}
