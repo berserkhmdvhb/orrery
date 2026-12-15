@@ -91,6 +91,23 @@ if _ascii_wanted; then
 fi
 readonly G_OK G_FAIL G_WARN G_RUN G_ELLIPSIS G_DOT G_ARROW G_DASH G_BOX_TL G_BOX_TR G_BOX_BL G_BOX_BR G_BOX_H G_BOX_V
 
+# _script_command: the running script and its arguments as given, as the banner's command line shows them (repo-relative path, secrets masked).
+_script_command() {
+  local src cmd
+  src="${BASH_SOURCE[${#BASH_SOURCE[@]} - 1]}"
+  src="$(cd "$(dirname "${src}")" && pwd)/$(basename "${src}")"
+  cmd="${src#"${REPO_ROOT}"/}"
+  [[ "${#argv[@]}" -eq 0 ]] || cmd+=" $(_quote_argv "${argv[@]}")"
+  _redact_api "${cmd% }"
+}
+# _rerun_hint ENV: "run it as: ORRERY_ENV=ENV make <target>" (the target the banner shows), or the script call when it did not start from make.
+_rerun_hint() {
+  if [[ -n "${ORRERY_MAKE_TARGET:-}" ]]; then
+    printf 'run it as: ORRERY_ENV=%s make %s\n' "$1" "${ORRERY_MAKE_TARGET}"
+  else
+    printf 'run it as: ORRERY_ENV=%s %s\n' "$1" "$(_script_command)"
+  fi
+}
 # --- output ---------------------------------------------------------------------------------------------------------------
 # banner TITLE [SUBTITLE]: opens a ::group:: under GitHub Actions.
 banner() {
@@ -161,11 +178,7 @@ run_banner() {
     envl+=" ${G_DOT} ${br}@${sha} (${dirty})"
   fi
   when="$(TZ=UTC printf '%(%Y-%m-%d %H:%M:%SZ)T' -1) ${G_DOT} run ${ORRERY_RUN_ID}"
-  src="${BASH_SOURCE[${#BASH_SOURCE[@]} - 1]}"
-  src="$(cd "$(dirname "${src}")" && pwd)/$(basename "${src}")"
-  cmd="${src#"${REPO_ROOT}"/}"
-  [[ "${#argv[@]}" -eq 0 ]] || cmd+=" $(_quote_argv "${argv[@]}")"
-  cmd="$(_redact_api "${cmd% }")"
+  cmd="$(_script_command)"
   if [[ "${ORRERY_BANNER_SHOWN:-}" == "${ORRERY_RUN_ID}" ]]; then # a script of this run already showed the header: one line
     printf '%s\n' "$(_cut 60 "${G_DASH}${G_DASH} orrery ${G_DOT} $1 ${G_DOT} ${cmd}")" >&2
     return 0
@@ -316,7 +329,7 @@ need_cmd() {
 need_file() {
   if [[ ! -f "$1" ]]; then
     local lit=''
-    # shellcheck disable=SC2088 # the literal ~ is what is matched
+    # shellcheck disable=SC2088,SC2016 # the literal ~ is what is matched
     [[ "$1" != '~'* ]] || lit=' (the shell did not expand ~: use $HOME)'
     die "$(display_path "$1") is missing${3:+ ($3)}${lit}"
   fi
@@ -542,7 +555,11 @@ summary() {
   _SUMMARIZED=1
   _step_table
   if [[ "${_FAIL}" -gt 0 ]]; then
-    printf '%s%s %s of %s %s failed%s (%ss)\n' "${C_RED}" "${G_FAIL}" "${_FAIL}" "${total}" "$(_plural "${total}")" "${C_OFF}" "${secs}" >&2
+    if [[ -n "${_SUMMARY_FAIL_CODE:-}" ]]; then # a refusal (fail_usage), not a failed check
+      printf '%s%s refused (exit %s, %ss)%s\n' "${C_RED}" "${G_FAIL}" "${_SUMMARY_FAIL_CODE}" "${secs}" "${C_OFF}" >&2
+    else
+      printf '%s%s %s of %s %s failed%s (%ss)\n' "${C_RED}" "${G_FAIL}" "${_FAIL}" "${total}" "$(_plural "${total}")" "${C_OFF}" "${secs}" >&2
+    fi
     _end_group
     exit "${_SUMMARY_FAIL_CODE:-1}"
   fi
@@ -553,9 +570,11 @@ summary() {
   fi
   _end_group
 }
-# fail_usage MESSAGE: a usage-class refusal (the wrong ORRERY_ENV, a root that does not belong) that reports like a check: the ✗ line and the result line, then exit 2.
+# fail_usage MESSAGE [ENV]: a usage-class refusal (the wrong ORRERY_ENV, a root that does not belong): the ✗ line, with ENV the line naming the command
+# to run in that environment, then `✗ refused (exit 2, Ns)`, exit 2.
 fail_usage() {
-  fail "$*"
+  fail "$1"
+  [[ -z "${2:-}" ]] || info "$(_rerun_hint "$2")"
   _SUMMARY_FAIL_CODE=2 summary
 }
 # data_script: for a script whose stdout is data or that is called in a loop (virt.sh): no banner and no result line.
@@ -1024,6 +1043,7 @@ need_local() {
   [[ "${ORRERY_ENV}" != ovh ]] && return 0
   fail "${_ME} works on the local environment only"
   [[ -z "${hint}" ]] || info "${hint}"
+  info "$(_rerun_hint local)"
   _SUMMARIZED=1
   exit 2
 }

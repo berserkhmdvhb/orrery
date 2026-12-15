@@ -234,8 +234,8 @@ false'
   run --separate-stderr "${T}"
   [ "${status}" -eq 2 ]
   [ "${output}" = "" ]
-  [[ "${stderr}" =~ ^"✓ a"$'\n'"✗ wrong place"$'\n'"✗ 1 of 2 checks failed (".*"s)" ]]
-  [ "$(grep -c 'checks\? failed' <<<"${stderr}")" -eq 1 ]
+  [[ "${stderr}" =~ ^"✓ a"$'\n'"✗ wrong place"$'\n'"✗ refused (exit 2, "[0-9]+"s)" ]]
+  [ "$(grep -c 'checks\? failed' <<<"${stderr}")" -eq 0 ]
   [[ "${stderr}" != *"failed (exit"* ]]
 }
 
@@ -243,7 +243,7 @@ false'
   mk 'banner Title; fail_usage "wrong place"'
   GITHUB_ACTIONS=true run --separate-stderr "${T}"
   [ "${status}" -eq 2 ]
-  [[ "${stderr}" == *"::group::"*Title*"::error::wrong place"*"✗ 1 of 1 check failed"*"::endgroup::"* ]]
+  [[ "${stderr}" == *"::group::"*Title*"::error::wrong place"*"✗ refused (exit 2, "*"::endgroup::"* ]]
 }
 
 @test "-q keeps the failures and the result line only" {
@@ -512,4 +512,23 @@ test_home() {
   mk 'need_file /no/such'
   run --separate-stderr "${T}"
   [[ "${stderr}" == *"/no/such is missing"* && "${stderr}" != *"did not expand"* ]]
+}
+
+@test "a wrong-environment refusal names the command to run, with make and without" {
+  test_home
+  ORRERY_ENV=local run -2 --separate-stderr "${ROOT}/scripts/ovh-check.sh"
+  [[ "${stderr}" == *"run it as: ORRERY_ENV=ovh scripts/ovh-check.sh"* ]]
+  ORRERY_ENV=local ORRERY_MAKE_TARGET=ovh-check run -2 --separate-stderr "${ROOT}/scripts/ovh-check.sh"
+  [[ "${stderr}" == *"run it as: ORRERY_ENV=ovh make ovh-check"* ]]
+  ORRERY_ENV=ovh ORRERY_MAKE_TARGET=start run -2 --separate-stderr "${ROOT}/scripts/start.sh"
+  [[ "${stderr}" == *"run it as: ORRERY_ENV=local make start"* ]]
+  ORRERY_ENV=ovh run -2 --separate-stderr "${ROOT}/scripts/start.sh"
+  [[ "${stderr}" == *"run it as: ORRERY_ENV=local scripts/start.sh"* ]]
+}
+
+@test "after a refusal the result line says refused, never N of M checks failed" {
+  test_home
+  ORRERY_ENV=local run -2 --separate-stderr "${ROOT}/scripts/ovh-check.sh"
+  [[ "${stderr}" =~ "✗ refused (exit 2, "[0-9]+"s)" ]]
+  [[ "${stderr}" != *"checks failed"* && "${stderr}" != *"check failed"* ]]
 }

@@ -273,6 +273,14 @@ make talos-secrets-check                                 # the bundle against th
 
 **Fix.** `make start`, wait for it to finish, then run the command again. With some nodes off, `make start` boots the rest.
 
+## "needs ORRERY_ENV=ovh" or "works on the local environment only", then "run it as: ..."
+
+**Symptom.** `✗ ovh-check needs ORRERY_ENV=ovh (...)`, then `run it as: ORRERY_ENV=ovh make ovh-check`, then `✗ refused (exit 2, 0s)`.
+
+**Cause.** The script belongs to the other environment. `refused` is a refusal, not a failed check; nothing ran.
+
+**Fix.** Run the line it names (`ORRERY_ENV=ovh make ovh-check`, or `ORRERY_ENV=local ...` for a local-only script).
+
 ## A usage error shows three lines, not the whole help
 
 **Symptom.** `writer.sh: check needs --acks-file FILE (with make: ACKS_FILE=FILE); the newest is ~/.local/state/orrery/local/drills/writer-....acks`, then the `Usage:` lines and `Run scripts/writer.sh -h for the full help.`, exit 2.
