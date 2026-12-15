@@ -151,12 +151,10 @@ mk() {
   [[ "${stderr}" != *"▷"* ]]
 }
 
-@test "retry runs a write through run: each attempt prints ▶, and DRY_RUN runs nothing" {
-  mk 'retry --attempts 2 --delay 1 --timeout 5 -- run bash -c "echo wrote; exit 3" || echo "rc=$?"'
+@test "retry refuses a write: retry … -- run CMD exits 2 with its message, and CMD never runs" {
+  mk 'retry --timeout 5 -- run touch "'"${BATS_TEST_TMPDIR}"'/made"'
   run --separate-stderr "${T}"
-  [ "$(grep -c '^▶ bash -c ' <<<"${stderr}")" -eq 2 ]
-  [ "$(grep -c '^wrote$' <<<"${output}")" -eq 2 ]
-  run --separate-stderr "${T}" -n
-  [[ "${stderr}" == *"▶ bash -c "* ]]
-  [[ "${output}" != *wrote* ]]
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"a write is never retried"* ]]
+  [ ! -e "${BATS_TEST_TMPDIR}/made" ]
 }

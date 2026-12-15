@@ -280,14 +280,14 @@ _redact_api() {
 # --foreground: without it timeout moves the command to a new process group and a terminal Ctrl-C never reaches it (a 900 s plan would
 # ignore it). The cost: on a timeout only the command itself is signalled, not its children (tofu stops its own providers).
 # 126, 127 and 130 return at once: they are not transient.
-# CMD may start with run_read (a read) or run (a write): retry prints the ▷ or ▶ line for each try itself and runs the rest under timeout.
+# CMD may start with run_read: retry prints its ▷ line (with -v) once per try and gives timeout the rest; `run` is refused (exit 2): a write is never retried.
 # --label TEXT: the warning names TEXT in place of the command's base name (a wrapper such as `bash -c` says nothing about what is awaited); TEXT must not hold a secret or an address.
 # --discard-stderr drops CMD's own stderr (it can carry a token or an address) and keeps the warning, which a caller's 2>/dev/null would hide.
 # The two failing returns of retry carry the same text, `return "${retry_rc}"`: _on_err then prints the source line of the call (the text, never the values), where for run it prints the expanded argv.
 # _retry_num NAME VALUE: a whole number of 1 or more, else exit 2.
 _retry_num() { [[ "$2" =~ ^[1-9][0-9]*$ ]] || die "retry: --$1 needs a whole number of 1 or more" 2; }
 retry() {
-  local attempts=3 delay=10 limit="" quiet_cmd=0 n=1 retry_rc label="" wrap=""
+  local attempts=3 delay=10 limit="" quiet_cmd=0 n=1 retry_rc label="" read_wrap=0
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --attempts) attempts="${2:-}" && _retry_num attempts "${attempts}" && shift 2 ;;
@@ -301,18 +301,13 @@ retry() {
   done
   [[ -n "${limit}" ]] || die "retry: --timeout is required" 2
   [[ $# -gt 0 ]] || die "retry: no command" 2
-  # `retry … -- run_read CMD…` (a read) and `retry … -- run CMD…` (a write): timeout cannot execute a shell function, so the wrapper's
-  # job is done here, once per try (the ▷ or ▶ line), and timeout gets CMD alone. A write under DRY_RUN prints and runs nothing.
-  case "$1" in run | run_read) wrap="$1" && shift ;; esac
+  [[ "$1" != run ]] || die "retry: a write is never retried (run); retry takes a read: -- run_read CMD…" 2
+  # `retry … -- run_read CMD…`: timeout cannot execute a shell function, so the wrapper's job is done here, once per try (the ▷ line), and timeout gets CMD alone.
+  [[ "$1" != run_read ]] || { read_wrap=1 && shift; }
   [[ $# -gt 0 ]] || die "retry: no command" 2
-  [[ "${wrap}" != run ]] || ! is_on DRY_RUN || { _print_cmd "$@" && return 0; }
   while :; do
     retry_rc=0
-    _RUN_ARGV=("$@")
-    case "${wrap}" in
-      run) _print_cmd "$@" ;;
-      run_read) ! is_on ORRERY_VERBOSE || _print_line "${G_READ}" "$@" >&"${_VERBOSE_FD}" ;;
-    esac
+    [[ "${read_wrap}" == 0 ]] || ! is_on ORRERY_VERBOSE || _print_line "${G_READ}" "$@" >&"${_VERBOSE_FD}"
     if [[ "${quiet_cmd}" == 1 ]]; then
       timeout --foreground --kill-after=10 "${limit}" "$@" 2>/dev/null || retry_rc=$?
     else

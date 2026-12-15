@@ -234,7 +234,7 @@ cluster_scan() {
     BEGIN { unit = "top" }
     hd != "" { if ($0 == hd) hd = ""; next }
     skip { skip = 0; next }
-    /^[[:space:]]*# not wrapped:/ { skip = 1; next }
+    /^[[:space:]]*# not wrapped: [^[:space:]]/ { skip = 1; next }
     match($0, /<<-?[ ]*["\047]?[A-Z_]+/) { h = substr($0, RSTART, RLENGTH); gsub(/<<-?[ ]*["\047]?/, "", h); hd = h }
     /^[[:space:]]*#/ { next }
     /^cmd_[a-z_]+\(\) \{/ { unit = $1; sub(/\(\)/, "", unit); next }
@@ -286,7 +286,7 @@ direct_tool_scan() {
     }
     hd != "" { if ($0 == hd) hd = ""; next }
     skip { skip = 0; next }
-    /^[[:space:]]*# not wrapped:/ { skip = 1; next }
+    /^[[:space:]]*# not wrapped: [^[:space:]]/ { skip = 1; next }
     match($0, /<<-?[ ]*["\047]?[A-Z_0-9]+/) { h = substr($0, RSTART, RLENGTH); gsub(/<<-?[ ]*["\047]?/, "", h); hd = h }
     /^[[:space:]]*#/ { next }
     /need_cmd|command -v/ { next }
@@ -306,6 +306,13 @@ direct_tool_scan() {
       }
       if (bad) print FNR ": " $0
     }' "$1"
+}
+
+@test "every # not wrapped: marker in scripts/ gives its reason" {
+  local bad
+  bad="$(grep -rnE '# not wrapped:([[:space:]]*)$' "${ROOT}/scripts" || true)"
+  [[ -z "${bad}" ]] || { echo "a not-wrapped marker without a reason (file:line):"; echo "${bad}"; return 1; }
+  grep -rqE '# not wrapped: [^[:space:]]' "${ROOT}/scripts" # the scan sees the markers there are
 }
 
 @test "every call to an external tool is shown: through run or the read wrapper, or listed with its reason" {
