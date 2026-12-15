@@ -332,7 +332,7 @@ backup_velero() {
 }
 backup_objectstore() {
   if [[ ! -e "${backup_s3_file}" ]]; then
-    info "⚠ ${backup_s3_file} does not exist: no backup Secret and no ObjectStore are made, so WAL archiving will fail until the file exists and up has run again (docs/operations/build.md)"
+    info "${G_WARN} ${backup_s3_file} does not exist: no backup Secret and no ObjectStore are made, so WAL archiving will fail until the file exists and up has run again (docs/operations/build.md)"
     return 0
   fi
   need_secret_file "${backup_s3_file}" "the R2 credentials for the database backups"
@@ -430,7 +430,7 @@ bootstrap_coredns() {
     ready="$(k -n kube-system get endpointslices -l kubernetes.io/service-name=kube-dns -o jsonpath='{range .items[*].endpoints[*]}{.conditions.ready}{"\n"}{end}' | grep -c '^true$' || true)"
     [[ "${ready:-0}" -ge 1 ]] && break
     if [[ "${SECONDS}" -ge "${deadline}" ]]; then
-      err "✗ no ready kube-dns endpoint ${wait_s}s after applying gitops/coredns (kubectl -n kube-system get pods -l k8s-app=kube-dns)"
+      err "${G_FAIL} no ready kube-dns endpoint ${wait_s}s after applying gitops/coredns (kubectl -n kube-system get pods -l k8s-app=kube-dns)"
       exit 1
     fi
     sleep "${POLL}"
@@ -623,9 +623,9 @@ orphan_webhooks() {
       done
       [[ -n "${hit}" ]] || continue
       if dry; then
-        info "⚠ DRY_RUN: would delete the orphaned ${kind} ${name} (created ${ts}; its Service namespace ${hit} is deleted)"
+        info "${G_WARN} DRY_RUN: would delete the orphaned ${kind} ${name} (created ${ts}; its Service namespace ${hit} is deleted)"
       else
-        info "⚠ deleting the orphaned ${kind} ${name} (created ${ts}; its Service namespace ${hit} is deleted)"
+        info "${G_WARN} deleting the orphaned ${kind} ${name} (created ${ts}; its Service namespace ${hit} is deleted)"
         kcw delete "${kind}" "${name}" --ignore-not-found || warn "could not delete ${name}; the final check will fail on it"
       fi
     done <<<"${out}"

@@ -31,7 +31,7 @@ EOS
 }
 parse_args "$@"
 [[ $# -eq 0 ]] || usage_error "no argument expected, got: $*"
-[[ "${ORRERY_ENV}" == ovh ]] || die "✗ ovh-firewall needs ORRERY_ENV=ovh (it changes the OVHcloud listeners, not the local environment)" 2
+[[ "${ORRERY_ENV}" == ovh ]] || die "${G_FAIL} ovh-firewall needs ORRERY_ENV=ovh (it changes the OVHcloud listeners, not the local environment)" 2
 need_lab
 need_cmd jq
 

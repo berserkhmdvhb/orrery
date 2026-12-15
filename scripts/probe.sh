@@ -109,7 +109,7 @@ print_second() {
   ((n > 0)) || return 0
   printf -v stamp '%(%H:%M:%S)T' "${start}"
   if ((good == n)); then
-    printf '✓ %s %s/%s\n' "${stamp}" "${good}" "${n}"
+    printf '%s %s %s/%s\n' "${G_OK}" "${stamp}" "${good}" "${n}"
     run=0
   else
     for c in $(printf '%s\n' "${!codes[@]}" | sort); do detail+="${detail:+, }${c} ×${codes[${c}]}"; done
@@ -118,7 +118,7 @@ print_second() {
       for c in $(printf '%s\n' "${!rccodes[@]}" | sort -n); do rcs+="${rcs:+, }curl ${c} ×${rccodes[${c}]}"; done
       detail+=": ${rcs}"
     fi
-    printf '✗ %s %s/%s (%s)\n' "${stamp}" "${good}" "${n}" "${detail}"
+    printf '%s %s %s/%s (%s)\n' "${G_FAIL}" "${stamp}" "${good}" "${n}" "${detail}"
     run=$((run + 1))
     ((run <= longest)) || longest=${run}
     [[ -n "${first_fail}" ]] || first_fail=${stamp}
@@ -161,11 +161,11 @@ _SUMMARIZED=1
 skip=''
 ((skipped == 0)) || skip="; skipped ${skipped}"
 if ((failed > 0)); then
-  printf '✗ %s requests, %s failed; %s; longest failed run %s s; first failed %s, last failed %s%s\n' \
-    "${total}" "${failed}" "${detail}" "${longest}" "${first_fail}" "${last_fail}" "${skip}"
+  printf '%s %s requests, %s failed; %s; longest failed run %s s; first failed %s, last failed %s%s\n' \
+    "${G_FAIL}" "${total}" "${failed}" "${detail}" "${longest}" "${first_fail}" "${last_fail}" "${skip}"
   if grep -qsE ' 60$' "${dir}"/*.*; then
     printf 'the CA file does not match the cluster'"'"'s CA (curl 60): run make ca-export\n' >&2
   fi
   exit 1
 fi
-printf '✓ %s requests, 0 failed; %s; longest failed run 0 s%s\n' "${total}" "${detail}" "${skip}"
+printf '%s %s requests, 0 failed; %s; longest failed run 0 s%s\n' "${G_OK}" "${total}" "${detail}" "${skip}"

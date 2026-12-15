@@ -128,3 +128,20 @@ EOS
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"ok 1 locale"* ]]
 }
+
+# The scan skips comments (a whole line, or after ` #`) and quoted heredocs (the usage text is prose that quotes the glyphs, never printed as a status).
+@test "no script prints a bare glyph: every ✓ ✗ ⚠ ▶ outside common.sh comes from a G_ variable or a printer" {
+  cd "${ROOT}"
+  run awk '
+    FNR == 1 { term = "" }
+    term != "" { if ($0 == term) term = ""; next }
+    /^[ \t]*#/ { next }
+    { line = $0; sub(/[ \t]#.*/, "", line) }
+    line ~ /[✓✗⚠▶…·→─╔╗╚╝═║]/ { print FILENAME ":" FNR ": " $0 }
+    match($0, /<<-?[ ]*.?[A-Za-z_]+/) { t = substr($0, RSTART, RLENGTH); gsub(/[^A-Za-z_]/, "", t); term = t }' \
+    $(ls scripts/*.sh scripts/check/*.sh scripts/lib/*.sh | grep -v '^scripts/lib/common\.sh$')
+  [ -z "${output}" ] || {
+    printf '%s\n' "${output}"
+    false
+  }
+}

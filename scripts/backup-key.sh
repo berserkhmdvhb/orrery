@@ -39,7 +39,7 @@ need_cmd age-keygen
   umask 077
   dry || mkdir -p "$(dirname "${BACKUP_KEY_FILE}")"
   # age-keygen prints the public key on stderr: it is dropped, and so is nothing else that matters (a failure is the exit status).
-  printf '%s▶%s age-keygen -o %s\n' "${C_DIM}" "${C_OFF}" "${BACKUP_KEY_FILE}" >&2
+  printf '%s%s%s age-keygen -o %s\n' "${C_DIM}" "${G_RUN}" "${C_OFF}" "${BACKUP_KEY_FILE}" >&2
   dry || age-keygen -o "${BACKUP_KEY_FILE}" >/dev/null 2>&1 || exit $?
 ) || {
   rc=$?
