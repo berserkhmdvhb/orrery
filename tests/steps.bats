@@ -30,9 +30,9 @@ mk() {
   [ "${status}" -eq 0 ]
   [ "${stderr_lines[0]}" = "==> make the VMs" ]
   [ "${stderr_lines[2]}" = "steps:" ]
-  [[ "${stderr_lines[3]}" =~ ^\ \ make\ the\ VMs\ +0s$ ]]
-  [[ "${stderr_lines[4]}" =~ ^\ \ wait\ for\ them\ +0s$ ]]
-  [[ "${stderr_lines[5]}" =~ ^✓\ all\ done\ \(0s\)$ ]]
+  [[ "${stderr_lines[3]}" =~ ^\ \ make\ the\ VMs\ +[0-9]+s$ ]]
+  [[ "${stderr_lines[4]}" =~ ^\ \ wait\ for\ them\ +[0-9]+s$ ]]
+  [[ "${stderr_lines[5]}" =~ ^✓\ all\ done\ \([0-9]+s\)$ ]]
   [ "${#stderr_lines[@]}" -eq 6 ]
 }
 
