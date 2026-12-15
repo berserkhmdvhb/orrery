@@ -20,4 +20,5 @@ kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n argocd get applic
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n argocd get application root -o jsonpath={.status.sync.revision}
 git ls-remote git@github.com:someone/thing.git main
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s get clusterissuer orrery-ca
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=10s get --raw /readyz
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n cert-manager get secret orrery-ca -o jsonpath={.data.ca\.crt}

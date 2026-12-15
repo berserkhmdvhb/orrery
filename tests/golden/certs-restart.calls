@@ -1,3 +1,4 @@
+kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig --request-timeout=10s get --raw /readyz
 kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig --request-timeout=30s get pods -A -o json
 kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig --request-timeout=30s get deployments,replicasets,daemonsets,statefulsets -A -o json
 kubectl --kubeconfig <TMP>/home/.local/state/orrery/local/kubeconfig --request-timeout=30s -n kube-system rollout restart daemonset/cilium
