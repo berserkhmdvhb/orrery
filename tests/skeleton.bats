@@ -84,7 +84,8 @@ cited() {
   run --separate-stderr bash "${S}" -h
   for flag in -n -y -t -q -v; do [[ "${output}" == *"  ${flag},"* || "${output}" == *"${flag} "* ]] || { echo "-h does not name ${flag}"; false; }; done
   # S21: a glyph through a printer: the code holds no literal glyph, and the post-check prints through pass and fail
-  ! grep -vE '^[[:space:]]*#' "${S}" | grep -qE '[✓✗⚠▶▷]'
+  literal="$(grep -vE '^[[:space:]]*#' "${S}" | grep -E '[✓✗⚠▶▷]' || true)"
+  [ -z "${literal}" ] || { echo "a literal glyph in code: ${literal}"; false; }
   cited S21 'pass "'
   # S04: use_lib is shown in the comment of the library line (the skeleton loads no second library), the source line carries the directive
   grep -qE '^# .*use_lib NAME' "${S}"
