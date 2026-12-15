@@ -1,4 +1,3 @@
-#!/usr/bin/env bash
 # shellcheck shell=bash
 # Sourced by lib/common.sh. Masks the values a person must not read (docs/operations/scripts.md, Redaction).
 #   redaction::add VALUE...   register literal values to hide; empty and shorter than 4 characters are ignored, a value with

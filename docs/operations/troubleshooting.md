@@ -283,9 +283,9 @@ make talos-secrets-check                                 # the bundle against th
 
 ## You cannot see what a script runs, or `make <target> -n` prints only the recipe
 
-**Symptom.** You want the commands a script runs, or `make <target> -n` printed the recipe and nothing else.
+**Symptom.** You want the commands a script runs, or `make <target> -n` printed the recipe and nothing else, or `make <target> -v` printed make's version.
 
-**Cause.** `-n` after a make target is make's own flag: it prints the recipe and runs nothing, so the script never starts. The script's dry run is `DRY_RUN=1 make <target>` or `scripts/<script>.sh -n ...`.
+**Cause.** `-n` after a make target is make's own flag: it prints the recipe and runs nothing, so the script never starts. The script's dry run is `DRY_RUN=1 make <target>` or `scripts/<script>.sh -n ...`. `-v` after a make target is make's own `--version` too: it prints make's version and runs nothing; with make, verbose is `V=1`.
 
 **Fix.** Add `-v` (`scripts/<script>.sh -v ...`) or `V=1` (`make <target> V=1`): every command prints, `▶` for what changes something and `▷` for a read, secrets masked. Never use `bash -x`: it prints secrets. `-v` cannot be combined with `-q` (exit 2).
 

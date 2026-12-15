@@ -1,4 +1,3 @@
-#!/usr/bin/env bash
 # shellcheck shell=bash
 # Needs lib/common.sh: sourced here when the caller has not.
 # shellcheck source=common.sh

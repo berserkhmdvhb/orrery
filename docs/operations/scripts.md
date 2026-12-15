@@ -55,7 +55,7 @@ runbooks then show only what is specific to a step.
   `▶ kubectl --kubeconfig /home/you/.local/state/orrery/local/kubeconfig delete namespace monitoring --ignore-not-found --timeout=600s`.
   Secrets never travel in argv (they go by stdin or the environment), so every printed line is safe to share.
 - **Strict mode** (`set -Eeuo pipefail`) and an ERR trap that prints `file:line: command failed (exit N): <command>`. The file and line are those of the first frame outside `scripts/lib/`; a command that failed inside `run` shows the expanded argv (quoted and masked like its `▶` line), never the source text `"$@"`.
-- **Leading flags** (`parse_args`): `-v`/`--verbose` (`ORRERY_VERBOSE=1`; `make <target> V=1`; `-q -v` together is a usage error; `-q` alone wins over `ORRERY_VERBOSE=1` from the environment), `-n`/`--dry-run` (`DRY_RUN=1`), `-y`/`--yes` (`ORRERY_YES=1`; it never answers a break-glass operation: that exits 2 and names `ORRERY_BREAK_GLASS`) and `-t`/`--timestamps` (`ORRERY_TS=1`, which only sets the variable). Each is exported, so a child script sees it. `-h` of every script lists them (`help_common`).
+- **Leading flags** (`parse_args`): `-v`/`--verbose` (`ORRERY_VERBOSE=1`; `make <target> V=1`, because `make <target> -v` is make's own `--version`: it prints make's version and runs nothing; `-q -v` together is a usage error; `-q` alone wins over `ORRERY_VERBOSE=1` from the environment), `-n`/`--dry-run` (`DRY_RUN=1`), `-y`/`--yes` (`ORRERY_YES=1`; it never answers a break-glass operation: that exits 2 and names `ORRERY_BREAK_GLASS`) and `-t`/`--timestamps` (`ORRERY_TS=1`, which only sets the variable). Each is exported, so a child script sees it. `-h` of every script lists them (`help_common`).
   They are leading options only: in `script.sh sub -n` the `-n` is left to the script. `-h` of a script does not list them yet (task 9b adds them with the call sites).
 - **Timestamps** (`-t` or `ORRERY_TS=1`): from `run_log_start`, or `start_output` in a script without a log, every terminal line starts with the UTC time `HH:MM:SSZ`, the closing `log:` line too. A child script of the run does not stamp again (`ORRERY_TS_ACTIVE`). The filters are waited for at exit (after the run log's closing, at most 5 s each), so the last lines are out before the script returns. While the output is stamped, `confirm` and `confirm_break_glass` write their prompt to `/dev/tty`, because the line filter holds back a partial line. Off by default.
 - **Glyphs** come from variables, never literals: `G_OK` (`✓`), `G_FAIL` (`✗`), `G_WARN` (`⚠`), `G_RUN` (`▶`), `G_READ` (`▷`), `G_ELLIPSIS` (`…`), `G_DOT` (`·`), `G_ARROW` (`→`), `G_DASH` (`─`) and the box `G_BOX_TL`, `G_BOX_TR`, `G_BOX_BL`, `G_BOX_BR`, `G_BOX_H`, `G_BOX_V` (`╔╗╚╝═║`).
@@ -279,8 +279,31 @@ After the lab report (not under `--check`, the teardown read-back), `status.sh` 
 | `with_libvirt_group CMD...` | Run directly in the libvirt group, else through `sg libvirt -c`. |
 | `retry [--attempts N] [--delay S] [--discard-stderr] --timeout S -- CMD...` | Run an idempotent read up to N times (default 3), each try under `timeout --kill-after=10 S`; `--timeout` is required. The pause starts at S seconds (default 10), doubles and stops at 60. Between tries it prints `⚠ <command name> failed (exit N), attempt 2 of 3 in 10s` to stderr (the name only, never an argument). It returns the last try's status, so a try that timed out gives 124. `--discard-stderr` drops CMD's own stderr (a caller's `2>/dev/null` would hide the warning too). CMD may start with `run_read` (its `▷` line per try); `run` is refused (exit 2). See Retries. |
 | `use_kubeconfig FILE` | Sets the two kubectl arrays every call goes through (see "kubectl"): `KC` and `KCW`, both with `--kubeconfig FILE`. |
-| `run_log_start TARGET` | The run log of a mutating target (see "A run log"). `display_path PATH` shows `~/...` or a repo-relative path; every message that names a state or config path uses it (S93: a message never shows the expanded home directory; the `▶` lines keep the real path, because they show the command that runs). |
+| `run_log_start TARGET` | The run log of a mutating target (see "A run log"). |
 | `data_script` | For scripts whose stdout is data or that run in loops (`virt.sh`): no banner, no result line. |
+| `dry` | True under `DRY_RUN=1` (`is_on DRY_RUN`); a script skips its read-backs with `dry \|\| ...`. |
+| `display_path PATH` | PATH as a repo-relative path, or `~/...` under `$HOME`, else unchanged; prints on stdout. Every message that names a state or config path uses it (S93: a message never shows the expanded home directory; the `▶` lines keep the real path, because they show the command that runs). |
+| `help_common` | The tail of every script's `-h`: the common options, environment and exit codes (S11). Prints on stdout; each `usage` ends with it. |
+| `usage_error MESSAGE` | `✗ MESSAGE`, the script's `Usage:` block (`usage_synopsis`) and `Run <script> -h for the full help.` on stderr; exit 2. |
+| `backup_read` | Reads the R2 file (`orrery_backup_s3_file`, `need_secret_file` first) into the array `BK`, line by line as `NAME=value`, never sourced (an optional pair of quotes around a value is dropped). `die` (exit 1) on a line that is not `NAME=value`, a key left out or empty, or an endpoint not starting `https://`; the message never shows a value. Callers: `gitops.sh`, `etcd-offsite.sh`. |
+| `orrery_nodes_file`, `orrery_hosts_file`, `orrery_machines_root`, `orrery_state_dir`, `orrery_secrets_bundle` | The per-environment paths, defined once per `ORRERY_ENV` and printed on stdout: the nodes file and the address plan (repo-relative: `nodes.json`, `network/hosts.json`; ovh: `nodes.ovh.json`, `network/hosts.ovh.json`), the tofu root of the machines (`machines` or `ovh`), the state directory (see "Environments") and the age-encrypted Talos secrets bundle. The only place these names are spelled (AGENTS rule 3). |
+| `usage`, `ovh_env::usage`, `post::usage`, `rolling::usage`, `redaction::usage` | A library's own `-h` text, printed when the library is run instead of sourced (`library_direct_run`). |
+| `orrery_machines_desc`, `orrery_env_label` | Defined once per `ORRERY_ENV` (local: the libvirt VMs, their disks and the network, and `local`; ovh: the OVHcloud servers, volumes, load balancer, router and network, and `ovh`). Print on stdout. |
+| `ovh_env::load FILE` | Reads the OVHcloud credentials file as data (mode 600, the eight `OS_*` keys, each once, none empty) and exports the keys; registers the password, user name, project ID and auth URL with `redaction::add`. A failure names the key or line number, never a value: exit 1 (`die`). Nothing is exported unless the whole file is valid. |
+| `ovh_env::load_owner_cidrs FILE` | Reads `OWNER_CIDRS` (comma separated) from the owner file as data and exports `TF_VAR_owner_cidrs` as a JSON list; registers every address. IPv4 from `/24`, IPv6 from `/56`; `0.0.0.0/0`, `::/0` and anything broader is refused with `die` (exit 1), naming the entry's position, never the value. |
+| `ovh_env::load_security_group` | Reads `ORRERY_OVH_SECURITY_GROUP_ENABLED` (1, the default, or 0) and exports `TF_VAR_security_group_enabled` as `true` or `false`; the old `OVH_SECURITY_GROUP=on\|off` works with a `⚠`. Another value: exit 2. |
+| `ovh_env::plan DIR [TOFU-ARGS...]` | `tofu.sh ovh plan -out` into `DIR/plan`, then `show -json` into `DIR/plan.json`. Returns 1 when either fails; never reads a failed plan as "no changes". |
+| `ovh_env::plan_listeners_only DIR [TOFU-ARGS...]` | `ovh_env::plan`, then the guard: every change must be a load balancer listener. Prints the address and actions of each, never a value; `ovh_plan_changes` holds the count. Returns 0, or 1 after a `✗` for each other change; exit 1 (`die`) when the plan or its JSON cannot be read. |
+| `post::nodes_ready`, `post::talos_versions`, `post::talos_services`, `post::apps_synced`, `post::talos_bundle`, `post::cluster_up`, `post::gitops_up URL REVISION [KEYFILE]` | The read-backs of the lab (see "Every target checks its outcome"). Each prints `✓`/`✗`/`⚠` lines, only reads, and returns 1 after a `✗`; none exits, so a caller runs several. `cluster_up` runs the first three and reports each; `gitops_up` compares the root Application's synced revision with `git ls-remote`; `apps_synced` says `⚠` when Argo CD is not installed yet. |
+| `post::check_talos_services` | Polls the Talos services of every node until all run or `ORRERY_SERVICES_TIMEOUT_SECONDS` (default 300) passes; then names each bad service and exits 124. The one `post::` function that waits and exits (`cluster.sh up`). |
+| `post::machines_up`, `post::machines_down` | The read-back of `machines-up` and `machines-down`, chosen by `ORRERY_ENV`: libvirt's (`virt.sh list --all`, the Talos port, `status.sh --check`) or ovh's (the three below, `post::resources_gone`). Return 1 after a `✗`. |
+| `post::servers_active`, `post::pools_online [TRIES]`, `post::no_ext_net_port`, `post::resources_gone`, `post::image_agent` | The ovh read-backs: every server ACTIVE; every Talos listener pool member ONLINE (up to TRIES reads, `ORRERY_POOL_DELAY_SECONDS` apart); no server port on Ext-Net; nothing named `orrery-` left in the region and no tagged floating IP; the image has `hw_qemu_guest_agent=yes`. Return 1 after a `✗`. |
+| `rolling::nodes_table`, `rolling::load_cluster`, `rolling::ip_of NODE`, `rolling::via NODE` | The caller's view of the cluster for a rolling change (`upgrade.sh`, `nodes.sh`): the Nodes table (`name ip Ready kubelet-version`), the variables `table`, `cps` and `order`, a node's address, and a control plane other than NODE (NODE itself when it is the only one). Reads only. |
+| `rolling::precheck_cluster` | Nothing changes unless every node is Ready, every etcd member answers and every Argo CD Application is Healthy; otherwise the caller's `decline`. |
+| `rolling::switch_primary NODE` | When the database primary is on NODE, promotes a ready instance elsewhere and waits until it is primary, `<db>-rw` points at it and the Cluster is healthy. `die` (exit 1) when no instance elsewhere can take over. |
+| `rolling::l2_handoff NODE` | Labels NODE `orrery.lab/maintenance` and waits (at most `ORRERY_L2_TIMEOUT_SECONDS`, default 30) until each L2 announcement lease it held has another holder; `die` (exit 1) on timeout. |
+| `rolling::left_cordoned` | An exit hook: when the run stopped after its drain, says which node is left cordoned or labelled and how to resume. Returns the run's status. |
+| `rolling::roll_node NODE STEP WAITING EXTRA ACTION` | The per-node sequence: switch the primary, hand off the L2 announcement, drain, `ACTION IP ENDPOINT`, wait until the node is Ready and etcd healthy and `EXTRA IP ENDPOINT` passes, uncordon, remove the label. |
 
 `talos_endpoint` exists because the OVHcloud nodes have only a private address (decision 10): from your computer the only way to a node is the load balancer, one Talos listener port per node (`50001` for the first, and so on). On `ovh` it finds the node by its private IP in `network/hosts.ovh.json` and reads `api_address` and that node's `talos_port` from `endpoints.json` in the state directory, so every `talosctl` call is `-e <api_address>:<port> -n <private IP>` (the form proved in Task 4b; `-n` may name another node, as apid proxies). A missing `endpoints.json` stops with "run ORRERY_ENV=ovh make machines-up first"; no message shows its content. `run` (and `show` in `certs.sh`) print the address as `<api>` on `ovh`, while the command runs with the real value. `tests/talos-endpoint.bats` fails any `--endpoints` that does not come from `talos_endpoint`.
 
@@ -470,6 +493,89 @@ Review-only (not machine-checked): the keys of data files (N0), "verb first" in 
 `scripts/naming-sync.sh [--from FILE|URL] [--check]` (`make naming-sync [FROM=<file or URL>]`) copies the shared part of the convention (between the `naming:shared` markers) into `NAMING.md` and rewrites line 1, `<!-- lodestar-naming X.Y.Z sha256=<hex> -->`: the sha256 is that of the lines strictly between the markers. The default source is `https://raw.githubusercontent.com/lodestar-platform/.github/main/NAMING.md` (`curl -fsSL --max-time 30`); the version is the source's line 1 or its `**Version X.Y.Z**`. With `--check` it changes nothing and exits 1 when the two shared parts differ, naming both versions. A source without both markers exits 2. Never edit the shared part by hand: N17 fails.
 
 `tools/naming-exceptions.txt` holds the accepted names, one `<RULE> <subject-glob>  # <reason>` per line; blank lines and lines starting with `#` are allowed. A line without a reason is malformed and a line that matches no violation is stale: both exit 1, in either mode. `tests/names.bats` covers every rule with one violating and one conforming scratch repository, the exceptions file and both modes.
+
+## Conformance
+
+The Lodestar shell standard (draft 6, 2026-12-14) has 60 S-rules. This table maps each to what holds it; `tests/shell-standard.bats` (S90) checks that every named test exists in its file and that every rule of the standard has a row. A rule held by `review` is a judgement the named person makes in the PR; the CI cannot read wording. `tests/shell-standard.bats` also holds the rules that can be read off the scripts and were tested nowhere else (S01, S03, S05, S12, S40, S54, S80, S82, S85, S94). The C-rules are not in the table: AGENTS rule 7 and the PR checklist hold them.
+
+| Rule | How it is held | Test, or who checks |
+|---|---|---|
+| S01 | test | `shell-standard.bats: S01: every script starts with #!/usr/bin/env bash; a library has no shebang and starts with # shellcheck shell=bash, or says why in a standard S01 comment` |
+| S02 | test | `script-headers.bats: every script has a header of Usage, Environment and Exit codes lines` `script-headers.bats: every script's header names the same variables and exit codes as its -h` |
+| S03 | test | `shell-standard.bats: S03: every script sets set -Eeuo pipefail, or says why in a standard S03 comment` |
+| S04 | test | `use-lib.bats: no script in scripts/ sources a library other than common.sh directly: it uses use_lib (S04)` `guards.bats: sourcing the library twice is a no-op, and a child script still loads its own copy` |
+| S05 | test | `shell-standard.bats: S05: a library run instead of sourced says it is a library and exits 2; -h exits 0 (common.sh: tests/common.bats)` `common.bats: the library is executable as a script: -h says it is a library` `glyphs.bats: bash check: _bash_ok 4 refuses with exit 2 and the message, _bash_ok 5 accepts` |
+| S06 | review | the author and the reviewer: one subcommand set per resource, a flat script for one action |
+| S07 | test | `redact.bats: no script redefines a library function` `common.bats: every script sources lib/common.sh and defines no die, refuse, bad or say of its own` |
+| S10 | test | `common.bats: every script answers -h with its usage and exit 0` `common.bats: every script answers an unknown option with the usage on stderr and exit 2` |
+| S11 | test | `flags.bats: -h of every script names -n/--dry-run, -y/--yes (never break-glass) and -t/--timestamps (R9a-11)` `flags.bats: -n, -y and -t export DRY_RUN, ORRERY_YES and ORRERY_TS to a child script` |
+| S12 | test | `shell-standard.bats: S12: no script calls getopt, which is not portable to macOS (getopts, the builtin, is fine)` |
+| S20 | test | `script-headers.bats: a data script says which subcommands write data to stdout` |
+| S21 | test | `glyphs.bats: no script prints a bare glyph: every ✓ ✗ ⚠ ▶ outside common.sh comes from a G_ variable or a printer` `glyphs.bats: glyphs: ORRERY_ASCII=1 gives the ASCII set under UTF-8` |
+| S22 | test | `common.bats: a non-terminal gets no escape codes` `common.bats: NO_COLOR=1 prints no escape codes, even on a terminal` `common.bats: TERM=dumb prints no escape codes, even on a terminal` |
+| S23 | test | `common.bats: with GITHUB_ACTIONS=true, die prints an ::error:: line` `common.bats: with GITHUB_ACTIONS=true, a banner opens a group and the summary closes it` |
+| S24 | test | `banner.bats: plain form: title, environment with git state, UTC time with run id, command; all on stderr` `banner.bats: no script that declares data_script calls run_banner on its data path` |
+| S25 | test | `guards.bats: every call to an external tool is shown: through run or the read wrapper, or listed with its reason` `common.bats: run quotes its arguments so the printed line can be pasted` |
+| S26 | test | `steps.bats: the table lists each step with its duration, before the result line, which stays last` `common.bats: a script that dies still ends with a result line` |
+| S27 | test | `flags.bats: start_output with ORRERY_TS=1 stamps stdout and stderr; without it nothing changes` |
+| S28 | review | the reviewer: a ✗ line names the fix; every new message has a troubleshooting.md entry (AGENTS rule 6) |
+| S30 | test | `common.bats: need_cmd exits 127 and says make tools` |
+| S31 | review | the reviewer: the library has no need_env; a required variable is checked by hand with a ✗ line and exit 2 ("Writing a script", item 3) |
+| S32 | test | `guards.bats: need_secret_file: mode 644 is refused; 600 and 400 pass` `guards.bats: need_secret_file: a symlink is refused, even to a good file` |
+| S33 | test | `guards.bats: refuse_root: a root uid is refused with one line and exit 2` `guards.bats: need_lab refuses root, and a script that does not call it (every scripts/check/ script) is not stopped` |
+| S34 | test | `guards.bats: every script that calls the cluster checks it first: need_cluster before the first kubectl, helm or kubectl-cnpg call` |
+| S35 | test | `env-contract.bats: no per-environment file name outside lib/common.sh` |
+| S36 | test | `image.bats: image.sh refuses a host that is not x86-64 Linux: exit 2, naming what it found and what it needs, nothing downloaded` |
+| S40 | test | `shell-standard.bats: S40: env files are read as data: every source line of a script names a library of scripts/lib/` `redact.bats: a child of redaction::run does not see the registered values in its environment or its command line` |
+| S41 | test | `common.bats: confirm refuses with no terminal and no ORRERY_YES, naming the variable` `common.bats: ORRERY_YES=1 answers confirm` |
+| S42 | test | `common.bats: confirm_break_glass: ORRERY_YES=1 alone exits 2 naming ORRERY_BREAK_GLASS and the operation; a wrong name exits 2` `flags.bats: -y does not answer a break-glass operation: exit 2, naming ORRERY_BREAK_GLASS` |
+| S43 | test | `flags.bats: -n makes run print the command and skip it` `common.bats: DRY_RUN=1 prints the command and does not run it` |
+| S44 | test | `saved-plan.bats: no terminal and no ORRERY_YES: exit 2 after the summary, nothing applied` `saved-plan.bats: a stale plan: exit 1 with the message, once` `saved-plan.bats: no script, doc or Makefile line pipes yes into a command (records/ is history and excluded)` |
+| S45 | test | `common.bats: refuse_policy: ✗ the message, the result line, exit 3` |
+| S46 | test | `lock.bats: the mutating targets call env_lock after run_banner, and no read-only script does` `lock.bats: DRY_RUN=1 takes no lock` |
+| S50 | test | `common.bats: the error trap names the file, the line and the failed command` `signals.bats: a failing plain command names its own file:line and text` |
+| S51 | test | `signals.bats: no script sets an EXIT, INT, TERM or HUP trap except the allow-list` `signals.bats: cleanup_keep: a registered directory goes, except what it holds that is kept (the kept path and its parents stay)` |
+| S52 | test | `certs.bats: temp directories are private and certs outputs keep their modes` `common.bats: orrery_tmpdir: a private directory under XDG_RUNTIME_DIR (else the state directory), removed at exit` |
+| S53 | test | `retry.bats: retry never wraps a non-idempotent command` `retry.bats: retry never wraps a non-idempotent command: the scan sees a write verb, a shell and a tofu apply` |
+| S54 | test | `shell-standard.bats: S54: every curl call a script runs has --max-time` `kubectl.bats: use_kubeconfig: KC has the 30 s request timeout, KCW has none, both the kubeconfig` |
+| S55 | test | `script-headers.bats: every script's header names the same variables and exit codes as its -h` `env-contract.bats: every wrong-environment refusal exits 2` |
+| S60 | review | the reviewer: a change reads its inputs, tools, reachability and current state first (the guards of "Writing a script", item 3) |
+| S61 | test | `post.bats: post::cluster_up: reads all three, so one ✗ does not hide another` `post.bats: post::nodes_ready: every node of the nodes file is Ready` |
+| S62 | test | `status.bats: a clean host reports no leftovers and exits 0 with --check` |
+| S63 | test | `tools.bats: a checksum mismatch refuses, names the tool, and installs nothing` `image.bats: a sha256 mismatch deletes the download and exits 1, naming both sums` |
+| S70 | test | `runlog.bats: the log exists: mode 600 in a 700 directory, named <UTC time>-<run id>-<target>, every line with a UTC time` `runlog.bats: the newest 30 logs are kept` |
+| S71 | test | `redact.bats: longest first: abcd and abcdefgh registered, xabcdefghx becomes x***x` `redact.bats: the digit rule: 10.0.0.1 leaves 10.0.0.11 and 110.0.0.1 alone` |
+| S72 | test | `redact.bats: scripts/redact.sh masks everything the ovh scripts register, and the API address` |
+| S80 | test | `shell-standard.bats: S80: .shellcheckrc enables require-variable-braces and check-unassigned-uppercase` `check-scripts.bats: scripts.sh: every step passes: four ✓ lines in order, the result line, exit 0` |
+| S81 | test | `skeleton.bats: .editorconfig agrees with the shfmt flags scripts/check/scripts.sh passes` |
+| S82 | test | `shell-standard.bats: S82: every script is named by a bats file` |
+| S83 | test | `runlog.bats: a value registered before the log starts, after it starts and by a child script is masked in the log, the private dir and TMPDIR hold no SENTINEL after` `redact.bats: tofu.sh ovh plan and apply: no registered value reaches stdout or stderr, the stub's data lines are masked` |
+| S84 | test | `characterization.bats: gitops up: kubectl, helm calls and manifests` `characterization.bats: cluster up: tofu apply, then the two client files, then the encrypted secrets bundle` |
+| S85 | test | `shell-standard.bats: S85: CI runs the lint and the tests through make scripts-check, after make tools installs the pinned tools` `tools.bats: a pin without a sha256 is refused` |
+| S88 | test | `docs.bats: every public library function has a scripts.md row, and every row names a function that exists` |
+| S89 | test | `skeleton.bats: -h exits 0 and the usage names its environment variables and exit codes` `skeleton.bats: the skeleton shows each convention of Task 9 once, citing its rule: header (S02), flags (S11), glyph printer (S21), use_lib (S04), make_private_dir (S52), step (S26), fail_usage (C07)` |
+| S90 | test | `shell-standard.bats: S90: every rule in the conformance table names a test that exists, and every S-rule of the standard has a row` |
+| S91 | test | `shell-standard.bats: S91: every '# standard SNN:' comment names a rule and a reason, and appears in the deviations list` |
+| S92 | test | `redact.bats: no file name in scripts/lib/ equals a file name in scripts/ or scripts/check/` |
+| S93 | test | `paths-display.bats: no message names the test HOME: paths print as ~/…` |
+| S94 | test | `stub-path.bats: no bats file puts a stubs dir on PATH by hand` `shell-standard.bats: S94: the suite runs every test under a per-test timeout of at least 60 s` |
+| S95 | test | `guards.bats: every call to an external tool is shown: through run or the read wrapper, or listed with its reason` `verbose.bats: with -v every read prints a masked ▷ line on stderr before it runs` `guards.bats: every # not wrapped: marker in scripts/ gives its reason` |
+
+## Deviations
+
+A deviation from the standard carries a comment `# standard SNN: reason` next to the code (S91). `tests/shell-standard.bats` compares the comments in `scripts/` with this list, both ways, so a new deviation needs a row here.
+
+| File | Rule | Reason |
+|---|---|---|
+| `scripts/lib/common.sh` | S01 | run directly on purpose (`-h` says it is a library), so it keeps its shebang and its execute bit |
+| `scripts/virt.sh` | S11 | a virsh wrapper; only `-c` is allowed before the subcommand |
+| `scripts/addons.sh` | S52 | a chart archive can pass 100 MB, so it stays under `TMPDIR`, not in the small `$XDG_RUNTIME_DIR` tmpfs |
+| `scripts/etcd-offsite.sh` | S52 | the snapshot copy can be large, so it stays under `TMPDIR`, not in the small `$XDG_RUNTIME_DIR` tmpfs |
+| `scripts/gitops.sh` | S52 | a chart archive can pass 100 MB, so it stays under `TMPDIR`, not in the small `$XDG_RUNTIME_DIR` tmpfs |
+| `scripts/check/tools.sh` | S52 | a tool archive can pass 100 MB, so it stays under `TMPDIR`, not in the small `$XDG_RUNTIME_DIR` tmpfs |
+| `scripts/image.sh` | S63 | the factory publishes no checksum; the pin is committed after the first download and every later run is verified |
+| `scripts/ovh-image.sh` | S63 | the factory publishes no checksum; the pin is committed after the first download and every later run is verified |
+| `scripts/ovh-image.sh` | S36 | uploads a guest image to OVH; the host's architecture does not matter |
 
 ## What the output looks like
 
