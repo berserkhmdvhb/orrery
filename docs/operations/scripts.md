@@ -553,7 +553,7 @@ The Lodestar shell standard (draft 6, 2026-12-14) has 60 S-rules. This table map
 | S84 | test | `characterization.bats: gitops up: kubectl, helm calls and manifests` `characterization.bats: cluster up: tofu apply, then the two client files, then the encrypted secrets bundle` |
 | S85 | test | `shell-standard.bats: S85: CI runs the lint and the tests through make scripts-check, after make tools installs the pinned tools` `tools.bats: a pin without a sha256 is refused` |
 | S88 | test | `docs.bats: every public library function has a scripts.md row, and every row names a function that exists` |
-| S89 | test | `skeleton.bats: -h exits 0 and the usage names its environment variables and exit codes` |
+| S89 | test | `skeleton.bats: -h exits 0 and the usage names its environment variables and exit codes` `skeleton.bats: the skeleton shows each convention of Task 9 once, citing its rule: header (S02), flags (S11), glyph printer (S21), use_lib (S04), make_private_dir (S52), step (S26), fail_usage (C07)` |
 | S90 | test | `shell-standard.bats: S90: every rule in the conformance table names a test that exists, and every S-rule of the standard has a row` |
 | S91 | test | `shell-standard.bats: S91: every '# standard SNN:' comment names a rule and a reason, and appears in the deviations list` |
 | S92 | test | `redact.bats: no file name in scripts/lib/ equals a file name in scripts/ or scripts/check/` |
