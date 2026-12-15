@@ -749,8 +749,11 @@ help_common() {
   cat <<'EOS'
 
 Common options:
-  -h, --help   print this help and exit 0
-  -q, --quiet  print only failures and the result line
+  -h, --help        print this help and exit 0
+  -q, --quiet       print only failures and the result line
+  -n, --dry-run     the same as DRY_RUN=1
+  -y, --yes         the same as ORRERY_YES=1: answers the confirmation; it never answers a break-glass operation
+  -t, --timestamps  start every output line with the UTC time (ORRERY_TS=1)
 Common environment:
   DRY_RUN=1    print each command that would change something (the ▶ lines) and run none of them
   NO_COLOR=1   no colour (colour only ever shows on a terminal)
