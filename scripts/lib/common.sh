@@ -346,14 +346,15 @@ need_cluster() {
 # (an optional pair of quotes around the value is dropped), never sourced, so nothing in it runs. Used by gitops.sh and etcd-offsite.sh.
 declare -A BK=()
 backup_read() {
-  local line key val n=0 k file
+  local line key val n=0 k file shown
   file="$(orrery_backup_s3_file)"
+  shown="$(display_path "${file}")"
   need_secret_file "${file}"
   while IFS= read -r line || [[ -n "${line}" ]]; do
     n=$((n + 1))
     line="${line%$'\r'}"
     [[ "${line}" =~ ^[[:space:]]*(#.*)?$ ]] && continue
-    [[ "${line}" =~ ^[[:space:]]*([A-Z0-9_]+)=(.*)$ ]] || die "$(display_path "${file}"), line ${n}, is neither a comment nor NAME=value (its content is not shown)"
+    [[ "${line}" =~ ^[[:space:]]*([A-Z0-9_]+)=(.*)$ ]] || die "${shown}, line ${n}, is neither a comment nor NAME=value (its content is not shown)"
     key="${BASH_REMATCH[1]}"
     val="${BASH_REMATCH[2]}"
     [[ "${val}" =~ ^\"(.*)\"$ || "${val}" =~ ^\'(.*)\'$ ]] && val="${BASH_REMATCH[1]}"
@@ -362,9 +363,9 @@ backup_read() {
   k="${BK[S3_ENDPOINT]:-}"
   redaction::add "${k}" "${k#https://}" "${BK[S3_BUCKET]:-}" "${BK[S3_ACCESS_KEY_ID]:-}" "${BK[S3_SECRET_ACCESS_KEY]:-}"
   for k in S3_ENDPOINT S3_BUCKET S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY; do
-    [[ -n "${BK[${k}]:-}" ]] || die "$(display_path "${file}") has no value for ${k}"
+    [[ -n "${BK[${k}]:-}" ]] || die "${shown} has no value for ${k}"
   done
-  [[ "${BK[S3_ENDPOINT]}" == https://* ]] || die "S3_ENDPOINT in $(display_path "${file}") must start with https:// (the value is not shown)"
+  [[ "${BK[S3_ENDPOINT]}" == https://* ]] || die "S3_ENDPOINT in ${shown} must start with https:// (the value is not shown)"
 }
 # _prompt TEXT: a prompt (no newline). While the output is stamped (start_output) it goes to /dev/tty: the line filter holds back a partial line.
 _prompt() {
