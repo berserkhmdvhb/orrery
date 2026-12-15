@@ -48,7 +48,7 @@ fixture() { printf 'fixture-pass\n' > "${HOME}/.config/orrery/state-passphrase";
 @test "refuses a root other than machines, talos or ovh" {
   fixture
   run "${TOFU}" ../etc plan
-  [ "${status}" -eq 1 ]
+  [ "${status}" -eq 2 ]
   [[ "${output}" == *"machines, talos or ovh"* ]]
   [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
 }

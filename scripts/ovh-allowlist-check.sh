@@ -59,11 +59,7 @@ env_rename ORRERY_ALLOWLIST_PAUSE ORRERY_ALLOWLIST_PAUSE_SECONDS
 env_rename ORRERY_ALLOWLIST_RESTORE_PAUSE ORRERY_ALLOWLIST_RESTORE_PAUSE_SECONDS
 [[ $# -eq 0 ]] || usage_error "no argument expected, got: $*"
 [[ "${ORRERY_ENV}" == ovh ]] || {
-  fail "ovh-allowlist-check needs ORRERY_ENV=ovh (it checks the OVHcloud load balancer, not the local environment)"
-  (summary) || {
-    _SUMMARIZED=1
-    exit 2
-  } # the result line as before, then the usage code
+  fail_usage "ovh-allowlist-check needs ORRERY_ENV=ovh (it checks the OVHcloud load balancer, not the local environment)"
 }
 settle="${ORRERY_ALLOWLIST_SETTLE_SECONDS:-120}" pause="${ORRERY_ALLOWLIST_PAUSE_SECONDS:-5}"
 [[ "${settle}" =~ ^[0-9]+$ ]] || usage_error "ORRERY_ALLOWLIST_SETTLE_SECONDS must be a non-negative integer (seconds), got: ${settle}"

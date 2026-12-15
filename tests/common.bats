@@ -229,6 +229,23 @@ false'
   [[ "${output}" == *"✗ 1 of 3 checks failed"* ]]
 }
 
+@test "fail_usage prints the ✗ line and the result line, then exits 2" {
+  mk 'pass a; fail_usage "wrong place"; echo went-on'
+  run --separate-stderr "${T}"
+  [ "${status}" -eq 2 ]
+  [ "${output}" = "" ]
+  [[ "${stderr}" =~ ^"✓ a"$'\n'"✗ wrong place"$'\n'"✗ 1 of 2 checks failed (".*"s)" ]]
+  [ "$(grep -c 'checks\? failed' <<<"${stderr}")" -eq 1 ]
+  [[ "${stderr}" != *"failed (exit"* ]]
+}
+
+@test "fail_usage under Actions: the ::error:: line, then the result line inside the group" {
+  mk 'banner Title; fail_usage "wrong place"'
+  GITHUB_ACTIONS=true run --separate-stderr "${T}"
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"::group::"*Title*"::error::wrong place"*"✗ 1 of 1 check failed"*"::endgroup::"* ]]
+}
+
 @test "-q keeps the failures and the result line only" {
   mk 'quiet=1; pass a; fail "b is wrong"; summary'
   run "${T}"

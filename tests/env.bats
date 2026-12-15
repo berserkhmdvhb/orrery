@@ -59,6 +59,13 @@ state() { bash -c 'source "$1"; orrery_state_dir' _ "${COMMON}"; }
   [ "$(grep -cF '⚠ ORRERY_ENV=laptop is now ORRERY_ENV=local; ORRERY_ENV=laptop stops working on 2027-01-15' <<<"${stderr}")" -eq 1 ]
 }
 
+@test "tofu.sh refuses a root that is not machines, talos or ovh with exit 2, before any tofu call" {
+  run "${TOFU}" nowhere plan
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"root must be machines, talos or ovh, got: nowhere"* ]]
+  [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
+}
+
 @test "tofu.sh keeps the local state path" {
   ORRERY_ENV=local run "${TOFU}" machines plan
   [ "${status}" -eq 0 ]
