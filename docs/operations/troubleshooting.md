@@ -267,7 +267,7 @@ make talos-secrets-check                                 # the bundle against th
 
 ## A script says "the lab is stopped (N of N nodes shut off): run make start"
 
-**Symptom.** `✗ the lab is stopped (3 of 3 nodes shut off): run make start`, or `✗ the Kubernetes API does not answer (1 of 3 nodes shut off): run make start`, exit 2. Before this message the same stop said `run make status`.
+**Symptom.** `✗ the lab is stopped (3 of 3 nodes shut off): run make start`, or `✗ the Kubernetes API does not answer (1 of 3 nodes shut off): run make start`, exit 2. Before this message the same stop said `run make status`. Every script that reads the cluster (`make capacity-check`, `ca-export`, `drill-check-images`, `etcd-offsite-backup`, `certs-restart`, `nodes`, `upgrade`, `gitops-down`, `gitops-status`, `writer-run`, `writer-check`) runs this guard before its first call, so a stopped lab ends at once with this line and exit 2, with no kubectl errors before it.
 
 **Cause.** The API guard (`need_cluster`) found no answer on `/readyz` and read the lab's VM states: the nodes are shut off. Only `ORRERY_ENV=local` is read; ovh keeps the `run make status` message, and so does a lab whose VMs all run or whose state cannot be read.
 

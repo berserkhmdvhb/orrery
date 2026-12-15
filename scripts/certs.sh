@@ -643,6 +643,7 @@ case "${sub}" in
     summary "the bundle is imported"
     ;;
   restart)
+    need_cluster "${KUBECONFIG_FILE}"
     [[ -n "${since}" ]] || since=$(serving_since)
     confirm "This restarts every workload whose Pods started before ${since} and use the API's service-account token (Cilium, CoreDNS, Argo CD, the monitoring stack, the database operator and others, one owner at a time)."
     cmd_restart "${since}"

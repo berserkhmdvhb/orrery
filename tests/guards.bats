@@ -224,3 +224,49 @@ lab_virsh() {
   [ "${status}" -eq 2 ]
   [[ "${stderr}" == *"run make status"* && "${stderr}" != *"lab is stopped"* ]]
 }
+
+# --- every script that calls the cluster checks it first ---
+
+# cluster_scan SCRIPT: one line per unit (the top level, and each cmd_* function) whose first cluster call has no need_cluster before it in the
+# unit: "unit:line". Heredocs, comment lines and the offline forms (helm template or pull, kustomize, --dry-run=client) are not calls.
+cluster_scan() {
+  awk -v pat='"\\$\\{(KC|KCW|CNPG)\\[@\\]\\}"|kubectl-cnpg[[:space:]]|(^|[;&|(]|\\$\\()[[:space:]]*(run[[:space:]]+)?(kubectl|helm)[[:space:]]+[a-z-]' '
+    BEGIN { unit = "top" }
+    hd != "" { if ($0 == hd) hd = ""; next }
+    match($0, /<<-?[ ]*["\047]?[A-Z_]+/) { h = substr($0, RSTART, RLENGTH); gsub(/<<-?[ ]*["\047]?/, "", h); hd = h }
+    /^[[:space:]]*#/ { next }
+    /^cmd_[a-z_]+\(\) \{/ { unit = $1; sub(/\(\)/, "", unit); next }
+    /^[A-Za-z_:][A-Za-z0-9_:]*\(\) \{.*\}$/ { next }
+    /^[A-Za-z_:][A-Za-z0-9_:]*\(\) \{( #.*)?$/ { unit = "fn"; next }
+    /^[A-Z_]+=\(/ { next }
+    /^\}$/ { unit = "top"; next }
+    unit == "fn" { next }
+    /need_cluster/ { guarded[unit] = 1 }
+    $0 ~ pat && !/helm (template|pull)|kustomize|--dry-run=client/ && !(unit in bad) && !guarded[unit] { bad[unit] = NR }
+    END { for (u in bad) print u ":" bad[u] }' "$1"
+}
+
+@test "every script that calls the cluster checks it first: need_cluster before the first kubectl, helm or kubectl-cnpg call" {
+  # script (or script:unit) -> why it has no guard before its cluster calls
+  declare -A exempt=(
+    [cluster.sh]="brings the API up: it waits for /readyz itself, with its own timeout"
+    [status.sh]="a report: a stopped lab or a missing kubeconfig is an info line, never a refusal"
+    [etcd.sh]="its only kubectl call is the wait after recover, where the API is down by design; snapshot talks to Talos only"
+    [gitops.sh:cmd_up]="runs right after cluster-up and waits for /readyz itself (TIMEOUT), with its own message"
+    [certs.sh:cmd_restart]="guarded in the restart subcommand; rotate calls it after rotate-ca, when the API has just restarted and a refusal would leave the rotation half done (rotate-ca itself needs a live Talos API: it fails first on a stopped lab)"
+  )
+  local s name u bad="" missing=""
+  for s in "${ROOT}"/scripts/*.sh; do
+    name="$(basename "${s}")"
+    # every script that has a cluster call anywhere has a need_cluster line, or is exempt
+    if grep -qE '"\$\{(KC|KCW|CNPG)\[@\]\}"|kubectl-cnpg --kubeconfig' "${s}" && ! grep -q 'need_cluster' "${s}" && [[ -z "${exempt[${name}]:-}" ]]; then
+      missing+=" ${name}"
+    fi
+    while IFS= read -r u; do
+      [[ -n "${u}" ]] || continue
+      [[ -n "${exempt[${name}]:-}" || -n "${exempt[${name}:${u%%:*}]:-}" ]] || bad+=" ${name}:${u}"
+    done < <(cluster_scan "${s}")
+  done
+  [[ -z "${missing}" ]] || { echo "no need_cluster at all in:${missing}"; return 1; }
+  [[ -z "${bad}" ]] || { echo "a cluster call before need_cluster (script:unit:line):${bad}"; return 1; }
+}

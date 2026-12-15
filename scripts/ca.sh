@@ -36,6 +36,7 @@ need_cmd kubectl base64
 
 KUBECONFIG_FILE="${ORRERY_KUBECONFIG_FILE:-$(orrery_state_dir)/kubeconfig}"
 OUT="$(orrery_state_dir)/orrery-ca.crt"
+need_cluster "${KUBECONFIG_FILE}"
 use_kubeconfig "${KUBECONFIG_FILE}"
 
 # secret_key KEY: the base64 value of one key of the CA Secret, decoded (the certificate, which is public).

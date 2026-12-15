@@ -819,6 +819,14 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Record:** PR #116.
 - **Lodestar:** none yet.
 
+### A stopped lab still printed 16 seconds of kubectl errors from the scripts that had no guard
+- **Before:** the owner's report of 2026-12-15, after #116. With the lab stopped, `make capacity-check` printed five kubectl `memcache.go ... no route to host` lines three seconds apart, `Unable to connect to the server`, the script's own `cannot read the nodes (is the cluster up? make cluster-up)`, then `✗ capacity.sh failed (exit 1, 16s)`: the wrong command (a stopped lab needs `make start`), the wrong exit (an API that does not answer is exit 2) and 16 s of noise.
+- **Cause:** `need_cluster` (#116) was called by `nodes.sh`, `upgrade.sh`, `writer.sh` and `gitops.sh` only. `capacity.sh`, `ca.sh`, `drill.sh`, `etcd-offsite.sh` and `certs.sh restart` went straight to kubectl and had their own after-the-fact messages.
+- **Fix:** each of them runs `need_cluster` before its first cluster call, and `capacity.sh`'s own `make cluster-up` hint is gone. Other `cluster-up` hints stay: `post::nodes_ready` (a failed node list after cluster-up itself) and the "kubeconfig is missing (make cluster-up writes it)" lines (a missing file, not a stopped lab).
+- **After:** `tests/capacity.bats` ("capacity on a stopped lab says run make start, exits 2 and never calls kubectl's API") and `tests/guards.bats` ("every script that calls the cluster checks it first"), a static scan with a list of reasoned exceptions.
+- **Record:** PR #117.
+- **Lodestar:** none yet.
+
 ### Tests wrote into the real state directory: a test run on 2026-12-14 left 30 run logs there, and the newest-30 pruning deleted the owner's real run logs
 - **Before:** a test run with the owner's real HOME wrote 30 `*-down.log` run logs into `~/.local/state/orrery/local/logs` within 17 seconds and touched the lock there. The run log keeps the newest 30, so these test logs pruned every real run log older than them. Each test file set its own HOME in `setup`, so one file did not, or a run used a HOME the file did not replace. Rerunning every test file of the 2026-12-14 tree with an empty scratch HOME left nothing in it, so the writing file was not found; the class of fault, not one file, is what is fixed.
 - **Fix:** `tests/setup_suite.bash` now exports `HOME` to a directory under `BATS_RUN_TMPDIR` and unsets `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` and `XDG_DATA_HOME` (`XDG_RUNTIME_DIR` stays), for every test file; a file that sets its own HOME still does.

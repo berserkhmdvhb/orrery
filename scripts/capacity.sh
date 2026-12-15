@@ -53,6 +53,7 @@ parse_args "$@"
 [ ${#args[@]} -eq 0 ] || usage_error "no arguments expected, got: ${args[*]}"
 need_lab cluster
 need_cmd jq
+need_cluster
 
 state_dir=$(orrery_state_dir)
 use_kubeconfig "${state_dir}/kubeconfig"
@@ -70,7 +71,7 @@ def mib($s): if $s == null then 0 else q($s) / 1048576 end;
 def mcpu($s): if $s == null then 0 else q($s) * 1000 end;
 EOJ
 
-"${KC[@]}" get nodes -o json >"${work}/nodes.json" || die "cannot read the nodes (is the cluster up? make cluster-up)"
+"${KC[@]}" get nodes -o json >"${work}/nodes.json" || die "cannot read the nodes"
 "${KC[@]}" get pods -A -o json >"${work}/pods.json" || die "cannot read the Pods"
 jq -r "${JQLIB}"' .items[] | [.metadata.name, mib(.status.allocatable.memory), mcpu(.status.allocatable.cpu)] | @tsv' "${work}/nodes.json" >"${work}/nodes.tsv"
 # node, class (static: held by the kubelet; daemon: one per node; moves: the rest), request memory MiB, request CPU m: a Pod's

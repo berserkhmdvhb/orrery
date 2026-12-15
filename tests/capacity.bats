@@ -298,3 +298,18 @@ allow() { d="${BATS_TEST_TMPDIR}/fx"; cp -r "${BATS_TEST_DIRNAME}/fixtures/capac
   [ "${status}" -eq 1 ]
   [[ "${stderr}" == *"✗ instance-manager-1 instance-manager uses 350 MiB of memory in use (RSS p95), over its allowance of 320 MiB per node"* ]]
 }
+
+@test "capacity on a stopped lab says run make start, exits 2 and never calls kubectl's API" {
+  mkdir -p "${BATS_TEST_TMPDIR}/s"
+  # the API does not answer: every kubectl call is logged and fails with the lines the owner saw
+  printf '#!/bin/bash\necho "kubectl $*" >> "$BATS_TEST_TMPDIR/kcalls"\necho "memcache.go:265 \\"Unhandled Error\\" dial tcp: no route to host" >&2\necho "Unable to connect to the server: no route to host" >&2\nexit 1\n' > "${BATS_TEST_TMPDIR}/s/kubectl"
+  printf '#!/bin/bash\ncat <<EOF\n Id   Name         State\n-------------------------------\n -    orrery-cp1   shut off\n -    orrery-w1    shut off\n -    orrery-w2    shut off\nEOF\n' > "${BATS_TEST_TMPDIR}/s/virsh"
+  chmod +x "${BATS_TEST_TMPDIR}/s/kubectl" "${BATS_TEST_TMPDIR}/s/virsh"
+  stub_path "${BATS_TEST_TMPDIR}/s"
+  run --separate-stderr "${CAP}"
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"✗ the lab is stopped (3 of 3 nodes shut off): run make start"* ]]
+  [[ "${stderr}" != *"cluster-up"* && "${stderr}" != *"memcache"* && "${stderr}" != *"Unable to connect"* ]]
+  # need_cluster's own probe (one get --raw /readyz) is the only kubectl call
+  [ "$(cat "${BATS_TEST_TMPDIR}/kcalls")" = "kubectl --kubeconfig ${HOME}/.local/state/orrery/local/kubeconfig --request-timeout=10s get --raw /readyz" ]
+}
