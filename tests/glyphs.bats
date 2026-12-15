@@ -89,7 +89,8 @@ glyphs() {
   [[ "${stderr_lines[2]}" == "✗ f" ]]
   [[ "${stderr_lines[3]}" == "⚠ a" ]]
   [[ "${stderr_lines[4]}" == "▶ echo hi" ]]
-  [[ "${stderr_lines[5]}" == "✗ 1 of 2 checks failed (0s)" ]]
+  # the run time is whole SECONDS and can read 0 or 1 (a run that starts late in a second); the glyph is what this test checks
+  [[ "${stderr_lines[5]}" == "✗ 1 of 2 checks failed ("[0-9]*"s)" ]]
 }
 
 @test "bash check: _bash_ok 4 refuses with exit 2 and the message, _bash_ok 5 accepts" {
