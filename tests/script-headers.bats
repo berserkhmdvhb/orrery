@@ -76,12 +76,16 @@ scripts() { ls "${ROOT}"/scripts/*.sh "${ROOT}"/scripts/check/*.sh; }
   done
 }
 
-# common.sh is the one library tests/common.bats runs on purpose (S05: it refuses to be run, and says so), so it stays executable.
-@test "every library is mode 644: sourced, never executed" {
+# No execute bit: git records only that bit (100644 or 100755) and a checkout takes the rest of the mode from the umask (664 under umask 002), so the
+# test never compares an exact mode. common.sh is the one library tests/common.bats runs on purpose (S05: it refuses to be run, and says so).
+@test "no library is executable: sourced, never executed (common.sh excepted)" {
   local f
   for f in "${ROOT}"/scripts/lib/*.sh; do
     [ "${f##*/}" != common.sh ] || continue
-    [ "$(stat -c %a "${f}")" = 644 ] || { echo "${f}: $(stat -c %a "${f}")"; false; }
+    [ ! -x "${f}" ] || { echo "${f}: has an execute bit"; false; }
+    if git -C "${ROOT}" rev-parse --is-inside-work-tree >/dev/null 2>&1 && [ -n "$(git -C "${ROOT}" ls-files -- "${f}")" ]; then
+      [[ "$(git -C "${ROOT}" ls-files -s -- "${f}")" == 100644\ * ]] || { echo "${f}: the git index mode is not 100644"; false; }
+    fi
   done
 }
 
