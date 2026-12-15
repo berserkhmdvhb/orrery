@@ -92,7 +92,7 @@ banner "gitops-lint" "kubeconform and the render checks"
 # from stdin reported Errors: 1 (a CRD "did not find expected key") on most runs; read from a file path it reported Errors: 0.
 a="$(mktemp --suffix=.yaml)"
 cleanup_add "${a}"
-apps_chart() { helm template apps gitops/apps --set repoURL=https://example.invalid/repo.git >"${a}" && conform "${a}"; }
+apps_chart() { run_read helm template apps gitops/apps --set repoURL=https://example.invalid/repo.git >"${a}" && conform "${a}"; }
 step_check "gitops/apps (rendered)" "${FLOOR_APPS}" apps_chart
 step_check "gitops/cilium-config, gitops/coredns, gitops/gateway, gitops/policies, gitops/app-db, gitops/app-extra, gitops/cnpg-extra, gitops/barman-cloud-extra, gitops/monitors, gitops/root.yaml" "${FLOOR_DIRS}" conform gitops/cilium-config gitops/coredns gitops/gateway/*.yaml gitops/policies/*.yaml gitops/app-db gitops/app-extra gitops/cnpg-extra gitops/barman-cloud-extra gitops/monitors gitops/root.yaml
 
@@ -257,7 +257,7 @@ policy_tests() {
 }
 # ovh: the same steps with ORRERY_ENV=ovh and its own floors, then what must not be there. The local L2 pool and policy and the Gateway's
 # static address are not read on ovh (gitops/cilium-config/ovh holds no manifest, gitops/gateway/ovh/gateway.yaml has no spec.addresses).
-ovh_apps_chart() { helm template apps gitops/apps --set repoURL=https://example.invalid/repo.git --set env=ovh >"${a}" && conform "${a}"; }
+ovh_apps_chart() { run_read helm template apps gitops/apps --set repoURL=https://example.invalid/repo.git --set env=ovh >"${a}" && conform "${a}"; }
 step_check "ovh: gitops/apps (rendered)" "${FLOOR_OVH_APPS}" ovh_apps_chart
 step_check "ovh: gitops/coredns, gitops/gateway/ovh, gitops/policies, gitops/app-db, gitops/app-extra, gitops/cnpg-extra, gitops/barman-cloud-extra, gitops/monitors, gitops/root.yaml" "${FLOOR_OVH_DIRS}" conform gitops/coredns gitops/gateway/ovh gitops/policies/*.yaml gitops/app-db gitops/app-extra gitops/cnpg-extra gitops/barman-cloud-extra gitops/monitors gitops/root.yaml
 o="$(mktemp --suffix=.yaml)"

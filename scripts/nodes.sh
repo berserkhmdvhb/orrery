@@ -134,8 +134,8 @@ if [[ "${sub}" == reboot ]]; then
 fi
 
 # The Nodes: "name ip Ready-status" per line, and which of them are control planes.
-table=$("${KC[@]}" get nodes -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.addresses[?(@.type=="InternalIP")].address}{" "}{range .status.conditions[?(@.type=="Ready")]}{.status}{end}{"\n"}{end}')
-cps=$("${KC[@]}" get nodes -l node-role.kubernetes.io/control-plane -o name | sed 's#^node/##')
+table=$(run_read "${KC[@]}" get nodes -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.addresses[?(@.type=="InternalIP")].address}{" "}{range .status.conditions[?(@.type=="Ready")]}{.status}{end}{"\n"}{end}')
+cps=$(run_read "${KC[@]}" get nodes -l node-role.kubernetes.io/control-plane -o name | sed 's#^node/##')
 [[ -n "$(rolling::ip_of "${node}")" ]] || decline "${node} is not a node of this cluster"
 while read -r n _ st; do
   [[ "${n}" == "${node}" || "${st}" == True ]] || decline "the node ${n} is NotReady (is ${st:-unknown}); bring it back or remove it first"
@@ -147,14 +147,14 @@ grep -qx "${node}" <<<"${cps}" && is_cp=1
 via=$(grep -vx "${node}" <<<"${cps}" | head -n 1 || true)
 via_ip=$(rolling::ip_of "${via:-${node}}")
 via_ep=$(talos_endpoint "${via_ip}")
-members=$("${TALOSCTL[@]}" --nodes "${via_ip}" --endpoints "${via_ep}" etcd members | grep -oE 'orrery-[A-Za-z0-9]+' | sort -u)
+members=$(run_read "${TALOSCTL[@]}" --nodes "${via_ip}" --endpoints "${via_ep}" etcd members | grep -oE 'orrery-[A-Za-z0-9]+' | sort -u)
 others=$(grep -vx "${node}" <<<"${members}" || true)
 [[ "${is_cp}" -eq 0 || -n "${others}" ]] || decline "${node} is the last etcd member"
 for m in ${others}; do
   m_ip=$(rolling::ip_of "${m}")
   m_ep=""
   [[ -z "${m_ip}" ]] || m_ep=$(talos_endpoint "${m_ip}")
-  if [[ -z "${m_ip}" ]] || ! "${TALOSCTL[@]}" --nodes "${m_ip}" --endpoints "${m_ep}" etcd status >/dev/null 2>&1; then
+  if [[ -z "${m_ip}" ]] || ! run_read "${TALOSCTL[@]}" --nodes "${m_ip}" --endpoints "${m_ep}" etcd status >/dev/null 2>&1; then
     decline "the etcd member ${m} is unhealthy"
   fi
 done
@@ -168,15 +168,15 @@ step "cordon"
 run "${KC[@]}" cordon "${node}"
 
 # The database: app-db's instances and the primary (no Cluster: skip).
-pods=$("${KC[@]}" -n "${db_ns}" get pods -l "cnpg.io/cluster=${db}" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.nodeName}{"\n"}{end}' 2>/dev/null || true)
+pods=$(run_read "${KC[@]}" -n "${db_ns}" get pods -l "cnpg.io/cluster=${db}" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.nodeName}{"\n"}{end}' 2>/dev/null || true)
 inst=$(awk -v n="${node}" '$2 == n {print $1}' <<<"${pods}" | head -n 1)
 if [[ -n "${inst}" ]]; then
   rolling::switch_primary "${node}"
   step "destroy the instance ${inst}: CloudNativePG rebuilds it on another node"
   run "${CNPG[@]}" -n "${db_ns}" destroy "${db}" "${inst}"
   db_rebuilt() {
-    retry --attempts 1 --timeout 30 -- "${KC[@]}" -n "${db_ns}" get pods -l "cnpg.io/cluster=${db}" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.nodeName}{"\n"}{end}' | awk -v n="${node}" '$2 == n {f = 1} END {exit f}' &&
-      [[ "$(retry --attempts 1 --timeout 30 -- "${KC[@]}" -n "${db_ns}" get cluster.postgresql.cnpg.io "${db}" -o jsonpath='{.status.readyInstances}')" == 2 ]]
+    retry --attempts 1 --timeout 30 -- run_read "${KC[@]}" -n "${db_ns}" get pods -l "cnpg.io/cluster=${db}" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.nodeName}{"\n"}{end}' | awk -v n="${node}" '$2 == n {f = 1} END {exit f}' &&
+      [[ "$(retry --attempts 1 --timeout 30 -- run_read "${KC[@]}" -n "${db_ns}" get cluster.postgresql.cnpg.io "${db}" -o jsonpath='{.status.readyInstances}')" == 2 ]]
   }
   wait_for "${db} holds no instance on ${node} and has 2 ready instances" db_rebuilt
 else
@@ -184,10 +184,10 @@ else
 fi
 
 # Longhorn: no new replicas on the node, and the ones it has rebuilt elsewhere.
-if "${KC[@]}" -n "${lh}" get nodes.longhorn.io "${node}" -o name >/dev/null 2>&1; then
+if run_read "${KC[@]}" -n "${lh}" get nodes.longhorn.io "${node}" -o name >/dev/null 2>&1; then
   step "Longhorn: evict the replicas of ${node}"
   run "${KC[@]}" -n "${lh}" patch nodes.longhorn.io "${node}" --type merge -p '{"spec":{"allowScheduling":false,"evictionRequested":true}}'
-  lh_empty() { [[ -z "$(retry --attempts 1 --timeout 30 -- "${KC[@]}" -n "${lh}" get replicas.longhorn.io -o jsonpath='{range .items[?(@.spec.nodeID=="'"${node}"'")]}{.metadata.name}{"\n"}{end}')" ]]; }
+  lh_empty() { [[ -z "$(retry --attempts 1 --timeout 30 -- run_read "${KC[@]}" -n "${lh}" get replicas.longhorn.io -o jsonpath='{range .items[?(@.spec.nodeID=="'"${node}"'")]}{.metadata.name}{"\n"}{end}')" ]]; }
   wait_for "Longhorn holds no replica on ${node}" lh_empty
 else
   ok "${node} has no Longhorn node"

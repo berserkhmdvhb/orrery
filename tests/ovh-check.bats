@@ -228,3 +228,15 @@ EOS
   [ "${status}" -eq 1 ]
   [[ "${stderr}" == *"Region GRA11 is not a valid region name for cloud envvars. Valid choices are DE1."* ]]
 }
+
+@test "with -v every openstack read is a ▷ line (the API address shown as <api>); without -v none" {
+  mkdir -p "${HOME}/.local/state/orrery/ovh"
+  printf '{"api_address":"203.0.113.7","nodes":{}}\n' >"${HOME}/.local/state/orrery/ovh/endpoints.json"
+  run --separate-stderr "${SCRIPT}" -v
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" == *"▷ openstack server list "* ]]
+  [[ "${stderr}" == *"▷ openstack catalog list "* ]]
+  [[ "${stderr}" != *203.0.113.7* ]]
+  run --separate-stderr "${SCRIPT}"
+  [[ "${stderr}" != *"▷"* ]]
+}

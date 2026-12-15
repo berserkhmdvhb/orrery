@@ -68,24 +68,24 @@ wait_ready() {
   step "waiting for the API and ${want} Ready nodes (up to ${timeout}s)"
   not_ready() {
     err "$1"
-    "${KC[@]}" get nodes >&2 || true
+    run_read "${KC[@]}" get nodes >&2 || true
     err "talosctl health, last lines:"
     local ep
     ep=$(talos_endpoint "${cp}")
-    talosctl --talosconfig "${state_dir}/talosconfig" --nodes "${cp}" --endpoints "${ep}" health --wait-timeout 10s 2>&1 | tail -n 5 >&2 || true
+    run_read talosctl --talosconfig "${state_dir}/talosconfig" --nodes "${cp}" --endpoints "${ep}" health --wait-timeout 10s 2>&1 | tail -n 5 >&2 || true
     exit 124
   }
-  until retry --attempts 1 --timeout 30 -- "${KC[@]}" get --raw /readyz >/dev/null 2>&1; do
+  until retry --attempts 1 --timeout 30 -- run_read "${KC[@]}" get --raw /readyz >/dev/null 2>&1; do
     [[ "${SECONDS}" -lt "${deadline}" ]] || not_ready "the API server did not answer /readyz within ${timeout}s"
     sleep "${poll}"
   done
-  until have=$(retry --attempts 1 --timeout 30 -- "${KC[@]}" get nodes -o name 2>/dev/null | wc -l) && [[ "${have}" -ge "${want}" ]]; do
+  until have=$(retry --attempts 1 --timeout 30 -- run_read "${KC[@]}" get nodes -o name 2>/dev/null | wc -l) && [[ "${have}" -ge "${want}" ]]; do
     [[ "${SECONDS}" -lt "${deadline}" ]] || not_ready "only ${have} of ${want} nodes registered within ${timeout}s"
     sleep "${poll}"
   done
   left=$((deadline - SECONDS))
   [[ "${left}" -ge 1 ]] || left=1
-  "${KCW[@]}" wait --for=condition=Ready node --all --timeout="${left}s" >&2 || not_ready "nodes not Ready within ${timeout}s"
+  run_read "${KCW[@]}" wait --for=condition=Ready node --all --timeout="${left}s" >&2 || not_ready "nodes not Ready within ${timeout}s"
 }
 if [[ "${sub}" == up ]]; then
   run_banner "cluster up"

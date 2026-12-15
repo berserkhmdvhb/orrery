@@ -11,10 +11,10 @@ env_rename ORRERY_L2_TIMEOUT ORRERY_L2_TIMEOUT_SECONDS
 # The caller defines KC and KCW (use_kubeconfig), CNPG, TALOSCTL, state_dir, db, db_ns, wait_for, decline and rerun_hint (the command that resumes a stopped run).
 
 # The Nodes: "name ip Ready-status kubelet-version" per line, in the order of the address plan; the control planes by name.
-rolling::nodes_table() { retry --attempts 1 --timeout 30 -- "${KC[@]}" get nodes -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.addresses[?(@.type=="InternalIP")].address}{" "}{range .status.conditions[?(@.type=="Ready")]}{.status}{end}{" "}{.status.nodeInfo.kubeletVersion}{"\n"}{end}'; }
+rolling::nodes_table() { retry --attempts 1 --timeout 30 -- run_read "${KC[@]}" get nodes -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.addresses[?(@.type=="InternalIP")].address}{" "}{range .status.conditions[?(@.type=="Ready")]}{.status}{end}{" "}{.status.nodeInfo.kubeletVersion}{"\n"}{end}'; }
 rolling::load_cluster() {
   table=$(rolling::nodes_table)
-  cps=$("${KC[@]}" get nodes -l node-role.kubernetes.io/control-plane -o name | sed 's#^node/##')
+  cps=$(run_read "${KC[@]}" get nodes -l node-role.kubernetes.io/control-plane -o name | sed 's#^node/##')
   order=$(yq -r '.[].name' "${HOSTS_FILE}" | grep -Fx -f <(awk '{print $1}' <<<"${table}"))
 }
 rolling::ip_of() { awk -v n="$1" '$1 == n {print $2}' <<<"${table}"; }
@@ -27,11 +27,11 @@ _rolling::etcd_check() {
   first=$(head -n 1 <<<"${cps}")
   ip=$(rolling::ip_of "${first}")
   ep=$(talos_endpoint "${ip}")
-  members=$(retry --attempts 1 --timeout 30 -- "${TALOSCTL[@]}" --nodes "${ip}" --endpoints "${ep}" etcd members | grep -oE 'orrery-[A-Za-z0-9]+' | sort -u)
+  members=$(retry --attempts 1 --timeout 30 -- run_read "${TALOSCTL[@]}" --nodes "${ip}" --endpoints "${ep}" etcd members | grep -oE 'orrery-[A-Za-z0-9]+' | sort -u)
   for m in ${cps}; do
     ip=$(rolling::ip_of "${m}")
     ep=$(talos_endpoint "${ip}")
-    if ! grep -qx "${m}" <<<"${members}" || ! retry --attempts 1 --timeout 30 -- "${TALOSCTL[@]}" --nodes "${ip}" --endpoints "${ep}" etcd status >/dev/null 2>&1; then
+    if ! grep -qx "${m}" <<<"${members}" || ! retry --attempts 1 --timeout 30 -- run_read "${TALOSCTL[@]}" --nodes "${ip}" --endpoints "${ep}" etcd status >/dev/null 2>&1; then
       printf '%s' "${m}"
       return 1
     fi
@@ -46,22 +46,22 @@ rolling::precheck_cluster() {
   bad=$(_rolling::etcd_check) || decline "the etcd member ${bad} is unhealthy"
   while read -r app health; do
     [[ "${health}" == Healthy ]] || decline "the Application ${app} is ${health:-unknown}, not Healthy"
-  done < <("${KC[@]}" -n argocd get applications.argoproj.io -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.health.status}{"\n"}{end}')
+  done < <(run_read "${KC[@]}" -n argocd get applications.argoproj.io -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.health.status}{"\n"}{end}')
   ok "every node is Ready, every etcd member answers and every Application is Healthy"
 }
 # _rolling::db_pods: "pod node ready" per instance of the database (nothing when there is no Cluster).
-_rolling::db_pods() { retry --attempts 1 --timeout 30 -- "${KC[@]}" -n "${db_ns}" get pods -l "cnpg.io/cluster=${db}" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.nodeName}{" "}{range .status.conditions[?(@.type=="Ready")]}{.status}{end}{"\n"}{end}' 2>/dev/null; }
+_rolling::db_pods() { retry --attempts 1 --timeout 30 -- run_read "${KC[@]}" -n "${db_ns}" get pods -l "cnpg.io/cluster=${db}" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.nodeName}{" "}{range .status.conditions[?(@.type=="Ready")]}{.status}{end}{"\n"}{end}' 2>/dev/null; }
 # _rolling::db_settled: the database Cluster reports a healthy state and no Longhorn volume is degraded or faulted (a detached volume reports
 # unknown and does not count). A read that fails is not settled, so the wait goes on instead of passing. Nothing to wait for without a database.
 _rolling::db_settled() {
   local phase vols
   [[ -n "$(_rolling::db_pods)" ]] || return 0
-  phase=$(retry --attempts 1 --timeout 30 -- "${KC[@]}" -n "${db_ns}" get cluster.postgresql.cnpg.io "${db}" -o jsonpath='{.status.phase}') || return 1
+  phase=$(retry --attempts 1 --timeout 30 -- run_read "${KC[@]}" -n "${db_ns}" get cluster.postgresql.cnpg.io "${db}" -o jsonpath='{.status.phase}') || return 1
   [[ "${phase}" == "Cluster in healthy state" ]] || return 1
-  vols=$(retry --attempts 1 --timeout 30 -- "${KC[@]}" -n longhorn-system get volumes.longhorn.io -o jsonpath='{range .items[*]}{.status.robustness}{"\n"}{end}') || return 1
+  vols=$(retry --attempts 1 --timeout 30 -- run_read "${KC[@]}" -n longhorn-system get volumes.longhorn.io -o jsonpath='{range .items[*]}{.status.robustness}{"\n"}{end}') || return 1
   ! grep -qxE 'degraded|faulted' <<<"${vols}"
 }
-_rolling::db_primary() { retry --attempts 1 --timeout 30 -- "${KC[@]}" -n "${db_ns}" get cluster.postgresql.cnpg.io "${db}" -o jsonpath='{.status.currentPrimary}' 2>/dev/null; }
+_rolling::db_primary() { retry --attempts 1 --timeout 30 -- run_read "${KC[@]}" -n "${db_ns}" get cluster.postgresql.cnpg.io "${db}" -o jsonpath='{.status.currentPrimary}' 2>/dev/null; }
 # _rolling::primary_node: the node holding the primary of the database (nothing when there is no Cluster).
 _rolling::primary_node() {
   local p
@@ -81,9 +81,9 @@ rolling::switch_primary() {
   _rolling::new_primary_ready() {
     local ip
     [[ "$(_rolling::db_primary)" == "${other}" ]] || return 1
-    ip=$(retry --attempts 1 --timeout 30 -- "${KC[@]}" -n "${db_ns}" get pod "${other}" -o jsonpath='{.status.podIP}')
-    [[ -n "${ip}" && "$(retry --attempts 1 --timeout 30 -- "${KC[@]}" -n "${db_ns}" get endpointslices -l "kubernetes.io/service-name=${db}-rw" -o jsonpath='{range .items[*].endpoints[*]}{.addresses[0]}{" "}{.conditions.ready}{"\n"}{end}')" == "${ip} true" ]] || return 1
-    [[ "$(retry --attempts 1 --timeout 30 -- "${KC[@]}" -n "${db_ns}" get cluster.postgresql.cnpg.io "${db}" -o jsonpath='{.status.phase}')" == "Cluster in healthy state" ]]
+    ip=$(retry --attempts 1 --timeout 30 -- run_read "${KC[@]}" -n "${db_ns}" get pod "${other}" -o jsonpath='{.status.podIP}')
+    [[ -n "${ip}" && "$(retry --attempts 1 --timeout 30 -- run_read "${KC[@]}" -n "${db_ns}" get endpointslices -l "kubernetes.io/service-name=${db}-rw" -o jsonpath='{range .items[*].endpoints[*]}{.addresses[0]}{" "}{.conditions.ready}{"\n"}{end}')" == "${ip} true" ]] || return 1
+    [[ "$(retry --attempts 1 --timeout 30 -- run_read "${KC[@]}" -n "${db_ns}" get cluster.postgresql.cnpg.io "${db}" -o jsonpath='{.status.phase}')" == "Cluster in healthy state" ]]
   }
   wait_for "${other} is the primary of ${db}, ${db}-rw points at it and ${db} is healthy" _rolling::new_primary_ready
 }
@@ -93,7 +93,7 @@ rolling::switch_primary() {
 maint_label="orrery.lab/maintenance"
 labeled=""
 # _rolling::l2_leases: "lease holder" per L2 announcement lease (the holder is empty while the lease is free).
-_rolling::l2_leases() { retry --attempts 1 --timeout 30 -- "${KC[@]}" -n kube-system get leases -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.holderIdentity}{"\n"}{end}' | awk '$1 ~ /^cilium-l2announce-/'; }
+_rolling::l2_leases() { retry --attempts 1 --timeout 30 -- run_read "${KC[@]}" -n kube-system get leases -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.holderIdentity}{"\n"}{end}' | awk '$1 ~ /^cilium-l2announce-/'; }
 # rolling::l2_handoff NODE: label NODE and wait (at most ORRERY_L2_TIMEOUT_SECONDS seconds, default 30) until every L2 lease it held has another holder.
 rolling::l2_handoff() {
   local node="$1" held deadline=$((SECONDS + ${ORRERY_L2_TIMEOUT_SECONDS:-30}))

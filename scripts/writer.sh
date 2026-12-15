@@ -129,7 +129,7 @@ cluster_conf() {
     bootstrap_secret=bootstrap-secret database=app image=cluster-image
     return 0
   fi
-  out="$("${KC[@]}" get cluster.postgresql.cnpg.io app-db -n "${ns}" \
+  out="$(run_read "${KC[@]}" get cluster.postgresql.cnpg.io app-db -n "${ns}" \
     -o jsonpath='{.spec.bootstrap.initdb.secret.name}|{.spec.bootstrap.initdb.database}|{.spec.imageName}' 2>/dev/null)" || out=''
   IFS='|' read -r bootstrap_secret database image <<<"${out}" || true
   database=${database:-app} # CloudNativePG's default database
@@ -155,9 +155,9 @@ if [[ "${sub}" == check ]]; then
   cleanup_add "${dir}"
   # Read-only: the numbers the table holds for this run, read on the primary through its local socket (the postgres user, no password).
   # The comparison is done here, so the query stays one fixed line. (kubectl-cnpg psql is not used: it runs a plain kubectl.)
-  primary="$("${KC[@]}" get cluster.postgresql.cnpg.io app-db -n "${ns}" -o jsonpath='{.status.currentPrimary}')"
+  primary="$(run_read "${KC[@]}" get cluster.postgresql.cnpg.io app-db -n "${ns}" -o jsonpath='{.status.currentPrimary}')"
   [[ "${primary}" =~ ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$ ]] || die "${G_FAIL} cannot read the primary of the Cluster app-db"
-  present="$("${KCW[@]}" exec -n "${ns}" "${primary}" -c postgres -- psql -d "${database}" -qAt \
+  present="$(run_read "${KCW[@]}" exec -n "${ns}" "${primary}" -c postgres -- psql -d "${database}" -qAt \
     -c "select n from writer_drill where run = '${run_id}'")"
   printf '%s\n' "${acked[@]}" | LC_ALL=C sort -u >"${dir}/acked"
   { [[ -z "${present}" ]] || printf '%s\n' "${present}"; } | LC_ALL=C sort -u >"${dir}/present"
@@ -317,7 +317,7 @@ pod_json='{}'
 pod_failed() {
   local msg ev
   msg="$(jq -r '.status.containerStatuses[0].state.waiting.message // ""' <<<"${pod_json}" | tr '\n' ' ')"
-  ev="$("${KC[@]}" get events -n "${ns}" --field-selector "involvedObject.name=${pod}" -o json 2>/dev/null |
+  ev="$(run_read "${KC[@]}" get events -n "${ns}" --field-selector "involvedObject.name=${pod}" -o json 2>/dev/null |
     jq -r '.items | sort_by(.lastTimestamp // .eventTime // "") | .[-3:][] | "  \(.reason): \(.message)"')" || ev=''
   err "${G_FAIL} ${pod} did not start: phase ${1:-unknown}, ${2:-no waiting reason}${msg:+: ${msg}}"
   [[ -z "${ev}" ]] || printf 'last events:\n%s\n' "${ev}" >&2
@@ -326,7 +326,7 @@ pod_failed() {
 }
 wait_deadline=$((EPOCHSECONDS + 60))
 while :; do
-  pod_json="$("${KC[@]}" get pod "${pod}" -n "${ns}" -o json 2>/dev/null)" || pod_json='{}'
+  pod_json="$(run_read "${KC[@]}" get pod "${pod}" -n "${ns}" -o json 2>/dev/null)" || pod_json='{}'
   IFS=$'\t' read -r phase reason <<<"$(jq -r '[.status.phase // "", (.status.containerStatuses[0].state.waiting.reason // "")] | @tsv' <<<"${pod_json}")"
   case "${reason:-}" in '' | ContainerCreating | PodInitializing) ;; *) pod_failed "${phase}" "${reason}" ;; esac
   case "${phase}" in
@@ -418,7 +418,7 @@ while ((window_closed == 0 && EPOCHSECONDS < deadline)); do
       emit_second
       cur=$((cur + 1))
     done
-  done < <(timeout $((deadline - EPOCHSECONDS > 1 ? deadline - EPOCHSECONDS : 1)) "${KCW[@]}" logs "${logs_args[@]}" 2>/dev/null || true)
+  done < <(run_read timeout $((deadline - EPOCHSECONDS > 1 ? deadline - EPOCHSECONDS : 1)) "${KCW[@]}" logs "${logs_args[@]}" 2>/dev/null || true)
   ((window_closed == 0)) || break
   [[ "${latest}" == 0 ]] || TZ=UTC printf -v since '%(%Y-%m-%dT%H:%M:%SZ)T' "$((latest - 3))"
   ((EPOCHSECONDS + 2 < deadline)) || break

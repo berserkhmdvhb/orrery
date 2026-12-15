@@ -104,7 +104,7 @@ WEBHOOK_RE='cert-manager|longhorn-webhook|kyverno|cnpg'
 use_kubeconfig "${KUBECONFIG_FILE}"
 # k: a read. kc: a call that changes something: printed (▶) and run; under DRY_RUN a piped manifest is drained and nothing runs.
 # kcw: the same for a verb that waits (wait, rollout status, delete, which waits for the object to go): no request timeout, the verb has its own --timeout.
-k() { "${KC[@]}" "$@"; }
+k() { run_read "${KC[@]}" "$@"; }
 run_kubectl() {
   local -n _argv="$1"
   shift
@@ -133,7 +133,7 @@ fetch_chart() {
 # argocd_render: the same render Argo CD makes (release argocd, namespace argocd, the values in this repository),
 # from the verified archive.
 argocd_render() {
-  helm template argocd "${ARCHIVE}" --namespace "${NAMESPACE}" \
+  run_read helm template argocd "${ARCHIVE}" --namespace "${NAMESPACE}" \
     --kube-version "$(tr -d '[:space:]' <"${GITOPS_DIR}/image/kubernetes-version")" -f "${VALUES}"
 }
 
@@ -485,7 +485,7 @@ cmd_up() {
   grafana_secret | apply_ssa
   app_secrets
   # The AppProjects first: the root Application is in the platform project, which must exist before it.
-  helm template root "${GITOPS_DIR}/gitops/apps" --show-only templates/projects.yaml \
+  run_read helm template root "${GITOPS_DIR}/gitops/apps" --show-only templates/projects.yaml \
     --set-string "repoURL=${url}" --set-string "targetRevision=${revision}" | apply_ssa_force
   root="$(U="${url}" R="${revision}" E="${ORRERY_ENV}" yq '
     .spec.source.repoURL = strenv(U) | .spec.source.targetRevision = strenv(R) |

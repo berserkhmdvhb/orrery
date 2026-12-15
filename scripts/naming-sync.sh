@@ -66,7 +66,7 @@ cleanup_add "${work}"
 src="${work}/source.md"
 if [[ "${from_source}" == http://* || "${from_source}" == https://* ]]; then
   need_cmd curl
-  curl -fsSL --max-time 30 -o "${src}" "${from_source}" || die "could not fetch ${from_source}" 1
+  run_read curl -fsSL --max-time 30 -o "${src}" "${from_source}" || die "could not fetch ${from_source}" 1
 else
   [[ -f "${from_source}" ]] || die "$(display_path "${from_source}") is not a file" 2
   cp "${from_source}" "${src}"

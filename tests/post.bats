@@ -18,7 +18,7 @@ setup() {
   export ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh" ORRERY_PORT_PROBE=true ORRERY_TALOS_PORT_TRIES=1
   RUNNING3=$' 1   orrery-cp1   running\n 2   orrery-cp2   running\n 3   orrery-cp3   running\n'
   # post FUNCTION [ARG...]: the library function, run from a script that sources it as a target would; its return code is printed last
-  printf '#!/usr/bin/env bash\nset -Eeuo pipefail\nsource "%s/scripts/lib/common.sh"\nsource "%s/scripts/lib/post.sh"\nuse_kubeconfig "%s/kubeconfig"\nrc=0\n"$@" || rc=$?\necho "rc=${rc}"\n' "${ROOT}" "${ROOT}" "${STATE}" > "${BATS_TEST_TMPDIR}/harness.sh"
+  printf '#!/usr/bin/env bash\nset -Eeuo pipefail\nsource "%s/scripts/lib/common.sh"\nsource "%s/scripts/lib/post.sh"\nuse_kubeconfig "%s/kubeconfig"\n_verbose_fd_refresh\nrc=0\n"$@" || rc=$?\necho "rc=${rc}"\n' "${ROOT}" "${ROOT}" "${STATE}" > "${BATS_TEST_TMPDIR}/harness.sh"
   chmod +x "${BATS_TEST_TMPDIR}/harness.sh"
   : > "${BATS_TEST_TMPDIR}/calls"
 }
@@ -350,4 +350,11 @@ lab_env() {
 @test "status: the node list has no trailing space" {
   STUB_LIST="${RUNNING3}" STUB_NETS=$' orrery-net   active   yes   yes\n' STUB_POOLS=$' orrery-pool   active   yes\n' STUB_VOLS='' run "${ROOT}/scripts/status.sh"
   [[ "${output}" == *"nodes: orrery-cp1 orrery-cp2 orrery-cp3"$'\n'* ]]
+}
+
+@test "post::nodes_ready with -v shows the kubectl read, retried inside retry, as a ▷ line; without -v none" {
+  ORRERY_VERBOSE=1 run --separate-stderr post post::nodes_ready
+  [[ "${stderr}" == *"▷ kubectl --kubeconfig "*" get nodes "* ]]
+  run --separate-stderr post post::nodes_ready
+  [[ "${stderr}" != *"▷"* ]]
 }
