@@ -56,7 +56,7 @@ mk() {
   [[ "${stderr}" == *"Usage: t.sh"* ]]
   [[ "${stderr}" != *"Common options:"* ]]
   [[ "${output}" != *ran* ]]
-  ORRERY_VERBOSE=1 run --separate-stderr "${T}" --quiet
+  run --separate-stderr "${T}" --quiet --verbose
   [ "${status}" -eq 2 ]
 }
 
@@ -85,6 +85,8 @@ mk() {
   [[ "${stderr}" == *"▶ curl "*"--location -o "*"metal-amd64.qcow2"* ]]
   [ ! -s "${BATS_TEST_TMPDIR}/downloads" ]
   [ ! -e "${ORRERY_IMAGE_DIR}/image.sha256" ]
+  [ ! -e "${ORRERY_CACHE_DIR}" ] # -n creates nothing
+  [[ "${stderr}" == *"▶ mkdir -p "* && "${stderr}" == *"▶ chmod 700 "* ]]
   [ -z "${output}" ]
   # without -v the POST is silent
   run --separate-stderr "${ROOT}/scripts/image.sh" -n
@@ -97,9 +99,44 @@ mk() {
   DRY_RUN=1 run --separate-stderr "${T}"
   [ "${output}" = ran ]
   [ "${status}" -eq 7 ]
-  mk 'run_read --discard-stderr bash -c "echo out; echo err >&2"; echo "rc=$?"'
-  ORRERY_VERBOSE=1 run --separate-stderr "${T}"
+}
+
+@test "a ▷ line survives the command's own 2>/dev/null" {
+  mk 'run_read bash -c "echo out; echo err >&2" 2>/dev/null; echo "rc=$?"'
+  run --separate-stderr "${T}" -v
   [ "${output}" = $'out\nrc=0' ]
   [ "${#stderr_lines[@]}" -eq 1 ] # the ▷ line only: the command's own stderr went to /dev/null
   [[ "${stderr}" == "▷ bash -c "* ]]
+}
+
+@test "a captured 2>&1 never holds the ▷ line: the capture is the same with and without -v" {
+  mk 'x=$(run_read bash -c "echo out; echo err >&2" 2>&1); printf "[%s]\n" "${x}"'
+  run --separate-stderr "${T}"
+  plain="${output}"
+  [ "${plain}" = $'[out\nerr]' ]
+  run --separate-stderr "${T}" -v
+  [ "${output}" = "${plain}" ]
+  [[ "${stderr}" == "▷ bash -c "* ]]
+}
+
+@test "with -t the ▷ line is timestamped like the rest" {
+  mk 'start_output; run_read true; echo done'
+  run --separate-stderr "${T}" -v -t
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" =~ ^[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z\ ▷\ true$ ]]
+}
+
+@test "with a run log the ▷ line is in the log" {
+  mk 'run_log_start demo; run_read true; echo done'
+  ORRERY_LOG_ENABLED=1 run --separate-stderr "${T}" -v
+  [[ "${stderr}" == *"▷ true"* ]]
+  grep -qF "▷ true" "${HOME}"/.local/state/orrery/local/logs/*-demo.log
+}
+
+@test "-q wins over ORRERY_VERBOSE=1 from the environment: no ▷ line, exit 0" {
+  mk 'run_read printf "%s\n" hi; echo "v=${ORRERY_VERBOSE:-unset}"'
+  ORRERY_VERBOSE=1 run --separate-stderr "${T}" -q
+  [ "${status}" -eq 0 ]
+  [ "${output}" = $'hi\nv=unset' ]
+  [ -z "${stderr}" ]
 }

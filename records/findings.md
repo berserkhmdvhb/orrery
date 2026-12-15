@@ -829,7 +829,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 
 ### `make image-fetch -n` downloaded the image: a curl that bypassed run, and reads that nobody could see
 - **Before:** the owner asked (2026-12-15) what a `-n` run of `make image-fetch` runs. `image.sh` called `curl` directly for the factory's schematic POST and for the 1800 s image download: neither printed a line, and `-n` still downloaded the image into the cache, checked it against the pin, wrote `image.sha256` and `schematic.id`, and moved it into place. Reads in every script ran silently; the only way to see them was `bash -x`, which prints secrets.
-- **Fix:** `-v` / `ORRERY_VERBOSE=1` / `make <target> V=1` print each read as a masked `▷` line (`run_read`); the download goes through `run` (`▶`), and under `-n` `image.sh` prints it and ends with `dry run: <name> was not downloaded` (no download, no pin, no move). The POST is a read and still runs under `-n`.
+- **Fix:** `-v` / `ORRERY_VERBOSE=1` / `make <target> V=1` print each read as a masked `▷` line (`run_read`); the download goes through `run` (`▶`), and under `-n` `image.sh` prints it and ends with `dry run: <name> was not downloaded` (no download, no pin, no move); the cache directory's `mkdir` and `chmod` go through `run` too, so `-n` creates nothing. The POST is a read and still runs under `-n`.
 - **After:** `tests/verbose.bats` and `tests/guards.bats` ("every call to an external tool is shown"), a static scan with a list of reasoned exceptions; the scripts not yet converted are listed there as S95b.
 - **Record:** PR #N.
 - **Lodestar:** none yet.

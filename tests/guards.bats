@@ -274,14 +274,13 @@ cluster_scan() {
 # --- every external tool call is shown: through run (a write, ▶) or run_read (a read, ▷) ---
 
 # direct_tool_scan FILE: one line "line: text" per direct call of curl, virsh, talosctl, kubectl (kubectl-cnpg), tofu, openstack, helm or qemu-img, or of
-# a tool array (KC, KCW, CNPG, TALOSCTL, probe, tf) or ORRERY_VIRSH, that (retry is not a wrapper: `retry -- tool` is a direct call) does not go through run or run_read; and per `run_read ... 2>/dev/null` (the redirect would hide
-# the ▷ line: use run_read --discard-stderr). Comments, heredocs, need_cmd and command -v lines and the definitions of the arrays are not calls.
+# a tool array (KC, KCW, CNPG, TALOSCTL, probe, tf) or ORRERY_VIRSH, that does not go through run or run_read (retry is not a wrapper: `retry -- tool` is a direct call, `retry -- run_read tool` is not). Comments, heredocs, need_cmd and command -v lines and the definitions of the arrays are not calls.
 direct_tool_scan() {
   awk -v tools='curl|virsh|talosctl|kubectl|kubectl-cnpg|tofu|openstack|helm|qemu-img' -v arrays='KC|KCW|CNPG|TALOSCTL|probe|tf' '
     BEGIN {
       tool_re = "(^|[;&|`{!]|\\$\\(|[ \t](then|do|else|--))[ \t]*(env[ \t]+[A-Za-z_]+=[^ \t]+[ \t]+)?(with_libvirt_group[ \t]+)?(" tools ")([ \t]|$)"
       arr_re = "\"\\$\\{((" arrays ")\\[@\\]|ORRERY_VIRSH:-virsh)\\}\""
-      wrap_re = "(^|[^A-Za-z_])(run|run_read)[ \t]+(--discard-stderr[ \t]+)?$"
+      wrap_re = "(^|[^A-Za-z_])(run|run_read)[ \t]+$"
     }
     hd != "" { if ($0 == hd) hd = ""; next }
     match($0, /<<-?[ ]*["\047]?[A-Z_0-9]+/) { h = substr($0, RSTART, RLENGTH); gsub(/<<-?[ ]*["\047]?/, "", h); hd = h }
@@ -292,7 +291,6 @@ direct_tool_scan() {
       line = $0
       sub(/[ \t]#.*/, "", line)
       bad = 0
-      if (line ~ /run_read[^|;&]*2>\/dev\/null/) bad = 1
       if (line ~ tool_re) bad = 1
       rest = line
       pre = ""

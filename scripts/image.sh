@@ -80,7 +80,7 @@ if [ -n "${pin}" ] && [ -f "${image}" ] && [ "$(sum_of "${image}")" = "${pin}" ]
   exit 0
 fi
 
-mkdir -p "${cache}" && chmod 700 "${cache}"
+run mkdir -p "${cache}" && run chmod 700 "${cache}"
 part="${image}.part"
 cleanup_add "${part}"
 step "downloading ${name}"

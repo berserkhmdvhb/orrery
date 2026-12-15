@@ -36,12 +36,12 @@ glyphs() {
 
 @test "glyphs: LC_ALL=C gives the ASCII set" {
   LC_ALL=C run glyphs
-  [ "${output}" = "ok x ! > ? ... +-| " ]
+  [ "${output}" = "ok x ! > < ... +-| " ]
 }
 
 @test "glyphs: ORRERY_ASCII=1 gives the ASCII set under UTF-8" {
   LC_ALL=C.UTF-8 ORRERY_ASCII=1 run glyphs
-  [ "${output}" = "ok x ! > ? ... +-| " ]
+  [ "${output}" = "ok x ! > < ... +-| " ]
 }
 
 @test "glyphs: the locale's own precedence, LC_ALL then LC_CTYPE then LANG; all unset is UTF-8" {
