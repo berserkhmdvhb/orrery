@@ -1,5 +1,5 @@
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=10s get --raw /readyz
-helm pull argo-cd --repo https://argoproj.github.io/argo-helm --version 10.20.2 --destination <TMP>/tmp/tmp.X/argo-cd-10.20.2
+helm pull argo-cd --repo https://argoproj.github.io/argo-helm --version 10.20.2 --destination <TMP>/tmp/orrery-X/argo-cd-10.20.2
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s get crd settings.longhorn.io --ignore-not-found -o name
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n longhorn-system get settings.longhorn.io deleting-confirmation-flag --ignore-not-found -o name
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n argocd get application longhorn --ignore-not-found -o jsonpath={.metadata.finalizers}
@@ -9,7 +9,7 @@ kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n argocd get applic
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s get pv -o jsonpath={range .items[?(@.spec.csi.driver=="driver.longhorn.io")]}{.metadata.name} claim={.spec.claimRef.namespace}/{.spec.claimRef.name} phase={.status.phase} finalizers={.metadata.finalizers}{"\n"}{end}
 kubectl --kubeconfig <TMP>/kubeconfig -n argocd delete application argocd --ignore-not-found
 kubectl --kubeconfig <TMP>/kubeconfig -n argocd delete appproject platform default apps --ignore-not-found
-helm template argocd <TMP>/tmp/tmp.X/argo-cd-10.20.2.tgz --namespace argocd --kube-version v1.36.7 -f <TMP>/repo/gitops/values/argocd.yaml
+helm template argocd <TMP>/tmp/orrery-X/argo-cd-10.20.2.tgz --namespace argocd --kube-version v1.36.7 -f <TMP>/repo/gitops/values/argocd.yaml
 kubectl --kubeconfig <TMP>/kubeconfig delete --ignore-not-found -f -
 kubectl --kubeconfig <TMP>/kubeconfig delete namespace argocd --ignore-not-found --timeout=1s
 kubectl --kubeconfig <TMP>/kubeconfig delete namespace longhorn-system --ignore-not-found --timeout=1s

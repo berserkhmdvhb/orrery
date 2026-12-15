@@ -1,5 +1,5 @@
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=10s get --raw /readyz
-helm pull argo-cd --repo https://argoproj.github.io/argo-helm --version 10.20.2 --destination <TMP>/tmp/tmp.X/argo-cd-10.20.2
+helm pull argo-cd --repo https://argoproj.github.io/argo-helm --version 10.20.2 --destination <TMP>/tmp/orrery-X/argo-cd-10.20.2
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s get crd settings.longhorn.io --ignore-not-found -o name
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n longhorn-system get settings.longhorn.io deleting-confirmation-flag --ignore-not-found -o name
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n argocd get application longhorn --ignore-not-found -o jsonpath={.metadata.finalizers}
