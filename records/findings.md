@@ -794,5 +794,5 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Before:** after PR #112 merged, CI on main failed one test: `tests/glyphs.bats` "UTF-8: the printers print the characters they always printed". It expected the exact line "✗ 1 of 2 checks failed (0s)" and the runner printed (1s); the same test passed on the PR's own CI run. The check runner and the step table measure in whole SECONDS, so a run that starts late in a second reads 1s even with no sleep. The first table test in `tests/steps.bats` asserted 0s three times in the same way; its duration test had already been fixed in PR #111 by setting SECONDS by hand.
 - **Fix:** the assertions accept any whole-second duration (`[0-9]+s`), since those tests check glyphs and order.
 - **After:** the duration itself stays pinned by the `tests/steps.bats` test that sets SECONDS by hand. No other test asserts a measured duration; the "within 1s" lines in `tests/lab.bats` are configured timeouts.
-- **Record:** PR #N.
+- **Record:** PR #113.
 - **Lodestar:** none yet.
