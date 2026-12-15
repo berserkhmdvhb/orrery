@@ -70,7 +70,7 @@ elif ! want_nodes=$(jq -r 'keys[]' "${NODES_FILE}" 2>/dev/null) || [[ -z "${want
 else
   while IFS= read -r n; do
     [[ -n "${n}" ]] || continue
-    if ! grep -qxF -- "${n}" <<<"${want_nodes}"; then warn "the server ${n} is not in the nodes file: the apply leaves it alone"; fi
+    if ! grep -qxF -- "${n}" <<<"${want_nodes}"; then info "${G_WARN} the server ${n} is not in the nodes file: the apply leaves it alone"; fi
   done <<<"${existing}"
   while IFS= read -r n; do
     total=$((total + 1))
@@ -122,7 +122,7 @@ fi
 # room USED LIMIT NEED: 0 when a limit of -1 or LIMIT - USED >= NEED
 room() { [[ "$2" -eq -1 || $(($2 - $1)) -ge "$3" ]]; }
 if [[ "${TF_VAR_security_group_enabled}" == false ]]; then
-  warn "ORRERY_OVH_SECURITY_GROUP_ENABLED=0: the private ports use the project's default group, and the security group quota is not checked"
+  info "${G_WARN} ORRERY_OVH_SECURITY_GROUP_ENABLED=0: the private ports use the project's default group, and the security group quota is not checked"
 elif netq=$(retry --discard-stderr --timeout 60 -- openstack quota show --network --usage -f json); then
   # nq RESOURCE FIELD: that field of that entry (Limit or "In Use"), empty when absent
   nq() { jq -r --arg r "$1" --arg f "$2" '[.[] | select(.Resource == $r)] | first | .[$f] // empty' <<<"${netq}" 2>/dev/null || true; }
@@ -154,7 +154,7 @@ if lbq=$(retry --discard-stderr --timeout 60 -- openstack loadbalancer quota sho
     IFS=: read -r label keys need <<<"${want}"
     lim=$(jq -r --arg k "${keys}" '. as $o | [($k | split(",")[]) | $o[.]? | select(. != null)] | first // empty' <<<"${lbq}" 2>/dev/null || true)
     if [[ ! "${lim}" =~ ^-?[0-9]+$ ]]; then
-      warn "the Octavia quota for ${label} could not be read (none of ${keys} in the answer)"
+      info "${G_WARN} the Octavia quota for ${label} could not be read (none of ${keys} in the answer)"
     elif [[ "${lim}" -eq -1 || "${lim}" -ge "${need}" ]]; then
       pass "Octavia ${label}: limit ${lim}, need ${need}"
     else
@@ -162,6 +162,6 @@ if lbq=$(retry --discard-stderr --timeout 60 -- openstack loadbalancer quota sho
     fi
   done
 else
-  warn "the Octavia quota could not be read (openstack loadbalancer quota show): the apply will say if it is short"
+  info "${G_WARN} the Octavia quota could not be read (openstack loadbalancer quota show): the apply will say if it is short"
 fi
 summary

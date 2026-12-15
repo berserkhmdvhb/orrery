@@ -344,7 +344,7 @@ limits_free() { printf '[{"Name":"max_total_instances","Value":%s},{"Name":"tota
   STUB_OS_LIMITS="$(limits_free 0 0 0)"; export STUB_OS_LIMITS
   run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"warning:"*"orrery-ovh-old"* && "${output}" == *"need 0 (3 of 3 servers exist)"* ]]
+  [[ "${output}" == *"⚠"*"orrery-ovh-old"* && "${output}" == *"need 0 (3 of 3 servers exist)"* ]]
 }
 
 @test "ovh-preflight: the security group quota has room (1 group, 4 rules), shown" {
@@ -381,7 +381,7 @@ limits_free() { printf '[{"Name":"max_total_instances","Value":%s},{"Name":"tota
   export STUB_OS_NETQUOTA='[{"Resource":"security_group_rules","Limit":0,"In Use":20,"Reserved":0},{"Resource":"security_groups","Limit":0,"In Use":1,"Reserved":0}]'
   ORRERY_OVH_SECURITY_GROUP_ENABLED=0 run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"warning:"* && "${output}" == *"default group"* ]]
+  [[ "${output}" == *"⚠"* && "${output}" == *"default group"* ]]
   absent '^openstack quota show'
 }
 
@@ -416,11 +416,11 @@ limits_free() { printf '[{"Name":"max_total_instances","Value":%s},{"Name":"tota
   stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs" # a retried command fails here on purpose: no real pauses
   STUB_OS_FAILCMD="loadbalancer quota show" run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"warning:"* && "${output}" == *"Octavia"* ]]
+  [[ "${output}" == *"⚠"* && "${output}" == *"Octavia"* ]]
   export STUB_OS_LBQUOTA='{"listeners":50,"pools":50,"members":250}'
   run "${ROOT}/scripts/ovh-preflight.sh"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"warning:"* && "${output}" == *"health monitors"* ]]
+  [[ "${output}" == *"⚠"* && "${output}" == *"health monitors"* ]]
 }
 
 @test "ovh-preflight: a missing or malformed credentials file fails before any openstack call" {

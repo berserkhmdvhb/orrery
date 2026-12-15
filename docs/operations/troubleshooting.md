@@ -1998,9 +1998,9 @@ openstack quota show --network --usage -f json | jq '.[] | select(.Resource | st
 
 **Cause.** The project's network quota allows no new security group. The `ovh/` root makes one group, `orrery-private`, with two rules (and the project's default group uses some rules too).
 
-**Fix.** Ask OVHcloud to raise the quota (the open quota request), or build without the group: `ORRERY_OVH_SECURITY_GROUP_ENABLED=0 ORRERY_ENV=ovh make machines-up`. With `0`, the ports get the project's default group and the preflight prints a `warning:` line. Use the same value on every `ovh` command of that build, `make ovh-firewall` and `make machines-down` included.
+**Fix.** Ask OVHcloud to raise the quota (the open quota request), or build without the group: `ORRERY_OVH_SECURITY_GROUP_ENABLED=0 ORRERY_ENV=ovh make machines-up`. With `0`, the ports get the project's default group and the preflight prints a `⚠` line. Use the same value on every `ovh` command of that build, `make ovh-firewall` and `make machines-down` included.
 
-The preflight also reads the Octavia quota (`openstack loadbalancer quota show <project>`). It needs 6 listeners, 6 pools, 6 health monitors and 12 members. Too few is a `✗` that names the kind. A quota it cannot read is a `warning:` line and the build goes on: the apply says if it is short. Ask OVHcloud for more listeners, pools, health monitors or members if the `✗` appears.
+The preflight also reads the Octavia quota (`openstack loadbalancer quota show <project>`). It needs 6 listeners, 6 pools, 6 health monitors and 12 members. Too few is a `✗` that names the kind. A quota it cannot read is a `⚠` and the build goes on: the apply says if it is short. Ask OVHcloud for more listeners, pools, health monitors or members if the `✗` appears.
 
 ## OVH: 403 PolicyNotAuthorized when creating the router orrery-gw
 
