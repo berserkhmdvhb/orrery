@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 # Make the Talos disk image: schematic -> ID -> qcow2 download, pinned by sha256.
+# Usage: scripts/image.sh [fetch]
+# Environment: ORRERY_IMAGE_DIR, ORRERY_PINS_DIR, ORRERY_CACHE_DIR
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 124 a wait ran out, 127 a tool is missing
+# stdout: data: fetch
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
@@ -28,6 +32,9 @@ EOS
 }
 parse_args "$@"
 [[ ${#args[@]} -eq 0 || (${#args[@]} -eq 1 && "${args[0]}" == fetch) ]] || usage_error "unexpected argument: ${args[0]} (the only subcommand is fetch)"
+# S36: the image is for the local KVM host, which is x86-64 Linux; anything else is refused before a download
+host_os=$(uname -s) host_arch=$(uname -m)
+[[ "${host_os}" == Linux && "${host_arch}" == x86_64 ]] || die "image.sh builds the image for the local KVM host and needs Linux x86_64; this host is ${host_os} ${host_arch}" 2
 need_cmd curl python3 sha256sum
 
 repo="${REPO_ROOT}"
@@ -80,6 +87,7 @@ step "downloading ${name}"
 curl "${curl_flags[@]}" --connect-timeout 10 --max-time 1800 --speed-limit 10240 --speed-time 60 --location -o "${part}" "${base}/image/${id}/${version}/metal-amd64.qcow2"
 got=$(sum_of "${part}")
 
+# standard S63: the factory publishes no checksum; the pin is committed after the first download and every later run is verified
 if [ -n "${pin}" ]; then
   if [ "${got}" != "${pin}" ]; then
     die "sha256 mismatch for ${name}: pinned ${pin}, downloaded ${got}"

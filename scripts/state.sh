@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Moves local's state and the Talos secrets bundles to the per-environment layout (docs/operations/operate.md, "Move to the per-environment layout").
 # It takes no run log: the log would sit in the logs/ directory it is moving. It never reads a file's contents (they hold secrets): names only.
+# Usage: scripts/state.sh [-q] move
+# Environment: none of its own (DRY_RUN and NO_COLOR are shared)
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"

@@ -4,6 +4,9 @@
 # Every download goes to a temp file, is checked against the sha256 in tools/pins.tsv, and only
 # then extracted. A mismatch aborts before anything lands in .tools. Python tools install from
 # hash-pinned requirements (tools/requirements/<name>.txt) into their own venv.
+# Usage: scripts/check/tools.sh [--dry-run] [-q] install [NAME...]   install all pins, or just the named ones
+# Environment: ORRERY_TOOL_PINS_FILE, ORRERY_TOOLS_DIR, ORRERY_TOOLS_PROTO, ORRERY_TOOL_REQUIREMENTS_FILE
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 124 a wait ran out, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=../lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
@@ -30,6 +33,7 @@ Environment (the tests set these):
   ORRERY_TOOL_PINS_FILE  the pins file (default tools/pins.tsv)
   ORRERY_TOOLS_DIR       where to install (default ./.tools)
   ORRERY_TOOLS_PROTO     curl --proto for the download (default =https)
+  ORRERY_TOOL_REQUIREMENTS_FILE  the directory of the per-tool requirements (default tools/requirements)
 Examples:
   make tools
   scripts/check/tools.sh install shfmt
@@ -166,7 +170,8 @@ install_pin() { # uses NAME VER URL SHA
     if dry; then
       info "DRY_RUN: would download, verify sha256 ${SHA}, extract to ${dest}"
     else
-      tmp_dir="$(mktemp -d)"
+      # standard S52: a tool archive can pass 100 MB, so it stays under TMPDIR, not in the small $XDG_RUNTIME_DIR tmpfs
+      tmp_dir="$(make_private_dir "${TMPDIR:-/tmp}")"
       cleanup_add "${tmp_dir}"
       file="${tmp_dir}/${URL##*/}"
       curl -fsSL --proto "${ORRERY_TOOLS_PROTO:-=https}" --proto-redir =https --connect-timeout 10 --max-time 300 -o "${file}" "${URL}"

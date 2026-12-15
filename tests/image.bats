@@ -143,3 +143,36 @@ sum_of() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
   [ "${status}" -eq 0 ]
   grep -qF -- 'curl --fail --silent --show-error --proto =https --proto-redir =https --connect-timeout 10 --max-time 1800 --speed-limit 10240 --speed-time 60 --location -o ' "${BATS_TEST_TMPDIR}/calls"
 }
+
+# standard S36: image.sh builds a local KVM image, so it needs an x86-64 Linux host. The uname stub lives in this test's own directory.
+uname_stub() {
+  mkdir -p "${BATS_TEST_TMPDIR}/uname"
+  printf '#!/bin/bash\ncase "$1" in -s) echo "%s" ;; -m) echo "%s" ;; *) echo "%s" ;; esac\n' "$1" "$2" "$1" >"${BATS_TEST_TMPDIR}/uname/uname"
+  chmod +x "${BATS_TEST_TMPDIR}/uname/uname"
+  stub_path "${BATS_TEST_TMPDIR}/uname" "${BATS_TEST_DIRNAME}/stubs"
+}
+
+@test "image.sh refuses a host that is not x86-64 Linux: exit 2, naming what it found and what it needs, nothing downloaded" {
+  local os arch
+  for pair in "Linux aarch64" "Darwin x86_64" "Darwin arm64"; do
+    read -r os arch <<<"${pair}"
+    uname_stub "${os}" "${arch}"
+    run --separate-stderr "${IMAGE}"
+    [ "${status}" -eq 2 ] || { echo "${pair}: ${status}"; false; }
+    [[ "${stderr}" == *"${os} ${arch}"* && "${stderr}" == *"Linux x86_64"* ]] || { echo "${pair}: ${stderr}"; false; }
+    [ ! -s "${BATS_TEST_TMPDIR}/downloads" ]
+  done
+}
+
+@test "image.sh -h does not need an x86-64 Linux host" {
+  uname_stub Darwin arm64
+  run "${IMAGE}" -h
+  [ "${status}" -eq 0 ]
+}
+
+@test "image.sh runs on a host that says Linux x86_64" {
+  uname_stub Linux x86_64
+  run --separate-stderr "${IMAGE}"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "${ORRERY_CACHE_DIR}/${NAME1}" ]
+}

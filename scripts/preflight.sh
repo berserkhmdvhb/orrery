@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # preflight.sh [NODE...]: memory, network range and libvirt access.
+# Usage: scripts/preflight.sh [-q] [NODE...]
+# Environment: ORRERY_MIN_FREE_GIB, ORRERY_MEMINFO_FILE, ORRERY_NODES_FILE
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"

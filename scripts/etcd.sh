@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Encrypted etcd snapshots, and recovery from one. A snapshot holds every Secret of the cluster: it exists in plaintext only under
 # $XDG_RUNTIME_DIR (a per-user tmpfs) and is removed on every exit.
+# Usage: scripts/etcd.sh [-q] snapshot
+# Environment: ORRERY_BREAK_GLASS, ORRERY_NODE_TIMEOUT_SECONDS, ORRERY_NODE_POLL_SECONDS, XDG_RUNTIME_DIR
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 124 a wait ran out, 127 a tool is missing
+# stdout: data: snapshot
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
@@ -35,6 +39,7 @@ Environment:
   ORRERY_BREAK_GLASS=etcd-recover  answer the confirmation of `recover` (ORRERY_YES=1 does not: it wipes etcd)
   ORRERY_NODE_TIMEOUT_SECONDS seconds each wait may take before it fails (default 900)
   ORRERY_NODE_POLL_SECONDS    seconds between polls (default 5)
+  XDG_RUNTIME_DIR             the per-user tmpfs for the plaintext (required, a directory)
 Examples:
   make etcd-snapshot
   make etcd-recover SNAPSHOT_FILE=~/.local/state/orrery/local/etcd/20261209T120000Z.db.age

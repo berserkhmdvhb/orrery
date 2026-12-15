@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # What the nodes can hold: allocatable, the summed requests and the real use per node; whether every request still fits with any one node
 # down; and whether each big container's request is close to what it uses. Read-only. Why: records/0003-upgrades.md, "Requests match reality".
+# Usage: scripts/capacity.sh [-q]
+# Environment: ORRERY_CAPACITY_UNREQUESTED_FILE
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
@@ -38,6 +41,8 @@ with the RSS p95, like a request, or with the working set when there is no RSS s
 
 Pods that are not Running or Pending hold no room and are left out. An init container counts only when it is larger than all the
 containers together (the Kubernetes rule for a Pod's effective request).
+Environment:
+  ORRERY_CAPACITY_UNREQUESTED_FILE  the allowance file (default capacity/unrequested.tsv)
 Examples:
   make capacity-check
   scripts/capacity.sh -q
@@ -51,7 +56,7 @@ need_cmd jq
 
 state_dir=$(orrery_state_dir)
 use_kubeconfig "${state_dir}/kubeconfig"
-work="$(mktemp -d)"
+work="$(make_private_dir)"
 cleanup_add "${work}"
 
 run_banner "capacity"

@@ -2,6 +2,9 @@
 # kubeconform -strict over the rendered gitops/apps chart, gitops/cilium-config, gitops/gateway, gitops/policies, gitops/monitors and gitops/root.yaml, and every
 # chart-backed Application rendered from its locked archive and valueFiles; then the collector configs and the StatefulSet PVC
 # retention (check/render.sh).
+# Usage: scripts/check/gitops-lint.sh [-q]
+# Environment: none of its own (DRY_RUN and NO_COLOR are shared)
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=../lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"

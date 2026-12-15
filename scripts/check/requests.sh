@@ -3,6 +3,9 @@
 # carries a memory request and a CPU request, apart from the documented allowlists: a container with no memory request is BestEffort, and
 # the kernel kills it first; one with no CPU request gets the minimum cpu.weight and stalls when its node is busy (records/0003-upgrades.md,
 # "The Gateway's CPU"). Run by make gitops-lint on the render of every chart and by tests/requests.bats.
+# Usage: scripts/check/requests.sh [-q] [--strict] FILE...
+# Environment: ORRERY_REQUESTS_ALLOW_FILE, ORRERY_REQUESTS_CPU_ALLOW_FILE
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=../lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
@@ -21,6 +24,9 @@ line); ORRERY_REQUESTS_ALLOW_FILE and ORRERY_REQUESTS_CPU_ALLOW_FILE name others
 a memory request is also in capacity/unrequested.tsv (make capacity-check).
 One ✗ line per container with no request, then the result line per resource. Exit 1 on any.
 
+Environment:
+  ORRERY_REQUESTS_ALLOW_FILE      the memory allow-list (default capacity/no-memory-request.tsv)
+  ORRERY_REQUESTS_CPU_ALLOW_FILE  the CPU allow-list (default capacity/no-cpu-request.tsv)
 Examples:
   scripts/check/requests.sh talos/manifests/cilium.yaml
 EOS

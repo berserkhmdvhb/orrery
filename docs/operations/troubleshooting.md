@@ -291,6 +291,15 @@ make talos-secrets-check                                 # the bundle against th
 
 **Fix.** Fix the cause tofu names, then run the step again: `make cluster-up` (both files), or `ORRERY_ENV=ovh make machines-up` (`endpoints.json`).
 
+## `image.sh builds the image for the local KVM host and needs Linux x86_64`
+
+*Exit code 2, from `scripts/image.sh`.*
+
+`image.sh` makes the disk image the local libvirt VMs boot, so it runs only on an x86-64 Linux host (`uname -s` is `Linux`, `uname -m` is `x86_64`). The message names what it found (for example `Darwin arm64` or `Linux aarch64`). Nothing was downloaded.
+
+- Run `make up` on the laptop, or on a Linux x86-64 machine.
+- For OVHcloud use `ORRERY_ENV=ovh`: `ovh-image.sh` uploads the image and works from any host.
+
 ## `virt.sh` refuses a command
 
 *Exit code 2, a message starting `virt.sh:`.*

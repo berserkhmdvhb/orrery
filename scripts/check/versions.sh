@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # The talosctl and kubectl pins must equal image/talos-version and image/kubernetes-version.
 # image/kubernetes-version must also be in Talos v1.14's supported range (below).
+# Usage: scripts/check/versions.sh [-q] [PINS_FILE [KUBERNETES_VERSION_FILE]]
+# Environment: none of its own (DRY_RUN and NO_COLOR are shared)
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused
 set -Eeuo pipefail
 # shellcheck source=../lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"

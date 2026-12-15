@@ -24,6 +24,9 @@
 # plugin Application brings the ObjectStore CRD), through stdin, never printed. Without it `up` says so: the Cluster archives WAL
 # through that ObjectStore, so archiving fails until the file exists and `up` has run.
 #
+# Usage: scripts/gitops.sh [-q] keygen | up [--revision REV] | down | status
+# Environment: GITOPS_REVISION, ORRERY_GITOPS_TIMEOUT_SECONDS, ORRERY_GITOPS_POLL_SECONDS, ORRERY_GITOPS_DNS_TIMEOUT_SECONDS, ORRERY_GITOPS_DIR, ORRERY_KUBECONFIG_FILE, ORRERY_DEPLOY_KEY_FILE, ORRERY_GRAFANA_PASSWORD_FILE, ORRERY_BACKUP_S3_FILE
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 124 a wait ran out, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
@@ -52,6 +55,7 @@ Environment:
   GITOPS_REVISION   the old name of --revision: works until 2027-01-15, with a ⚠
   ORRERY_GITOPS_TIMEOUT_SECONDS    seconds to wait (default 1200)
   ORRERY_GITOPS_POLL_SECONDS       seconds between checks (default 5)
+  ORRERY_GITOPS_DNS_TIMEOUT_SECONDS  seconds to wait for a ready kube-dns endpoint after gitops/coredns is applied (default 120)
   ORRERY_YES=1      answer the confirmation of `down`
   For the tests: ORRERY_GITOPS_DIR, ORRERY_KUBECONFIG_FILE, ORRERY_DEPLOY_KEY_FILE, ORRERY_GRAFANA_PASSWORD_FILE, ORRERY_BACKUP_S3_FILE
 Examples:
@@ -120,7 +124,8 @@ chart_ref() { yq '.spec.sources[] | select(.chart) | .repoURL + " " + .chart + "
 fetch_chart() {
   local url chart ver
   read -r url chart ver < <(chart_ref)
-  WORK="$(mktemp -d)"
+  # standard S52: a chart archive can pass 100 MB, so it stays under TMPDIR, not in the small $XDG_RUNTIME_DIR tmpfs
+  WORK="$(make_private_dir "${TMPDIR:-/tmp}")"
   cleanup_add "${WORK}"
   ARCHIVE="$("${here}/addons.sh" --repo-root "${GITOPS_DIR}" fetch "${url}" "${chart}" "${ver}" "${WORK}")" || exit 1
 }

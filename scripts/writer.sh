@@ -2,6 +2,9 @@
 # A database write loop: five inserts a second from a Pod in `app`, a line per second, a result line, and a check that no acknowledged
 # write was lost. It measures what a database client sees while a node dies, as probe.sh does for an HTTP client.
 # It never reads the database Secret: the Pod does, through secretKeyRef. Stdout is the data (the per-second lines and the result).
+# Usage: scripts/writer.sh run --duration-seconds N [--avoid-nodes NODE,NODE]
+# Environment: ORRERY_WRITER_GRACE_SECONDS
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 124 a wait ran out, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
@@ -36,6 +39,8 @@ Usage: scripts/writer.sh run --duration-seconds N [--avoid-nodes NODE,NODE]
 The old forms work until 2027-01-15, with a ⚠: the positional SECONDS, --avoid NODE (repeatable), the subcommand verify and the positional FILE.
 
 Needs ~/.local/state/orrery/<env>/kubeconfig. DRY_RUN=1 prints the commands that change something (the ▶ lines).
+Environment:
+  ORRERY_WRITER_GRACE_SECONDS  seconds after the window that late lines are still read (default 30)
 Examples:
   make writer-run DURATION_SECONDS=300
   make writer-run DURATION_SECONDS=300 AVOID_NODES=node-a,node-b
@@ -134,7 +139,7 @@ if [[ "${sub}" == check ]]; then
   done
   need_cluster "${KUBECONFIG_FILE}"
   cluster_conf
-  dir="$(mktemp -d)"
+  dir="$(make_private_dir)"
   cleanup_add "${dir}"
   # Read-only: the numbers the table holds for this run, read on the primary through its local socket (the postgres user, no password).
   # The comparison is done here, so the query stays one fixed line. (kubectl-cnpg psql is not used: it runs a plain kubectl.)

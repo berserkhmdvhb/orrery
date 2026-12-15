@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # The cluster's certificates: their dates, the encrypted secrets bundle (the CAs), a CA rotation, and a new talosconfig from the bundle.
 # The bundle exists in plaintext only under $XDG_RUNTIME_DIR (a per-user tmpfs) and is removed on every exit.
+# Usage: scripts/certs.sh [-q] check [--min-days N]
+# Environment: CERT_MIN_DAYS, ORRERY_CERT_TIMEOUT_SECONDS, ORRERY_CERT_RESTART_POLL_SECONDS, XDG_RUNTIME_DIR, ORRERY_BREAK_GLASS
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 124 a wait ran out, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
@@ -60,6 +63,8 @@ and runs none; reads still run.
 Environment:
   CERT_MIN_DAYS  the old name of --min-days: works until 2027-01-15, with a ⚠
   ORRERY_CERT_TIMEOUT_SECONDS   seconds the API server may take to answer check (default 10)
+  ORRERY_CERT_RESTART_POLL_SECONDS  seconds between polls of restart (default 5)
+  XDG_RUNTIME_DIR  the per-user tmpfs where the plaintext lives (required by bundle, import, rotate, regain and check-bundle)
   ORRERY_YES=1   answer the confirmation (not of `rotate` and `import`: they are break-glass)
   ORRERY_BREAK_GLASS=certs-rotate | talos-secrets-import   answer the confirmation of `rotate` or `import` (the name of its make target)
 Examples:
@@ -135,6 +140,15 @@ exit_hook_add remove_all_plaintext
 decline() {
   fail "$1"
   summary
+}
+# copy_private SRC DST: a copy of SRC with mode 600, made as a temporary file next to DST (umask 077) and renamed over it, so a reader never sees a
+# half-written file or a wider mode (S52).
+copy_private() {
+  local t
+  t=$(umask 077 && mktemp "${2}.XXXXXX") || return 1
+  if cp -p -- "$1" "${t}" && chmod 600 "${t}" && mv -- "${t}" "$2"; then return 0; fi
+  rm -f -- "${t}"
+  return 1
 }
 # print_command CMD...: print "▶ CMD..." for a command whose redirection run cannot carry.
 print_command() { _print_cmd "$@"; }
@@ -284,8 +298,7 @@ cmd_bundle() {
   run age -r "${recipient}" -o "${part_file}" "${plaintext_dir}/secrets.yaml"
   run chmod 600 "${part_file}"
   if [[ -f "${BUNDLE}" ]]; then
-    run cp -p -- "${BUNDLE}" "${BUNDLE}.prev"
-    run chmod 600 "${BUNDLE}.prev"
+    run copy_private "${BUNDLE}" "${BUNDLE}.prev"
   fi
   run mv -- "${part_file}" "${BUNDLE}"
   part_file=""
@@ -325,8 +338,7 @@ cmd_import() {
   need_bundle
   [[ -f "${STATE_FILE}" ]] || decline "${STATE_FILE} is missing: there is no talos state to put the secrets into"
   step "a copy of the encrypted state, then the bundle into the talos root"
-  run cp -p -- "${STATE_FILE}" "${STATE_FILE}.pre-import"
-  run chmod 600 "${STATE_FILE}.pre-import"
+  run copy_private "${STATE_FILE}" "${STATE_FILE}.pre-import"
   plaintext_dir=$(mktemp -d "${XDG_RUNTIME_DIR}/orrery-certs.XXXXXX")
   run age -d -i "${BACKUP_KEY_FILE}" -o "${plaintext_dir}/secrets.yaml" "${BUNDLE}"
   run "${here}/tofu.sh" talos state rm talos_machine_secrets.this
@@ -378,9 +390,8 @@ cmd_rotate() {
   ep=$(talos_endpoint "${FIRST_IP}")
   rotate_dir=$(mktemp -d "${XDG_RUNTIME_DIR}/orrery-certs.XXXXXX")
   step "keep the old configs (the drill proves they are refused, then deletes them)"
-  run cp -p -- "${TALOSCONFIG_FILE}" "${TALOSCONFIG_FILE}.pre-rotate"
-  run cp -p -- "${KUBECONFIG_FILE}" "${KUBECONFIG_FILE}.pre-rotate"
-  run chmod 600 "${TALOSCONFIG_FILE}.pre-rotate" "${KUBECONFIG_FILE}.pre-rotate"
+  run copy_private "${TALOSCONFIG_FILE}" "${TALOSCONFIG_FILE}.pre-rotate"
+  run copy_private "${KUBECONFIG_FILE}" "${KUBECONFIG_FILE}.pre-rotate"
   step "rotate the Talos and Kubernetes CAs (rotate-ca prints CA keys: its output goes to a private file and is never shown)"
   print_command "${TALOSCTL[@]}" --nodes "${FIRST_IP}" --endpoints "${ep}" rotate-ca --dry-run=false --talos=true --kubernetes=true \
     --with-docs=false --with-examples=false --control-plane-nodes "${csv}" --output "${state_dir}/talosconfig.new" ">" "${rotate_dir}/rotate-ca.out" "2>&1"
@@ -399,8 +410,11 @@ cmd_rotate() {
   run mv -- "${state_dir}/talosconfig.new" "${TALOSCONFIG_FILE}"
   run chmod 600 "${TALOSCONFIG_FILE}"
   step "fetch the kubeconfig again (the Kubernetes CA changed)"
-  (umask 077 && run "${TALOSCTL[@]}" --nodes "${FIRST_IP}" --endpoints "${ep}" kubeconfig --force --merge=false "${KUBECONFIG_FILE}")
-  run chmod 600 "${KUBECONFIG_FILE}"
+  part_file="${KUBECONFIG_FILE}.part"
+  (umask 077 && run "${TALOSCTL[@]}" --nodes "${FIRST_IP}" --endpoints "${ep}" kubeconfig --force --merge=false "${part_file}")
+  run chmod 600 "${part_file}"
+  run mv -- "${part_file}" "${KUBECONFIG_FILE}"
+  part_file=""
   ok "the CAs are rotated; the new talosconfig and kubeconfig are in place"
   # The in-cluster clients first: Pods started before the rotation keep the old CA in memory. A later step that stops leaves a healed cluster.
   cmd_restart "${rotate_start}"

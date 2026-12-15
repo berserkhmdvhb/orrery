@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 # The Talos OpenStack image for OVHcloud: the factory's openstack-amd64.raw.xz, pinned by sha256, uploaded once to Glance.
+# Usage: scripts/ovh-image.sh
+# Environment: ORRERY_OVH_OPENSTACK_ENV_FILE, ORRERY_IMAGE_DIR, ORRERY_CACHE_DIR
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 124 a wait ran out, 127 a tool is missing
+# stdout: data
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
@@ -30,6 +34,7 @@ Examples:
 EOS
   help_common
 }
+# standard S36: uploads a guest image to OVH; the host's architecture does not matter
 parse_args "$@"
 need_cmd curl sha256sum xz openstack jq
 
@@ -103,6 +108,7 @@ else
   step "downloading ${file}"
   curl "${curl_flags[@]}" --connect-timeout 10 --max-time 1800 --speed-limit 10240 --speed-time 60 --location -o "${part}" "${base}/image/${id}/${version}/openstack-amd64.raw.xz"
   got=$(sum_of "${part}")
+  # standard S63: the factory publishes no checksum; the pin is committed after the first download and every later run is verified
   if [[ -n "${pin}" ]]; then
     [[ "${got}" = "${pin}" ]] || die "sha256 mismatch for ${file}: pinned ${pin}, downloaded ${got}"
   else

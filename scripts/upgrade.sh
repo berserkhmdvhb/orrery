@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # Rolling upgrades with the app serving: Talos node by node, then Kubernetes.
+# Usage: scripts/upgrade.sh [-q] talos --to-version VERSION
+# Environment: ORRERY_UPGRADE_TIMEOUT_SECONDS, ORRERY_UPGRADE_POLL_SECONDS, ORRERY_IMAGE_DIR
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 124 a wait ran out, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"

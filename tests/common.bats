@@ -248,8 +248,10 @@ ALL_SCRIPTS() { find "${ROOT}/scripts" -name '*.sh' | sort; }
 
 @test "every script answers -h with its usage and exit 0" {
   while read -r s; do
-    # scripts-skeleton.sh is a template: mode 644 on purpose, so it is not run by path; tests/skeleton.bats runs it with bash -h
-    case ${s} in */scripts/scripts-skeleton.sh) continue ;; esac
+    # skipped by path, not by mode (a script that lost its execute bit must fail here, and tests/script-headers.bats checks the bit): the skeleton
+    # (a template; tests/skeleton.bats runs it with bash -h) and the libraries other than common.sh (sourced, never run; common.sh is executable on
+    # purpose and still answers here and in the test below)
+    case ${s} in */scripts/scripts-skeleton.sh | */scripts/lib/ovh-env.sh | */scripts/lib/post.sh | */scripts/lib/redaction.sh | */scripts/lib/rolling.sh) continue ;; esac
     run --separate-stderr "${s}" -h
     [ "${status}" -eq 0 ] || { echo "${s} -h: status ${status}"; return 1; }
     [[ "${output}" == *"Usage:"* ]] || { echo "${s} -h: no Usage"; return 1; }
@@ -261,8 +263,10 @@ ALL_SCRIPTS() { find "${ROOT}/scripts" -name '*.sh' | sort; }
 
 @test "every script answers an unknown option with the usage on stderr and exit 2" {
   while read -r s; do
-    # scripts-skeleton.sh is a template: mode 644 on purpose, so it is not run by path; tests/skeleton.bats runs it with bash -h
-    case ${s} in */scripts/scripts-skeleton.sh) continue ;; esac
+    # skipped by path, not by mode (a script that lost its execute bit must fail here, and tests/script-headers.bats checks the bit): the skeleton
+    # (a template; tests/skeleton.bats runs it with bash -h) and the libraries other than common.sh (sourced, never run; common.sh is executable on
+    # purpose and still answers here and in the test below)
+    case ${s} in */scripts/scripts-skeleton.sh | */scripts/lib/ovh-env.sh | */scripts/lib/post.sh | */scripts/lib/redaction.sh | */scripts/lib/rolling.sh) continue ;; esac
     run --separate-stderr "${s}" --no-such-option
     [ "${status}" -eq 2 ] || { echo "${s} --no-such-option: status ${status}"; return 1; }
     [[ "${stderr}" == *"Usage:"* ]] || { echo "${s}: no usage on stderr"; return 1; }

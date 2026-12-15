@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # Start the nodes in nodes.json that are not running. The preflight runs only if one needs starting, and sizes memory for those nodes.
+# Usage: scripts/start.sh [-q]
+# Environment: ORRERY_PREFLIGHT_FILE
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"

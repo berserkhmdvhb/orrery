@@ -36,8 +36,9 @@ copy() {
 
 @test "every script the runbooks name answers -h with exit 0" {
   while read -r s; do
-    # scripts-skeleton.sh is a template (mode 644), so it is not run by path; tests/skeleton.bats runs it with bash -h
-    [ "${s}" != scripts/scripts-skeleton.sh ] || continue
+    # skipped by path, not by mode (tests/script-headers.bats checks the execute bit): the skeleton (tests/skeleton.bats runs it with bash -h) and the
+    # libraries other than common.sh (sourced, never run)
+    case ${s} in scripts/scripts-skeleton.sh | scripts/lib/ovh-env.sh | scripts/lib/post.sh | scripts/lib/redaction.sh | scripts/lib/rolling.sh) continue ;; esac
     run "${ROOT}/${s}" -h
     [ "${status}" -eq 0 ] || { echo "${s} -h exited ${status}"; false; }
   done < <("${CHECK[@]}" "${ROOT}" scripts-named)

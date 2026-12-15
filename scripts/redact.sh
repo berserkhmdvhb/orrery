@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # redact.sh: stdin to stdout with the values a person must not read masked (docs/operations/scripts.md, Redaction).
+# Usage: kubectl ... 2>&1 | scripts/redact.sh
+# Environment: none of its own (DRY_RUN and NO_COLOR are shared)
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused
 set -Eeuo pipefail
 # A filter prints no ⚠ of its own: the script piped into it already printed each one (common.sh: renamed_warn, _layout_warn).
 _renames_quiet=1

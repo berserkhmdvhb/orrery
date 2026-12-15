@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # An off-site copy of etcd: a fresh age-encrypted snapshot uploaded to the second company's storage (decision 9A), the newest 7 kept.
+# Usage: scripts/etcd-offsite.sh [-q] [backup]
+# Environment: ORRERY_BACKUP_S3_FILE
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
@@ -149,7 +152,8 @@ if [[ "${mode}" == fetch ]]; then
   fi
   made=0
   if [[ -z "${to}" ]]; then
-    to="$(mktemp -d)"
+    # standard S52: the snapshot copy can be large, so it stays under TMPDIR, not in the small $XDG_RUNTIME_DIR tmpfs
+    to="$(make_private_dir "${TMPDIR:-/tmp}")"
     made=1
   else
     [[ "${to}" != *[[:space:]\"\'\\]* ]] || die "--output-dir must not hold spaces or quotes"

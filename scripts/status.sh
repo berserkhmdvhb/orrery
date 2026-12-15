@@ -2,6 +2,9 @@
 # What orrery has in libvirt. With domains: the lab (its nodes, network, pool, volumes) and any stray orrery- object as a leftover.
 # Without domains: every orrery- network, pool and volume is a leftover (the -data volumes included).
 # Volumes are listed only when orrery-pool exists (a missing pool is the clean case). A virsh error is a failure.
+# Usage: scripts/status.sh [--check] [-q]
+# Environment: none of its own (DRY_RUN and NO_COLOR are shared)
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"

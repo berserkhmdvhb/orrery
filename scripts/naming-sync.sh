@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # naming-sync.sh: copy the shared part of the Lodestar naming convention into NAMING.md, or check that it is the same.
+# Usage: scripts/naming-sync.sh [--from FILE|URL] [--check]
+# Environment: none of its own (DRY_RUN and NO_COLOR are shared)
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
@@ -58,7 +61,7 @@ NAMING="${REPO_ROOT}/NAMING.md"
 [[ -f "${NAMING}" ]] || die "NAMING.md is missing" 2
 run_banner "naming-sync"
 
-work="$(mktemp -d)"
+work="$(make_private_dir)"
 cleanup_add "${work}"
 src="${work}/source.md"
 if [[ "${from_source}" == http://* || "${from_source}" == https://* ]]; then

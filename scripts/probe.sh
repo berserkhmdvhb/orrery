@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # A request probe through the Gateway: five requests a second, alternating /api/v1/health and /, a line per second, a result line.
 # It only reads: it changes nothing in the cluster. Stdout is the data (the per-second lines and the result line).
+# Usage: scripts/probe.sh run --duration-seconds N [--host NAME] [--ca-cert-file FILE] [--address IP]
+# Environment: none of its own (DRY_RUN and NO_COLOR are shared)
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
@@ -79,7 +82,7 @@ fi
 run_banner "probe"
 
 paths=(/api/v1/health /)
-dir="$(mktemp -d)"
+dir="$(make_private_dir)"
 cleanup_add "${dir}"
 declare -A total_codes
 total=0 failed=0 skipped=0 run=0 longest=0 first_fail='' last_fail=''

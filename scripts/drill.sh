@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Drills of the learning cluster. `check-images` checks that the admission policy of namespace `app` refuses what it must: five server-side
 # dry runs of a Pod, nothing is created (a dry run never pulls an image either, so the images need not exist or be pullable).
+# Usage: scripts/drill.sh check-images
+# Environment: ORRERY_SIGNATURE_CASE_DIGEST
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
@@ -27,6 +30,8 @@ Usage: scripts/drill.sh check-images
 
 The old subcommand `images` works until 2027-01-15, with a ⚠.
 Needs ~/.local/state/orrery/<env>/kubeconfig. DRY_RUN=1 prints the five commands (the ▶ lines) and sends none (the digests are placeholders).
+Environment:
+  ORRERY_SIGNATURE_CASE_DIGEST  sha256:<64 hex> of an image without a release signature (default: the committed one); empty skips the case
 Examples:
   make drill-check-images
 EOS2

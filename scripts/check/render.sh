@@ -5,6 +5,9 @@
 #    version as the image (tools/pins.tsv). A wrong component name would otherwise only show as a CrashLoop on the cluster.
 # 2. Every StatefulSet with volumeClaimTemplates has persistentVolumeClaimRetentionPolicy.whenDeleted: Delete, so root's cascade
 #    frees the Longhorn volumes before Longhorn's wave is deleted (Helm silently ignores a chart value that does nothing).
+# Usage: scripts/check/render.sh [-q] [FILE]
+# Environment: none of its own (DRY_RUN and NO_COLOR are shared)
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=../lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
@@ -32,7 +35,7 @@ parse_args "$@"
 set -- "${args[@]}"
 need_cmd yq
 
-WORK="$(mktemp -d)"
+WORK="$(make_private_dir)"
 cleanup_add "${WORK}"
 banner "render" "the rendered Applications: collector configs and StatefulSet retention"
 if [[ $# -gt 0 ]]; then cat "$1"; else cat; fi >"${WORK}/all.yaml"

@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # The checks on the scripts: shellcheck, shfmt and bats, then check/versions.sh.
+# Usage: scripts/check/scripts.sh [-q]
+# Environment: none of its own (DRY_RUN and NO_COLOR are shared)
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 124 a wait ran out, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=../lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"

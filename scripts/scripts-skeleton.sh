@@ -2,9 +2,9 @@
 # S01 (the shebang above) and S02 (this header: purpose, usage, variables, exit codes).
 # scripts-skeleton.sh: the template of an orrery script. Copy it, rename it by NAMING.md (an area word first), delete what you do not need.
 # It writes one line to a file in the environment's state directory and reads it back: harmless, and every convention shows once.
-# Usage:     scripts/scripts-skeleton.sh [-q]
-# Variables: ORRERY_ENV (local, the default, or ovh), DRY_RUN=1 (print the ▶ line, run nothing), NO_COLOR.
-# Exit:      0 done, 1 the post-check failed, 2 misuse or a guard refused, 124 a wait ran out, 127 a tool is missing.
+# Usage: scripts/scripts-skeleton.sh [-q]
+# Environment: ORRERY_ENV (local, the default, or ovh), DRY_RUN=1 (print the ▶ line, run nothing), NO_COLOR
+# Exit codes: 0 done, 1 the post-check failed, 2 misuse or a guard refused, 124 a wait ran out, 127 a tool is missing
 # S03: strict mode
 set -Eeuo pipefail
 # S04: the library, sourced from the script's own directory (the directive lets shellcheck follow it)

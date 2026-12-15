@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # ovh-firewall.sh: apply a change of the owner's addresses to the OVHcloud load balancer listeners, and to nothing else.
+# Usage: ORRERY_ENV=ovh scripts/ovh-firewall.sh [-q]      (make ovh-firewall ORRERY_ENV=ovh)
+# Environment: none of its own (DRY_RUN and NO_COLOR are shared)
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 3 policy refused, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
@@ -38,7 +41,7 @@ need_cmd jq
 run_banner "ovh-firewall"
 banner "ovh-firewall" "plan, check that only listeners change, apply that plan"
 export TF_VAR_image_id=unchanged-placeholder
-plan_dir=$(mktemp -d)
+plan_dir=$(make_private_dir)
 cleanup_add "${plan_dir}"
 step "tofu plan"
 ovh_env::plan_listeners_only "${plan_dir}" || refuse_policy "the plan changes more than the load balancer listeners: nothing was applied"

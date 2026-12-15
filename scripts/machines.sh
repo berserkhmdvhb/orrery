@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # The machines: preflight, the image, then tofu apply (up); tofu destroy (down). Libvirt VMs, or OVHcloud servers with ORRERY_ENV=ovh.
+# Usage: scripts/machines.sh [-q] up | down
+# Environment: ORRERY_NODES_FILE, ORRERY_PREFLIGHT_FILE, ORRERY_IMAGE_FILE
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
@@ -72,7 +75,7 @@ if [[ "${sub}" == up ]]; then
   fi
   if ! dry; then
     if [[ "${ORRERY_ENV}" == ovh ]]; then step "plan"; else step "guard: the plan must not replace the network under running VMs"; fi
-    plan_dir=$(mktemp -d)
+    plan_dir=$(make_private_dir)
     cleanup_add "${plan_dir}"
     "${here}/tofu.sh" "${root}" plan -input=false -out="${plan_dir}/plan" "${NODES_VAR[@]}" >&2
     "${here}/tofu.sh" "${root}" show -json "${plan_dir}/plan" >"${plan_dir}/plan.json"
