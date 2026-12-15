@@ -265,6 +265,30 @@ make talos-secrets-check                                 # the bundle against th
 
 **Fix.** Read the addresses (never a value is printed), then run `scripts/tofu.sh <root> plan <the same arguments>` and read what it would change. A normalized value: fix the configuration to the value the provider returns. An out-of-band change: decide whether the configuration or the resource is right, and apply again. A failed second plan: read its text, fix the cause, and run `scripts/tofu.sh <root> verify <the same arguments>` again. Nothing here is undone: the apply did run.
 
+## A script says "the lab is stopped (N of N nodes shut off): run make start"
+
+**Symptom.** `✗ the lab is stopped (3 of 3 nodes shut off): run make start`, or `✗ the Kubernetes API does not answer (1 of 3 nodes shut off): run make start`, exit 2. Before this message the same stop said `run make status`.
+
+**Cause.** The API guard (`need_cluster`) found no answer on `/readyz` and read the lab's VM states: the nodes are shut off. Only `ORRERY_ENV=local` is read; ovh keeps the `run make status` message, and so does a lab whose VMs all run or whose state cannot be read.
+
+**Fix.** `make start`, wait for it to finish, then run the command again. With some nodes off, `make start` boots the rest.
+
+## A usage error shows three lines, not the whole help
+
+**Symptom.** `writer.sh: check needs --acks-file FILE (with make: ACKS_FILE=FILE); the newest is ~/.local/state/orrery/local/drills/writer-....acks`, then the `Usage:` lines and `Run scripts/writer.sh -h for the full help.`, exit 2.
+
+**Cause.** A required option is missing, or an argument is wrong. The message names the option and, where `make` passes it from a variable, that variable (`ACKS_FILE`, `DURATION_SECONDS`, `SNAPSHOT_FILE`, `WATCH_FILE`, `NODE`, `TO_VERSION`). `writer.sh check` also names the newest `writer-*.acks` of the environment, or says there is none yet.
+
+**Fix.** Give the option or set the variable. For the rest of the help, run the script with `-h`.
+
+## `~/...` "is missing (the shell did not expand ~: use $HOME)"
+
+**Symptom.** `✗ ~/path is missing (the shell did not expand ~: use $HOME)`.
+
+**Cause.** The shell passed a literal `~`. zsh expands `~` only at the start of a word, so `make writer-check ACKS_FILE=~/x` hands over `~/x`. The scripts expand a leading `~/` in a file or directory option themselves, so this reaches you only through a direct caller of `need_file`.
+
+**Fix.** Write `$HOME/...` or an absolute path.
+
 ## `status.sh --check` says "libvirt could not be listed"
 
 **Symptom.** `✗ libvirt could not be listed (virsh net-list --all)` and exit 1.

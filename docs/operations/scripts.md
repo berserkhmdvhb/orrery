@@ -19,7 +19,7 @@ runbooks then show only what is specific to a step.
 ## What every script does
 
 - **`-h` / `--help`** prints the description, usage, subcommands and options, the environment, examples and the exit codes, and exits 0.
-  An unknown option or subcommand prints the usage to stderr and exits 2.
+  A usage error (an unknown option or subcommand, a missing or bad argument) prints three parts to stderr and exits 2: `<script>: <message>`, the `Usage:` block of that script's own `-h` (`usage_synopsis`), and `Run <script as invoked> -h for the full help.` Never the whole help. A required option that is missing says its make variable too (`check needs --acks-file FILE (with make: ACKS_FILE=FILE)`).
 - **A banner, steps, a result line.** Presentation goes to stderr, so a script's stdout stays data (`image.sh` prints only the image path).
   The result line is `✓ 3 checks passed (0s)`, `✗ 1 of 3 checks failed (0s)`, or `✓ <what was done> (12s)`. A script that dies
   still ends with `✗ <name> failed (exit N, Ns)`. Silence is never success: a check prints one `✓` or `✗` line for each thing it compared.
@@ -137,7 +137,7 @@ A guard stops a script early with one `✗` line and exit 2, before it does anyt
 |---|---|---|
 | `refuse_root` (in `need_lab`) | the uid is 0 | `orrery never needs root; run it as your user` |
 | `need_secret_file` | missing, a symlink, not a regular file, owned by another user, or looser than mode 600 | `<file> is missing (<hint>)`, `is a symlink`, `is not a regular file`, `is owned by another user`, `must have mode 600 (run: chmod 600 <file>)` |
-| `need_cluster` | `/readyz` does not answer within 10 s | `the Kubernetes API does not answer (kubeconfig <path>); run make status` |
+| `need_cluster` | `/readyz` does not answer within 10 s | `the Kubernetes API does not answer (kubeconfig <path>); run make status`; on a local lab whose VMs are shut off: `the lab is stopped (3 of 3 nodes shut off): run make start`, or `the Kubernetes API does not answer (1 of 3 nodes shut off): run make start` |
 
 `tests/guards.bats` holds the tests (the signals in `tests/signals.bats`); each message has a [troubleshooting](troubleshooting.md) entry.
 
@@ -236,10 +236,12 @@ After the lab report (not under `--check`, the teardown read-back), `status.sh` 
 | `run CMD...` | Print `▶ CMD...`, then run it; under `DRY_RUN=1` only print. `dry` is true under `DRY_RUN=1`. |
 | `is_on NAME [DEFAULT]` | The reader of every boolean setting (`DRY_RUN`, `ORRERY_YES`, `ORRERY_LOG_ENABLED`, `ORRERY_OVH_SECURITY_GROUP_ENABLED`): returns 0 for `1`, `true`, `yes` and `on`, and 1 for `0`, `false`, `no`, `off`, empty or unset (unset is DEFAULT when given). Anything else prints `✗ NAME=<value>: use 1 or 0` and exits 2 (see troubleshooting). So `DRY_RUN=0` is off. |
 | `need_cmd NAME...` | A missing tool exits 127 with `run make tools`. |
-| `need_file PATH [MODE [HINT]]` | The file exists and, if given, has that mode. |
+| `need_file PATH [MODE [HINT]]` | The file exists and, if given, has that mode. A PATH that still starts with a literal `~` adds `(the shell did not expand ~: use $HOME)` to the missing message. |
+| `expand_home PATH` | Prints PATH with a leading `~/` as `$HOME/` and a lone `~` as `$HOME`; any other path (`~user` included) unchanged. Every option or argument that takes a file or directory reads its value through it (`--acks-file`, `--snapshot-file`, `--watch-file`, `--output-file`, `--output-dir`, `--ca-cert-file`, `--repo-root`, `--from`), because zsh passes `NAME=~/x` unexpanded. |
+| `usage_synopsis` | The `Usage:` block of the script's own `-h` (the line starting `Usage:` to the first blank line); `usage_error` prints it. |
 | `refuse_root` | `✗ orrery never needs root; run it as your user`, exit 2. `need_lab` calls it, so every lab script has it; `scripts/check/*` (CI may run them as root) never does. The uid comes from `_uid`, which a test stubs. |
 | `need_secret_file PATH [HINT]` | Exit 2 unless PATH exists, is a regular file (not a symlink, not a directory), is owned by you and has mode 600 or stricter; the `✗` names the rule. Never reads the file. Callers: `ovh_env::load`, `ovh_env::load_owner_cidrs`, `backup_read`, `gitops.sh` (deploy key, Grafana password, R2 file), `etcd-offsite.sh`, `etcd.sh` and `certs.sh` (the age key), `certs.sh` (the bundle), `backup-key.sh` (after it writes the key), `tofu.sh` (the state passphrase, by path only). |
-| `need_cluster [KUBECONFIG]` | `kubectl --kubeconfig <it> --request-timeout=10s get --raw /readyz`; on failure `✗ the Kubernetes API does not answer (kubeconfig ~/...); run make status`, exit 2. The environment's kubeconfig unless one is given. Callers: `gitops.sh down` and `status` (`up` waits for the API itself), `nodes.sh`, `upgrade.sh`, `writer.sh` (not under `DRY_RUN=1` for `run`). `probe.sh` does not use the API and `etcd.sh` talks to Talos, so neither calls it. |
+| `need_cluster [KUBECONFIG]` | `kubectl --kubeconfig <it> --request-timeout=10s get --raw /readyz`; on failure `✗ the Kubernetes API does not answer (kubeconfig ~/...); run make status`, exit 2. With `ORRERY_ENV=local` and virsh reachable it first reads the VM states (`virt.sh list --all`, read-only, as `status.sh` does): some nodes shut off, `run make start` instead. The environment's kubeconfig unless one is given. Callers: `gitops.sh down` and `status` (`up` waits for the API itself), `nodes.sh`, `upgrade.sh`, `writer.sh` (not under `DRY_RUN=1` for `run`). `probe.sh` does not use the API and `etcd.sh` talks to Talos, so neither calls it. |
 | `env_lock TARGET` | The run lock of a mutating target (see "The run lock"): exit 2 when another run holds it. |
 | `confirm PROMPT` | Type `yes`; `ORRERY_YES=1` answers; no terminal and no `ORRERY_YES`: exit 2; any other answer: exit 1. |
 | `confirm_break_glass OP` | The confirmation of a break-glass operation (see Confirmations): `ORRERY_BREAK_GLASS=OP` (exact) or typing `OP` on a terminal. `ORRERY_YES=1` and `-y` do not answer it. Otherwise `✗ OP is a break-glass operation: ...set ORRERY_BREAK_GLASS=OP`, exit 2; a wrong name typed: exit 1. |

@@ -810,3 +810,10 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **After:** `tests/env-contract.bats` "every wrong-environment refusal exits 2" runs every refusing script under the wrong and an unknown environment; the three scripts' own tests assert 2.
 - **Record:** PR #115.
 - **Lodestar:** none yet.
+
+### A usage error dumped the whole help, a `~` path read as missing, and a stopped lab said "run make status"
+- **Before:** the owner's three reports of 2026-12-15. `make writer-check` without `ACKS_FILE` printed one useful line, then the whole `-h` (about 50 lines); it named `--acks-file`, not the variable used. `ACKS_FILE=~/...` typed in zsh reached the script as a literal `~` (zsh expands `~` only at the start of a word), and "~/... is missing" looked like a real home path. With the lab stopped, the API guard said "run make status", and `make status` then said "run make start".
+- **Fix:** `usage_error` prints the message, the `Usage:` block of the script's own `-h` (`usage_synopsis`) and `Run <script> -h for the full help.`; a missing required option names its make variable (writer check and run, probe run, etcd recover, nodes reboot, upgrade, host report), and `writer.sh check` names the newest acks file; `expand_home` reads every file or directory option, and `need_file` says when the `~` is still literal; `need_cluster` on a local lab reads the VM states and says `the lab is stopped (N of N nodes shut off): run make start`.
+- **After:** `tests/common.bats` ("a usage error prints the message, the Usage: lines and a pointer to -h, never the whole help", the `expand_home` tests), `tests/guards.bats` (the four stopped-lab cases), and one test per script for the variable name or the `~` path.
+- **Record:** PR #116.
+- **Lodestar:** none yet.
