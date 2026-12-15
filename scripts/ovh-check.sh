@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # ovh-check.sh: is the OVHcloud project empty? Counts what it holds per region and type; read-only `list` calls only.
+# Usage: ORRERY_ENV=ovh scripts/ovh-check.sh [--keep-image] [-q]      (make ovh-check ORRERY_ENV=ovh [KEEP_IMAGE=1])
+# Environment: ORRERY_OVH_OPENSTACK_ENV_FILE, ORRERY_OVH_CHECK_REGIONS
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 124 a wait ran out, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"

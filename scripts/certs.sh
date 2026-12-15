@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # The cluster's certificates: their dates, the encrypted secrets bundle (the CAs), a CA rotation, and a new talosconfig from the bundle.
 # The bundle exists in plaintext only under $XDG_RUNTIME_DIR (a per-user tmpfs) and is removed on every exit.
+# Usage: scripts/certs.sh [-q] check [--min-days N]
+# Environment: CERT_MIN_DAYS, ORRERY_CERT_TIMEOUT_SECONDS, ORRERY_CERT_RESTART_POLL_SECONDS, XDG_RUNTIME_DIR, ORRERY_BREAK_GLASS
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 124 a wait ran out, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
@@ -60,6 +63,8 @@ and runs none; reads still run.
 Environment:
   CERT_MIN_DAYS  the old name of --min-days: works until 2027-01-15, with a ⚠
   ORRERY_CERT_TIMEOUT_SECONDS   seconds the API server may take to answer check (default 10)
+  ORRERY_CERT_RESTART_POLL_SECONDS  seconds between polls of restart (default 5)
+  XDG_RUNTIME_DIR  the per-user tmpfs where the plaintext lives (required by bundle, import, rotate, regain and check-bundle)
   ORRERY_YES=1   answer the confirmation (not of `rotate` and `import`: they are break-glass)
   ORRERY_BREAK_GLASS=certs-rotate | talos-secrets-import   answer the confirmation of `rotate` or `import` (the name of its make target)
 Examples:

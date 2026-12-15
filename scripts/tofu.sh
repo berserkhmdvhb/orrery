@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 # tofu.sh ROOT TOFU-ARGS...: init with the state outside the repo, then run the command.
+# Usage: scripts/tofu.sh ROOT TOFU-ARGS...      ROOT is machines, talos or ovh
+# Environment: ORRERY_OVH_OPENSTACK_ENV_FILE, ORRERY_OVH_ENV_FILE, ORRERY_OVH_SECURITY_GROUP_ENABLED, ORRERY_PINS_DIR
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 124 a wait ran out, 127 a tool is missing
+# stdout: data: output, show -json
 set -Eeuo pipefail
 umask 077
 # shellcheck source=lib/common.sh

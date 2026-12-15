@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # tofu fmt, then validate and test in every OpenTofu root (every directory with *.tf under machines/, ovh/ and talos/).
 # Nothing here touches libvirt or real state: init is always -backend=false and the tests use mocks.
+# Usage: scripts/check/tofu.sh [-q]
+# Environment: TF_PLUGIN_CACHE_DIR
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 124 a wait ran out, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=../lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"

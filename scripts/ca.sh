@@ -2,6 +2,9 @@
 # The lab CA's public certificate, from the cluster to a file the host can trust.
 # The CA (gitops/gateway/ca.yaml) lives only in the cluster, so every install makes a new one: export it again after each gitops-up.
 # Only the certificate is read: the Secret's ca.crt key (tls.crt when ca.crt is empty), never tls.key.
+# Usage: scripts/ca.sh [-q] export
+# Environment: ORRERY_KUBECONFIG_FILE
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"

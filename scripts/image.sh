@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 # Make the Talos disk image: schematic -> ID -> qcow2 download, pinned by sha256.
+# Usage: scripts/image.sh [fetch]
+# Environment: ORRERY_IMAGE_DIR, ORRERY_PINS_DIR, ORRERY_CACHE_DIR
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 124 a wait ran out, 127 a tool is missing
+# stdout: data: fetch
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"

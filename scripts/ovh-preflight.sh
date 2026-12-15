@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # ovh-preflight.sh: is the OVHcloud project ready for the machines? Read-only openstack calls only.
+# Usage: scripts/ovh-preflight.sh [-q]
+# Environment: ORRERY_OVH_SECURITY_GROUP_ENABLED, ORRERY_OVH_OPENSTACK_ENV_FILE, ORRERY_OVH_ENV_FILE
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 124 a wait ran out, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"

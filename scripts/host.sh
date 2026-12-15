@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Measures the laptop's budget for the VMs: `watch` samples the host's memory, swap, pressure, scratch space and the VMs' resident
 # memory while a lab runs; `report` turns the samples into the budget. Read-only: it only reads /proc and runs df.
+# Usage: scripts/host.sh watch [--interval-seconds S] [--count N] [--output-file FILE]
+# Environment: ORRERY_PROC_DIR, ORRERY_HOST_TMP_DIR
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"

@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # The Talos cluster: tofu apply and the two client files (up); tofu destroy and removing them (down).
+# Usage: scripts/cluster.sh [-q] up | down
+# Environment: ORRERY_NODES_FILE, ORRERY_READY_TIMEOUT_SECONDS, ORRERY_READY_POLL_SECONDS, ORRERY_SERVICES_TIMEOUT_SECONDS
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 124 a wait ran out, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
@@ -29,6 +32,7 @@ Environment:
   ORRERY_YES=1  answer the confirmation of `down`
   ORRERY_NODES_FILE  the nodes file (make up NODES_FILE=<file>; default nodes.json): tofu gets -var nodes_file=<file>
   ORRERY_READY_TIMEOUT_SECONDS  seconds `up` waits for the API and the nodes (default 300)
+  ORRERY_READY_POLL_SECONDS  seconds between its polls (default 5)
   ORRERY_SERVICES_TIMEOUT_SECONDS  seconds `up` waits for every Talos service to run (default 300)
 Examples:
   make cluster-up

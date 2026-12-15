@@ -26,7 +26,7 @@ vars_of() { { grep -oE '\b[A-Z][A-Z0-9]*(_[A-Z0-9]+)+\b' || true; } | { grep -vx
 help_vars() {
   bash "$1" -h 2>/dev/null | awk '
     /^Common options:/ { exit }
-    /^Environment:/ { p = 1; sub(/^Environment:/, ""); if (NF) print; next }
+    /^Environment/ { p = 1; sub(/^Environment[^:]*:/, ""); if (NF) print; next }
     p && (/^Examples:/ || /^Exit codes:/ || /^$/) { p = 0 }
     p && /^  For the tests:/ { print; next }
     p && /^  [A-Z]/ { print $1 }' | vars_of
@@ -34,9 +34,9 @@ help_vars() {
 
 # help_codes SCRIPT: the exit codes -h names before its shared part (the lines of an `Exit codes:` section that is the script's own).
 help_codes() {
-  bash "$1" -h 2>/dev/null | awk '/^Common options:/ { exit } /^Exit codes:/ { p = 1; next } p && /^  [0-9]+ / { print $1 }' | sort -un
+  bash "$1" -h 2>/dev/null | awk '/^Common options:/ { exit } /^Exit codes:/ { p = 1; next } p && /^  [0-9]+ / { print $1 }' | sort -u
 }
-all_help_codes() { bash "$1" -h 2>/dev/null | awk '/^Exit codes:/ { p = 1; next } p && /^  [0-9]+ / { print $1 }' | sort -un; }
+all_help_codes() { bash "$1" -h 2>/dev/null | awk '/^Exit codes:/ { p = 1; next } p && /^  [0-9]+ / { print $1 }' | sort -u; }
 
 scripts() { ls "${ROOT}"/scripts/*.sh "${ROOT}"/scripts/check/*.sh; }
 
@@ -56,7 +56,7 @@ scripts() { ls "${ROOT}"/scripts/*.sh "${ROOT}"/scripts/check/*.sh; }
     hv="$(help_vars "${f}")"
     hdr_v="$(head -n 30 "${f}" | grep -m1 '^# Environment: ' | vars_of)"
     [ "${hv}" = "${hdr_v}" ] || bad+="${f#"${ROOT}"/}: variables: header [${hdr_v//$'\n'/ }] -h [${hv//$'\n'/ }]"$'\n'
-    hdr_c="$(head -n 30 "${f}" | grep -m1 '^# Exit codes: ' | { grep -oE '\b[0-9]+\b' || true; } | sort -un)"
+    hdr_c="$(head -n 30 "${f}" | grep -m1 '^# Exit codes: ' | { grep -oE '\b[0-9]+\b' || true; } | sort -u)"
     hc="$(help_codes "${f}")"
     ac="$(all_help_codes "${f}")"
     # every code the header names is one -h names; every code -h names for the script itself is in the header
@@ -76,20 +76,22 @@ scripts() { ls "${ROOT}"/scripts/*.sh "${ROOT}"/scripts/check/*.sh; }
   done
 }
 
+# common.sh is the one library tests/common.bats runs on purpose (S05: it refuses to be run, and says so), so it stays executable.
 @test "every library is mode 644: sourced, never executed" {
   local f
   for f in "${ROOT}"/scripts/lib/*.sh; do
+    [ "${f##*/}" != common.sh ] || continue
     [ "$(stat -c %a "${f}")" = 644 ] || { echo "${f}: $(stat -c %a "${f}")"; false; }
   done
 }
 
 @test "a data script says which subcommands write data to stdout" {
-  local f name line items item found=""
+  local f name line items item found=()
   for f in $(scripts); do
     line="$(grep -m1 '^# stdout: data' "${f}" || true)"
     [ -n "${line}" ] || continue
     name="$(basename "${f}")"
-    found+="${name} "
+    found+=("${name}")
     if [[ "${line}" == '# stdout: data: '* ]]; then
       IFS=',' read -ra items <<<"${line#'# stdout: data: '}"
       for item in "${items[@]}"; do
@@ -101,7 +103,7 @@ scripts() { ls "${ROOT}"/scripts/*.sh "${ROOT}"/scripts/check/*.sh; }
       [ "${line}" = '# stdout: data' ] || { echo "${name}: malformed: ${line}"; false; }
     fi
   done
-  [ "$(printf '%s\n' ${found} | sort | tr '\n' ' ')" = "addons.sh etcd.sh image.sh ovh-image.sh tofu.sh virt.sh " ] || { echo "carrying the line: ${found}"; false; }
+  [ "$(printf '%s ' "${found[@]}" | tr ' ' '\n' | sort | tr '\n' ' ')" = "addons.sh etcd.sh image.sh ovh-image.sh tofu.sh virt.sh " ] || { echo "carrying the line: ${found[*]}"; false; }
 }
 
 @test "etcd.sh snapshot: stdout holds only the path, progress goes to stderr" {

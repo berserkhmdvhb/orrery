@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 # The Talos OpenStack image for OVHcloud: the factory's openstack-amd64.raw.xz, pinned by sha256, uploaded once to Glance.
+# Usage: scripts/ovh-image.sh
+# Environment: ORRERY_OVH_OPENSTACK_ENV_FILE, ORRERY_IMAGE_DIR, ORRERY_CACHE_DIR
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 124 a wait ran out, 127 a tool is missing
+# stdout: data
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"

@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # ovh-allowlist-check.sh: does the OVHcloud load balancer enforce its allow-list? Proved before any server exists.
+# Usage: ORRERY_ENV=ovh scripts/ovh-allowlist-check.sh [-q]      (make ovh-allowlist-check ORRERY_ENV=ovh)
+# Environment: ORRERY_ALLOWLIST_SETTLE_SECONDS, ORRERY_ALLOWLIST_PAUSE_SECONDS, ORRERY_ALLOWLIST_RESTORE_TRIES, ORRERY_ALLOWLIST_RESTORE_PAUSE_SECONDS, ORRERY_PREFLIGHT_FILE, ORRERY_OVH_ENV_FILE, ORRERY_ALLOWLIST_CONNECT
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 124 a wait ran out, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
@@ -40,6 +43,7 @@ Environment:
   ORRERY_ENV                must be ovh
   ORRERY_YES=1              answer the confirmation
   ORRERY_PREFLIGHT_FILE          the preflight script (tests; default scripts/ovh-preflight.sh)
+  ORRERY_OVH_ENV_FILE            the owner file with OWNER_CIDRS (default ~/.config/orrery/ovh.env); phase 3 swaps it for a temporary one and puts it back
   ORRERY_ALLOWLIST_CONNECT  the connect command (tests): it is run as COMMAND HOST PORT; exit 0 means connected and exit 124 silent
                             (timed out). Another exit is answered when its stderr says "Connection refused", else an error: "No route
                             to host" (no-route), "Network is unreachable" (unreachable) or anything else (other). Default: timeout 5 bash -c 'exec 3<>/dev/tcp/HOST/PORT'

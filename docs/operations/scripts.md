@@ -245,6 +245,7 @@ After the lab report (not under `--check`, the teardown read-back), `status.sh` 
 | `confirm_break_glass OP` | The confirmation of a break-glass operation (see Confirmations): `ORRERY_BREAK_GLASS=OP` (exact) or typing `OP` on a terminal. `ORRERY_YES=1` and `-y` do not answer it. Otherwise `✗ OP is a break-glass operation: ...set ORRERY_BREAK_GLASS=OP`, exit 2; a wrong name typed: exit 1. |
 | `refuse_policy MSG` | `✗ MSG`, the result line (`1 of 1 check failed`), exit 3. For a refusal by rule, not a failure and not misuse. |
 | `orrery_tmpdir VAR` | A private directory (mode 700) in `$XDG_RUNTIME_DIR`, else the state directory, named `orrery-XXXXXX`; its path goes into VAR (not stdout, so the cleanup is registered in this shell) and the exit path removes it. `tofu.sh` keeps its saved plan there. |
+| `make_private_dir [BASE]` | A new directory, mode 700, printed on stdout: `umask 077` in a subshell (never a global umask), then `mktemp -d` under BASE, by default `$XDG_RUNTIME_DIR`, else `$TMPDIR`, else `/tmp`. The caller registers the removal with `cleanup_add`. `$XDG_RUNTIME_DIR` is a small RAM-backed tmpfs, so a directory that can hold a large file (a download, a snapshot copy, an archive) passes `"${TMPDIR:-/tmp}"` as BASE and says why in a `# standard S52:` comment: `etcd-offsite.sh`, `addons.sh`, `gitops.sh` and `check/tools.sh`. Every other `mktemp -d` site uses the default; `certs.sh` and `etcd.sh` keep their plaintext directories under `$XDG_RUNTIME_DIR` itself (required there). |
 | `need_lab [cluster]` | Refuse (exit 2) under CI or when libvirt is not reachable; `cluster` skips the libvirt check. |
 | `need_local [HINT]` | A local-only script refuses `ORRERY_ENV=ovh`: `✗ <script> works on the local environment only` (and HINT), exit 2. Call it before `need_lab`. |
 | `renamed_warn OLD NEW` | The line `⚠ OLD is now NEW; OLD stops working on 2027-01-15` (`RENAMES_END`), once per run: a marker, `ORRERY_RENAMES_WARNED`, is exported, so a child script and a sub-make stay quiet. A parser calls it for a renamed option or subcommand: `--old) renamed_warn --old --new; ...`. |
@@ -387,7 +388,7 @@ What a person reads (a terminal, a pasted log) must not hold the owner's address
 
 Start from `scripts/scripts-skeleton.sh` (mode 644, run by no make target): a script that writes one line to a file in the state directory and reads it back, with each convention below once and a comment naming its standard rule. Copy it, rename it by `NAMING.md` (an area word first), and delete what you do not need. `DRY_RUN=1 scripts/scripts-skeleton.sh` shows it on either environment; `tests/skeleton.bats` runs it. `.editorconfig` carries the indentation `shfmt -i 2 -ci` expects (`tests/skeleton.bats` checks that the two agree).
 
-1. **Source the library:** `source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"` after `set -Eeuo pipefail`, then `use_lib NAME` for any other library; the header states purpose, usage, variables and exit codes; `usage` ends with `help_common`, and `parse_args "$@"` reads the shared flags ([what every script does](#what-every-script-does), [the library](#the-library)).
+1. **Source the library:** `source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"` after `set -Eeuo pipefail`, then `use_lib NAME` for any other library; the header states the purpose, then three lines, `# Usage:`, `# Environment:` and `# Exit codes:` ([the header](#the-header-and-the-data-line)); `usage` ends with `help_common`, and `parse_args "$@"` reads the shared flags ([what every script does](#what-every-script-does), [the library](#the-library)).
 2. **Every per-environment value from a `common.sh` function** (`orrery_state_dir`, `orrery_nodes_file`, `orrery_endpoints_file` and the others, AGENTS rule 3), and `need_local` for a laptop-only script ([environments](#environments), [guards](#guards)).
 3. **Guards first:** `need_cmd` for each tool, `need_local` or `need_lab`, `need_file` and `need_secret_file` for inputs, `need_cluster` before the first call to the API; then `run_banner` and, for a script that changes state, `env_lock TARGET` ([guards](#guards), [the run lock](#the-run-lock)). There is no `need_env`: a required variable is checked by hand with a `✗` line and exit 2.
 4. **Stdout is data or for people:** a script whose stdout is data calls `data_script` (no banner, no result line) and is never redacted; every other script prints for people on stderr ([what every script does](#what-every-script-does)).
@@ -398,6 +399,26 @@ Start from `scripts/scripts-skeleton.sh` (mode 644, run by no make target): a sc
 9. **A post-check reads the outcome back**, not the exit code: a `post::` function from `scripts/lib/post.sh` where one exists (or one of your own, snake_case, as the skeleton does), a `✓` or `✗` line each, then `summary` ([every target checks its outcome](#every-target-checks-its-outcome)).
 10. **Tests first** (`tests/<name>.bats`): stubs only, put on `PATH` through `stub_path`, `HOME` in `BATS_TEST_TMPDIR`, no live call (AGENTS rule 4); a sentinel value for each secret, an entry for each environment, and the failing case; the new name passes `scripts/check/names.sh` ([tests](#tests), [the names gate](#the-names-gate)).
 11. **Docs and runbooks in the same PR:** the runbook, a [troubleshooting](troubleshooting.md) entry for each new message, a `records/findings.md` entry (AGENTS rule 6); run every check inside the memory cap (AGENTS rule 1).
+
+### The header and the data line
+
+Every script in `scripts/` and `scripts/check/` starts with its purpose and then three lines, as `scripts/scripts-skeleton.sh` shows:
+
+```
+# Usage: scripts/scripts-skeleton.sh [-q]
+# Environment: ORRERY_EXAMPLE_FILE, ORRERY_EXAMPLE_SECONDS
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 127 a tool is missing
+```
+
+`# Environment:` names the variables of the script's own (not `DRY_RUN`, `NO_COLOR`, `ORRERY_YES`, `ORRERY_TS` or `ORRERY_ENV`, which every script shares); `# Exit codes:` the codes it can end with, a child's included, each a number followed by words with no digit. The `-h` text carries the same facts: the same names in its `Environment:` section (the first word of each indented line) and every code it names for the script itself. `tests/script-headers.bats` compares the two, so a variable added to one without the other fails. A library has no `-h` and no such lines: it carries `# shellcheck shell=bash` and one purpose line, and its mode is 644 (sourced, never executed; the test checks it).
+
+A script whose stdout is data says so in a fourth line: `# stdout: data` (all of it) or `# stdout: data: fetch, render-apps` (those subcommands), for `image.sh`, `ovh-image.sh`, `virt.sh`, `tofu.sh`, `addons.sh` and `etcd.sh`. These scripts do not call `data_script` (it would silence their progress lines); their progress goes to stderr and stdout holds the data only. `tests/script-headers.bats` parses the line and checks each named subcommand against `-h`. `probe.sh` and `host.sh` are for people and have no line.
+
+**Deviations from the Lodestar shell standard** carry a `# standard SNN: <reason>` comment at the code they excuse: `virt.sh` parses its own options (S11: a virsh wrapper; only `-c` is allowed before the subcommand); `image.sh` and `ovh-image.sh` trust the first download of the image (S63: the factory publishes no checksum; the pin is committed after the first download and every later run is verified); `ovh-image.sh` has no host check (S36: it uploads a guest image, so the host's architecture does not matter).
+
+**The host check (S36).** `image.sh` builds the image for the local KVM host, so it needs `uname -s` = `Linux` and `uname -m` = `x86_64`; on anything else it exits 2 with `image.sh builds the image for the local KVM host and needs Linux x86_64; this host is <os> <arch>`, before any download. `-h` does not need it.
+
+**Temporary files (S52).** No script sets a global `umask`. A private directory comes from `make_private_dir` (library table). A secret output of `certs.sh` (the bundle, its `.prev`, the `.pre-import` and `.pre-rotate` copies, the talosconfig, the kubeconfig) is written to a temporary name next to its target with `umask 077` and renamed into place, with mode 600, so a reader never sees a half-written file.
 
 ## Tests
 

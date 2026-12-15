@@ -782,3 +782,10 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **After:** `tests/use-lib.bats` (no direct `source` of a library), `tests/glyphs.bats` (no bare glyph outside `common.sh`), `tests/paths-display.bats` (no message names the test `HOME`) and `tests/flags.bats` (`-h` names the flags).
 - **Record:** PR #111.
 - **Lodestar:** none yet.
+
+### The headers, the data scripts and the temp files followed no rule
+- **Before:** only the skeleton had the three header lines, so a script's variables and exit codes lived in its prose and in `-h`, and nothing compared them; six scripts print data on stdout with nothing saying which subcommands; `image.sh` ran on any host; ten scripts made their temporary directory with a bare `mktemp -d`; `certs.sh` copied the old bundle, state and configs to their final names and let `talosctl` write the kubeconfig in place; `rolling.sh` and the other libraries were executable.
+- **Fix:** every script has `# Usage:`, `# Environment:` and `# Exit codes:`, and `-h` names the same variables (ten scripts gained the variables they read but did not list); the data scripts carry `# stdout: data`; `image.sh` refuses a host that is not Linux x86_64 (exit 2); `make_private_dir` makes the temporary directories (a directory that can hold a large file stays under `TMPDIR`, because `$XDG_RUNTIME_DIR` is a small tmpfs); `certs.sh` writes its outputs to a temporary name and renames; the deviations carry `# standard SNN:` comments; the libraries are mode 644.
+- **After:** `tests/script-headers.bats`, the host check in `tests/image.bats` and the S52 test in `tests/certs.bats`.
+- **Record:** PR #PENDING.
+- **Lodestar:** none yet.

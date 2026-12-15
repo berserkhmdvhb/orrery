@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # The machines: preflight, the image, then tofu apply (up); tofu destroy (down). Libvirt VMs, or OVHcloud servers with ORRERY_ENV=ovh.
+# Usage: scripts/machines.sh [-q] up | down
+# Environment: ORRERY_NODES_FILE, ORRERY_PREFLIGHT_FILE, ORRERY_IMAGE_FILE
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"

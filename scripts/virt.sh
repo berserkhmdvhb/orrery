@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # virsh wrapper: fixed URI qemu:///system. Exit 2 on a refusal. Its output is virsh's, and other scripts call it in loops,
 # so it prints no banner and no result line.
+# Usage: scripts/virt.sh [-c qemu:///system] SUBCOMMAND [ARGS...]
+# Environment: ORRERY_VIRSH
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 127 a tool is missing
+# stdout: data
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"

@@ -4,6 +4,9 @@
 # each PrometheusRule's .spec is already Prometheus's rule-file format, so it is written out and checked as it is.
 # Unit tests: every *.test.yaml in TESTS (default tests/rules) runs with `promtool test rules`; it names the rule file by its
 # name in DIR (e.g. rule_files: [observability-rules.yaml]), which is that file's PrometheusRule .spec.
+# Usage: scripts/check/rules.sh [-q] [DIR [TESTS]]
+# Environment: none of its own (DRY_RUN and NO_COLOR are shared)
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=../lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"

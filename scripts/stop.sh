@@ -6,6 +6,9 @@
 # maintenance mode also shuts down gracefully (4 s for all three, through ACPI).
 # Within a group the shutdown calls run in parallel and the group's deadline starts before them, so a slow
 # call (a node with no guest agent) cannot delay it.
+# Usage: scripts/stop.sh [-q]
+# Environment: ORRERY_STOP_TIMEOUT_SECONDS, ORRERY_STOP_POLL_SECONDS
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 124 a wait ran out, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"

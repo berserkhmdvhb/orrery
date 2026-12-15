@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Planned node operations: take a node out of the cluster safely (cordon, move the database, empty Longhorn, drain, leave etcd, delete
 # the Node), or reboot one drained.
+# Usage: scripts/nodes.sh [-q] remove NODE
+# Environment: ORRERY_NODE_TIMEOUT_SECONDS, ORRERY_NODE_POLL_SECONDS
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 124 a wait ran out, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"

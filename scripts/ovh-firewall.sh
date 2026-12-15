@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # ovh-firewall.sh: apply a change of the owner's addresses to the OVHcloud load balancer listeners, and to nothing else.
+# Usage: ORRERY_ENV=ovh scripts/ovh-firewall.sh [-q]      (make ovh-firewall ORRERY_ENV=ovh)
+# Environment: none of its own (DRY_RUN and NO_COLOR are shared)
+# Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 3 policy refused, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
