@@ -34,7 +34,7 @@ setup() {
 }
 
 @test "the missing endpoints file and a missing need_file path print as ~/…" {
-  ORRERY_ENV=ovh run bash -c 'source scripts/lib/common.sh; talos_endpoint 10.0.0.11' 2>&1
+  ORRERY_ENV=ovh run bash -c 'source scripts/lib/common.sh; talos_endpoint 10.232.0.11' 2>&1
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"~/.local/state/orrery/ovh/endpoints.json is missing"* ]]
   [[ "${output}" != *"${HOME}"* ]]
