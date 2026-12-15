@@ -2177,7 +2177,7 @@ talosctl --nodes <ip> --endpoints <node listener> services | grep ext-qemu-guest
 
 ## A script says "works on the local environment only"
 
-**Symptom.** `ORRERY_ENV=ovh make stop` (or `start`, or `scripts/virt.sh`) prints `✗ stop.sh works on the local environment only` and exits 2. (`status.sh` runs on ovh since T7d: it reads the OpenStack project.)
+**Symptom.** `ORRERY_ENV=ovh make stop` (or `start`, or `scripts/virt.sh`) prints `✗ stop.sh works on the local environment only` and exits 2 (every refusal for the wrong `ORRERY_ENV` exits 2: `ovh-check.sh`, `ovh-allowlist-check.sh` and `ovh-firewall.sh` under `local` print `✗ <script> needs ORRERY_ENV=ovh`, and `tofu.sh` prints `✗ root <root> does not belong to ORRERY_ENV=<env>`; run them with the other `ORRERY_ENV`). (`status.sh` runs on ovh since T7d: it reads the OpenStack project.)
 
 **Cause.** These three scripts talk to libvirt (`virsh` at `qemu:///system`), which the OVHcloud environment does not have. Before this check they would have run virsh against the nodes of the laptop's `nodes.json`.
 

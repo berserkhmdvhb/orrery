@@ -61,11 +61,10 @@ set -- "${args[@]}"
 [ $# -ge 2 ] || usage_error "ROOT and TOFU-ARGS are required"
 root=$1
 shift
-case ${root} in machines | talos | ovh) ;; *) die "root must be machines, talos or ovh, got: ${root}" ;; esac
+case ${root} in machines | talos | ovh) ;; *) die "root must be machines, talos or ovh, got: ${root}" 2 ;; esac
 # A root belongs to one environment (the machines of local would land in the ovh state directory): talos serves both.
 case "${root}:${ORRERY_ENV}" in machines:local | talos:* | ovh:ovh) ;; *) {
-  fail "root ${root} does not belong to ORRERY_ENV=${ORRERY_ENV} (machines: local, ovh: ovh, talos: either)"
-  summary
+  fail_usage "root ${root} does not belong to ORRERY_ENV=${ORRERY_ENV} (machines: local, ovh: ovh, talos: either)"
 } ;; esac
 [[ -d "${here}/../${root}" ]] || {
   fail "the root directory ${here}/../${root} does not exist"

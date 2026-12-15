@@ -506,7 +506,7 @@ alert() {
   ! _gha || printf '::warning::%s\n' "$*" >&2
 }
 _plural() { [[ "$1" == 1 ]] && printf 'check' || printf 'checks'; }
-# summary [TEXT]: the result line with the time taken; exits 1 when a check failed. TEXT is the result when no check was counted.
+# summary [TEXT]: the result line with the time taken; exits 1 (_SUMMARY_FAIL_CODE, which only fail_usage sets) when a check failed. TEXT is the result when no check was counted.
 summary() {
   local total=$((_PASS + _FAIL)) secs=$((SECONDS - _T0))
   _SUMMARIZED=1
@@ -514,7 +514,7 @@ summary() {
   if [[ "${_FAIL}" -gt 0 ]]; then
     printf '%s%s %s of %s %s failed%s (%ss)\n' "${C_RED}" "${G_FAIL}" "${_FAIL}" "${total}" "$(_plural "${total}")" "${C_OFF}" "${secs}" >&2
     _end_group
-    exit 1
+    exit "${_SUMMARY_FAIL_CODE:-1}"
   fi
   if [[ "${total}" -gt 0 ]]; then
     printf '%s%s %s %s passed%s (%ss)\n' "${C_GRN}" "${G_OK}" "${total}" "$(_plural "${total}")" "${C_OFF}" "${secs}" >&2
@@ -522,6 +522,11 @@ summary() {
     printf '%s%s %s%s (%ss)\n' "${C_GRN}" "${G_OK}" "${1:-done}" "${C_OFF}" "${secs}" >&2
   fi
   _end_group
+}
+# fail_usage MESSAGE: a usage-class refusal (the wrong ORRERY_ENV, a root that does not belong) that reports like a check: the ✗ line and the result line, then exit 2.
+fail_usage() {
+  fail "$*"
+  _SUMMARY_FAIL_CODE=2 summary
 }
 # data_script: for a script whose stdout is data or that is called in a loop (virt.sh): no banner and no result line.
 data_script() {
