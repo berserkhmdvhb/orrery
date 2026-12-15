@@ -4,8 +4,7 @@ set -Eeuo pipefail
 umask 077
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
-# shellcheck source=lib/ovh-env.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/ovh-env.sh"
+use_lib ovh-env
 data_script # stdout can be `output -raw`, and the callers print their own banner
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 

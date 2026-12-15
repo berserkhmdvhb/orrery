@@ -3,8 +3,7 @@
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
-# shellcheck source=lib/rolling.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/rolling.sh"
+use_lib rolling
 
 usage() {
   cat <<'EOS'
