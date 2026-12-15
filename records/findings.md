@@ -824,7 +824,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Cause:** `need_cluster` (#116) was called by `nodes.sh`, `upgrade.sh`, `writer.sh` and `gitops.sh` only. `capacity.sh`, `ca.sh`, `drill.sh`, `etcd-offsite.sh` and `certs.sh restart` went straight to kubectl and had their own after-the-fact messages.
 - **Fix:** each of them runs `need_cluster` before its first cluster call, and `capacity.sh`'s own `make cluster-up` hint is gone. Other `cluster-up` hints stay: `post::nodes_ready` (a failed node list after cluster-up itself) and the "kubeconfig is missing (make cluster-up writes it)" lines (a missing file, not a stopped lab).
 - **After:** `tests/capacity.bats` ("capacity on a stopped lab says run make start, exits 2 and never calls kubectl's API") and `tests/guards.bats` ("every script that calls the cluster checks it first"), a static scan with a list of reasoned exceptions.
-- **Record:** PR #N.
+- **Record:** PR #117.
 - **Lodestar:** none yet.
 
 ### Tests wrote into the real state directory: a test run on 2026-12-14 left 30 run logs there, and the newest-30 pruning deleted the owner's real run logs
