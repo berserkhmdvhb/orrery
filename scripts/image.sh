@@ -49,7 +49,7 @@ banner "image" "Talos disk image"
 version=$(tr -d '[:space:]' <"${pins}/talos-version")
 
 step "schematic ID from the factory"
-reply=$(curl "${curl_flags[@]}" --connect-timeout 10 --max-time 60 -X POST --data-binary "@${dir}/schematic.yaml" "${base}/schematics")
+reply=$(run_read curl "${curl_flags[@]}" --connect-timeout 10 --max-time 60 -X POST --data-binary "@${dir}/schematic.yaml" "${base}/schematics")
 id=$(printf '%s' "${reply}" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["id"])')
 [[ "${id}" =~ ^[0-9a-f]{64}$ ]] || die "refusing: the factory returned no valid schematic ID"
 
@@ -84,7 +84,12 @@ mkdir -p "${cache}" && chmod 700 "${cache}"
 part="${image}.part"
 cleanup_add "${part}"
 step "downloading ${name}"
-curl "${curl_flags[@]}" --connect-timeout 10 --max-time 1800 --speed-limit 10240 --speed-time 60 --location -o "${part}" "${base}/image/${id}/${version}/metal-amd64.qcow2"
+run curl "${curl_flags[@]}" --connect-timeout 10 --max-time 1800 --speed-limit 10240 --speed-time 60 --location -o "${part}" "${base}/image/${id}/${version}/metal-amd64.qcow2"
+# -n: the download above was only printed, so there is nothing to check, pin or move
+if dry; then
+  summary "dry run: ${name} was not downloaded"
+  exit 0
+fi
 got=$(sum_of "${part}")
 
 # standard S63: the factory publishes no checksum; the pin is committed after the first download and every later run is verified
