@@ -808,5 +808,5 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Before:** `need_local`, `ovh-firewall.sh` and an unknown `ORRERY_ENV` refused with exit 2, but `ovh-check.sh`, `ovh-allowlist-check.sh` and `tofu.sh` (a root that does not belong to the environment) ended with the result line's exit 1, so a caller could not tell a wrong environment from a failed check.
 - **Fix:** the three refusals print the same lines and exit 2, through one library function `fail_usage MESSAGE` (the ✗ line, the result line, exit 2; `summary` takes the failing code from a variable only `common.sh` sets). `tofu.sh`'s "root must be machines, talos or ovh" is a wrong argument and exits 2 too. No caller in the scripts, the Makefile or the workflows tests those scripts' status.
 - **After:** `tests/env-contract.bats` "every wrong-environment refusal exits 2" runs every refusing script under the wrong and an unknown environment; the three scripts' own tests assert 2.
-- **Record:** PR #N.
+- **Record:** PR #115.
 - **Lodestar:** none yet.
