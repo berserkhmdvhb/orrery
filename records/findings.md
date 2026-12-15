@@ -801,5 +801,5 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Before:** after PR #113 merged, CI on main (run 49479407733) failed one test: the pty test in `tests/flags.bats` ("on a terminal, confirm's prompt shows before the answer is typed, under stamping") did not see `confirmed-done`. The test looked flaky (it passed on the PR's CI and after #110 and #111) and was right. `stamp_output` ran `exec > >(_stamp_lines) 2> >(_stamp_lines >&2)`, and bash never waits for a process substitution, so at exit the last lines could still be inside a filter: lost when `script(1)` closed the pty, late in a file, printed after the shell prompt on a terminal.
 - **Fix:** `stamp_output` saves the original stdout and stderr and records the filters' PIDs; the EXIT trap (`_stamp_finish`, after the run log's closing) restores the descriptors, so each filter sees EOF, and waits for both (at most 5 s each). The exit status is unchanged.
 - **After:** `tests/flags.bats`: the order test (2000 lines on each stream into files, all there and stamped when the script returns), the exit-status test and the `-t` plus run log test.
-- **Record:** PR #N.
+- **Record:** PR #114.
 - **Lodestar:** none yet.
