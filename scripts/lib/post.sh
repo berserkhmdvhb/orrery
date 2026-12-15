@@ -1,4 +1,3 @@
-#!/usr/bin/env bash
 # shellcheck shell=bash disable=SC2154 # KC (use_kubeconfig) and the caller's own variables
 # Needs lib/common.sh: sourced here when the caller has not.
 # shellcheck source=common.sh

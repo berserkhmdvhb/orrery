@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
+# standard S01: common.sh is run directly on purpose (-h says it is a library: tests/common.bats), so it keeps its shebang and its execute bit
 # The one library every orrery script sources (docs/operations/scripts.md). Source it first, then define usage() and call parse_args:
 #   source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"      (scripts/check/ uses ../lib/common.sh)
 # It sets strict mode and an ERR trap, and gives every script the same logging, banner, command printing (run, DRY_RUN),

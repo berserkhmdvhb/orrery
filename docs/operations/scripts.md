@@ -494,6 +494,89 @@ Review-only (not machine-checked): the keys of data files (N0), "verb first" in 
 
 `tools/naming-exceptions.txt` holds the accepted names, one `<RULE> <subject-glob>  # <reason>` per line; blank lines and lines starting with `#` are allowed. A line without a reason is malformed and a line that matches no violation is stale: both exit 1, in either mode. `tests/names.bats` covers every rule with one violating and one conforming scratch repository, the exceptions file and both modes.
 
+## Conformance
+
+The Lodestar shell standard (draft 6, 2026-12-14) has 60 S-rules. This table maps each to what holds it; `tests/shell-standard.bats` (S90) checks that every named test exists in its file and that every rule of the standard has a row. A rule held by `review` is a judgement the named person makes in the PR; the CI cannot read wording. `tests/shell-standard.bats` also holds the rules that can be read off the scripts and were tested nowhere else (S01, S03, S05, S12, S40, S54, S80, S82, S85, S94). The C-rules are not in the table: AGENTS rule 7 and the PR checklist hold them.
+
+| Rule | How it is held | Test, or who checks |
+|---|---|---|
+| S01 | test | `shell-standard.bats: S01: every script starts with #!/usr/bin/env bash; a library has no shebang and starts with # shellcheck shell=bash, or says why in a standard S01 comment` |
+| S02 | test | `script-headers.bats: every script has a header of Usage, Environment and Exit codes lines` `script-headers.bats: every script's header names the same variables and exit codes as its -h` |
+| S03 | test | `shell-standard.bats: S03: every script sets set -Eeuo pipefail, or says why in a standard S03 comment` |
+| S04 | test | `use-lib.bats: no script in scripts/ sources a library other than common.sh directly: it uses use_lib (S04)` `guards.bats: sourcing the library twice is a no-op, and a child script still loads its own copy` |
+| S05 | test | `shell-standard.bats: S05: a library run instead of sourced says it is a library and exits 2; -h exits 0 (common.sh: tests/common.bats)` `common.bats: the library is executable as a script: -h says it is a library` `glyphs.bats: bash check: _bash_ok 4 refuses with exit 2 and the message, _bash_ok 5 accepts` |
+| S06 | review | the author and the reviewer: one subcommand set per resource, a flat script for one action |
+| S07 | test | `redact.bats: no script redefines a library function` `common.bats: every script sources lib/common.sh and defines no die, refuse, bad or say of its own` |
+| S10 | test | `common.bats: every script answers -h with its usage and exit 0` `common.bats: every script answers an unknown option with the usage on stderr and exit 2` |
+| S11 | test | `flags.bats: -h of every script names -n/--dry-run, -y/--yes (never break-glass) and -t/--timestamps (R9a-11)` `flags.bats: -n, -y and -t export DRY_RUN, ORRERY_YES and ORRERY_TS to a child script` |
+| S12 | test | `shell-standard.bats: S12: no script calls getopt, which is not portable to macOS (getopts, the builtin, is fine)` |
+| S20 | test | `script-headers.bats: a data script says which subcommands write data to stdout` |
+| S21 | test | `glyphs.bats: no script prints a bare glyph: every ✓ ✗ ⚠ ▶ outside common.sh comes from a G_ variable or a printer` `glyphs.bats: glyphs: ORRERY_ASCII=1 gives the ASCII set under UTF-8` |
+| S22 | test | `common.bats: a non-terminal gets no escape codes` `common.bats: NO_COLOR=1 prints no escape codes, even on a terminal` `common.bats: TERM=dumb prints no escape codes, even on a terminal` |
+| S23 | test | `common.bats: with GITHUB_ACTIONS=true, die prints an ::error:: line` `common.bats: with GITHUB_ACTIONS=true, a banner opens a group and the summary closes it` |
+| S24 | test | `banner.bats: plain form: title, environment with git state, UTC time with run id, command; all on stderr` `banner.bats: no script that declares data_script calls run_banner on its data path` |
+| S25 | test | `guards.bats: every call to an external tool is shown: through run or the read wrapper, or listed with its reason` `common.bats: run quotes its arguments so the printed line can be pasted` |
+| S26 | test | `steps.bats: the table lists each step with its duration, before the result line, which stays last` `common.bats: a script that dies still ends with a result line` |
+| S27 | test | `flags.bats: start_output with ORRERY_TS=1 stamps stdout and stderr; without it nothing changes` |
+| S28 | review | the reviewer: a ✗ line names the fix; every new message has a troubleshooting.md entry (AGENTS rule 6) |
+| S30 | test | `common.bats: need_cmd exits 127 and says make tools` |
+| S31 | review | the reviewer: the library has no need_env; a required variable is checked by hand with a ✗ line and exit 2 ("Writing a script", item 3) |
+| S32 | test | `guards.bats: need_secret_file: mode 644 is refused; 600 and 400 pass` `guards.bats: need_secret_file: a symlink is refused, even to a good file` |
+| S33 | test | `guards.bats: refuse_root: a root uid is refused with one line and exit 2` `guards.bats: need_lab refuses root, and a script that does not call it (every scripts/check/ script) is not stopped` |
+| S34 | test | `guards.bats: every script that calls the cluster checks it first: need_cluster before the first kubectl, helm or kubectl-cnpg call` |
+| S35 | test | `env-contract.bats: no per-environment file name outside lib/common.sh` |
+| S36 | test | `image.bats: image.sh refuses a host that is not x86-64 Linux: exit 2, naming what it found and what it needs, nothing downloaded` |
+| S40 | test | `shell-standard.bats: S40: env files are read as data: every source line of a script names a library of scripts/lib/` `redact.bats: a child of redaction::run does not see the registered values in its environment or its command line` |
+| S41 | test | `common.bats: confirm refuses with no terminal and no ORRERY_YES, naming the variable` `common.bats: ORRERY_YES=1 answers confirm` |
+| S42 | test | `common.bats: confirm_break_glass: ORRERY_YES=1 alone exits 2 naming ORRERY_BREAK_GLASS and the operation; a wrong name exits 2` `flags.bats: -y does not answer a break-glass operation: exit 2, naming ORRERY_BREAK_GLASS` |
+| S43 | test | `flags.bats: -n makes run print the command and skip it` `common.bats: DRY_RUN=1 prints the command and does not run it` |
+| S44 | test | `saved-plan.bats: no terminal and no ORRERY_YES: exit 2 after the summary, nothing applied` `saved-plan.bats: a stale plan: exit 1 with the message, once` `saved-plan.bats: no script, doc or Makefile line pipes yes into a command (records/ is history and excluded)` |
+| S45 | test | `common.bats: refuse_policy: ✗ the message, the result line, exit 3` |
+| S46 | test | `lock.bats: the mutating targets call env_lock after run_banner, and no read-only script does` `lock.bats: DRY_RUN=1 takes no lock` |
+| S50 | test | `common.bats: the error trap names the file, the line and the failed command` `signals.bats: a failing plain command names its own file:line and text` |
+| S51 | test | `signals.bats: no script sets an EXIT, INT, TERM or HUP trap except the allow-list` `signals.bats: cleanup_keep: a registered directory goes, except what it holds that is kept (the kept path and its parents stay)` |
+| S52 | test | `certs.bats: temp directories are private and certs outputs keep their modes` `common.bats: orrery_tmpdir: a private directory under XDG_RUNTIME_DIR (else the state directory), removed at exit` |
+| S53 | test | `retry.bats: retry never wraps a non-idempotent command` `retry.bats: retry never wraps a non-idempotent command: the scan sees a write verb, a shell and a tofu apply` |
+| S54 | test | `shell-standard.bats: S54: every curl call a script runs has --max-time` `kubectl.bats: use_kubeconfig: KC has the 30 s request timeout, KCW has none, both the kubeconfig` |
+| S55 | test | `script-headers.bats: every script's header names the same variables and exit codes as its -h` `env-contract.bats: every wrong-environment refusal exits 2` |
+| S60 | review | the reviewer: a change reads its inputs, tools, reachability and current state first (the guards of "Writing a script", item 3) |
+| S61 | test | `post.bats: post::cluster_up: reads all three, so one ✗ does not hide another` `post.bats: post::nodes_ready: every node of the nodes file is Ready` |
+| S62 | test | `status.bats: a clean host reports no leftovers and exits 0 with --check` |
+| S63 | test | `tools.bats: a checksum mismatch refuses, names the tool, and installs nothing` `image.bats: a sha256 mismatch deletes the download and exits 1, naming both sums` |
+| S70 | test | `runlog.bats: the log exists: mode 600 in a 700 directory, named <UTC time>-<run id>-<target>, every line with a UTC time` `runlog.bats: the newest 30 logs are kept` |
+| S71 | test | `redact.bats: longest first: abcd and abcdefgh registered, xabcdefghx becomes x***x` `redact.bats: the digit rule: 10.0.0.1 leaves 10.0.0.11 and 110.0.0.1 alone` |
+| S72 | test | `redact.bats: scripts/redact.sh masks everything the ovh scripts register, and the API address` |
+| S80 | test | `shell-standard.bats: S80: .shellcheckrc enables require-variable-braces and check-unassigned-uppercase` `check-scripts.bats: scripts.sh: every step passes: four ✓ lines in order, the result line, exit 0` |
+| S81 | test | `skeleton.bats: .editorconfig agrees with the shfmt flags scripts/check/scripts.sh passes` |
+| S82 | test | `shell-standard.bats: S82: every script is named by a bats file` |
+| S83 | test | `runlog.bats: a value registered before the log starts, after it starts and by a child script is masked in the log, the private dir and TMPDIR hold no SENTINEL after` `redact.bats: tofu.sh ovh plan and apply: no registered value reaches stdout or stderr, the stub's data lines are masked` |
+| S84 | test | `characterization.bats: gitops up: kubectl, helm calls and manifests` `characterization.bats: cluster up: tofu apply, then the two client files, then the encrypted secrets bundle` |
+| S85 | test | `shell-standard.bats: S85: CI runs the lint and the tests through make scripts-check, after make tools installs the pinned tools` `tools.bats: a pin without a sha256 is refused` |
+| S88 | test | `docs.bats: every public library function has a scripts.md row, and every row names a function that exists` |
+| S89 | test | `skeleton.bats: -h exits 0 and the usage names its environment variables and exit codes` |
+| S90 | test | `shell-standard.bats: S90: every rule in the conformance table names a test that exists, and every S-rule of the standard has a row` |
+| S91 | test | `shell-standard.bats: S91: every '# standard SNN:' comment names a rule and a reason, and appears in the deviations list` |
+| S92 | test | `redact.bats: no file name in scripts/lib/ equals a file name in scripts/ or scripts/check/` |
+| S93 | test | `paths-display.bats: no message names the test HOME: paths print as ~/…` |
+| S94 | test | `stub-path.bats: no bats file puts a stubs dir on PATH by hand` `shell-standard.bats: S94: the suite runs every test under a per-test timeout of at least 60 s` |
+| S95 | test | `guards.bats: every call to an external tool is shown: through run or the read wrapper, or listed with its reason` `verbose.bats: with -v every read prints a masked ▷ line on stderr before it runs` `guards.bats: every # not wrapped: marker in scripts/ gives its reason` |
+
+## Deviations
+
+A deviation from the standard carries a comment `# standard SNN: reason` next to the code (S91). `tests/shell-standard.bats` compares the comments in `scripts/` with this list, both ways, so a new deviation needs a row here.
+
+| File | Rule | Reason |
+|---|---|---|
+| `scripts/lib/common.sh` | S01 | run directly on purpose (`-h` says it is a library), so it keeps its shebang and its execute bit |
+| `scripts/virt.sh` | S11 | a virsh wrapper; only `-c` is allowed before the subcommand |
+| `scripts/addons.sh` | S52 | a chart archive can pass 100 MB, so it stays under `TMPDIR`, not in the small `$XDG_RUNTIME_DIR` tmpfs |
+| `scripts/etcd-offsite.sh` | S52 | the snapshot copy can be large, so it stays under `TMPDIR`, not in the small `$XDG_RUNTIME_DIR` tmpfs |
+| `scripts/gitops.sh` | S52 | a chart archive can pass 100 MB, so it stays under `TMPDIR`, not in the small `$XDG_RUNTIME_DIR` tmpfs |
+| `scripts/check/tools.sh` | S52 | a tool archive can pass 100 MB, so it stays under `TMPDIR`, not in the small `$XDG_RUNTIME_DIR` tmpfs |
+| `scripts/image.sh` | S63 | the factory publishes no checksum; the pin is committed after the first download and every later run is verified |
+| `scripts/ovh-image.sh` | S63 | the factory publishes no checksum; the pin is committed after the first download and every later run is verified |
+| `scripts/ovh-image.sh` | S36 | uploads a guest image to OVH; the host's architecture does not matter |
+
 ## What the output looks like
 
 From a real run (2026-12-08; paths shortened). `make status` on a clean host:
