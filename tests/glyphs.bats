@@ -129,6 +129,20 @@ EOS
   [[ "${output}" == *"ok 1 locale"* ]]
 }
 
+@test "every test file runs without the caller's CI variables (GITHUB_ACTIONS, CI)" {
+  local d="${BATS_TEST_TMPDIR}/suite-ci"
+  mkdir -p "${d}"
+  cp "${BATS_TEST_DIRNAME}/setup_suite.bash" "${d}/"
+  cat >"${d}/ci.bats" <<'EOS'
+@test "ci" {
+  [[ -z "${GITHUB_ACTIONS+x}" && -z "${CI+x}" ]]
+}
+EOS
+  run env GITHUB_ACTIONS=true CI=true bats "${d}/ci.bats"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"ok 1 ci"* ]]
+}
+
 # The scan skips comments (a whole line, or after ` #`) and quoted heredocs (the usage text is prose that quotes the glyphs, never printed as a status).
 @test "no script prints a bare glyph: every ✓ ✗ ⚠ ▶ outside common.sh comes from a G_ variable or a printer" {
   cd "${ROOT}"
