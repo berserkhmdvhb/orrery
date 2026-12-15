@@ -291,7 +291,7 @@ cmd_bundle() {
   part_file=""
   remove_plaintext
   plaintext_dir=""
-  ok "${BUNDLE} written (mode 600), the plaintext removed"
+  ok "$(display_path "${BUNDLE}") written (mode 600), the plaintext removed"
 }
 
 # --- check-bundle -----------------------------------------------------------------------------------------------------------
@@ -308,9 +308,9 @@ cmd_check_bundle() {
     decline "${BUNDLE} cannot be decrypted with ${BACKUP_KEY_FILE}"
   fi
   if bundle_ca_matches; then
-    pass "the bundle ${BUNDLE} belongs to the ${ORRERY_ENV} cluster (its CA is the talosconfig's)"
+    pass "the bundle $(display_path "${BUNDLE}") belongs to the ${ORRERY_ENV} cluster (its CA is the talosconfig's)"
   else
-    fail "the bundle ${BUNDLE} does not belong to the ${ORRERY_ENV} cluster (its CA is not the talosconfig's)"
+    fail "the bundle $(display_path "${BUNDLE}") does not belong to the ${ORRERY_ENV} cluster (its CA is not the talosconfig's)"
   fi
   remove_plaintext
   plaintext_dir=""
@@ -389,7 +389,7 @@ cmd_rotate() {
       --with-docs=false --with-examples=false --control-plane-nodes "${csv}" --output "${state_dir}/talosconfig.new" >"${rotate_dir}/rotate-ca.out" 2>&1) || rc=$?
   fi
   if [[ "${rc}" -ne 0 ]]; then
-    fail "talosctl rotate-ca failed; nothing after it ran. ${TALOSCONFIG_FILE}.pre-rotate and ${KUBECONFIG_FILE}.pre-rotate are the configs from before. If ${state_dir}/talosconfig.new exists, the cluster may accept only it now: try talosctl --talosconfig ${state_dir}/talosconfig.new version before running rotate again. Its last output lines, without keys and certificates:"
+    fail "talosctl rotate-ca failed; nothing after it ran. $(display_path "${TALOSCONFIG_FILE}").pre-rotate and $(display_path "${KUBECONFIG_FILE}").pre-rotate are the configs from before. If $(display_path "${state_dir}")/talosconfig.new exists, the cluster may accept only it now: try talosctl --talosconfig $(display_path "${state_dir}")/talosconfig.new version before running rotate again. Its last output lines, without keys and certificates:"
     redact_cert_output "${rotate_dir}/rotate-ca.out" | sed 's/^/  /' >&2
     summary
   fi
@@ -508,7 +508,7 @@ cmd_restart() {
   need_file "${KUBECONFIG_FILE}"
   step "restart the Pods that started before ${since} and use the API's service-account token"
   plan=$(restart_plan "${since}") || {
-    fail "the Pods and workloads of the cluster cannot be read with ${KUBECONFIG_FILE}: nothing was restarted"
+    fail "the Pods and workloads of the cluster cannot be read with $(display_path "${KUBECONFIG_FILE}"): nothing was restarted"
     return 0
   }
   while IFS=$'\t' read -r kind ns name mode pods; do
@@ -602,7 +602,7 @@ cmd_regain() {
   run chmod 600 "${TALOSCONFIG_FILE}"
   remove_plaintext
   plaintext_dir=""
-  ok "${TALOSCONFIG_FILE} is installed (mode 600), the plaintext removed"
+  ok "$(display_path "${TALOSCONFIG_FILE}") is installed (mode 600), the plaintext removed"
 }
 
 # --- main -------------------------------------------------------------------------------------------------------------------

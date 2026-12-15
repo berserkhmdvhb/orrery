@@ -332,7 +332,7 @@ backup_velero() {
 }
 backup_objectstore() {
   if [[ ! -e "${backup_s3_file}" ]]; then
-    info "${G_WARN} ${backup_s3_file} does not exist: no backup Secret and no ObjectStore are made, so WAL archiving will fail until the file exists and up has run again (docs/operations/build.md)"
+    info "${G_WARN} $(display_path "${backup_s3_file}") does not exist: no backup Secret and no ObjectStore are made, so WAL archiving will fail until the file exists and up has run again (docs/operations/build.md)"
     return 0
   fi
   need_secret_file "${backup_s3_file}" "the R2 credentials for the database backups"
@@ -378,7 +378,7 @@ not_ready() {
 }
 
 cmd_keygen() {
-  [[ ! -e "${DEPLOY_KEY_FILE}" && ! -e "${DEPLOY_KEY_FILE}.pub" ]] || die "${DEPLOY_KEY_FILE} already exists; not overwriting it"
+  [[ ! -e "${DEPLOY_KEY_FILE}" && ! -e "${DEPLOY_KEY_FILE}.pub" ]] || die "$(display_path "${DEPLOY_KEY_FILE}") already exists; not overwriting it"
   run_banner "gitops keygen"
   banner "gitops keygen" "the read-only deploy key"
   need_cmd ssh-keygen
@@ -388,7 +388,7 @@ cmd_keygen() {
     run ssh-keygen -q -t ed25519 -N '' -C orrery-argocd -f "${DEPLOY_KEY_FILE}"
   )
   dry || chmod 600 "${DEPLOY_KEY_FILE}"
-  ok "wrote ${DEPLOY_KEY_FILE} (mode 600) and ${DEPLOY_KEY_FILE}.pub; add the public key to the repository as a read-only deploy key (docs/operations/setup.md)"
+  ok "wrote $(display_path "${DEPLOY_KEY_FILE}") (mode 600) and $(display_path "${DEPLOY_KEY_FILE}").pub; add the public key to the repository as a read-only deploy key (docs/operations/setup.md)"
   summary "deploy key written"
 }
 

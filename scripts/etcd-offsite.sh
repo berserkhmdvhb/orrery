@@ -210,7 +210,7 @@ step "snapshot"
 file="$("${here}/etcd.sh" snapshot | tail -n 1)"
 [[ -f "${file}" ]] || die "etcd.sh snapshot printed no file"
 [[ "$(head -c 21 "${file}" | tr -d '\0')" == "age-encryption.org/v1" ]] ||
-  die "${file} does not start with the age header (age-encryption.org/v1): refusing to upload it"
+  die "$(display_path "${file}") does not start with the age header (age-encryption.org/v1): refusing to upload it"
 name="${file##*/}"
 [[ "${name}" =~ ^[0-9]{8}T[0-9]{6}Z\.db\.age$ ]] || die "${name} is not of the form <UTC time>.db.age"
 size="$(stat -c %s "${file}")"

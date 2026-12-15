@@ -33,7 +33,7 @@ esac
 
 run_banner "backup keygen"
 banner "backup keygen" "the age key for etcd snapshots"
-[[ ! -e "${BACKUP_KEY_FILE}" ]] || die "${BACKUP_KEY_FILE} already exists; not overwriting it"
+[[ ! -e "${BACKUP_KEY_FILE}" ]] || die "$(display_path "${BACKUP_KEY_FILE}") already exists; not overwriting it"
 need_cmd age-keygen
 (
   umask 077
@@ -49,5 +49,5 @@ need_cmd age-keygen
 }
 dry || chmod 600 "${BACKUP_KEY_FILE}"
 dry || need_secret_file "${BACKUP_KEY_FILE}"
-ok "wrote ${BACKUP_KEY_FILE} (mode 600); copy it somewhere off this computer, then run: make etcd-snapshot"
+ok "wrote $(display_path "${BACKUP_KEY_FILE}") (mode 600); copy it somewhere off this computer, then run: make etcd-snapshot"
 summary "backup key written"

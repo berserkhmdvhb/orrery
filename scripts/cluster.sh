@@ -94,11 +94,11 @@ if [[ "${sub}" == up ]]; then
     if dry; then
       run "${here}/tofu.sh" talos output -raw "${f}"
     else
-      write_private "${state_dir}/${f}" run "${here}/tofu.sh" talos output -raw "${f}" || die "tofu output ${f} failed; ${state_dir}/${f} is unchanged"
+      write_private "${state_dir}/${f}" run "${here}/tofu.sh" talos output -raw "${f}" || die "tofu output ${f} failed; $(display_path "${state_dir}/${f}") is unchanged"
     fi
   done
   run chmod 600 "${state_dir}/talosconfig" "${state_dir}/kubeconfig"
-  ok "wrote ${state_dir}/talosconfig and ${state_dir}/kubeconfig (mode 600)"
+  ok "wrote $(display_path "${state_dir}")/talosconfig and $(display_path "${state_dir}")/kubeconfig (mode 600)"
   if ! dry; then
     wait_ready
     # The cluster's CAs, encrypted, outside the repository: a lost talosconfig is made again from it (make talosconfig-regain). It needs the

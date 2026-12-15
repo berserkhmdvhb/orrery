@@ -112,7 +112,7 @@ print("Plan: %d to add, %d to change, %d to destroy." % (n["create"], n["update"
         { "${here}/tofu.sh" "${root}" output -json api_address && "${here}/tofu.sh" "${root}" output -json nodes; } |
           jq -c -s '{api_address: .[0], nodes: (.[1] | map_values({talos_port, private_mac}))}'
       }
-      write_private "$(orrery_endpoints_file)" _endpoints || die "tofu output failed; $(orrery_endpoints_file) is unchanged"
+      write_private "$(orrery_endpoints_file)" _endpoints || die "tofu output failed; $(display_path "$(orrery_endpoints_file)") is unchanged"
     fi
   else
     step "tofu apply (machines)"

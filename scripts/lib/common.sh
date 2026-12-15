@@ -314,8 +314,8 @@ need_cmd() {
 }
 # need_file PATH [MODE [HINT]]: the file exists and, when MODE is given, has that mode.
 need_file() {
-  [[ -f "$1" ]] || die "$1 is missing${3:+ ($3)}"
-  [[ -z "${2:-}" || "$(stat -c %a "$1")" == "$2" ]] || die "$1 must have mode $2 (run: chmod $2 $1)"
+  [[ -f "$1" ]] || die "$(display_path "$1") is missing${3:+ ($3)}"
+  [[ -z "${2:-}" || "$(stat -c %a "$1")" == "$2" ]] || die "$(display_path "$1") must have mode $2 (run: chmod $2 $(display_path "$1"))"
 }
 # _refuse MSG: a guard's ✗ line, exit 2 (nothing has run yet).
 _refuse() { die "${G_FAIL} $1" 2; }
@@ -353,7 +353,7 @@ backup_read() {
     n=$((n + 1))
     line="${line%$'\r'}"
     [[ "${line}" =~ ^[[:space:]]*(#.*)?$ ]] && continue
-    [[ "${line}" =~ ^[[:space:]]*([A-Z0-9_]+)=(.*)$ ]] || die "${file}, line ${n}, is neither a comment nor NAME=value (its content is not shown)"
+    [[ "${line}" =~ ^[[:space:]]*([A-Z0-9_]+)=(.*)$ ]] || die "$(display_path "${file}"), line ${n}, is neither a comment nor NAME=value (its content is not shown)"
     key="${BASH_REMATCH[1]}"
     val="${BASH_REMATCH[2]}"
     [[ "${val}" =~ ^\"(.*)\"$ || "${val}" =~ ^\'(.*)\'$ ]] && val="${BASH_REMATCH[1]}"
@@ -362,9 +362,9 @@ backup_read() {
   k="${BK[S3_ENDPOINT]:-}"
   redaction::add "${k}" "${k#https://}" "${BK[S3_BUCKET]:-}" "${BK[S3_ACCESS_KEY_ID]:-}" "${BK[S3_SECRET_ACCESS_KEY]:-}"
   for k in S3_ENDPOINT S3_BUCKET S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY; do
-    [[ -n "${BK[${k}]:-}" ]] || die "${file} has no value for ${k}"
+    [[ -n "${BK[${k}]:-}" ]] || die "$(display_path "${file}") has no value for ${k}"
   done
-  [[ "${BK[S3_ENDPOINT]}" == https://* ]] || die "S3_ENDPOINT in ${file} must start with https:// (the value is not shown)"
+  [[ "${BK[S3_ENDPOINT]}" == https://* ]] || die "S3_ENDPOINT in $(display_path "${file}") must start with https:// (the value is not shown)"
 }
 # _prompt TEXT: a prompt (no newline). While the output is stamped (start_output) it goes to /dev/tty: the line filter holds back a partial line.
 _prompt() {
@@ -531,7 +531,7 @@ run_log_start() {
   ldir="$(orrery_state_dir)/logs"
   f="${ldir}/$(TZ=UTC printf '%(%Y%m%dT%H%M%SZ)T' -1)-${ORRERY_RUN_ID}-$1.log"
   if ! d=$(umask 077 && mkdir -p "${ldir}" && chmod 700 "${ldir}" && : >>"${f}" && mktemp -d "${base}/orrery-run.XXXXXX" 2>/dev/null); then
-    warn "no run log: cannot write ${ldir}"
+    warn "no run log: cannot write $(display_path "${ldir}")"
     return 0
   fi
   chmod 600 "${f}"
@@ -988,13 +988,13 @@ talos_endpoint() {
     return 0
   fi
   f="$(orrery_endpoints_file)"
-  [[ -f "${f}" ]] || die "${f} is missing: run ORRERY_ENV=ovh make machines-up first"
+  [[ -f "${f}" ]] || die "$(display_path "${f}") is missing: run ORRERY_ENV=ovh make machines-up first"
   name=$(jq -r --arg ip "${ip}" '.[] | select(.ip == $ip) | .name' "${HOSTS_FILE}" | head -n 1)
   [[ -n "${name}" ]] || die "${ip} is not a node of ${HOSTS_FILE}"
   api=$(jq -r '.api_address // empty' "${f}")
   port=$(jq -r --arg n "${name}" '.nodes[$n].talos_port // empty' "${f}")
   _redaction::api_set "${api}"
-  [[ -n "${api}" && -n "${port}" ]] || die "${f} has no api_address or no talos_port for ${name}: run ORRERY_ENV=ovh make machines-up first"
+  [[ -n "${api}" && -n "${port}" ]] || die "$(display_path "${f}") has no api_address or no talos_port for ${name}: run ORRERY_ENV=ovh make machines-up first"
   printf '%s:%s\n' "${api}" "${port}"
 }
 

@@ -122,9 +122,9 @@ cordoned=""
 rolling::left_cordoned() {
   local rc=$?
   [[ "${rc}" -eq 0 || -z "${cordoned}" ]] ||
-    err "${cordoned} is left cordoned (the run stopped after its drain). Re-run ${rerun_hint} to resume, or uncordon it: kubectl --kubeconfig ${state_dir}/kubeconfig uncordon ${cordoned}"
+    err "${cordoned} is left cordoned (the run stopped after its drain). Re-run ${rerun_hint} to resume, or uncordon it: kubectl --kubeconfig $(display_path "${state_dir}")/kubeconfig uncordon ${cordoned}"
   [[ "${rc}" -eq 0 || -z "${labeled}" ]] ||
-    err "${labeled} carries the label ${maint_label} (the L2 policy excludes it from announcing). Re-run ${rerun_hint}, which clears it at the end, or clear it: kubectl --kubeconfig ${state_dir}/kubeconfig label node ${labeled} ${maint_label}-"
+    err "${labeled} carries the label ${maint_label} (the L2 policy excludes it from announcing). Re-run ${rerun_hint}, which clears it at the end, or clear it: kubectl --kubeconfig $(display_path "${state_dir}")/kubeconfig label node ${labeled} ${maint_label}-"
   return "${rc}"
 }
 
