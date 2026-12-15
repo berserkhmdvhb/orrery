@@ -482,8 +482,7 @@ pass() {
 }
 fail() {
   _FAIL=$((_FAIL + 1))
-  printf '%s%s %s%s\n' "${C_RED}" "${G_FAIL}" "$*" "${C_OFF}" >&2
-  ! _gha || printf '::error::%s\n' "$*" >&2
+  if _gha; then printf '::error::%s\n' "$*" >&2; else printf '%s%s %s%s\n' "${C_RED}" "${G_FAIL}" "$*" "${C_OFF}" >&2; fi # under Actions the annotation is the line
 }
 # alert TEXT: one ⚠ line for a thing that needs a look but is not counted as a check (no prefix, like pass and fail).
 alert() {
