@@ -36,8 +36,8 @@ copy() {
 
 @test "every script the runbooks name answers -h with exit 0" {
   while read -r s; do
-    # scripts-skeleton.sh is a template (mode 644), so it is not run by path; tests/skeleton.bats runs it with bash -h
-    [ "${s}" != scripts/scripts-skeleton.sh ] || continue
+    # a file without the execute bit (the skeleton, a library) is never run by path; tests/skeleton.bats runs the skeleton with bash -h
+    [ -x "${ROOT}/${s}" ] || continue
     run "${ROOT}/${s}" -h
     [ "${status}" -eq 0 ] || { echo "${s} -h exited ${status}"; false; }
   done < <("${CHECK[@]}" "${ROOT}" scripts-named)
