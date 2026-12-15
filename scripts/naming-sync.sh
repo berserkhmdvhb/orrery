@@ -58,7 +58,7 @@ NAMING="${REPO_ROOT}/NAMING.md"
 [[ -f "${NAMING}" ]] || die "NAMING.md is missing" 2
 run_banner "naming-sync"
 
-work="$(mktemp -d)"
+work="$(make_private_dir)"
 cleanup_add "${work}"
 src="${work}/source.md"
 if [[ "${from_source}" == http://* || "${from_source}" == https://* ]]; then

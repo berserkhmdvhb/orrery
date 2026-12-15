@@ -79,7 +79,7 @@ fi
 run_banner "probe"
 
 paths=(/api/v1/health /)
-dir="$(mktemp -d)"
+dir="$(make_private_dir)"
 cleanup_add "${dir}"
 declare -A total_codes
 total=0 failed=0 skipped=0 run=0 longest=0 first_fail='' last_fail=''

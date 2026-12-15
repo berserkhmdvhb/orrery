@@ -947,6 +947,13 @@ orrery_tmpdir() {
   cleanup_add "${tmpdir_made}"
   printf -v "$1" '%s' "${tmpdir_made}"
 }
+# make_private_dir [BASE]: a new directory, mode 700, under BASE (default: $XDG_RUNTIME_DIR, else $TMPDIR, else /tmp); its path on stdout. The umask
+# is set in a subshell only (S52: no global umask). The caller registers the removal (cleanup_add). A directory that can hold a large file passes
+# its own BASE (the S52 comment at the call says why): $XDG_RUNTIME_DIR is a small tmpfs.
+make_private_dir() {
+  local base="${1:-${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}}"
+  (umask 077 && mktemp -d "${base}/orrery-XXXXXX") || die "cannot make a private directory in $(display_path "${base}")" 2
+}
 orrery_endpoints_file() { printf '%s/endpoints.json\n' "$(orrery_state_dir)"; }
 # The owner's three credential files, each with its override (the tests and other paths): the OVHcloud OpenStack credentials, the owner file
 # (OWNER_CIDRS) and the R2 file. One place, so scripts/redact.sh loads exactly what the other scripts load.

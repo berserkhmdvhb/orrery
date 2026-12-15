@@ -212,7 +212,7 @@ exit_hook_add '(restore) || true'
 run_banner "ovh-allowlist-check"
 banner "ovh-allowlist-check" "preflight, apply without servers, ports answer, TEST-NET silences them, restore"
 export TF_VAR_image_id=unchanged-placeholder
-plan_dir=$(mktemp -d)
+plan_dir=$(make_private_dir)
 cleanup_add "${plan_dir}"
 
 step "preflight"

@@ -38,7 +38,7 @@ need_cmd jq
 run_banner "ovh-firewall"
 banner "ovh-firewall" "plan, check that only listeners change, apply that plan"
 export TF_VAR_image_id=unchanged-placeholder
-plan_dir=$(mktemp -d)
+plan_dir=$(make_private_dir)
 cleanup_add "${plan_dir}"
 step "tofu plan"
 ovh_env::plan_listeners_only "${plan_dir}" || refuse_policy "the plan changes more than the load balancer listeners: nothing was applied"

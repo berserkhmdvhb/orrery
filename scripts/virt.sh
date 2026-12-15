@@ -30,6 +30,7 @@ EOS
   help_common
 }
 
+# standard S11: a virsh wrapper; only -c is allowed before the subcommand
 case "${1:-}" in -h | --help)
   usage
   exit 0

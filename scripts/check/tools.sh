@@ -166,7 +166,8 @@ install_pin() { # uses NAME VER URL SHA
     if dry; then
       info "DRY_RUN: would download, verify sha256 ${SHA}, extract to ${dest}"
     else
-      tmp_dir="$(mktemp -d)"
+      # standard S52: a tool archive can pass 100 MB, so it stays under TMPDIR, not in the small $XDG_RUNTIME_DIR tmpfs
+      tmp_dir="$(make_private_dir "${TMPDIR:-/tmp}")"
       cleanup_add "${tmp_dir}"
       file="${tmp_dir}/${URL##*/}"
       curl -fsSL --proto "${ORRERY_TOOLS_PROTO:-=https}" --proto-redir =https --connect-timeout 10 --max-time 300 -o "${file}" "${URL}"

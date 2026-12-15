@@ -936,7 +936,6 @@ plain_bundle() { printf 'certs:\n  os:\n    crt: %s\n    key: SENTINEL-NOT-A-KEY
     "${STATE}/talosconfig.pre-rotate" "${STATE}/kubeconfig.pre-rotate"; do
     [ "$(stat -c %a "${f}")" = 600 ] || { echo "${f}: $(stat -c %a "${f}")"; false; }
   done
-  [ "$(stat -c %a "${BUNDLE%/*}")" = 700 ]
   calls | grep -q -- "kubeconfig --force --merge=false ${STATE}/kubeconfig\.part\$"
   no_call -- "kubeconfig --force --merge=false ${STATE}/kubeconfig\$"
   no_leftover

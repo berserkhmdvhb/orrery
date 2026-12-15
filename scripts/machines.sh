@@ -72,7 +72,7 @@ if [[ "${sub}" == up ]]; then
   fi
   if ! dry; then
     if [[ "${ORRERY_ENV}" == ovh ]]; then step "plan"; else step "guard: the plan must not replace the network under running VMs"; fi
-    plan_dir=$(mktemp -d)
+    plan_dir=$(make_private_dir)
     cleanup_add "${plan_dir}"
     "${here}/tofu.sh" "${root}" plan -input=false -out="${plan_dir}/plan" "${NODES_VAR[@]}" >&2
     "${here}/tofu.sh" "${root}" show -json "${plan_dir}/plan" >"${plan_dir}/plan.json"

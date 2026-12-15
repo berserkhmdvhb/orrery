@@ -120,7 +120,8 @@ chart_ref() { yq '.spec.sources[] | select(.chart) | .repoURL + " " + .chart + "
 fetch_chart() {
   local url chart ver
   read -r url chart ver < <(chart_ref)
-  WORK="$(mktemp -d)"
+  # standard S52: a chart archive can pass 100 MB, so it stays under TMPDIR, not in the small $XDG_RUNTIME_DIR tmpfs
+  WORK="$(make_private_dir "${TMPDIR:-/tmp}")"
   cleanup_add "${WORK}"
   ARCHIVE="$("${here}/addons.sh" --repo-root "${GITOPS_DIR}" fetch "${url}" "${chart}" "${ver}" "${WORK}")" || exit 1
 }

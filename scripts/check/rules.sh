@@ -32,7 +32,7 @@ need_cmd yq promtool
 
 DIR="${1:-${REPO_ROOT}/gitops/monitors}"
 TESTS="${2:-${REPO_ROOT}/tests/rules}"
-WORK="$(mktemp -d)"
+WORK="$(make_private_dir)"
 cleanup_add "${WORK}"
 
 run_banner "rules"

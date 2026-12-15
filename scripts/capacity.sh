@@ -51,7 +51,7 @@ need_cmd jq
 
 state_dir=$(orrery_state_dir)
 use_kubeconfig "${state_dir}/kubeconfig"
-work="$(mktemp -d)"
+work="$(make_private_dir)"
 cleanup_add "${work}"
 
 run_banner "capacity"

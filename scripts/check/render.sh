@@ -32,7 +32,7 @@ parse_args "$@"
 set -- "${args[@]}"
 need_cmd yq
 
-WORK="$(mktemp -d)"
+WORK="$(make_private_dir)"
 cleanup_add "${WORK}"
 banner "render" "the rendered Applications: collector configs and StatefulSet retention"
 if [[ $# -gt 0 ]]; then cat "$1"; else cat; fi >"${WORK}/all.yaml"

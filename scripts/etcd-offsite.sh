@@ -149,7 +149,8 @@ if [[ "${mode}" == fetch ]]; then
   fi
   made=0
   if [[ -z "${to}" ]]; then
-    to="$(mktemp -d)"
+    # standard S52: the snapshot copy can be large, so it stays under TMPDIR, not in the small $XDG_RUNTIME_DIR tmpfs
+    to="$(make_private_dir "${TMPDIR:-/tmp}")"
     made=1
   else
     [[ "${to}" != *[[:space:]\"\'\\]* ]] || die "--output-dir must not hold spaces or quotes"

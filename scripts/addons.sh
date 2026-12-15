@@ -73,7 +73,8 @@ LOCK="${repo_root}/addons/charts.lock"
 tmp_dir=""
 # tmp: a fresh temp directory in $tmp_dir, removed at exit.
 tmp() {
-  tmp_dir="$(mktemp -d)"
+  # standard S52: a chart archive can pass 100 MB, so it stays under TMPDIR, not in the small $XDG_RUNTIME_DIR tmpfs
+  tmp_dir="$(make_private_dir "${TMPDIR:-/tmp}")"
   cleanup_add "${tmp_dir}"
 }
 

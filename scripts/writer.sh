@@ -134,7 +134,7 @@ if [[ "${sub}" == check ]]; then
   done
   need_cluster "${KUBECONFIG_FILE}"
   cluster_conf
-  dir="$(mktemp -d)"
+  dir="$(make_private_dir)"
   cleanup_add "${dir}"
   # Read-only: the numbers the table holds for this run, read on the primary through its local socket (the postgres user, no password).
   # The comparison is done here, so the query stays one fixed line. (kubectl-cnpg psql is not used: it runs a plain kubectl.)
