@@ -144,6 +144,20 @@ EOS
   [[ "${output}" == *"ok 1 ci"* ]]
 }
 
+@test "every test file runs without the caller's ORRERY_*, DRY_RUN and NO_COLOR" {
+  local d="${BATS_TEST_TMPDIR}/suite-env"
+  mkdir -p "${d}"
+  cp "${BATS_TEST_DIRNAME}/setup_suite.bash" "${d}/"
+  cat >"${d}/env.bats" <<'EOS'
+@test "env" {
+  [[ -z "$(compgen -v ORRERY_)" && -z "${DRY_RUN+x}" && -z "${NO_COLOR+x}" ]]
+}
+EOS
+  run env ORRERY_MAKE_TARGET=x ORRERY_RUN_ID=y ORRERY_ENV=ovh ORRERY_YES=1 DRY_RUN=1 NO_COLOR=1 bats "${d}/env.bats"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"ok 1 env"* ]]
+}
+
 @test "every test file runs with a suite HOME, never the caller's" {
   local d="${BATS_TEST_TMPDIR}/suite-home" caller="${BATS_TEST_TMPDIR}/caller-home"
   mkdir -p "${d}" "${caller}"

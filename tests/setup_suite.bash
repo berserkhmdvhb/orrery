@@ -8,7 +8,12 @@
 # It runs with a HOME of the suite too, under BATS_RUN_TMPDIR, and without the XDG_*_HOME variables (XDG_RUNTIME_DIR stays: make_private_dir uses it, and
 # its tests set it): the library's defaults (state, logs, drills, config) then resolve under that directory, so a test file that sets no HOME of its own can never read
 # or write the caller's real home. A test that needs its own HOME still sets one.
+# Last, it runs without any ORRERY_* variable, DRY_RUN and NO_COLOR of the caller: `make scripts-check` exports ORRERY_MAKE_TARGET and ORRERY_RUN_ID to every
+# recipe, and an owner's shell may export ORRERY_ENV, ORRERY_YES, DRY_RUN or NO_COLOR; each would change what a script prints. A test sets what it needs itself.
 setup_suite() {
+  local v
+  while read -r v; do unset "${v}"; done < <(compgen -v ORRERY_)
+  unset DRY_RUN NO_COLOR
   export LC_ALL=C.UTF-8
   unset GITHUB_ACTIONS CI XDG_CONFIG_HOME XDG_STATE_HOME XDG_CACHE_HOME XDG_DATA_HOME
   export HOME="${BATS_RUN_TMPDIR}/home"
