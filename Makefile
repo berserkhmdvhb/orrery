@@ -54,7 +54,7 @@ is_on = $(if $(filter 1 true yes on,$($(1))),1,$(if $(filter-out 0 false no off,
 PER_TARGET_VARS := NODES_FILE NODES UPGRADE_START DURATION_SECONDS DURATION AVOID_NODES AVOID TO_VERSION VERSION NODE SINCE FROM \
   BUILD_ID BUILD OUTPUT_DIR DIR SNAPSHOT_NAME NAME INTERVAL_SECONDS INTERVAL OUTPUT_FILE OUT MARGIN_GIB MARGIN SCRATCH_GIB SCRATCH \
   MIN_DAYS CERT_MIN_DAYS HOST PROBE_HOST CA_CERT_FILE PROBE_CACERT ADDRESS PROBE_ADDR REVISION GITOPS_REVISION \
-  FILE SNAPSHOT_FILE ACKS_FILE WATCH_FILE ARGS KEEP KEEP_IMAGE
+  FILE SNAPSHOT_FILE ACKS_FILE WATCH_FILE ARGS KEEP KEEP_IMAGE V
 $(foreach v,$(PER_TARGET_VARS),$(if $(filter environment,$(origin $(v))),$(eval $(v) :=)))
 
 # A value for one target is the script's long option in UPPER_SNAKE (N4.4); the old variable still works, with the warning.
@@ -101,6 +101,11 @@ endif
 # make up UPGRADE_START=1 builds from the older pins of image/upgrade-start (the upgrade exercise's start); the main pins are not touched.
 ifneq ($(call is_on,UPGRADE_START),)
 export ORRERY_PINS_DIR := $(CURDIR)/image/upgrade-start
+endif
+
+# make <target> V=1 runs the script with ORRERY_VERBOSE=1: it prints each read command too (the ▷ lines), masked.
+ifneq ($(call is_on,V),)
+export ORRERY_VERBOSE := 1
 endif
 
 .PHONY: help tools secrets-check actions-check scripts-check rules-check tofu-check check addons-verify addons-lock cilium-render cilium-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status backup-keygen etcd-snapshot etcd-offsite-backup etcd-offsite-fetch etcd-recover certs-check talos-secrets-export talos-secrets-check talos-secrets-import certs-rotate certs-restart talosconfig-regain ca-export probe-run writer-run writer-check drill-check-images talos-upgrade k8s-upgrade nodes-reboot capacity-check host-watch host-report image-fetch ovh-image ovh-firewall ovh-allowlist-check ovh-check machines-up machines-down cluster-up cluster-down up down stop start status naming-sync state-move

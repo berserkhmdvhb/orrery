@@ -1,0 +1,105 @@
+# shellcheck shell=bats disable=SC2154,SC2016,SC2030,SC2031 # BATS_* are bats's; single quotes hold script text
+
+bats_require_minimum_version 1.5.0
+
+# S95: verbose mode. -v, ORRERY_VERBOSE=1 and make V=1 print each read command as a masked ▷ line (run_read); the writes already print ▶ (run).
+
+load lib/stub-path
+
+setup() {
+  ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
+  LIB="${ROOT}/scripts/lib/common.sh"
+  stub_path "${BATS_TEST_DIRNAME}/stubs"
+  unset CI GITHUB_ACTIONS NO_COLOR DRY_RUN ORRERY_YES ORRERY_VERBOSE ORRERY_RUN_ID ORRERY_MAKE_TARGET ORRERY_LOG_ENABLED ORRERY_LOG_ACTIVE ORRERY_TTY2 XDG_RUNTIME_DIR
+  export HOME="${BATS_TEST_TMPDIR}/home" TMPDIR="${BATS_TEST_TMPDIR}/tmp" ORRERY_BANNER=off LC_ALL=C.UTF-8
+  mkdir -p "${HOME}" "${TMPDIR}"
+  T="${BATS_TEST_TMPDIR}/t.sh"
+}
+
+# mk BODY: a scratch script that sources the library, parses its arguments, then runs BODY.
+mk() {
+  printf '#!/bin/bash\nsource "%s"\nusage() { printf "Usage: t.sh [-v]\\n\\n"; help_common; }\nparse_args "$@"\n%s\n' "${LIB}" "$1" >"${T}"
+  chmod +x "${T}"
+}
+
+@test "with -v every read prints a masked ▷ line on stderr before it runs" {
+  mkdir -p "${HOME}/.local/state/orrery/ovh"
+  printf '{"api_address":"203.0.113.9"}\n' >"${HOME}/.local/state/orrery/ovh/endpoints.json"
+  mk 'run_read printf "%s\n" "https://203.0.113.9:6443"'
+  ORRERY_ENV=ovh run --separate-stderr "${T}"
+  quiet_out="${output}"
+  [ "${quiet_out}" = "https://203.0.113.9:6443" ]
+  ORRERY_ENV=ovh run --separate-stderr "${T}" -v
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "${quiet_out}" ]
+  [ "${stderr}" = "▷ printf %s\\\\n https://<api>:6443" ]
+  ORRERY_ENV=ovh ORRERY_VERBOSE=1 run --separate-stderr "${T}"
+  [[ "${stderr}" == "▷ printf"* ]]
+  ORRERY_ENV=ovh run --separate-stderr "${T}" --verbose
+  [[ "${stderr}" == "▷ printf"* ]]
+}
+
+@test "without -v no ▷ line is printed" {
+  mk 'run_read printf "%s\n" hi'
+  run --separate-stderr "${T}"
+  [ "${output}" = hi ]
+  [ -z "${stderr}" ]
+  ORRERY_VERBOSE=0 run --separate-stderr "${T}"
+  [ -z "${stderr}" ]
+}
+
+@test "-q and -v together are a usage error, exit 2" {
+  mk 'echo ran'
+  run --separate-stderr "${T}" -q -v
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"-q and -v cannot be used together"* ]]
+  [[ "${stderr}" == *"Usage: t.sh"* ]]
+  [[ "${stderr}" != *"Common options:"* ]]
+  [[ "${output}" != *ran* ]]
+  ORRERY_VERBOSE=1 run --separate-stderr "${T}" --quiet
+  [ "${status}" -eq 2 ]
+}
+
+@test "make <target> V=1 runs the script with ORRERY_VERBOSE=1" {
+  run make -C "${ROOT}" -pn help V=1
+  grep -q '^ORRERY_VERBOSE := 1$' <<<"${output}"
+  run make -C "${ROOT}" -pn help V=0
+  run ! grep -q '^ORRERY_VERBOSE :=' <<<"${output}"
+  V=1 run make -C "${ROOT}" -pn help
+  run ! grep -q '^ORRERY_VERBOSE :=' <<<"${output}"
+  run --separate-stderr make -C "${ROOT}" -n help V=maybe
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"V=maybe: use 1 or 0"* ]]
+}
+
+@test "image fetch shows the factory request with -v, and -n prints the download without running it" {
+  export ORRERY_IMAGE_DIR="${BATS_TEST_TMPDIR}/image" ORRERY_CACHE_DIR="${BATS_TEST_TMPDIR}/cache"
+  mkdir -p "${ORRERY_IMAGE_DIR}"
+  cp "${ROOT}/image/schematic.yaml" "${ORRERY_IMAGE_DIR}/"
+  printf 'v1.14.7\n' >"${ORRERY_IMAGE_DIR}/talos-version"
+  : >"${BATS_TEST_TMPDIR}/calls"
+  : >"${BATS_TEST_TMPDIR}/downloads"
+  run --separate-stderr "${ROOT}/scripts/image.sh" -v -n
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" == *"▷ curl --fail --silent --show-error --proto =https --proto-redir =https --connect-timeout 10 --max-time 60 -X POST "* ]]
+  [[ "${stderr}" == *"▶ curl "*"--location -o "*"metal-amd64.qcow2"* ]]
+  [ ! -s "${BATS_TEST_TMPDIR}/downloads" ]
+  [ ! -e "${ORRERY_IMAGE_DIR}/image.sha256" ]
+  [ -z "${output}" ]
+  # without -v the POST is silent
+  run --separate-stderr "${ROOT}/scripts/image.sh" -n
+  [[ "${stderr}" != *"▷"* ]]
+  [[ "${stderr}" == *"▶ curl "* ]]
+}
+
+@test "the read wrapper runs under DRY_RUN and keeps the command's exit status" {
+  mk 'run_read bash -c "echo ran; exit 7"'
+  DRY_RUN=1 run --separate-stderr "${T}"
+  [ "${output}" = ran ]
+  [ "${status}" -eq 7 ]
+  mk 'run_read --discard-stderr bash -c "echo out; echo err >&2"; echo "rc=$?"'
+  ORRERY_VERBOSE=1 run --separate-stderr "${T}"
+  [ "${output}" = $'out\nrc=0' ]
+  [ "${#stderr_lines[@]}" -eq 1 ] # the ▷ line only: the command's own stderr went to /dev/null
+  [[ "${stderr}" == "▷ bash -c "* ]]
+}

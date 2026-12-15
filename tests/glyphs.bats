@@ -25,23 +25,23 @@ mk() {
 
 # glyphs: the glyph variables of a shell that sources the library, space-separated; the caller sets the locale variables.
 glyphs() {
-  bash -c 'source "$1"; printf "%s " "${G_OK}" "${G_FAIL}" "${G_WARN}" "${G_RUN}" "${G_ELLIPSIS}" "${G_BOX_TL}${G_BOX_H}${G_BOX_V}"' _ "${LIB}"
+  bash -c 'source "$1"; printf "%s " "${G_OK}" "${G_FAIL}" "${G_WARN}" "${G_RUN}" "${G_READ}" "${G_ELLIPSIS}" "${G_BOX_TL}${G_BOX_H}${G_BOX_V}"' _ "${LIB}"
 }
 
 @test "glyphs: UTF-8 by default" {
   LC_ALL=C.UTF-8 run glyphs
   [ "${status}" -eq 0 ]
-  [ "${output}" = "✓ ✗ ⚠ ▶ … ╔═║ " ]
+  [ "${output}" = "✓ ✗ ⚠ ▶ ▷ … ╔═║ " ]
 }
 
 @test "glyphs: LC_ALL=C gives the ASCII set" {
   LC_ALL=C run glyphs
-  [ "${output}" = "ok x ! > ... +-| " ]
+  [ "${output}" = "ok x ! > ? ... +-| " ]
 }
 
 @test "glyphs: ORRERY_ASCII=1 gives the ASCII set under UTF-8" {
   LC_ALL=C.UTF-8 ORRERY_ASCII=1 run glyphs
-  [ "${output}" = "ok x ! > ... +-| " ]
+  [ "${output}" = "ok x ! > ? ... +-| " ]
 }
 
 @test "glyphs: the locale's own precedence, LC_ALL then LC_CTYPE then LANG; all unset is UTF-8" {

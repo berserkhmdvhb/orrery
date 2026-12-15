@@ -83,13 +83,13 @@ _ascii_wanted() {
   case "${loc,,}" in *utf-8* | *utf8*) return 1 ;; esac
   return 0
 }
-G_OK=✓ G_FAIL=✗ G_WARN=⚠ G_RUN=▶ G_ELLIPSIS=… G_DOT=· G_ARROW=→ G_DASH=─
+G_OK=✓ G_FAIL=✗ G_WARN=⚠ G_RUN=▶ G_READ=▷ G_ELLIPSIS=… G_DOT=· G_ARROW=→ G_DASH=─
 G_BOX_TL=╔ G_BOX_TR=╗ G_BOX_BL=╚ G_BOX_BR=╝ G_BOX_H=═ G_BOX_V=║
 if _ascii_wanted; then
-  G_OK=ok G_FAIL=x G_WARN='!' G_RUN='>' G_ELLIPSIS=... G_DOT=- G_ARROW='->' G_DASH=-
+  G_OK=ok G_FAIL=x G_WARN='!' G_RUN='>' G_READ='?' G_ELLIPSIS=... G_DOT=- G_ARROW='->' G_DASH=-
   G_BOX_TL=+ G_BOX_TR=+ G_BOX_BL=+ G_BOX_BR=+ G_BOX_H=- G_BOX_V='|'
 fi
-readonly G_OK G_FAIL G_WARN G_RUN G_ELLIPSIS G_DOT G_ARROW G_DASH G_BOX_TL G_BOX_TR G_BOX_BL G_BOX_BR G_BOX_H G_BOX_V
+readonly G_OK G_FAIL G_WARN G_RUN G_READ G_ELLIPSIS G_DOT G_ARROW G_DASH G_BOX_TL G_BOX_TR G_BOX_BL G_BOX_BR G_BOX_H G_BOX_V
 
 # _script_command: the running script and its arguments as given, as the banner's command line shows them (repo-relative path, secrets masked).
 _script_command() {
@@ -225,17 +225,33 @@ _quote_argv() {
 }
 # run CMD...: print "▶ CMD..." (quoted so it can be pasted), then run it; DRY_RUN=1 prints without running.
 # Secrets never travel in argv (they go by stdin or the environment), so every command is safe to print.
-# _print_cmd CMD...: print "▶ CMD..." (quoted so it can be pasted, the load balancer address masked) unless quiet; run and certs.sh's show print through it.
-_print_cmd() {
-  local s
+# _print_line GLYPH CMD...: print "GLYPH CMD..." on stderr (quoted so it can be pasted, the load balancer address masked); run, run_read and certs.sh's show print through it.
+_print_line() {
+  local g=$1 s
+  shift
   s="$(_redact_api "$(_quote_argv "$@")")"
-  [[ "${quiet}" == 1 ]] || printf '%s%s%s %s\n' "${C_DIM}" "${G_RUN}" "${C_OFF}" "${s% }" >&2
+  printf '%s%s%s %s\n' "${C_DIM}" "${g}" "${C_OFF}" "${s% }" >&2
 }
+# _print_cmd CMD...: print "▶ CMD..." unless quiet.
+_print_cmd() { [[ "${quiet}" == 1 ]] || _print_line "${G_RUN}" "$@"; }
 _RUN_ARGV=() # the argv of the run in progress: _on_err prints it (the trap sees only the wrapper's "$@")
 run() {
   _RUN_ARGV=("$@")
   _print_cmd "$@"
   is_on DRY_RUN || "$@"
+}
+# run_read [--discard-stderr] CMD...: a read: print "▷ CMD..." (masked like the ▶ line) when verbose is on (-v, ORRERY_VERBOSE=1, make V=1), then run it,
+# also under DRY_RUN (a read changes nothing); same argv, same exit status. Every external tool call goes through run (a write) or run_read (a read).
+# --discard-stderr is the command's `2>/dev/null` (a redirect on the call itself would hide the ▷ line too).
+run_read() {
+  local discard=0
+  [[ "${1:-}" != --discard-stderr ]] || {
+    discard=1
+    shift
+  }
+  _RUN_ARGV=("$@")
+  ! is_on ORRERY_VERBOSE || _print_line "${G_READ}" "$@"
+  if [[ "${discard}" == 1 ]]; then "$@" 2>/dev/null; else "$@"; fi
 }
 dry() { is_on DRY_RUN; }
 # _redact_api TEXT: TEXT with the load balancer's address shown as <api> (ORRERY_ENV=ovh, endpoints.json present); for printing only.
@@ -357,7 +373,7 @@ need_secret_file() {
 _lab_nodes_off() {
   local list
   [[ "${ORRERY_ENV}" == local && (-n "${ORRERY_VIRSH:-}" || -n "$(type -P virsh)") ]] || return 1
-  list=$("${REPO_ROOT}/scripts/virt.sh" list --all 2>/dev/null) || return 1
+  list=$(run_read --discard-stderr "${REPO_ROOT}/scripts/virt.sh" list --all) || return 1
   awk '$2 ~ /^orrery-/ { n++; if ($3 " " $4 == "shut off") off++ } END { if (!n) exit 1; print off + 0, n }' <<<"${list}"
 }
 # need_cluster [KUBECONFIG]: the API answers /readyz (a read, 10 s at most), with the environment's kubeconfig unless one is given.
@@ -366,7 +382,7 @@ need_cluster() {
   local kc="${1:-$(orrery_state_dir)/kubeconfig}"
   need_cmd kubectl
   local -a probe=(kubectl --kubeconfig "${kc}" --request-timeout=10s) # the 10 s probe, not the 30 s of use_kubeconfig
-  "${probe[@]}" get --raw /readyz >/dev/null 2>&1 && return 0
+  run_read --discard-stderr "${probe[@]}" get --raw /readyz >/dev/null && return 0
   local off total
   read -r off total < <(_lab_nodes_off) || off=0
   if [[ "${off:-0}" -gt 0 && "${off}" == "${total}" ]]; then
@@ -697,7 +713,7 @@ _on_err() {
   done
   [[ "${i}" -lt "${n}" ]] || i=1
   # shellcheck disable=SC2016 # the literal texts of run's and retry's return, as BASH_COMMAND holds them
-  if [[ "${FUNCNAME[1]:-}" == run && "$2" == '"$@"' ]]; then
+  if [[ ("${FUNCNAME[1]:-}" == run || "${FUNCNAME[1]:-}" == run_read) && "$2" == '"$@"' ]]; then
     cmd=$(_redact_api "$(_quote_argv "${_RUN_ARGV[@]}")")
     cmd="${cmd% }"
   elif [[ "$2" == 'return "${retry_rc}"' ]]; then
@@ -823,10 +839,12 @@ help_common() {
 Common options:
   -h, --help        print this help and exit 0
   -q, --quiet       print only failures and the result line
+  -v, --verbose     also print each read command (the ▷ lines), masked; not with -q (ORRERY_VERBOSE=1)
   -n, --dry-run     the same as DRY_RUN=1
   -y, --yes         the same as ORRERY_YES=1: answers the confirmation; it never answers a break-glass operation
   -t, --timestamps  start every output line with the UTC time (ORRERY_TS=1)
 Common environment:
+  ORRERY_VERBOSE=1  the same as -v (make <target> V=1)
   DRY_RUN=1    print each command that would change something (the ▶ lines) and run none of them
   NO_COLOR=1   no colour (colour only ever shows on a terminal)
 Exit codes:
@@ -865,7 +883,7 @@ library_direct_run() {
   _SUMMARIZED=1
   exit 2
 }
-# parse_args "$@": the leading -h/--help, -q/--quiet, -n/--dry-run (DRY_RUN=1), -y/--yes (ORRERY_YES=1; it never answers a break-glass operation)
+# parse_args "$@": the leading -h/--help, -q/--quiet, -v/--verbose (ORRERY_VERBOSE=1), -n/--dry-run (DRY_RUN=1), -y/--yes (ORRERY_YES=1; it never answers a break-glass operation)
 # and -t/--timestamps (ORRERY_TS=1), leading only: `script.sh sub -n` leaves -n to the script. Any other leading option goes to script_opt (if the script defines it:
 # return 0 when it took the option), else it is a usage error. The rest is left in args: `set -- "${args[@]}"`.
 args=()
@@ -880,6 +898,7 @@ parse_args() {
         exit 0
         ;;
       -q | --quiet) quiet=1 ;;
+      -v | --verbose) export ORRERY_VERBOSE=1 ;;
       -n | --dry-run) export DRY_RUN=1 ;;
       -y | --yes) export ORRERY_YES=1 ;;
       -t | --timestamps) export ORRERY_TS=1 ;; # only sets the variable: run_log_start or start_output applies it
@@ -894,6 +913,7 @@ parse_args() {
     esac
     shift
   done
+  [[ "${quiet}" != 1 ]] || ! is_on ORRERY_VERBOSE || usage_error "-q and -v cannot be used together (-v prints more, -q less)"
   # shellcheck disable=SC2034 # read by the scripts, after parse_args
   args=("$@")
 }
