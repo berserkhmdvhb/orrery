@@ -65,7 +65,10 @@ case ${root} in machines | talos | ovh) ;; *) die "root must be machines, talos 
 # A root belongs to one environment (the machines of local would land in the ovh state directory): talos serves both.
 case "${root}:${ORRERY_ENV}" in machines:local | talos:* | ovh:ovh) ;; *) {
   fail "root ${root} does not belong to ORRERY_ENV=${ORRERY_ENV} (machines: local, ovh: ovh, talos: either)"
-  summary
+  (summary) || {
+    _SUMMARIZED=1
+    exit 2
+  } # the result line as before, then the usage code
 } ;; esac
 [[ -d "${here}/../${root}" ]] || {
   fail "the root directory ${here}/../${root} does not exist"

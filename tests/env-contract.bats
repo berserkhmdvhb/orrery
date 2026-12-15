@@ -67,6 +67,22 @@ unexcused() {
   [ ! -e "${BATS_TEST_TMPDIR}/virsh-calls" ]
 }
 
+@test "every wrong-environment refusal exits 2" {
+  # local-only scripts under ovh, ovh-only scripts and the roots of tofu.sh under local, one script under an unknown value: no tool is reached
+  ORRERY_ENV=ovh run -2 scripts/virt.sh list
+  ORRERY_ENV=ovh run -2 scripts/stop.sh
+  ORRERY_ENV=ovh run -2 scripts/start.sh
+  ORRERY_ENV=ovh run -2 scripts/state.sh move
+  ORRERY_ENV=local run -2 scripts/ovh-check.sh
+  ORRERY_ENV=local run -2 scripts/ovh-allowlist-check.sh
+  ORRERY_ENV=local run -2 scripts/ovh-firewall.sh
+  ORRERY_ENV=local run -2 scripts/tofu.sh ovh plan
+  ORRERY_ENV=ovh run -2 scripts/tofu.sh machines plan
+  ORRERY_ENV=prod run -2 scripts/stop.sh
+  [[ "${output}" == *"ORRERY_ENV must be local or ovh, got: prod"* ]]
+  [ ! -e "${BATS_TEST_TMPDIR}/virsh-calls" ]
+}
+
 # status.sh was local-only until T7d: on ovh it reads the OpenStack project instead (tests/post.ovh.bats), and still runs no virsh.
 @test "status.sh on ovh reads openstack and runs no virsh" {
   printf '#!/bin/bash\necho "openstack $*" >> "%s/os-calls"\necho "[]"\n' "${BATS_TEST_TMPDIR}" >"${BATS_TEST_TMPDIR}/openstack"

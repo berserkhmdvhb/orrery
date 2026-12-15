@@ -75,14 +75,14 @@ state() { bash -c 'source "$1"; orrery_state_dir' _ "${COMMON}"; }
 
 @test "tofu.sh refuses the root machines under ORRERY_ENV=ovh, before any tofu call" {
   ORRERY_ENV=ovh run "${TOFU}" machines apply
-  [ "${status}" -ne 0 ]
+  [ "${status}" -eq 2 ]
   [[ "${output}" == *"✗"*machines*ORRERY_ENV=ovh* ]]
   [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
 }
 
 @test "tofu.sh refuses the root ovh under ORRERY_ENV=local, before any tofu call" {
   run "${TOFU}" ovh apply
-  [ "${status}" -ne 0 ]
+  [ "${status}" -eq 2 ]
   [[ "${output}" == *"✗"*ovh*ORRERY_ENV=local* ]]
   [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
 }

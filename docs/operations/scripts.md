@@ -83,7 +83,7 @@ runbooks then show only what is specific to a step.
 | `NO_COLOR=1` | No colour. |
 | `ORRERY_TS=1` | Stamp every terminal line with the UTC time (`HH:MM:SSZ`); `-t` sets it. Applied by `run_log_start` or `start_output`, never by `parse_args`. |
 | `ORRERY_ASCII=1` | ASCII glyphs (`ok`, `x`, `!`, `>`, `+-|`, `...`) in place of the UTF-8 ones. They are ASCII too under a locale that names no UTF-8 (`LC_ALL=C`). |
-| `ORRERY_ENV` | The environment: `local` (the default, with it unset) or `ovh`; `laptop` is accepted as `local` with a `⚠` until 2027-01-15; any other value fails with a `✗` line naming the accepted ones, exit 2. It picks the state directory and the machines root (see below). |
+| `ORRERY_ENV` | The environment: `local` (the default, with it unset) or `ovh`; `laptop` is accepted as `local` with a `⚠` until 2027-01-15; any other value fails with a `✗` line naming the accepted ones, exit 2. A script run under the wrong environment is refused with exit 2 as well (a misuse, not a failure): `virt.sh`, `stop.sh`, `start.sh` and `state.sh move` under `ovh`; `ovh-check.sh`, `ovh-allowlist-check.sh` and `ovh-firewall.sh` under `local`; `tofu.sh machines` under `ovh` and `tofu.sh ovh` under `local`. It picks the state directory and the machines root (see below). |
 
 ### Environments
 
