@@ -74,7 +74,7 @@ list_images() {
   local own="${cache}/template-repos.txt" schematic tver kv src ref repo hit
   hooks="${cache}/hook-refs.txt"
   : >"${hooks}"
-  { refs local; refs ovh; image_refs <talos/manifests/cilium*.yaml; } >"${cache}/src-renders.txt"
+  { refs local; refs ovh; cat talos/manifests/cilium*.yaml | image_refs; } >"${cache}/src-renders.txt"
   # the plain manifests under gitops/ (not the chart values, not the policy tests); the CloudNativePG Cluster and its restore template name theirs in imageName
   { grep -rhE --exclude-dir=values --exclude-dir=tests '^[[:space:]-]*(image|imageName):' gitops | image_refs; } >"${cache}/src-gitops.txt" || true
   schematic="$(tr -d '[:space:]' <image/schematic.id)"

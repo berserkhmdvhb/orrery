@@ -32,6 +32,7 @@ EOS
   printf 'abc123\n' > "${T}/image/schematic.id"
   printf 'v9.9.9\n' > "${T}/image/talos-version"
   printf '        image: "quay.io/cilium/cilium:v1@sha256:bbbb"\n' > "${T}/talos/manifests/cilium.yaml"
+  cp "${T}/talos/manifests/cilium.yaml" "${T}/talos/manifests/cilium.ovh.yaml"
   printf 'images:\n  backend:\n    registry: ghcr.io\n    repository: lodestar-platform/fullstack_template/backend\n  frontend:\n    registry: ghcr.io\n    repository: lodestar-platform/fullstack_template/frontend\n' > "${T}/gitops/values/app.yaml"
   cat > "${BATS_TEST_TMPDIR}/bin/grype" <<'EOS'
 #!/usr/bin/env bash
