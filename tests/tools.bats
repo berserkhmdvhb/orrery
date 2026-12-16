@@ -137,10 +137,9 @@ pin() { printf '# comment\n%s\t%s\tlinux-amd64\t%s\t%s\n' "$1" "$2" "$3" "$4" > 
 
 @test "a tool download retries a transient failure with curl's own retry, and never --retry-all-errors" {
   stub_path "${BATS_TEST_DIRNAME}/stubs"
-  export STUB_CURL_FILE="${A}/fake-bin"
   : > "${BATS_TEST_TMPDIR}/calls"
-  run "${TOOLS}" install
+  STUB_CURL_FILE="${A}/fake-bin" run "${TOOLS}" install
   [ "${status}" -eq 0 ]
   grep -E '^curl ' "${BATS_TEST_TMPDIR}/calls" | grep -qF -- ' --retry 3 --retry-delay 5 --retry-connrefused '
-  ! grep -qF -- '--retry-all-errors' "${BATS_TEST_TMPDIR}/calls"
+  run ! grep -qF -- '--retry-all-errors' "${BATS_TEST_TMPDIR}/calls"
 }
