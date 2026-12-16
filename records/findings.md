@@ -909,3 +909,11 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **The other suspects** a scan turned up (short deadlines, wall-clock bounds, background processes) passed under that load, and each was checked against the code: they expect their deadline to expire, or kill only their own PIDs.
 - **Record:** PR #126.
 - **Lodestar:** a test that scans the whole machine must look for a value no other test can hold; a fixed word is shared by every test running at the same time.
+
+### A step-duration test read one second more on a busy runner
+- **Before:** after #126 merged, CI on main failed `a step's duration runs to the next step; the last one to the result line` (`tests/steps.bats`): `[[ "${stderr}" =~ two\ +1s ]]` did not match.
+- **Cause:** the test set `SECONDS` by hand (100, 102, 103) and asserted exact durations of 2 s and 1 s. Bash keeps counting wall-clock seconds after an assignment, in whole seconds, so when a second boundary passes between `SECONDS=103` and the library reading it, the step reads 2 s. Since #123 ran test files in parallel, a busy 2-core runner leaves more time between the two. With `sleep 1.1` after the middle assignment, main's version fails every time.
+- **Fix:** steps 10 s and 20 s apart, each duration accepted within 2 s, because a read can only land late, and on a busy machine by a second or two. The other possible ways of measuring stay outside the ranges: the last step timed from the start of the run would be 30 s.
+- **After:** the same `sleep 1.1` passes. `tests/steps.bats` is 9/9 with and without `GITHUB_ACTIONS=true CI=true`. A scan of every test for a hand-set `SECONDS` or an exact duration found no other: the rest accept a range or compare configured values, not measured time.
+- **Record:** PR #127. This is the third timing failure on main since #123, after #125 (a 1 s stop deadline) and #126 (a machine-wide process scan).
+- **Lodestar:** a test that sets the clock by hand must allow for the clock to keep moving; an exact duration is exact only if nothing reads wall time.
