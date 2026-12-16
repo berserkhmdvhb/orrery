@@ -57,6 +57,8 @@ make addons-verify
 make status
 ```
 
+Optionally, `make addons-scan` (advisory, needs network, about 8 minutes the first time): grype over the third-party images the lab runs. *Expected:* `✓ N third-party images to scan; M skipped (the template's own images, ...)`, `✓ vulnerability DB in .tools/cache/grype/db`, one `⚠` or `✓` line per image, a table of critical and high findings per image with its digest, and `✓ 2 checks passed`, exit 0. Findings never fail it; the JSON reports are `.tools/cache/grype/report-<image>.json`. It downloads the vulnerability DB (about 3.6 GB on disk) once, then only when a newer one exists. CI runs it weekly (`images.yml`).
+
 `make gitops-scan` is advisory (kubescape over the same render and the plain manifests under `gitops/`, for local and ovh; it needs network for the chart pulls). *Expected:* `✓ control artifacts verified`, `✓ gitops/kubescape-exceptions.json: N exceptions, each with a reason`, then one `⚠` (findings) or `✓` line per framework (NSA, MITRE) and environment with the compliance score and the failed controls by severity, and `✓ N checks passed`, exit 0. Findings never fail it; the JSON reports are in `.tools/cache/kubescape/report-<env>.json`. An exception goes in `gitops/kubescape-exceptions.json` with a `reason`.
 
 *Expected:* each of the first four exits 0 and ends with its `✓ N checks passed` line (`gitops-lint`, `gitops-scan` and `addons-verify` need

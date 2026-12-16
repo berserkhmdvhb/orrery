@@ -2624,3 +2624,19 @@ env | grep -E '^(ORRERY_|DRY_RUN|NO_COLOR)'
 
 **Fix.** Check `.tools/cache/kubescape/scan-<env>.log` and `report-<env>.json` (`jq '.summaryDetails.frameworks[] | {name, ResourceCounters}'`). Run `make tools` to restore the artifacts. A render that shrank shows as the floor line instead.
 
+
+## `make addons-scan` fails: `the image list is empty`, `found N third-party images`, `the grype vulnerability DB could not be fetched`, `grype could not scan it` or `grype wrote no report`
+
+**Symptom.** `make addons-scan` ends with a `✗` line of one of these kinds. A `⚠` line (findings) is not a failure.
+
+**Cause.** `the image list is empty` or `found N third-party images, at least 10 expected`: the renders gave no `image:` lines, or the template's repositories in `gitops/values/app.yaml` matched everything. `the grype vulnerability DB could not be fetched`: no network, or the DB listing (grype checks its own) was unreachable after three tries. `grype could not scan it`: the registry did not answer or refused the pull, the image was removed or renamed, or grype crashed; the last lines of its log are printed and the whole log is `.tools/cache/grype/scan-<image>.log`. `grype wrote no report with a matches list`: grype exited 0 but the JSON is missing, empty or has no `matches` array.
+
+**Fix.** Network: run again. A removed image: the chart or `talos/` names a tag that is gone; bump it (`make addons-lock`). A crash: read the log, and `df -h .tools/cache/grype` (the layers are unpacked there; at least a few GB must be free). After a deliberate shrink of the image list, set `FLOOR_IMAGES` in `scripts/check/addons-scan.sh` to the count in the `✓` line.
+
+## `make addons-scan`: `<env>: the chart render failed or is empty (see above)`
+
+**Symptom.** One `✗` line per environment; the image list is then built without it, and no scan runs.
+
+**Cause.** `scripts/addons.sh render-apps` failed (a chart pull that got no answer; the lines above name the chart) or printed nothing.
+
+**Fix.** Run `make gitops-lint`: it shows the same render error. When the network is back, run `make addons-scan` again.

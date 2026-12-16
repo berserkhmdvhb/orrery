@@ -950,3 +950,10 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Record:** PR #132.
 - **Lodestar:** `kubescape download artifacts` writes re-serialised files, not the release assets; the release's framework files carry no rules (the binary has them), so pin the release assets and derive only `controls-inputs.json`.
 
+
+### The images the lab runs had no vulnerability scan
+- **Before:** `make gitops-lint` and `make gitops-scan` checked the manifests. Nothing looked at the images they name, though the lab runs about 40 third-party ones.
+- **Fix:** `make addons-scan` (`scripts/check/addons-scan.sh`) runs grype v0.122.1 (a pin with its sha256) over every `image:` of the local and ovh renders, the Cilium manifests and the Talos installer, each straight from its registry (`registry:`, no docker). The template's images are skipped by their repository from `gitops/values/app.yaml` (its own CI scans them). The vulnerability DB is not pinned: it is current facts, fetched with `retry` into `.tools/cache/grype/db`; layers unpack under `.tools/cache/grype/tmp` through `TMPDIR` (the machine's `/tmp` is a RAM disk) and are deleted after each image. Findings are `⚠`, exit 0; an empty or short image list, a DB that cannot be fetched, an unpullable image, a missing report and a crash fail. `images.yml` runs it weekly and on a PR that changes `addons/charts.lock` or `gitops/`, and uploads the JSON reports; it is not in `CI OK`.
+- **After:** first run, 39 images scanned and 2 skipped, in about 7.5 minutes after the DB download: 25 critical and 566 high findings (Longhorn's images, redis, `bats/bats` and the k8s-sidecar carry most). `docker.io/bats/bats` is the image of Grafana's `helm test` hook pod, which Argo CD does not run; it is in the list because the render includes hooks. `tests/check-addons-scan.bats` covers the cases with stubs. Which findings matter is a later triage with the owner.
+- **Record:** PR #133.
+- **Lodestar:** grype has no temp-dir setting: its layers follow `TMPDIR`, so a machine with a RAM `/tmp` must point it at disk or the scan fills memory.
