@@ -285,14 +285,21 @@ ovh_rendered_apps() {
 step_check "ovh: every chart-backed Application (locked archive, valueFiles)" "${FLOOR_OVH_RENDER}" ovh_rendered_apps
 # ovh_checks FILE...: the Application directory gitops/cilium-config/ovh holds no manifest, no CiliumL2AnnouncementPolicy, no CiliumLoadBalancerIPPool, a Gateway with no static address, and Cilium's ovh render without L2
 # announcements and with the Gateway on the host network.
+# The first two arguments are the render's marker and the render; without the marker the render is not read, one line says so, and the rest still runs.
 ovh_checks() {
-  local bad=() k
+  local bad=() k marker="$1" files
+  files=("${@:3}")
+  if [[ -e "${marker}" ]]; then
+    files=("$2" "${files[@]}")
+  else
+    bad+=("render checks: not checked, the chart render failed (see above)")
+  fi
   [[ -z "$(ls gitops/cilium-config/ovh/*.y*ml gitops/cilium-config/ovh/*.json 2>/dev/null)" ]] || bad+=("gitops/cilium-config/ovh holds a manifest")
   for k in CiliumL2AnnouncementPolicy CiliumLoadBalancerIPPool; do
-    if yq "select(.kind == \"${k}\") | .kind" "$@" 2>/dev/null | grep -v '^---$' | grep -q .; then bad+=("a ${k} is in the ovh render"); fi
+    if yq "select(.kind == \"${k}\") | .kind" "${files[@]}" 2>/dev/null | grep -v '^---$' | grep -q .; then bad+=("a ${k} is in the ovh render"); fi
   done
-  [[ "$(yq 'select(.kind == "Gateway") | .metadata.name' "$@" 2>/dev/null | grep -vc '^---$')" -ge 1 ]] || bad+=("the ovh render has no Gateway")
-  if yq 'select(.kind == "Gateway") | .spec.addresses | select(. != null) | .[0].value' "$@" 2>/dev/null | grep -v '^---$' | grep -q .; then bad+=("the ovh Gateway has a static address"); fi
+  [[ "$(yq 'select(.kind == "Gateway") | .metadata.name' "${files[@]}" 2>/dev/null | grep -vc '^---$')" -ge 1 ]] || bad+=("the ovh render has no Gateway")
+  if yq 'select(.kind == "Gateway") | .spec.addresses | select(. != null) | .[0].value' "${files[@]}" 2>/dev/null | grep -v '^---$' | grep -q .; then bad+=("the ovh Gateway has a static address"); fi
   cm() { yq -N 'select(.kind == "ConfigMap" and .metadata.name == "cilium-config") | .data["'"$1"'"]' talos/manifests/cilium.ovh.yaml; }
   [[ "$(cm enable-l2-announcements)" != true ]] || bad+=("talos/manifests/cilium.ovh.yaml enables L2 announcements")
   [[ "$(cm gateway-api-hostnetwork-enabled)" == true ]] || bad+=("talos/manifests/cilium.ovh.yaml does not run the Gateway on the host network")
@@ -302,7 +309,7 @@ ovh_checks() {
     for k in "${bad[@]}"; do fail "ovh: ${k}"; done
   fi
 }
-when_rendered "${o}.ok" "ovh: render checks" ovh_checks "${o}" gitops/gateway/ovh/gateway.yaml talos/manifests/cilium.ovh.yaml
+ovh_checks "${o}.ok" "${o}" gitops/gateway/ovh/gateway.yaml talos/manifests/cilium.ovh.yaml
 
 policy_tests gitops/policies/tests "${FLOOR_POLICY_TESTS}"
 when_rendered "${t}.ok" velero velero_checks "${t}"
