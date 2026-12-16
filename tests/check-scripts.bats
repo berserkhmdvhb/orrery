@@ -27,6 +27,7 @@ setup() {
   : > "${STUB_CALLS}"
   unset CI GITHUB_ACTIONS DRY_RUN STUB_RC_SHELLCHECK STUB_RC_SHFMT STUB_RC_BATS STUB_RC_ACTIONLINT STUB_RC_ZIZMOR STUB_RC_VERSIONS
   export NO_COLOR=1
+  export BATS_JOBS=1 # the older tests pin the serial command; the BATS_JOBS tests set their own
 }
 
 nscripts() { find "${T}/scripts" -name '*.sh' | wc -l; }
@@ -84,6 +85,78 @@ nscripts() { find "${T}/scripts" -name '*.sh' | wc -l; }
   grep -qx 'bats tests/' "${STUB_CALLS}"
   grep -q '^shellcheck .*scripts/check/scripts.sh .*tests/x.bats$' "${STUB_CALLS}"
   grep -q '^shfmt -d -i 2 -ci .*scripts/check/scripts.sh' "${STUB_CALLS}"
+}
+
+# BATS_JOBS: the stub bats records its argv, rush is a stub too (or absent)
+stub_rush() { printf '#!/usr/bin/env bash\nexit 0\n' > "${BATS_TEST_TMPDIR}/bin/rush" && chmod +x "${BATS_TEST_TMPDIR}/bin/rush"; }
+
+@test "scripts.sh: BATS_JOBS=1 runs bats without --jobs and needs no rush" {
+  BATS_JOBS=1 run --separate-stderr "${T}/scripts/check/scripts.sh"
+  [ "${status}" -eq 0 ]
+  grep -qx 'bats tests/' "${STUB_CALLS}"
+  ! grep -q -- '--jobs' "${STUB_CALLS}"
+  grep -qx '✓ bats tests/ (1 job)' <<<"${stderr}"
+}
+
+@test "scripts.sh: BATS_JOBS=4 passes --jobs 4 --no-parallelize-within-files and names 4 jobs" {
+  stub_rush
+  BATS_JOBS=4 run --separate-stderr "${T}/scripts/check/scripts.sh"
+  [ "${status}" -eq 0 ]
+  grep -qx 'bats --jobs 4 --no-parallelize-within-files tests/' "${STUB_CALLS}"
+  grep -qx '✓ bats tests/ (4 jobs)' <<<"${stderr}"
+}
+
+@test "scripts.sh: BATS_JOBS=4 without rush is exit 127 with the make tools hint" {
+  PATH="${BATS_TEST_TMPDIR}/bin:/usr/bin:/bin" BATS_JOBS=4 run -127 --separate-stderr "${T}/scripts/check/scripts.sh"
+  [ "${status}" -eq 127 ]
+  [[ "${stderr}" == *"rush not found; run make tools"* ]]
+}
+
+@test "scripts.sh: BATS_JOBS unset (or empty) uses the core count" {
+  stub_rush
+  n="$(getconf _NPROCESSORS_ONLN)"
+  BATS_JOBS= run --separate-stderr "${T}/scripts/check/scripts.sh"
+  [ "${status}" -eq 0 ]
+  if [ "${n}" -gt 1 ]; then
+    grep -qx "bats --jobs ${n} --no-parallelize-within-files tests/" "${STUB_CALLS}"
+  else
+    grep -qx 'bats tests/' "${STUB_CALLS}"
+  fi
+}
+
+@test "scripts.sh: BATS_JOBS=0, -1 and x exit 2 naming BATS_JOBS, and nothing runs" {
+  for v in 0 -1 x 2x ''"'"' 3'"'"; do
+    BATS_JOBS="${v}" run --separate-stderr "${T}/scripts/check/scripts.sh"
+    [ "${status}" -eq 2 ]
+    [[ "${stderr}" == *"BATS_JOBS"* ]]
+  done
+  [ ! -s "${STUB_CALLS}" ]
+}
+
+@test "scripts.sh: files tagged serial run in a second pass, counted in the one bats line" {
+  stub_rush
+  printf '# bats file_tags=serial\n@test "a" { :; }\n' > "${T}/tests/s.bats"
+  BATS_JOBS=3 run --separate-stderr "${T}/scripts/check/scripts.sh"
+  [ "${status}" -eq 0 ]
+  grep -qx 'bats --jobs 3 --no-parallelize-within-files --filter-tags !serial tests/' "${STUB_CALLS}"
+  grep -qx 'bats --filter-tags serial tests/' "${STUB_CALLS}"
+  [[ "${stderr}" == *"✓ 4 checks passed ("* ]]
+}
+
+@test "scripts.sh: no file tagged serial: no second pass" {
+  stub_rush
+  BATS_JOBS=3 run --separate-stderr "${T}/scripts/check/scripts.sh"
+  [ "$(grep -c '^bats ' "${STUB_CALLS}")" -eq 1 ]
+}
+
+@test "scripts.sh: a failing serial pass fails the bats line" {
+  stub_rush
+  printf '# bats file_tags=serial\n@test "a" { :; }\n' > "${T}/tests/s.bats"
+  # the stub bats fails only on the serial pass
+  printf '#!/usr/bin/env bash\nprintf "bats %%s\\n" "$*" >> "${STUB_CALLS}"\n[[ "$*" == *"--filter-tags serial"* ]] && exit 1\nexit 0\n' > "${BATS_TEST_TMPDIR}/bin/bats"
+  BATS_JOBS=3 run --separate-stderr "${T}/scripts/check/scripts.sh"
+  [ "${status}" -eq 1 ]
+  grep -qx '✗ bats tests/ (see above)' <<<"${stderr}"
 }
 
 @test "scripts.sh: shellcheck fails: its output, the ✗ line, the other steps still run, 1 of 4 failed, exit 1" {

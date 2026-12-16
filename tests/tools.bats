@@ -121,6 +121,11 @@ pin() { printf '# comment\n%s\t%s\tlinux-amd64\t%s\t%s\n' "$1" "$2" "$3" "$4" > 
   done
 }
 
+@test "the pins file pins rush 0.11.1 (the parallel runner of bats --jobs), with its sha256 and an https url" {
+  run awk -F'\t' '$1=="rush" && $2=="0.11.1" && $3=="linux-amd64" && $4=="https://github.com/shenwei356/rush/releases/download/v0.11.1/rush_linux_amd64.tar.gz" && $5=="1a08baa9f2751c8581f0655fe1aa40a15595ffe70d5f3377d113060329c58fc4" {n++} END {exit n==1 ? 0 : 1}' "${ROOT}/tools/pins.tsv"
+  [ "${status}" -eq 0 ]
+}
+
 @test "curl time limits: a tool download has 10 s to connect and 300 s in all" {
   stub_path "${BATS_TEST_DIRNAME}/stubs"
   export STUB_CURL_FILE="${A}/fake-bin"
