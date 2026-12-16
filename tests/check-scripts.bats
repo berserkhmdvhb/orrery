@@ -94,8 +94,8 @@ stub_rush() { printf '#!/usr/bin/env bash\nexit 0\n' > "${BATS_TEST_TMPDIR}/bin/
   BATS_JOBS=1 run --separate-stderr "${T}/scripts/check/scripts.sh"
   [ "${status}" -eq 0 ]
   grep -qx 'bats tests/' "${STUB_CALLS}"
-  ! grep -q -- '--jobs' "${STUB_CALLS}"
   grep -qx '✓ bats tests/ (1 job)' <<<"${stderr}"
+  run ! grep -q -- '--jobs' "${STUB_CALLS}"
 }
 
 @test "scripts.sh: BATS_JOBS=4 passes --jobs 4 --no-parallelize-within-files and names 4 jobs" {
@@ -115,7 +115,7 @@ stub_rush() { printf '#!/usr/bin/env bash\nexit 0\n' > "${BATS_TEST_TMPDIR}/bin/
 @test "scripts.sh: BATS_JOBS unset (or empty) uses the core count" {
   stub_rush
   n="$(getconf _NPROCESSORS_ONLN)"
-  BATS_JOBS= run --separate-stderr "${T}/scripts/check/scripts.sh"
+  BATS_JOBS='' run --separate-stderr "${T}/scripts/check/scripts.sh"
   [ "${status}" -eq 0 ]
   if [ "${n}" -gt 1 ]; then
     grep -qx "bats --jobs ${n} --parallel-binary-name rush --no-parallelize-within-files tests/" "${STUB_CALLS}"
@@ -157,6 +157,13 @@ stub_rush() { printf '#!/usr/bin/env bash\nexit 0\n' > "${BATS_TEST_TMPDIR}/bin/
   BATS_JOBS=3 run --separate-stderr "${T}/scripts/check/scripts.sh"
   [ "${status}" -eq 1 ]
   grep -qx '✗ bats tests/ (see above)' <<<"${stderr}"
+}
+
+@test "scripts.sh: the bats step runs without the run-wide settings (V=1, ORRERY_ENV, DRY_RUN, ...), and keeps GITHUB_ACTIONS, CI and the test timeout" {
+  printf '#!/usr/bin/env bash\nprintf "ENV %%s\\n" "V=${ORRERY_VERBOSE-unset} Y=${ORRERY_YES-unset} E=${ORRERY_ENV-unset} N=${ORRERY_NODES_FILE-unset} P=${ORRERY_PINS_DIR-unset} D=${DRY_RUN-unset} G=${GITHUB_ACTIONS-unset} C=${CI-unset} T=${BATS_TEST_TIMEOUT-unset}" >> "${STUB_CALLS}"\n' > "${BATS_TEST_TMPDIR}/bin/bats"
+  GITHUB_ACTIONS=true CI=true ORRERY_VERBOSE=1 ORRERY_YES=1 ORRERY_ENV=ovh ORRERY_NODES_FILE=/x ORRERY_PINS_DIR=/y DRY_RUN=1 run --separate-stderr "${T}/scripts/check/scripts.sh"
+  [ "${status}" -eq 0 ]
+  grep -qx 'ENV V=unset Y=unset E=unset N=unset P=unset D=unset G=true C=true T=60' "${STUB_CALLS}"
 }
 
 @test "scripts.sh: shellcheck fails: its output, the ✗ line, the other steps still run, 1 of 4 failed, exit 1" {
