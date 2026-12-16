@@ -34,7 +34,7 @@ The files under `~/.config/orrery/` (the directory is mode 700). Never `cat` the
 | File | Used for | Mode | Made by |
 |---|---|---|---|
 | `state-passphrase` | encrypts the OpenTofu state and plans; back it up | 600 | **Owner:** [setup, section 3](setup.md#3-the-state-passphrase) |
-| `argocd-deploy-key`, `argocd-deploy-key.pub` | Argo CD reads this private repository, read-only | 600 | `make gitops-keygen`; **Owner:** adds the public key ([setup, section 5](setup.md#5-the-argo-cd-deploy-key)) |
+| `argocd-deploy-key`, `argocd-deploy-key.pub` | Argo CD reads this repository, read-only | 600 | `make gitops-keygen`; **Owner:** adds the public key ([setup, section 5](setup.md#5-the-argo-cd-deploy-key)) |
 | `grafana-admin-password` | Grafana's `admin` login | 600 | `make gitops-up` on its first run |
 | `backup-age.key` | the age key that encrypts the etcd snapshots and the secrets bundle; keep a copy off this computer | 600 | `make backup-keygen`, once ([operate.md](operate.md#back-up-and-recover-etcd)) |
 | `backup-s3.env` | the R2 credentials for the database backups | 600 | **Owner:** writes it ([operate.md](operate.md#back-up-and-restore-the-database-cloudflare-r2)) |

@@ -881,3 +881,14 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **rush and the network:** `rush -V` (`--version`) checks for an update; `rush -h` shows no flag to turn that off, and a normal run does not need it. `strace -f -e trace=connect rush -j 2 'echo {}'` showed 0 `connect(` calls (none, not even a Unix socket).
 - **Record:** PR #123.
 - **Lodestar:** none yet.
+
+### The Actions budget ran out halfway through December
+- **Before:** on 2026-12-16 GitHub refused to start PR #123's `CI OK` job: "recent account payments have failed or your spending limit needs to be increased". orrery was private, so its CI used the owner's personal Actions minutes (about 2,000 free a month). From December 1 to 16 it ran 294 CI runs: 172 on PRs and 122 on `main` after each merge. Each run was about 21 billable minutes after #123, and 29 before.
+- **Cause:** a private repository pays for every CI minute beyond the free allowance, and this lab's rate of PRs needs several times that allowance. The biggest spike (Dec 3–5) was another repository's CI, run under the personal account before it moved into the organization.
+- **Fix:** the owner raised the budget for December. orrery is published:
+  - a read-only audit of every commit on every ref (864, including GitHub's 123 PR refs), every PR title and body, and the repository's other surfaces found no identity, address or ID worth hiding;
+  - the 476 old workflow runs were deleted, because their logs would have become public;
+  - this PR adds the Apache-2.0 license.
+- **After:** CI on standard runners is free for public repositories. Secret scanning push protection, a ruleset on `main` requiring `CI OK`, and approval for outside contributors' workflows follow the switch.
+- **Record:** PR #124.
+- **Lodestar:** none yet.

@@ -104,7 +104,7 @@ lock to make it pass; find out why the archive changed. Both need network access
 
 ## 5. The Argo CD deploy key
 
-Argo CD reads this private repository with a read-only deploy key. The key pair lives in `~/.config/orrery/`
+Argo CD reads this repository with a read-only deploy key (it works the same while the repository is private or public). The key pair lives in `~/.config/orrery/`
 (never in the repository, never printed):
 
 ```
