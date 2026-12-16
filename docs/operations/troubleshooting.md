@@ -2418,6 +2418,39 @@ gh run view <run id> --json jobs -q '.jobs[] | "\(.name): \(.conclusion) \(.star
 
 **Fix.** Re-run the failed job (`gh run rerun <run id> --failed`). If runs come close to the limit again, raise `timeout-minutes` in a pull request, or make bats run its files in parallel. A cancel that is not near the limit is a hung test: read the last lines of the job's log to find it.
 
+## A test fails only in the parallel run
+
+**Symptom.** `make scripts-check` shows a `not ok` that passes when its file runs alone.
+
+**Check.**
+
+```
+make scripts-check BATS_JOBS=1
+PATH="$PWD/.tools/bin:$PATH" BATS_TEST_TIMEOUT=60 .tools/bin/bats tests/<file>.bats
+```
+
+*Expected:* serial and alone, the test passes.
+
+**Cause.** Two files at once share something: a path outside `BATS_TEST_TMPDIR` (a fixed `/tmp` name, `~/.cache`), a port, a lock, or a background process a test left running (rush then reports the file failed with `WaitDelay expired before I/O complete`: kill the process in `teardown`). Or the test measures time (a rate, an outage, a stall) and a busy machine breaks its bound.
+
+**Fix.** Make the path private to the test, or stub `sleep` (`tests/stubs/nosleep`). Widen a time bound only with a comment that says why, and never so far that the bug would pass. A file that cannot be made safe gets `# bats file_tags=serial` after its first line: it then runs in a second, serial pass. Never delete or skip the test.
+
+## Tests fail only with `V=1`, `ORRERY_ENV` or `DRY_RUN` set
+
+**Symptom.** `V=1 make scripts-check`, or a bats run from a shell that exports `ORRERY_ENV=ovh`, `ORRERY_YES` or `DRY_RUN`, fails tests that pass in CI.
+
+**Check.**
+
+```
+env | grep -E '^(ORRERY_|DRY_RUN|NO_COLOR)'
+```
+
+*Expected:* nothing, or only the variables you meant.
+
+**Cause.** A test asserts a script's exact output, and the caller's setting changed it. `scripts/check/scripts.sh` runs bats without the run-wide settings, and `tests/setup_suite.bash` unsets every `ORRERY_*`, `DRY_RUN` and `NO_COLOR`; a test that fails anyway reads its setting before `setup_suite.bash` runs, or sets it itself.
+
+**Fix.** Set what the test needs inside the test (`ORRERY_ENV=ovh run ...`), never rely on the caller's environment; run the file with `env -i PATH="$PATH" HOME="$HOME" ...` to confirm.
+
 ## `not confirmed (the answer was not yes); nothing was changed`
 
 **Symptom.** A mutating run stops at its confirmation with that line (or `… was not <operation>` for a break-glass operation), exit 1.

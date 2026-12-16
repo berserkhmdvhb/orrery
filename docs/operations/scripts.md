@@ -458,6 +458,23 @@ and `tests/*.bats`, `shfmt -d -i 2 -ci` over the scripts, `bats tests/` and `scr
 compares the stub call log of `gitops up/down`, `stop`, `start` and `down` with `tests/golden/`: a refactor may change how a script talks to you,
 not which commands it runs. Change a golden file only in a commit of its own, with the reason in the message.
 
+**Parallel run.** The bats step runs `BATS_JOBS` test files at once (`bats --jobs N --parallel-binary-name rush --no-parallelize-within-files`; `rush` is a pinned tool, `make tools`). The default is the number of cores (`getconf _NPROCESSORS_ONLN`), so a 2-core CI runner uses 2 jobs; a value that is not a positive integer is exit 2. The result line names the job count (`✓ bats tests/ (24 jobs)`).
+
+```
+make scripts-check BATS_JOBS=1        # serial, as before; needs no rush
+make scripts-check BATS_JOBS=4        # 4 files at once
+```
+
+`BATS_JOBS` is a per-target variable: give it on the `make` line (an exported one is blanked, like `NODE`). One file, as the Makefile's `PATH` has it:
+
+```
+PATH="$PWD/.tools/bin:$PATH" BATS_TEST_TIMEOUT=60 .tools/bin/bats tests/<file>.bats
+```
+
+A file that cannot run beside others (a fixed port, a wall-clock bound a busy machine breaks) carries `# bats file_tags=serial` after its first line. Then `scripts.sh` runs everything else with `--filter-tags '!serial'` in parallel, and the tagged files in a second, serial pass; both count toward the one `bats tests/` line. Prefer fixing the test (a path under `BATS_TEST_TMPDIR`, a stubbed `sleep`: `tests/stubs/nosleep`); no file is tagged today.
+
+The bats step runs without the run-wide settings of the caller (`ORRERY_VERBOSE` from `V=1`, `ORRERY_ENV`, `ORRERY_YES`, `ORRERY_NODES_FILE`, `ORRERY_PINS_DIR`, `DRY_RUN`), and `tests/setup_suite.bash` unsets every `ORRERY_*`, `DRY_RUN` and `NO_COLOR` for a bats run by hand. `GITHUB_ACTIONS` and `CI` are unset by `setup_suite.bash` as well; `scripts.sh` leaves them as they are. `tests/gitops*.bats` share `tests/lib/gitops-fixture.bash`.
+
 ### The names gate
 
 `scripts/check/names.sh` reports the names that break `NAMING.md`, reading the tracked files (`git ls-files`). `make scripts-check` runs it after the other checks, as `names.sh`: the gate blocks, so any violation exits 1 and fails `make scripts-check` and the CI "Scripts" job. `names.sh --report` lists the violations and exits 0 (for listing only). A stale or malformed exception line fails in both modes.

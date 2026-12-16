@@ -51,7 +51,7 @@ echo $?
 
 *Expected:* `make tools` installs the pinned tools into `.tools/bin` and verifies each sha256. `make check`
 ends with exit code 0 and gitleaks reports no leaks. The links in `.tools/bin` are relative (`../opt/<tool>-<version>/...`), so they hold
-if the repository or a worktree is moved or removed; running `make tools` again replaces any old absolute link.
+if the repository or a worktree is moved or removed; running `make tools` again replaces any old absolute link. `make tools` also installs `rush` (the runner `bats --jobs` uses to run the test files in parallel): `.tools/bin/rush --version` prints `rush v0.11.1` (and asks the network whether a newer one exists).
 
 *Version updates:* Dependabot (`.github/dependabot.yml`) opens one grouped pull request a week for the workflow
 actions and one for the providers of `machines`, `ovh` and `talos`, each release at least 7 days old. A provider
