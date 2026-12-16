@@ -84,3 +84,7 @@ database in CloudNativePG (`app-db`, two instances), cert-manager for the lab CA
 ## Status
 
 Step 6 (the exercises: three control planes, upgrades, sizing, etcd recovery, certificates, dead nodes, backups and restore, admission, node pressure) is done; step 7 (Hetzner) is next. A timed rebuild from a fresh clone, 2026-12-10, takes about 16 minutes to a platform that is Synced and Healthy ([timings](docs/operations/end-to-end.md#timings)). The records are in [records/](records/README.md).
+
+## License
+
+Apache License 2.0: see [LICENSE](LICENSE).

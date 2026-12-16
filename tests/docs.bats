@@ -15,7 +15,7 @@ setup() {
 copy() {
   C="${BATS_TEST_TMPDIR}/copy"
   mkdir -p "${C}"
-  cp -r "${ROOT}/README.md" "${ROOT}/Makefile" "${ROOT}/docs" "${ROOT}/records" "${C}/"
+  cp -r "${ROOT}/README.md" "${ROOT}/LICENSE" "${ROOT}/Makefile" "${ROOT}/docs" "${ROOT}/records" "${C}/"
   ln -s "${ROOT}/scripts" "${C}/scripts"
 }
 
