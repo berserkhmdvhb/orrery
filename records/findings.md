@@ -381,6 +381,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Happened:** `scripts/compare_configs.py`, `scripts/safe_extract.py` and `tests/docs_check.py` were checked only by the tests that run them. Eleven functions had no type hints, and an unused import or a wrong argument type would have passed `make scripts-check`.
 - **Fix:** `ruff check` and `ruff format --check` (rule sets E, F, W, I, B, UP, S) and `mypy --strict` are steps of `make scripts-check`, both pinned (`tools/pins.tsv`, `tools/requirements/mypy.txt`); `make scripts-fmt` applies the fixes; each step refuses to pass over zero files. PR #129.
 - **Lodestar:** applies to any repo with Python files; the template and infra already run ruff and mypy. No open item.
+- **Record:** PR #129.
 
 ### A linter passed while checking nothing
 - **Happened:** kubeconform reported `0 resource found` on every step. It reads only files ending in `.yaml`, `.yml` or `.json`, and the bare `mktemp` files were skipped.
