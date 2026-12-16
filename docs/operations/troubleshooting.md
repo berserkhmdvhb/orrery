@@ -2575,3 +2575,52 @@ env | grep -E '^(ORRERY_|DRY_RUN|NO_COLOR)'
 **Cause.** The answer was not exactly `yes` (or the operation's name), for example a trailing space or a capital letter. The line does not repeat what was typed, so a secret pasted by mistake is not printed or logged.
 
 **Fix.** Run the target again and type `yes` (or the operation's name) exactly, or set `ORRERY_YES=1` for an unattended run (not for break-glass operations).
+
+## `make gitops-scan` fails: `is not installed`, `is not the pinned`, `kubescape gave no JSON result`, `kubescape exited N`, `kubescape read N resources` or `needs a non-empty "reason"`
+
+**Symptom.** `make gitops-scan` ends with a `✗` line of one of these kinds. A `⚠` line (findings) is not a failure.
+
+**Cause.** `is not installed` or `is not the pinned`: `make tools` has not run since the pins `kubescape`, `kubescape-nsa`, `kubescape-mitre` or `kubescape-inputs` changed, or a file in `.tools/opt` was altered. `the chart render failed`: the chart pull needs the network (see the lines above it). `no JSON result` or `exited N`: kubescape crashed; the last lines of its log are printed and the whole log is `.tools/cache/kubescape/scan-<env>.log`. `read N resources`: the render shrank or the paths matched nothing (the floor `FLOOR_RESOURCES` in `scripts/check/gitops-scan.sh`). `needs a non-empty "reason"`: an entry of `gitops/kubescape-exceptions.json` has none.
+
+**Fix.** `make tools`, then run again. After a deliberate change in the number of resources, set the floor to the count in the `⚠`/`✓` lines. Add a `reason` to the exception, or remove it. The scan itself makes no network call (checked under `strace -f -e trace=connect`: none); the chart pull before it does.
+
+## `make gitops-scan`: `<env>: the chart render failed or is empty (see above)`
+
+**Symptom.** One `✗` line per environment, no kubescape run for it.
+
+**Cause.** `scripts/addons.sh render-apps` failed (almost always a chart pull that got no answer; the lines above name the chart) or printed nothing.
+
+**Fix.** Run `make gitops-lint`: it shows the same render error. When the network is back, run `make gitops-scan` again.
+
+## `make gitops-scan`: `kubescape-<name>: no pin in tools/pins.tsv` or `kubescape-<name> <version> is not installed (run make tools)`
+
+**Symptom.** The first `✗` line, before any scan, names `kubescape-nsa`, `kubescape-mitre` or `kubescape-inputs`.
+
+**Cause.** The row is missing from `tools/pins.tsv` (an edit removed it), or `make tools` has not installed the file since the pin was added or its version changed.
+
+**Fix.** Restore the row (name, version, `any`, the regolibrary release URL, sha256), then `make tools`.
+
+## `make gitops-scan`: `kubescape-inputs: no settings.postureControlInputs object in the pinned file`
+
+**Symptom.** A `✗` line before any scan.
+
+**Cause.** The pinned `default_config_inputs` of the regolibrary release has no `settings.postureControlInputs` object (a release changed its layout, or the pin points at another asset). The scan derives `controls-inputs.json` from that object.
+
+**Fix.** Download the asset the pin names and look at its keys; use the release's file that holds the controls' inputs, or adapt the `jq` in `artifacts()` of `scripts/check/gitops-scan.sh` and its test.
+
+## `make gitops-scan`: `gitops/kubescape-exceptions.json is missing` or `must be a JSON array and every entry needs a non-empty "reason"`
+
+**Symptom.** A `✗` line before any scan.
+
+**Cause.** The file was deleted, is not valid JSON, is not an array, or an entry has no `reason`.
+
+**Fix.** Restore the file (an empty array is valid), or give every entry a `reason` saying why the finding cannot be fixed in an upstream chart.
+
+## `make gitops-scan`: `<env>: the result has no NSA framework`, `... no MITRE framework` or `<env>: NSA evaluated no resource`
+
+**Symptom.** A `✗` line after kubescape exited 0 with a JSON result.
+
+**Cause.** The result lacks the framework (the pinned `nsa` or `mitre` file is not a framework, or kubescape skipped it), or the framework counted no passed or failed resource (the paths held no resource the controls apply to).
+
+**Fix.** Check `.tools/cache/kubescape/scan-<env>.log` and `report-<env>.json` (`jq '.summaryDetails.frameworks[] | {name, ResourceCounters}'`). Run `make tools` to restore the artifacts. A render that shrank shows as the floor line instead.
+
