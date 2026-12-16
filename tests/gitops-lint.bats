@@ -307,5 +307,35 @@ when_rendered "'"${BATS_TEST_TMPDIR}"'/ok" velero good'
   grep -q 'when_rendered "${t}.ok" "rendered charts" render_checks' "${F}"
   grep -q 'when_rendered "${t}.ok" "memory and CPU requests' "${F}"
   grep -q 'when_rendered "${t}.ok" "collector configs' "${F}"
-  grep -q 'when_rendered "${o}.ok" "ovh: render checks" ovh_checks' "${F}"
+  grep -q '^ovh_checks "${o}.ok" "${o}" gitops/gateway/ovh/gateway.yaml talos/manifests/cilium.ovh.yaml$' "${F}"
+}
+
+# the marker is written once per render, after a successful render-apps, and every gate reads the marker of the file it checks
+@test "each render marker is written once, after its render-apps, and every gate uses the same marker" {
+  [ "$(grep -c ': >"${t}.ok"' "${F}")" -eq 1 ]
+  [ "$(grep -c ': >"${o}.ok"' "${F}")" -eq 1 ]
+  grep -B1 ': >"${t}.ok"' "${F}" | grep -q 'render-apps >"${t}" || return'
+  grep -B1 ': >"${o}.ok"' "${F}" | grep -q 'render-apps >"${o}" || return'
+  # a gate on ${t}.ok checks ${t}, a gate on ${o}.ok checks ${o}
+  run grep -E 'when_rendered "\$\{o\}\.ok"|ovh_checks "\$\{t\}' "${F}"
+  [ "${status}" -eq 1 ]
+  run grep -E 'when_rendered "\$\{t\}\.ok" .* "\$\{o\}"' "${F}"
+  [ "${status}" -eq 1 ]
+  [ "$(grep -c '^when_rendered "${t}.ok" ' "${F}")" -eq 4 ]
+}
+
+@test "ovh_checks with a failed render still checks the files that need no render, and says once that the render part was not checked" {
+  {
+    printf '#!/bin/bash\nsource "%s/scripts/lib/common.sh"\n' "${ROOT}"
+    sed -n '/^ovh_checks() {/,/^}/p' "${F}"
+    printf 'cd "%s"\novh_checks "%s/missing.ok" "%s/render.yaml" gateway.yaml talos/manifests/cilium.ovh.yaml\nsummary\n' "${BATS_TEST_TMPDIR}" "${BATS_TEST_TMPDIR}" "${BATS_TEST_TMPDIR}"
+  } >"${BATS_TEST_TMPDIR}/o.sh"
+  chmod +x "${BATS_TEST_TMPDIR}/o.sh"
+  mkdir -p "${BATS_TEST_TMPDIR}/gitops/cilium-config/ovh" "${BATS_TEST_TMPDIR}/talos/manifests"
+  printf 'kind: Gateway\nmetadata:\n  name: g\nspec: {}\n' >"${BATS_TEST_TMPDIR}/gateway.yaml"
+  printf 'kind: ConfigMap\nmetadata:\n  name: cilium-config\ndata:\n  enable-l2-announcements: "true"\n  gateway-api-hostnetwork-enabled: "true"\n' >"${BATS_TEST_TMPDIR}/talos/manifests/cilium.ovh.yaml"
+  run "${BATS_TEST_TMPDIR}/o.sh"
+  [ "${status}" -eq 1 ]
+  [ "$(grep -c 'not checked, the chart render failed' <<<"${output}")" -eq 1 ]
+  [[ "${output}" == *"enables L2 announcements"* ]]
 }
