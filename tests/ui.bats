@@ -378,23 +378,36 @@ stub_pids_of() { grep -F "$1" "${T}/stub.pids" | awk '{print $1}'; }
   [[ "${output}" == *"kubeconfig is missing"* ]]
 }
 
-# make puts the repository's own .tools/bin ahead of the stubs, so only the paths that end before the first kubectl call run through make here.
+# make_ui ARGS...: make with the stubs ahead of everything. PATH on make's command line beats the Makefile's own PATH line, which would put
+# .tools/bin (a real kubectl and talosctl) first. ORRERY_UI_READY_SECONDS=x makes the script refuse before any tool call, even if the order of
+# its guards changed. The first assertions prove no real tool is reachable ahead of the stubs.
+make_ui() {
+  [ "$(command -v kubectl)" = "${T}/bin/kubectl" ] || { echo "kubectl is not the stub: $(command -v kubectl)"; return 1; }
+  [ "$(command -v curl)" = "${T}/bin/curl" ] || { echo "curl is not the stub: $(command -v curl)"; return 1; }
+  [ "$(command -v xdg-open)" = "${T}/bin/xdg-open" ] || { echo "xdg-open is not the stub"; return 1; }
+  ORRERY_UI_READY_SECONDS=x make -C "${ROOT}" "PATH=${PATH}" "$@"
+}
+
 @test "make ui-open UI=...: the names reach the script in the environment; make ui-list runs list" {
-  run make -C "${ROOT}" ui-open UI=bogus
+  run make_ui ui-open UI=bogus
   [ "${status}" -eq 2 ]
   [[ "${output}" == *"unknown UI: bogus"* ]]
-  run make -C "${ROOT}" ui-list
+  run make_ui ui-open UI=grafana
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"ORRERY_UI_READY_SECONDS must be a positive integer"* ]]
+  run make_ui ui-list
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"argocd-initial-admin-secret"* ]]
+  [ ! -s "${T}/kubectl.calls" ]
 }
 
 @test "make ui-open: a UI value with shell syntax is never run, it is an unknown UI (2)" {
-  run make -C "${ROOT}" ui-open UI="\`touch ${T}/marker1\`"
+  run make_ui ui-open UI="\`touch ${T}/marker1\`"
   [ "${status}" -eq 2 ]
   [[ "${output}" == *"unknown UI"* ]]
-  run make -C "${ROOT}" ui-open UI='$$(touch '"${T}"'/marker2)'
+  run make_ui ui-open UI='$$(touch '"${T}"'/marker2)'
   [ "${status}" -eq 2 ]
-  run make -C "${ROOT}" ui-open UI="x; touch ${T}/marker3"
+  run make_ui ui-open UI="x; touch ${T}/marker3"
   [ "${status}" -eq 2 ]
   [ ! -e "${T}/marker1" ] && [ ! -e "${T}/marker2" ] && [ ! -e "${T}/marker3" ]
   [ ! -s "${T}/kubectl.calls" ]
