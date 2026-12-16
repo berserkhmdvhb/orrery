@@ -216,12 +216,14 @@ _end_group() {
 # --- running commands -----------------------------------------------------------------------------------------------------
 # _quote_argv ARG...: the arguments as one pasteable line (trailing space), each masked raw first by redaction::stream, then quoted: a changed argument
 # is single-quoted (an embedded ' as '\''), any other is %q-quoted. Quoting first would escape a secret's space, $, ! or quote and the mask, which
-# matches the raw value, would miss it.
+# matches the raw value, would miss it. A path under the repository root is shown without it (display_path), after the masking.
 _quote_argv() {
-  local a m
+  local a m s
   for a in "$@"; do
     m="$(printf '%s' "${a}" | redaction::stream)"
-    if [[ "${m}" != "${a}" ]]; then printf "'%s' " "${m//\'/\'\\\'\'}"; else printf '%q ' "${a}"; fi
+    s="${m}"
+    [[ "${m}" != "${REPO_ROOT}"/* ]] || s="$(display_path "${m}")" # display only: a path under the repository root reads scripts/...
+    if [[ "${m}" != "${a}" ]]; then printf "'%s' " "${s//\'/\'\\\'\'}"; else printf '%q ' "${s}"; fi
   done
 }
 # run CMD...: print "▶ CMD..." (quoted so it can be pasted), then run it; DRY_RUN=1 prints without running.

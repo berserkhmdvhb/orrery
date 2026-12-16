@@ -191,8 +191,8 @@ mk() {
 }
 
 @test "a secret inside a path argument is still masked when the path is shortened" {
-  mk 'redaction::add sekrit-value-1; run_read cat "'"${ROOT}"'/scripts/sekrit-value-1.txt"'
+  mk 'redaction::add sekrit-value-1; run_read true "'"${ROOT}"'/scripts/sekrit-value-1.txt"'
   ORRERY_VERBOSE=1 run --separate-stderr "${T}"
   [[ "${stderr}" != *sekrit-value-1* ]]
-  [[ "${stderr}" == "▷ cat 'scripts/"* ]]
+  [[ "${stderr}" == "▷ true 'scripts/"* ]]
 }
