@@ -81,6 +81,16 @@ ks_json() {
   [ ! -s "${STUB_CALLS}" ]
 }
 
+@test "gitops-scan.sh: a default_config_inputs file without settings.postureControlInputs fails with its line" {
+  ks_json 250 0
+  printf '{"settings":{}}\n' > "${T}/.tools/opt/kubescape-inputs-v9/kubescape-inputs"
+  sed -i "s/^\(kubescape-inputs\tv9\tany\t[^\t]*\t\).*/\1$(sha256sum "${T}/.tools/opt/kubescape-inputs-v9/kubescape-inputs" | cut -d' ' -f1)/" "${T}/tools/pins.tsv"
+  run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 1 ]
+  grep -qx '✗ kubescape-inputs: no settings.postureControlInputs object in the pinned file' <<<"${stderr}"
+  [ ! -s "${STUB_CALLS}" ]
+}
+
 @test "gitops-scan.sh: an exception without a reason fails" {
   ks_json 250 0
   printf '[{"name":"x","policyType":"postureExceptionPolicy"}]\n' > "${T}/gitops/kubescape-exceptions.json"
@@ -131,7 +141,7 @@ ks_json() {
   ks_json 3 0
   run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
   [ "${status}" -eq 1 ]
-  grep -qx '✗ local: kubescape read 3 resources, at least 200 expected (a render that shrank, or paths it ignored)' <<<"${stderr}"
+  grep -qx '✗ local: kubescape read 3 resources, at least 150 expected (a render that shrank, or paths it ignored)' <<<"${stderr}"
 }
 
 @test "gitops-scan.sh: a framework missing from the result fails" {

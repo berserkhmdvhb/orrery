@@ -35,6 +35,16 @@ pin() { printf '# comment\n%s\t%s\tlinux-amd64\t%s\t%s\n' "$1" "$2" "$3" "$4" > 
   [[ "${output}" == *"✓"*fake* ]]
 }
 
+@test "a data row (platform any, no archive) installs under opt/ and links nothing into bin/; the binary row still links" {
+  printf 'x: 1\n' > "${A}/data.json"
+  printf '# comment\nfake\t1.0\tlinux-amd64\tfile://%s/fake-bin\t%s\nkubescape-nsa\tv2\tany\tfile://%s/data.json\t%s\n' "${A}" "${SUM}" "${A}" "$(sha256sum "${A}/data.json" | cut -d' ' -f1)" > "${ORRERY_TOOL_PINS_FILE}"
+  run "${TOOLS}" install
+  [ "${status}" -eq 0 ]
+  [ "$(cat "${ORRERY_TOOLS_DIR}/opt/kubescape-nsa-v2/kubescape-nsa")" = 'x: 1' ]
+  [ ! -e "${ORRERY_TOOLS_DIR}/bin/kubescape-nsa" ]
+  [ -x "${ORRERY_TOOLS_DIR}/bin/fake" ]
+}
+
 @test "a second install says it is already there" {
   run "${TOOLS}" install
   run "${TOOLS}" install
