@@ -268,3 +268,44 @@ vc_script() {
   [ "$(yq '.schedules.daily.template.ttl' "${V}")" = 72h ]
   [ "$(yq '.schedules.daily.template.storageLocation' "${V}")" = r2 ]
 }
+
+# when_rendered MARKER LABEL CMD...: a check that reads the chart render runs only when the render succeeded; else one ✗ line.
+render_gate_script() {
+  {
+    printf '#!/bin/bash\nsource "%s/scripts/lib/common.sh"\n' "${ROOT}"
+    sed -n '/^when_rendered() {/,/^}/p' "${F}"
+    printf '%s\nsummary\n' "$1"
+  } >"${BATS_TEST_TMPDIR}/g.sh"
+  chmod +x "${BATS_TEST_TMPDIR}/g.sh"
+}
+
+@test "when the chart render failed, each dependent group prints one not-checked line, never found nothing, and the run fails" {
+  render_gate_script 'noisy() { fail "velero: item one"; fail "velero: item two found nothing"; }
+when_rendered "'"${BATS_TEST_TMPDIR}"'/missing" velero noisy
+when_rendered "'"${BATS_TEST_TMPDIR}"'/missing" "rendered charts" noisy
+when_rendered "'"${BATS_TEST_TMPDIR}"'/missing" "memory and CPU requests" noisy'
+  run "${BATS_TEST_TMPDIR}/g.sh"
+  [ "${status}" -eq 1 ]
+  [ "$(grep -c 'not checked, the chart render failed (see above)' <<<"${output}")" -eq 3 ]
+  [[ "${output}" == *"✗ velero: not checked, the chart render failed (see above)"* ]]
+  [[ "${output}" != *"found nothing"* ]]
+  [[ "${output}" != *"item one"* ]]
+}
+
+@test "when the chart render succeeded, the group runs as before and prints nothing extra" {
+  : >"${BATS_TEST_TMPDIR}/ok"
+  render_gate_script 'good() { pass "velero: fine"; }
+when_rendered "'"${BATS_TEST_TMPDIR}"'/ok" velero good'
+  run "${BATS_TEST_TMPDIR}/g.sh"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓ velero: fine"* ]]
+  [[ "${output}" != *"not checked"* ]]
+}
+
+@test "gitops-lint gates velero, rendered charts, the requests allowlists, the collector configs and the ovh checks on the render" {
+  grep -q 'when_rendered "${t}.ok" velero velero_checks' "${F}"
+  grep -q 'when_rendered "${t}.ok" "rendered charts" render_checks' "${F}"
+  grep -q 'when_rendered "${t}.ok" "memory and CPU requests' "${F}"
+  grep -q 'when_rendered "${t}.ok" "collector configs' "${F}"
+  grep -q 'when_rendered "${o}.ok" "ovh: render checks" ovh_checks' "${F}"
+}

@@ -381,3 +381,35 @@ template_fixture() { # a gitops app that uses the template chart, locked
   [ "${status}" -eq 0 ]
   grep -qF -- 'curl --fail --silent --show-error --location --connect-timeout 10 --max-time 120 --retry 5 --retry-all-errors -o ' "${BATS_TEST_TMPDIR}/calls"
 }
+
+# a dropped chart download: retried, then one clear stop (no sha256sum or cut on a missing archive)
+@test "verify retries a helm pull that fails once: it passes and the retry warning shows once" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs"
+  printf 'https://helm.example.test cilium 1.2.3 %s\n' "${SUM}" > "${LOCK}"
+  STUB_HELM_PULL_FAILS=1 run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
+  [ "${status}" -eq 0 ]
+  [ "$(grep -c 'attempt 2 of 3' <<<"${output}")" -eq 1 ]
+  [ "$(grep -c '^helm pull' "${BATS_TEST_TMPDIR}/calls")" -eq 2 ]
+}
+
+@test "verify stops with one download-failed line when helm pull always fails" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs"
+  printf 'https://helm.example.test cilium 1.2.3 %s\n' "${SUM}" > "${LOCK}"
+  STUB_HELM_PULL_FAILS=99 run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
+  [ "${status}" -ne 0 ]
+  [ "$(grep -c 'download failed from https://helm.example.test after 3 tries' <<<"${output}")" -eq 1 ]
+  [[ "${output}" != *sha256sum* ]]
+  [[ "${output}" != *"No such file"* ]]
+  [[ "${output}" != *"command failed"* ]]
+  [ "$(grep -c '^helm pull' "${BATS_TEST_TMPDIR}/calls")" -eq 3 ]
+}
+
+@test "fetch stops at a download that always fails, with no command-failed line" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs"
+  printf 'https://helm.example.test cilium 1.2.3 %s\n' "${SUM}" > "${LOCK}"
+  STUB_HELM_PULL_FAILS=99 run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" fetch https://helm.example.test cilium 1.2.3 "${BATS_TEST_TMPDIR}/out"
+  [ "${status}" -ne 0 ]
+  [ "$(grep -c 'download failed' <<<"${output}")" -eq 1 ]
+  [[ "${output}" != *"command failed"* ]]
+  [[ "${output}" != *sha256sum* ]]
+}

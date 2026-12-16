@@ -10,6 +10,15 @@ if [ "$1" = template ]; then
   exit 0
 fi
 [ "$1" = pull ] || exit 0
+# STUB_HELM_PULL_FAILS=N (off by default): the first N pulls fail with a reset connection, then pulls work.
+if [ -n "${STUB_HELM_PULL_FAILS:-}" ]; then
+  n=$(cat "$BATS_TEST_TMPDIR/pull-count" 2>/dev/null || echo 0)
+  printf '%s' "$((n + 1))" > "$BATS_TEST_TMPDIR/pull-count"
+  if [ "$n" -lt "$STUB_HELM_PULL_FAILS" ]; then
+    echo 'Error: read tcp 10.0.0.1:1->10.0.0.2:443: read: connection reset by peer' >&2
+    exit 1
+  fi
+fi
 chart=${2##*/} ver="" dest=""
 shift 2
 while [ $# -gt 0 ]; do
