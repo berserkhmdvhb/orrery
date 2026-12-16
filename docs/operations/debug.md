@@ -10,7 +10,7 @@ cd ~/Documents/projects/k8s/repo/orrery
 
 ## See what a script runs
 
-To see every command a script runs, add `-v` (`scripts/<script>.sh -v ...`) or `V=1` (`make <target> V=1`). Commands that change something print with `▶`, reads with `▷`, both masked. Never use `bash -x`: it prints secrets. `DRY_RUN=1 make <target>` prints the `▶` lines and runs none of them (the `▷` reads still run).
+To see every command a script runs, add `-v` (`scripts/<script>.sh -v ...`) or `V=1` (`V=1 make <target>` and `make <target> V=1` both work; `ORRERY_VERBOSE=1` too). Commands that change something print with `▶`, reads with `▷`, both masked; a path under the repository prints as `scripts/...`, not in full (`▷ scripts/virt.sh list --all`). Never use `bash -x`: it prints secrets. `DRY_RUN=1 make <target>` prints the `▶` lines and runs none of them (the `▷` reads still run).
 
 ## Gather evidence first
 

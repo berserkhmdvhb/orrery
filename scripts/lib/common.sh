@@ -216,12 +216,14 @@ _end_group() {
 # --- running commands -----------------------------------------------------------------------------------------------------
 # _quote_argv ARG...: the arguments as one pasteable line (trailing space), each masked raw first by redaction::stream, then quoted: a changed argument
 # is single-quoted (an embedded ' as '\''), any other is %q-quoted. Quoting first would escape a secret's space, $, ! or quote and the mask, which
-# matches the raw value, would miss it.
+# matches the raw value, would miss it. A path under the repository root is shown without it (display_path), after the masking.
 _quote_argv() {
-  local a m
+  local a m s
   for a in "$@"; do
     m="$(printf '%s' "${a}" | redaction::stream)"
-    if [[ "${m}" != "${a}" ]]; then printf "'%s' " "${m//\'/\'\\\'\'}"; else printf '%q ' "${a}"; fi
+    s="${m}"
+    [[ "${m}" != "${REPO_ROOT}"/?* ]] || s="$(display_path "${m}")" # display only: a path under the repository root reads scripts/...
+    if [[ "${m}" != "${a}" ]]; then printf "'%s' " "${s//\'/\'\\\'\'}"; else printf '%q ' "${s}"; fi
   done
 }
 # run CMD...: print "▶ CMD..." (quoted so it can be pasted), then run it; DRY_RUN=1 prints without running.
@@ -250,7 +252,7 @@ run() {
   _print_cmd "$@"
   is_on DRY_RUN || "$@"
 }
-# run_read CMD...: a read: print "▷ CMD..." (masked like the ▶ line) when verbose is on (-v, ORRERY_VERBOSE=1, make V=1), then run it,
+# run_read CMD...: a read: print "▷ CMD..." (masked like the ▶ line) when verbose is on (-v, ORRERY_VERBOSE=1, V=1 make <target>, make <target> V=1), then run it,
 # also under DRY_RUN (a read changes nothing); same argv, same exit status. Every external tool call goes through run (a write) or run_read (a read).
 # The ▷ line goes to _VERBOSE_FD, so `run_read cmd 2>/dev/null` and `x=$(run_read cmd 2>&1)` show it and capture only the command's own output.
 run_read() {
@@ -859,7 +861,7 @@ Common options:
   -y, --yes         the same as ORRERY_YES=1: answers the confirmation; it never answers a break-glass operation
   -t, --timestamps  start every output line with the UTC time (ORRERY_TS=1)
 Common environment:
-  ORRERY_VERBOSE=1  the same as -v (make <target> V=1)
+  ORRERY_VERBOSE=1  the same as -v (V=1 make <target> or make <target> V=1)
   DRY_RUN=1    print each command that would change something (the ▶ lines) and run none of them
   NO_COLOR=1   no colour (colour only ever shows on a terminal)
 Exit codes:
@@ -929,7 +931,7 @@ parse_args() {
     esac
     shift
   done
-  # -q and -v together are a usage error; -q with ORRERY_VERBOSE=1 from the environment (make V=1) wins: verbose is off for this run and its children.
+  # -q and -v together are a usage error; -q with ORRERY_VERBOSE=1 from the environment (V=1 make <target>) wins: verbose is off for this run and its children.
   # (a data_script sets quiet itself, before this: only a -q on the command line counts)
   if [[ "${quiet_flag}" == 1 ]]; then
     [[ "${verbose_flag}" == 0 ]] || usage_error "-q and -v cannot be used together (-v prints more, -q less)"

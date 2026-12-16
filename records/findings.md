@@ -856,3 +856,11 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **After:** the tests above. Not checked statically, and held by review: S06, S28, S31 (the library has no `need_env`; a required variable is checked by hand), S60. `make <target> -v` is make's own `--version`: `troubleshooting.md` and `scripts.md` say so (verbose with make is `V=1`).
 - **Record:** PR #120.
 - **Lodestar:** none yet.
+
+### `V=1 make <target>` printed no `▷` lines, and the `▷` and `▶` lines showed full absolute paths
+- **Before:** `V=1 make status` ran silent; only `make status V=1` and `ORRERY_VERBOSE=1` worked. A `▷ /home/<user>/.../orrery/scripts/virt.sh list --all` line was long and carried the user's home path.
+- **Cause:** `V` was in the Makefile's `PER_TARGET_VARS`, so an environment `V` was blanked like `NODE` or `HOST`. That guard is for variables that choose a target; verbose only adds read-only stderr output. The printer quoted each argument as it was.
+- **Fix:** `V` is run-wide (environment or command line), out of `PER_TARGET_VARS`. `_quote_argv` shows an argument that starts with the repository root as `scripts/...` (`display_path`), after the masking, for display only.
+- **After:** `tests/verbose.bats` (environment `V=1`, `NODE` still blanked, `▷` and `▶` short paths, outside paths unchanged, a secret in a shortened path masked).
+- **Record:** PR #121.
+- **Lodestar:** none yet.

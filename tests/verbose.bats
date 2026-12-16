@@ -65,8 +65,6 @@ mk() {
   grep -q '^ORRERY_VERBOSE := 1$' <<<"${output}"
   run make -C "${ROOT}" -pn help V=0
   run ! grep -q '^ORRERY_VERBOSE :=' <<<"${output}"
-  V=1 run make -C "${ROOT}" -pn help
-  run ! grep -q '^ORRERY_VERBOSE :=' <<<"${output}"
   run --separate-stderr make -C "${ROOT}" -n help V=maybe
   [ "${status}" -eq 2 ]
   [[ "${stderr}" == *"V=maybe: use 1 or 0"* ]]
@@ -157,4 +155,59 @@ mk() {
   [ "${status}" -eq 2 ]
   [[ "${stderr}" == *"a write is never retried"* ]]
   [ ! -e "${BATS_TEST_TMPDIR}/made" ]
+}
+
+@test "V=1 in the environment turns verbose on through make, like V=1 on the command line" {
+  V=1 run make -C "${ROOT}" -pn help
+  grep -q '^ORRERY_VERBOSE := 1$' <<<"${output}"
+  V=0 run make -C "${ROOT}" -pn help
+  run ! grep -q '^ORRERY_VERBOSE :=' <<<"${output}"
+  V=maybe run --separate-stderr make -C "${ROOT}" -n help
+  [ "${status}" -eq 2 ]
+}
+
+@test "another per-target variable from the environment is still blanked" {
+  NODE=cp1 run make -C "${ROOT}" -pn help
+  grep -q '^NODE := *$' <<<"${output}"
+}
+
+@test "a ▷ line shows a path under the repository root as scripts/..." {
+  mk 'run_read printf "%s\n" "'"${ROOT}"'/scripts/virt.sh" list --all'
+  ORRERY_VERBOSE=1 run --separate-stderr "${T}"
+  [ "${stderr}" = "▷ printf %s\\\\n scripts/virt.sh list --all" ]
+}
+
+@test "a ▶ line shows a path under the repository root as scripts/..., and the command still gets the full path" {
+  mk 'run printf "%s\n" "'"${ROOT}"'/scripts/virt.sh"'
+  run --separate-stderr "${T}"
+  [ "${output}" = "${ROOT}/scripts/virt.sh" ]
+  [ "${stderr}" = "▶ printf %s\\\\n scripts/virt.sh" ]
+}
+
+@test "a path outside the root, or with the root not as a prefix, is printed unchanged" {
+  mk 'run_read printf "%s\n" /etc/hosts "x'"${ROOT}"'/scripts/a" "'"${ROOT}"'"'
+  ORRERY_VERBOSE=1 run --separate-stderr "${T}"
+  [ "${stderr}" = "▷ printf %s\\\\n /etc/hosts x${ROOT}/scripts/a ${ROOT}" ]
+}
+
+@test "a secret inside a path argument is still masked when the path is shortened" {
+  mk 'redaction::add sekrit-value-1; run_read true "'"${ROOT}"'/scripts/sekrit-value-1.txt"'
+  ORRERY_VERBOSE=1 run --separate-stderr "${T}"
+  [[ "${stderr}" != *sekrit-value-1* ]]
+  [[ "${stderr}" == "▷ true 'scripts/"* ]]
+  [[ "${stderr}" == *"***"* ]]
+}
+
+@test "a path argument equal to the root and a slash is printed unchanged, not as an empty argument" {
+  mk 'run_read printf "%s\n" "'"${ROOT}"'/"'
+  ORRERY_VERBOSE=1 run --separate-stderr "${T}"
+  [ "${stderr}" = "▷ printf %s\\\\n ${ROOT}/" ]
+}
+
+@test "the error line of a failing command shows a path under the root as scripts/..." {
+  mk 'run false "'"${ROOT}"'/scripts/virt.sh" list'
+  run --separate-stderr "${T}"
+  [ "${status}" -ne 0 ]
+  [[ "${stderr}" == *"command failed (exit 1): false scripts/virt.sh list"* ]]
+  [[ "${stderr}" != *"${ROOT}/scripts"* ]]
 }

@@ -50,11 +50,11 @@ is_on = $(if $(filter 1 true yes on,$($(1))),1,$(if $(filter-out 0 false no off,
 
 # A variable a person gives one target counts only on the make command line: GNU make imports every environment variable, so an exported NAME, FILE
 # or HOST would silently become an option. An environment value is blanked here (the old PROBE_HOST, GITOPS_REVISION and CERT_MIN_DAYS too: a script
-# reads those itself, and an empty one is unset). The ORRERY_* settings and DRY_RUN are run-wide environment settings and are not in the list.
+# reads those itself, and an empty one is unset). The ORRERY_* settings, DRY_RUN and V (verbose adds read-only stderr output only) are run-wide: read from the environment or the command line, not in the list.
 PER_TARGET_VARS := NODES_FILE NODES UPGRADE_START DURATION_SECONDS DURATION AVOID_NODES AVOID TO_VERSION VERSION NODE SINCE FROM \
   BUILD_ID BUILD OUTPUT_DIR DIR SNAPSHOT_NAME NAME INTERVAL_SECONDS INTERVAL OUTPUT_FILE OUT MARGIN_GIB MARGIN SCRATCH_GIB SCRATCH \
   MIN_DAYS CERT_MIN_DAYS HOST PROBE_HOST CA_CERT_FILE PROBE_CACERT ADDRESS PROBE_ADDR REVISION GITOPS_REVISION \
-  FILE SNAPSHOT_FILE ACKS_FILE WATCH_FILE ARGS KEEP KEEP_IMAGE V
+  FILE SNAPSHOT_FILE ACKS_FILE WATCH_FILE ARGS KEEP KEEP_IMAGE
 $(foreach v,$(PER_TARGET_VARS),$(if $(filter environment,$(origin $(v))),$(eval $(v) :=)))
 
 # A value for one target is the script's long option in UPPER_SNAKE (N4.4); the old variable still works, with the warning.
@@ -103,7 +103,7 @@ ifneq ($(call is_on,UPGRADE_START),)
 export ORRERY_PINS_DIR := $(CURDIR)/image/upgrade-start
 endif
 
-# make <target> V=1 runs the script with ORRERY_VERBOSE=1: it prints each read command too (the ▷ lines), masked.
+# V=1 make <target> and make <target> V=1 (V is run-wide, like ORRERY_* and DRY_RUN) run the script with ORRERY_VERBOSE=1: it prints each read command too (the ▷ lines), masked.
 ifneq ($(call is_on,V),)
 export ORRERY_VERBOSE := 1
 endif

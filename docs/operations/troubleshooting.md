@@ -287,7 +287,7 @@ make talos-secrets-check                                 # the bundle against th
 
 **Cause.** `-n` after a make target is make's own flag: it prints the recipe and runs nothing, so the script never starts. The script's dry run is `DRY_RUN=1 make <target>` or `scripts/<script>.sh -n ...`. `-v` after a make target is make's own `--version` too: it prints make's version and runs nothing; with make, verbose is `V=1`.
 
-**Fix.** Add `-v` (`scripts/<script>.sh -v ...`) or `V=1` (`make <target> V=1`): every command prints, `▶` for what changes something and `▷` for a read, secrets masked. Never use `bash -x`: it prints secrets. `-v` cannot be combined with `-q` (exit 2).
+**Fix.** Add `-v` (`scripts/<script>.sh -v ...`) or `V=1` (`V=1 make <target>` and `make <target> V=1` both work; `ORRERY_VERBOSE=1` too): every command prints, `▶` for what changes something and `▷` for a read, secrets masked, a path under the repository as `scripts/...`. Never use `bash -x`: it prints secrets. `-v` cannot be combined with `-q` (exit 2).
 
 ## A usage error shows three lines, not the whole help
 
