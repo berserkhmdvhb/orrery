@@ -712,4 +712,4 @@ Two switches. `var.security_group_enabled` (default `true`) is set by `ORRERY_OV
   kubectl --kubeconfig "$HOME/.local/state/orrery/local/kubeconfig" get pods -A -o jsonpath='{range .items[*]}{range .spec.initContainers[*]}{.image}{"\n"}{end}{range .spec.containers[*]}{.image}{"\n"}{end}{end}' | sort -u | diff - <(sort -u .tools/cache/grype/images.txt)
   ```
 
-  A `<` line is an image the lab runs and the scan does not name (add its source); a `>` line is scanned but not running now (an optional or paused component, the template's images are `<` lines on purpose: they are skipped). `images.yml` runs the scan weekly, on a PR that changes `addons/charts.lock` or `gitops/`, and by hand; it is not in `CI OK`.
+  A `<` line is an image the lab runs and the scan does not name (add its source); a `>` line is scanned but not running now (an optional or paused component, the template's images are `<` lines on purpose: they are skipped). `images.yml` runs the scan weekly, on a PR that changes `addons/charts.lock`, `gitops/`, `.github/workflows/images.yml` or `scripts/check/addons-scan.sh`, and by hand; it is not in `CI OK`.
