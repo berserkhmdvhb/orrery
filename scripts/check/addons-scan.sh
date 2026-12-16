@@ -16,14 +16,19 @@ pulls, the vulnerability DB and the image layers).
 Usage: scripts/check/addons-scan.sh [-q]
        scripts/check/addons-scan.sh -h
 
-The image list is every `image:`, `imageName:` (CloudNativePG) and SIDECAR_IMAGE of: the chart render of the Applications (scripts/addons.sh render-apps)
-for local and ovh, and the committed Cilium manifests (talos/manifests/cilium*.yaml); the plain manifests under gitops/; and the Talos images: the installer
-and talos images of image/schematic.id and image/talos-version, and `talosctl image default --k8s-version <image/kubernetes-version>` (offline). It is
-deduplicated, with one count per source. Skipped, with the counts printed: the images the template builds (the registry/repository pairs under `images:` in
-gitops/values/app.yaml; its own CI scans them) and the images only a Helm test hook names (Argo CD never runs one; other hooks stay). Each image is scanned as it is in its registry (`registry:`, no docker), by the digest it carries or, for a tag, the one grype reports.
+The image list is what the lab's manifests and Talos name, from four sources, each counted: (1) every `image:` and `imageName:` (CloudNativePG) of the chart
+render of the Applications (scripts/addons.sh render-apps) for local and ovh and of the committed Cilium manifests (talos/manifests/cilium*.yaml); (2) the
+images they name in container args and command (a flag with "image" in its name, or any registry-qualified reference: `--engine-image=...`,
+`--prometheus-config-reloader=...`), in an env value whose name has IMAGE (`CSI_ATTACHER_IMAGE`) and in a ConfigMap key with "image" in its name; (3) the plain
+manifests under gitops/; (4) the Talos images: the installer and talos images of image/schematic.id and image/talos-version, and `talosctl image default
+--k8s-version <image/kubernetes-version>` (offline). Deduplicated, the list is .tools/cache/grype/images.txt. Not covered: images an operator starts from a
+reference compiled into it, which no manifest names (compare with the running lab: docs/operations/scripts.md, "addons-scan.sh"). Skipped, with the counts
+printed: the images the template builds (the registry/repository pairs under `images:` in gitops/values/app.yaml; its own CI scans them) and the images only a
+Helm test hook names (Argo CD never runs one; other hooks stay). Each image is scanned as it is in its registry (`registry:`, no docker), by the digest it
+carries or, for a tag, the one grype reports.
 The vulnerability DB is not pinned (it is current facts); `grype db update` fetches it into .tools/cache/grype/db, retried. Layers are unpacked under
 .tools/cache/grype/tmp (never /tmp, a RAM disk), emptied after each image. The JSON reports are .tools/cache/grype/report-<image>.json.
-One table of critical and high findings per image; a finding never fails the run. It fails on an empty image list or one under the floor, a DB that
+One table of critical and high findings per image; a finding never fails the run. It fails, before any scan, on a render that fails or is empty, an empty list, or the renders or Talos source under its floor (FLOOR_RENDERS, FLOOR_TALOS); then on a DB that
 cannot be fetched, an image that cannot be pulled, a report that is missing or has no matches list, and a crash.
 
 Environment:
@@ -42,39 +47,77 @@ banner "addons-scan" "grype over the third-party images the lab runs (advisory)"
 
 tools_dir="${ORRERY_TOOLS_DIR:-${REPO_ROOT}/.tools}"
 cache="${tools_dir}/cache/grype"
-# The floor: the fewest third-party images one run must find. A render that shrank, or a pattern that matched nothing, then fails instead of scanning nothing.
-# The floor catches an empty or collapsed list, not a partial one: a render that lost one chart still has more than 10 images, and only a second, independent
-# list of what the lab runs could say which one is missing (the cluster is not read here, and its images change with every chart bump).
-FLOOR_IMAGES=10
+# The floors, per source: the fewest third-party images a source must give. A render that shrank, or a pattern that matched nothing, then fails before any scan
+# instead of scanning what is left. They catch an empty or collapsed source, not a partial one (a render that lost one chart still clears them): only a second,
+# independent list of what the lab runs says which image is missing, and the cluster is not read here (scripts.md, "addons-scan.sh", has the read-only
+# comparison for the owner). The smaller sources (gitops/ manifests, args/env/ConfigMaps) have none.
+FLOOR_RENDERS=30 # 38 measured on 2026-12-16 (image: and imageName: of both renders and the Cilium manifests)
+FLOOR_TALOS=8    # 12 measured on 2026-12-16 (installer, talos, and talosctl image default)
 mkdir -p "${cache}/db" "${cache}/tmp"
 # grype keeps its DB here; its image layers go through TMPDIR (no setting of its own): both on disk, never /tmp (a 31 GB RAM disk).
 export GRYPE_DB_CACHE_DIR="${cache}/db" TMPDIR="${cache}/tmp" GRYPE_CHECK_FOR_APP_UPDATE=false
 cleanup_add "${cache}/tmp"
 rm -f "${cache}"/report-*.json
 
-# image_refs: the image references in the YAML on stdin: `image:`, `imageName:` (CloudNativePG) and the SIDECAR_IMAGE of the barman-cloud plugin's ConfigMap.
+# image_refs: the image references in the YAML on stdin: `image:` and `imageName:` (CloudNativePG).
 image_refs() {
-  grep -hoE "^[[:space:]-]*(image|imageName|SIDECAR_IMAGE):[[:space:]]*[\"']?[^\"'[:space:]]+" | sed -E "s/^[[:space:]-]*[A-Za-z_]+:[[:space:]]*[\"']?//" || true
+  grep -hoE "^[[:space:]-]*(image|imageName):[[:space:]]*[\"']?[^\"'[:space:]]+" | sed -E "s/^[[:space:]-]*[A-Za-z_]+:[[:space:]]*[\"']?//" || true
 }
 
-# refs ENV: the image references of ENV's render, one per line; the ones only a Helm test hook names go to ${hooks}. Argo CD never runs a Helm test hook (other
-# hooks it maps to sync hooks, so they stay).
+# extra_refs: the images a manifest names in another way, from the JSON of the YAML on stdin. Generic, not per chart:
+#  - a container's args or command: the value of a flag whose name has "image" (`--engine-image=x` or `--engine-image x`), or any value that is an image
+#    reference with a registry host (`--prometheus-config-reloader=quay.io/...:v...`);
+#  - the value of an env entry whose name has IMAGE (Longhorn's CSI_ATTACHER_IMAGE);
+#  - a ConfigMap data key with "image" in its name (the barman-cloud SIDECAR_IMAGE).
+# A candidate counts only when it looks like an image reference (name with a :tag or an @sha256 digest): `Always`, `IfNotPresent` and `true` do not.
+extra_refs() {
+  yq -o=json -I0 '.' | jq -r '
+    def ref: type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._/-]*(:[A-Za-z0-9_][A-Za-z0-9._-]*(@sha256:[0-9a-f]{64})?|@sha256:[0-9a-f]{64})$");
+    def hostref: ref and test("^[^/]*[.:][^/]*/");
+    def argrefs:
+      map(select(type == "string")) as $a
+      | range(0; $a | length) as $i | $a[$i] as $v
+      | ($v | capture("^-{1,2}(?<f>[^=]+)=(?<x>.*)$") // null) as $m
+      | if $m != null then (if ($m.f | test("image"; "i")) then $m.x else ($m.x | select(hostref)) end)
+        elif ($v | test("^-{1,2}[^=]*image[^=]*$"; "i")) then ($a[$i + 1] // empty)
+        else ($v | select(hostref)) end;
+    ( (.. | objects | (.args?, .command?) | arrays | argrefs),
+      (.. | objects | select((.name | type) == "string" and (.name | test("image"; "i"))) | .value?),
+      (select(.kind? == "ConfigMap") | (.data // {}) | to_entries[] | select(.key | test("image"; "i")) | .value) )
+    | select(ref)'
+}
+
+# refs ENV: the image references of ENV's render, one per line (the ones only a Helm test hook names go to ${hook_refs}); the extra ones to ${cache}/src-extra.txt.
+# Argo CD never runs a Helm test hook (other hooks it maps to sync hooks, so they stay). A render that fails or is empty sets render_failed.
 refs() {
   local env="$1" render="${cache}/render-$1.yaml" notest='(.metadata.annotations["helm.sh/hook"] // "") | test("test")'
   if ! ORRERY_ENV="${env}" "${here}/../addons.sh" render-apps >"${render}" || [[ ! -s "${render}" ]]; then
-    fail "${env}: the chart render failed or is empty (see above)"
+    fail "${env}: the chart render failed or is empty (see above); nothing is scanned"
+    render_failed=1
     return 0
   fi
-  yq "select(${notest} | not)" "${render}" | image_refs
-  yq "select(${notest})" "${render}" | image_refs >>"${hooks}"
+  yq "select(${notest} | not)" "${render}" >"${render}.kept"
+  yq "select(${notest})" "${render}" >"${render}.hook"
+  image_refs <"${render}.kept"
+  extra_refs <"${render}.kept" >>"${cache}/src-extra.txt"
+  image_refs <"${render}.hook" >>"${hook_refs}"
+  extra_refs <"${render}.hook" >>"${hook_refs}"
+  rm -f "${render}.kept" "${render}.hook"
 }
 
 # the image list, into ${cache}/images.txt; the counts per source and the skipped ones in the variables below
 list_images() {
   local own="${cache}/template-repos.txt" schematic tver kv src ref repo hit
-  hooks="${cache}/hook-refs.txt"
-  : >"${hooks}"
-  { refs local; refs ovh; cat talos/manifests/cilium*.yaml | image_refs; } >"${cache}/src-renders.txt"
+  hook_refs="${cache}/hook-refs.txt"
+  : >"${hook_refs}"
+  : >"${cache}/src-extra.txt"
+  {
+    refs local
+    refs ovh
+    cat talos/manifests/cilium*.yaml | image_refs
+  } >"${cache}/src-renders.txt"
+  cat talos/manifests/cilium*.yaml | extra_refs >>"${cache}/src-extra.txt"
+  [[ "${render_failed}" == 0 ]] || return 0
   # the plain manifests under gitops/ (not the chart values, not the policy tests); the CloudNativePG Cluster and its restore template name theirs in imageName
   { grep -rhE --exclude-dir=values --exclude-dir=tests '^[[:space:]-]*(image|imageName):' gitops | image_refs; } >"${cache}/src-gitops.txt" || true
   schematic="$(tr -d '[:space:]' <image/schematic.id)"
@@ -89,7 +132,7 @@ list_images() {
   # the template's own images: registry/repository of each entry under images: in gitops/values/app.yaml
   yq '.images[] | .registry + "/" + .repository' gitops/values/app.yaml >"${own}"
   : >"${cache}/skipped-template.txt"
-  for src in renders gitops talos; do
+  for src in renders extra gitops talos; do
     sort -u -o "${cache}/src-${src}.txt" "${cache}/src-${src}.txt"
     : >"${cache}/third-${src}.txt"
     while IFS= read -r ref; do
@@ -103,9 +146,10 @@ list_images() {
   sort -u "${cache}"/third-*.txt >"${cache}/images.txt"
   skipped_template="$(sort -u "${cache}/skipped-template.txt" | wc -l)"
   # a test hook's image counts only when no other resource names it
-  skipped_hooks="$(sort -u "${hooks}" | grep -vxFf "${cache}/images.txt" -f "${cache}/skipped-template.txt" | wc -l || true)"
+  skipped_hooks="$(sort -u "${hook_refs}" | grep -vxFf "${cache}/images.txt" -f "${cache}/skipped-template.txt" | wc -l || true)"
   skipped=$((skipped_template + skipped_hooks))
   n_renders="$(wc -l <"${cache}/third-renders.txt")"
+  n_extra="$(wc -l <"${cache}/third-extra.txt")"
   n_gitops="$(wc -l <"${cache}/third-gitops.txt")"
   n_talos="$(wc -l <"${cache}/third-talos.txt")"
 }
@@ -142,16 +186,20 @@ one_image() {
   fi
 }
 
-skipped=0 skipped_template=0 skipped_hooks=0 n_renders=0 n_gitops=0 n_talos=0 hooks="" scanned=0 TOTAL_CRIT=0 TOTAL_HIGH=0
+skipped=0 skipped_template=0 skipped_hooks=0 n_renders=0 n_extra=0 n_gitops=0 render_failed=0 n_talos=0 hook_refs="" scanned=0 TOTAL_CRIT=0 TOTAL_HIGH=0
 step "image list"
 list_images
 n="$(wc -l <"${cache}/images.txt")"
-if ((n == 0)); then
+if [[ "${render_failed}" == 1 ]]; then
+  : # the ✗ line above names the environment; no scan
+elif ((n == 0)); then
   fail "the image list is empty (0 images)"
-elif ((n < FLOOR_IMAGES)); then
-  fail "found ${n} third-party images, at least ${FLOOR_IMAGES} expected (a render that shrank, or a pattern that matched nothing)"
+elif ((n_renders < FLOOR_RENDERS)); then
+  fail "the renders gave ${n_renders} third-party images, at least ${FLOOR_RENDERS} expected (a render that shrank, or a pattern that matched nothing); nothing is scanned"
+elif ((n_talos < FLOOR_TALOS)); then
+  fail "talosctl gave ${n_talos} Talos images, at least ${FLOOR_TALOS} expected; nothing is scanned"
 else
-  pass "${n} third-party images to scan: from the renders ${n_renders}, from gitops/ manifests ${n_gitops}, Talos system ${n_talos} (a ref in two sources counts in each)"
+  pass "${n} third-party images to scan (${cache}/images.txt): from the renders ${n_renders}, from args, env and ConfigMaps ${n_extra}, from gitops/ manifests ${n_gitops}, Talos system ${n_talos} (a ref in two sources counts in each)"
   pass "skipped ${skipped}: ${skipped_template} built by the template (its own CI scans them), ${skipped_hooks} Helm test hook (Argo CD never runs one)"
   step "vulnerability DB"
   db_rc=0
