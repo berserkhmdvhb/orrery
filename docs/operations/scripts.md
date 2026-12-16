@@ -455,7 +455,7 @@ A script whose stdout is data says so in a fourth line: `# stdout: data` (all of
 
 `make scripts-check` runs shellcheck (`.shellcheckrc`: `external-sources`, `require-variable-braces`, `check-unassigned-uppercase`) over `scripts/**/*.sh`
 and `tests/*.bats`, `shfmt -d -i 2 -ci` over the scripts, `ruff check` and `ruff format --check` (`ruff.toml`: rule sets E, F, W, I, B, UP and S, Python 3.13) and
-`mypy --strict` (`mypy.ini`) over `scripts/*.py` and `tests/*.py`, `bats tests/` and `scripts/check/versions.sh`. `make scripts-fmt` applies the fixes ruff offers
+`mypy --strict` (`mypy.ini`) over `scripts/*.py` and `tests/*.py`, `bats tests/` and `scripts/check/versions.sh`. `make scripts-fmt` (`scripts/check/scripts-fmt.sh`) applies the fixes ruff offers
 (`ruff check --fix`, `ruff format`); mypy findings need a hand edit. Both tools are pinned (`make tools`: ruff by sha256, mypy from `tools/requirements/mypy.txt`).
 No Python file under `scripts/` and `tests/` is exit 2, never a pass. A `# noqa: <rule>` needs its reason on the same line (`scripts/safe_extract.py` has one, S202). `tests/check-python.bats` runs the two steps
 with the real tools over a copy of the files. The Python files carry type hints only: behaviour is guarded by `tests/compare-configs.bats` and `tests/docs.bats`. `tests/characterization.bats`
