@@ -98,6 +98,15 @@ jobs:
           enable-cache: false
       # These need the network (they pull charts, the Gateway API file and the kubeconform schemas), so they are not part of `make check`.
       - run: make tools addons-verify cilium-check gitops-lint
+      # Advisory: findings are warnings, a crash or a missing artifact fails. The reports are kept even when the scan failed.
+      - run: make gitops-scan
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: kubescape-report
+          path: .tools/cache/kubescape/report-*.json
+          if-no-files-found: error
+          retention-days: 14
 
   # The single required check: it fails unless every job above succeeded (a skipped or cancelled job fails it).
   ci-ok:
