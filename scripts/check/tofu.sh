@@ -71,8 +71,8 @@ step "checkov"
 ck_dir="$(make_private_dir "${TMPDIR:-/tmp}")"
 cleanup_add "${ck_dir}"
 ck_rc=0
-checkov -d . --framework terraform --compact --skip-download \
-  --skip-path '/\.tools/' --skip-path '/tests/' --skip-path '\.tftest\.hcl$' --quiet -o json >"${ck_dir}/out.json" 2>"${ck_dir}/err.txt" || ck_rc=$?
+ck_args=(-d . --framework terraform --compact --skip-download --skip-path '/\.tools/' --skip-path '/tests/' --skip-path '\.tftest\.hcl$' --quiet)
+checkov "${ck_args[@]}" -o json >"${ck_dir}/out.json" 2>"${ck_dir}/err.txt" || ck_rc=$?
 ck_one='if type == "array" then .[0] else . end'
 if ! read -r ck_pass ck_failed ck_skip ck_parse ck_ver < <(jq -r "${ck_one} | .summary | [.passed // 0, .failed // 0, .skipped // 0, .parsing_errors // 0, .checkov_version // \"unknown\"] | @tsv" "${ck_dir}/out.json" 2>/dev/null); then
   cat "${ck_dir}/err.txt" >&2
@@ -84,7 +84,7 @@ elif ((ck_failed > 0 || ck_parse > 0)); then
   fi
   if ((ck_parse > 0)); then
     # the JSON names no file: a debug rerun does (a line "failed while parsing file <path>")
-    LOG_LEVEL=DEBUG checkov -d . --framework terraform --compact --skip-download --skip-path '/\.tools/' --skip-path '/tests/' --skip-path '\.tftest\.hcl$' --quiet 2>&1 | sed -n 's/.*failed while parsing file /  /p' | sort -u >&2 || true
+    LOG_LEVEL=DEBUG checkov "${ck_args[@]}" 2>&1 | sed -n 's/.*failed while parsing file /  /p' | sort -u >&2 || true
     fail "checkov: ${ck_parse} files could not be parsed (listed above)"
   fi
 elif ((ck_rc != 0)); then
