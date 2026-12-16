@@ -26,6 +26,8 @@ parse_args "$@"
 need_cmd ruff
 
 cd "${REPO_ROOT}"
+run_banner "scripts-fmt"
+banner "scripts-fmt" "ruff check --fix and ruff format over the Python files"
 shopt -s nullglob
 py_files=(scripts/*.py tests/*.py)
 [[ "${#py_files[@]}" -gt 0 ]] || die "no Python files under scripts/ or tests/"
