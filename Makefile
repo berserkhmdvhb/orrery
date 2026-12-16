@@ -108,7 +108,7 @@ ifneq ($(call is_on,V),)
 export ORRERY_VERBOSE := 1
 endif
 
-.PHONY: help tools secrets-check actions-check scripts-check scripts-fmt rules-check tofu-check check addons-verify addons-lock cilium-render cilium-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status backup-keygen etcd-snapshot etcd-offsite-backup etcd-offsite-fetch etcd-recover certs-check talos-secrets-export talos-secrets-check talos-secrets-import certs-rotate certs-restart talosconfig-regain ca-export probe-run writer-run writer-check drill-check-images talos-upgrade k8s-upgrade nodes-reboot capacity-check host-watch host-report image-fetch ovh-image ovh-firewall ovh-allowlist-check ovh-check machines-up machines-down cluster-up cluster-down up down stop start status naming-sync state-move ui-open ui-list
+.PHONY: help tools secrets-check actions-check scripts-check scripts-fmt rules-check tofu-check check addons-verify addons-lock cilium-render cilium-check gitops-lint gitops-scan gitops-keygen gitops-up gitops-down gitops-status backup-keygen etcd-snapshot etcd-offsite-backup etcd-offsite-fetch etcd-recover certs-check talos-secrets-export talos-secrets-check talos-secrets-import certs-rotate certs-restart talosconfig-regain ca-export probe-run writer-run writer-check drill-check-images talos-upgrade k8s-upgrade nodes-reboot capacity-check host-watch host-report image-fetch ovh-image ovh-firewall ovh-allowlist-check ovh-check machines-up machines-down cluster-up cluster-down up down stop start status naming-sync state-move ui-open ui-list
 
 # The names a person typed before task 10c3: each prints the warning and runs the new target.
 $(eval $(call renamed_target,secrets,secrets-check))
@@ -149,6 +149,7 @@ help:
 	  cilium-render "Runs scripts/addons.sh render-cilium: re-render talos/manifests/cilium.yaml from addons/cilium (needs network)" \
 	  cilium-check "Runs scripts/addons.sh render-check: fail when talos/manifests/cilium.yaml is stale (needs network)" \
 	  gitops-lint "kubeconform -strict over the rendered gitops/apps chart, gitops/cilium-config, gitops/gateway, gitops/policies, gitops/monitors and gitops/root.yaml, and every chart-backed Application rendered from its locked archive and valueFiles, then kyverno test over gitops/policies/tests, then the collector configs validated with the pinned otelcol binaries and the StatefulSet PVC retention checked (needs network)" \
+	  gitops-scan "Advisory: kubescape (NSA and MITRE, pinned artifacts, offline) over the rendered chart-backed Applications and the plain manifests under gitops/, local and ovh; one line per framework with its score and failed controls by severity, the JSON reports in .tools/cache/kubescape (the chart pulls need network)" \
 	  gitops-keygen "Write the read-only Argo CD deploy key pair to ~/.config/orrery (never overwrites)" \
 	  gitops-up "Install Argo CD, create the repository Secret, apply the root Application, wait for Synced and Healthy (REVISION=<git revision> for another branch, default main)" \
 	  gitops-down "Ask to confirm, then delete the root Application, then Argo CD and its namespace" \
@@ -234,6 +235,9 @@ cilium-check:
 
 gitops-lint:
 	@scripts/check/gitops-lint.sh
+
+gitops-scan:
+	@scripts/check/gitops-scan.sh
 
 gitops-keygen:
 	@scripts/gitops.sh keygen
