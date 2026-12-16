@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# kubescape (NSA and MITRE) over the rendered chart-backed Applications and the plain manifests under gitops/, for local and ovh. Advisory: findings are ⚠, not ✗.
+# kubescape (NSA and MITRE) over the rendered chart-backed Applications and the plain manifests under gitops/, for local and ovh. Gate: a high or critical finding without an exception is ✗; medium and low are ⚠.
 # Usage: scripts/check/gitops-scan.sh [-q]
-# Environment: ORRERY_TOOLS_DIR
+# Environment: ORRERY_TOOLS_DIR, ORRERY_TODAY (tests only)
 # Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=../lib/common.sh
@@ -18,14 +18,18 @@ Usage: scripts/check/gitops-scan.sh [-q]
 Per environment (local, then ovh): the render of every chart-backed Application (scripts/addons.sh render-apps) and the plain manifests under
 gitops/ go to `kubescape scan framework nsa,mitre`, offline: the control artifacts are the pinned files of tools/pins.tsv (kubescape-nsa,
 kubescape-mitre, kubescape-inputs; make tools installs them), checked against their sha256 and copied into .tools/cache/kubescape/artifacts,
-with --keep-local (no upload) and a HOME inside .tools/cache/kubescape. Exceptions are in gitops/kubescape-exceptions.json, each with a reason.
-One ⚠ line per framework and environment (the compliance score and the failed controls by severity); a finding never fails the run. The full
-JSON report of each environment is .tools/cache/kubescape/report-<env>.json.
-It fails on a missing render, a missing or altered artifact, an exceptions file with an entry that has no reason, a run that crashed, no JSON
-result, a framework missing from the result, or fewer scanned resources than the floor (a scan that saw nothing).
+with --keep-local (no upload) and a HOME inside .tools/cache/kubescape. Exceptions are in gitops/kubescape-exceptions.json (kubescape's own
+postureExceptionPolicy format plus a "reason" and a "reviewBy" date, YYYY-MM-DD, on every entry).
+One ⚠ line per framework and environment (the compliance score and the failed controls by severity). Then one ✗ line per failed control of high
+or critical severity (the report's own severity field) and resource that no exception covers, all of them, each naming the environment, the control,
+the resource and where to add the exception. Medium and low findings never fail the run. An exception whose reviewBy is within 30 days is a ⚠
+naming it; one whose reviewBy is past is ✗. The full JSON report of each environment is .tools/cache/kubescape/report-<env>.json.
+It fails on a missing render, a missing or altered artifact, an exceptions file with an entry that has no reason or no valid reviewBy, a run that
+crashed, no JSON result, a framework missing from the result, or fewer scanned resources than the floor (a scan that saw nothing).
 
 Environment:
   ORRERY_TOOLS_DIR  where make tools installed the pins (default ./.tools)
+  ORRERY_TODAY      a date (YYYY-MM-DD) for the reviewBy checks; honoured only under bats, refused (exit 2) anywhere else
 Examples:
   make gitops-scan
 EOS
@@ -36,7 +40,7 @@ need_cmd kubescape jq
 
 cd "${REPO_ROOT}"
 run_banner "gitops-scan"
-banner "gitops-scan" "kubescape NSA and MITRE over the rendered manifests (advisory)"
+banner "gitops-scan" "kubescape NSA and MITRE over the rendered manifests (fails on high and critical without an exception)"
 
 tools_dir="${ORRERY_TOOLS_DIR:-${REPO_ROOT}/.tools}"
 cache="${tools_dir}/cache/kubescape"
@@ -85,15 +89,42 @@ artifacts() {
   pass "control artifacts verified (nsa, mitre, inputs of regolibrary $(pin_field kubescape-nsa 2))"
 }
 
-# exceptions_ok: a JSON array in which every entry has a non-empty reason.
+# today: today's date (UTC). ORRERY_TODAY is a test seam: honoured only when bats runs the script (BATS_TEST_FILENAME is set), refused otherwise.
+today() {
+  if [[ -z "${ORRERY_TODAY:-}" ]]; then
+    date -u +%F
+  elif [[ -n "${BATS_TEST_FILENAME:-}" ]]; then
+    printf '%s\n' "${ORRERY_TODAY}"
+  else
+    die "${G_FAIL} ORRERY_TODAY is a test seam and is refused outside the tests" 2
+  fi
+}
+
+# exceptions_ok: a JSON array in which every entry has a non-empty reason and a reviewBy date; a reviewBy in the past is ✗, one within 30 days ⚠.
 exceptions_ok() {
+  local now soon name by ok=1 n
   if [[ ! -f "${exceptions}" ]]; then
     fail "${exceptions} is missing"
-  elif ! jq -e 'type == "array" and all(.[]; ((.reason // "") | type == "string" and length > 0))' "${exceptions}" >/dev/null 2>&1; then
-    fail "${exceptions} must be a JSON array and every entry needs a non-empty \"reason\""
-  else
-    pass "${exceptions}: $(jq 'length' "${exceptions}") exceptions, each with a reason"
+    return 0
+  elif ! jq -e 'type == "array" and all(.[]; ((.reason // "") | type == "string" and length > 0) and ((.reviewBy // "") | type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")))' "${exceptions}" >/dev/null 2>&1; then
+    fail "${exceptions} must be a JSON array and every entry needs a non-empty \"reason\" and a \"reviewBy\" date (YYYY-MM-DD)"
+    return 0
   fi
+  now="$(today)"
+  soon="$(date -u -d "${now} +30 days" +%F)"
+  while IFS=$'\t' read -r name by; do
+    if ! date -u -d "${by}" +%F >/dev/null 2>&1; then
+      fail "${exceptions}: \"${name}\" has reviewBy ${by}, which is not a date"
+      ok=0
+    elif [[ "${by}" < "${now}" ]]; then
+      fail "${exceptions}: \"${name}\" is past its reviewBy ${by} (today ${now}): fix the finding or review the exception and move the date"
+      ok=0
+    elif [[ "${by}" < "${soon}" || "${by}" == "${soon}" ]]; then
+      alert "${exceptions}: \"${name}\" is due for review by ${by} (within 30 days)"
+    fi
+  done < <(jq -r '.[] | [(.name // "(unnamed)"), .reviewBy] | @tsv' "${exceptions}")
+  n="$(jq 'length' "${exceptions}")"
+  [[ "${ok}" == 0 ]] || pass "${exceptions}: ${n} exceptions, each with a reason and a reviewBy"
 }
 
 # scan ENV PATH...: render the Applications for ENV, run kubescape over the render and PATH..., read the report.
@@ -145,6 +176,21 @@ scan() {
       pass "${env} ${fw}: compliance score ${score}%, no failed control (${n} resources read)"
     fi
   done
+  # the gate: every failed control of high or critical severity (the control's own severity field) on a resource no exception covers (kubescape
+  # marks a covered one subStatus "w/exceptions"); one ✗ line each, all of them. A resource can come under several paths: one line per control and resource.
+  local c cname sev kind rns rname found
+  if ! found="$(jq -r '.summaryDetails.controls as $c | (.resources | map(select(.resourceID != null) | {(.resourceID): .object}) | add // {}) as $o | .results[]? | . as $r | ($o[$r.resourceID] // {}) as $x
+    | $r.controls[]? | (.severity // $c[.controlID].severity // "") as $sev
+    | select(.status.status == "failed" and ($sev == "High" or $sev == "Critical") and ((.status.subStatus // "") != "w/exceptions"))
+    | [.controlID, .name, $sev, ($x.kind // "unknown"), ($x.namespace // $x.metadata.namespace // "-"), ($x.name // $x.metadata.name // $r.resourceID)] | @tsv' "${report}" | sort -u)"; then
+    fail "${env}: the report could not be read for high and critical findings (the report is ${report})"
+    return 0
+  fi
+  while IFS=$'\t' read -r c cname sev kind rns rname; do
+    [[ -n "${c}" ]] || continue
+    [[ "${rns}" == - ]] && rns="" || rns="${rns}/"
+    fail "${env} ${c} ${cname} (${sev}): ${kind} ${rns}${rname} has no exception: fix it, or add one to ${exceptions} with a reason and a reviewBy (docs/operations/troubleshooting.md, \"gitops-scan: a high or critical finding\")"
+  done <<<"${found}"
 }
 
 step "artifacts and exceptions"

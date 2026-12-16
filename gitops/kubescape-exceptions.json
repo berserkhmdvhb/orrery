@@ -1,1 +1,570 @@
-[]
+[
+  {
+    "name": "C-0012 argocd-cm",
+    "policyType": "postureExceptionPolicy",
+    "actions": [
+      "alertOnly"
+    ],
+    "resources": [
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "ConfigMap",
+          "namespace": "argocd",
+          "name": "argocd-cm"
+        }
+      }
+    ],
+    "posturePolicies": [
+      {
+        "controlID": "C-0012"
+      }
+    ],
+    "reason": "false positive: the key application.instanceLabelKey contains \"Key\"; its value is a label name",
+    "reviewBy": "2027-06-16"
+  },
+  {
+    "name": "C-0057 longhorn-manager",
+    "policyType": "postureExceptionPolicy",
+    "actions": [
+      "alertOnly"
+    ],
+    "resources": [
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "DaemonSet",
+          "namespace": "longhorn-system",
+          "name": "longhorn-manager"
+        }
+      }
+    ],
+    "posturePolicies": [
+      {
+        "controlID": "C-0057"
+      }
+    ],
+    "reason": "storage needs the node disks: longhorn-manager runs privileged",
+    "reviewBy": "2027-06-16"
+  },
+  {
+    "name": "C-0045 longhorn-manager",
+    "policyType": "postureExceptionPolicy",
+    "actions": [
+      "alertOnly"
+    ],
+    "resources": [
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "DaemonSet",
+          "namespace": "longhorn-system",
+          "name": "longhorn-manager"
+        }
+      }
+    ],
+    "posturePolicies": [
+      {
+        "controlID": "C-0045"
+      }
+    ],
+    "reason": "storage needs the node disks: longhorn-manager mounts them writable",
+    "reviewBy": "2027-06-16"
+  },
+  {
+    "name": "C-0048 longhorn-manager",
+    "policyType": "postureExceptionPolicy",
+    "actions": [
+      "alertOnly"
+    ],
+    "resources": [
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "DaemonSet",
+          "namespace": "longhorn-system",
+          "name": "longhorn-manager"
+        }
+      }
+    ],
+    "posturePolicies": [
+      {
+        "controlID": "C-0048"
+      }
+    ],
+    "reason": "storage needs the node disks: longhorn-manager mounts host paths",
+    "reviewBy": "2027-06-16"
+  },
+  {
+    "name": "C-0038 monitoring-prometheus-node-exporter",
+    "policyType": "postureExceptionPolicy",
+    "actions": [
+      "alertOnly"
+    ],
+    "resources": [
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "DaemonSet",
+          "namespace": "monitoring",
+          "name": "monitoring-prometheus-node-exporter"
+        }
+      }
+    ],
+    "posturePolicies": [
+      {
+        "controlID": "C-0038"
+      }
+    ],
+    "reason": "node metrics: node-exporter reads the host PID and IPC namespaces",
+    "reviewBy": "2027-06-16"
+  },
+  {
+    "name": "C-0041 monitoring-prometheus-node-exporter",
+    "policyType": "postureExceptionPolicy",
+    "actions": [
+      "alertOnly"
+    ],
+    "resources": [
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "DaemonSet",
+          "namespace": "monitoring",
+          "name": "monitoring-prometheus-node-exporter"
+        }
+      }
+    ],
+    "posturePolicies": [
+      {
+        "controlID": "C-0041"
+      }
+    ],
+    "reason": "node metrics: node-exporter uses the host network",
+    "reviewBy": "2027-06-16"
+  },
+  {
+    "name": "C-0048 monitoring-prometheus-node-exporter",
+    "policyType": "postureExceptionPolicy",
+    "actions": [
+      "alertOnly"
+    ],
+    "resources": [
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "DaemonSet",
+          "namespace": "monitoring",
+          "name": "monitoring-prometheus-node-exporter"
+        }
+      }
+    ],
+    "posturePolicies": [
+      {
+        "controlID": "C-0048"
+      }
+    ],
+    "reason": "node metrics: node-exporter reads the host /proc, /sys and root",
+    "reviewBy": "2027-06-16"
+  },
+  {
+    "name": "C-0041 otel-agent-agent",
+    "policyType": "postureExceptionPolicy",
+    "actions": [
+      "alertOnly"
+    ],
+    "resources": [
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "DaemonSet",
+          "namespace": "monitoring",
+          "name": "otel-agent-agent"
+        }
+      }
+    ],
+    "posturePolicies": [
+      {
+        "controlID": "C-0041"
+      }
+    ],
+    "reason": "node logs and metrics: the OpenTelemetry agent uses the host network",
+    "reviewBy": "2027-06-16"
+  },
+  {
+    "name": "C-0045 otel-agent-agent",
+    "policyType": "postureExceptionPolicy",
+    "actions": [
+      "alertOnly"
+    ],
+    "resources": [
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "DaemonSet",
+          "namespace": "monitoring",
+          "name": "otel-agent-agent"
+        }
+      }
+    ],
+    "posturePolicies": [
+      {
+        "controlID": "C-0045"
+      }
+    ],
+    "reason": "node logs and metrics: the OpenTelemetry agent mounts host paths writable",
+    "reviewBy": "2027-06-16"
+  },
+  {
+    "name": "C-0048 otel-agent-agent",
+    "policyType": "postureExceptionPolicy",
+    "actions": [
+      "alertOnly"
+    ],
+    "resources": [
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "DaemonSet",
+          "namespace": "monitoring",
+          "name": "otel-agent-agent"
+        }
+      }
+    ],
+    "posturePolicies": [
+      {
+        "controlID": "C-0048"
+      }
+    ],
+    "reason": "node logs and metrics: the OpenTelemetry agent reads host paths",
+    "reviewBy": "2027-06-16"
+  },
+  {
+    "name": "C-0035 argocd-application-controller",
+    "policyType": "postureExceptionPolicy",
+    "actions": [
+      "alertOnly"
+    ],
+    "resources": [
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "ServiceAccount",
+          "namespace": "argocd",
+          "name": "argocd-application-controller"
+        }
+      }
+    ],
+    "posturePolicies": [
+      {
+        "controlID": "C-0035"
+      }
+    ],
+    "reason": "Argo CD deploys everything, so its application controller is an administrator",
+    "reviewBy": "2027-06-16"
+  },
+  {
+    "name": "C-0035 velero-server",
+    "policyType": "postureExceptionPolicy",
+    "actions": [
+      "alertOnly"
+    ],
+    "resources": [
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "ServiceAccount",
+          "namespace": "velero",
+          "name": "velero-server"
+        }
+      }
+    ],
+    "posturePolicies": [
+      {
+        "controlID": "C-0035"
+      }
+    ],
+    "reason": "Velero backs everything up, so its server is an administrator",
+    "reviewBy": "2027-06-16"
+  },
+  {
+    "name": "C-0270 all workloads",
+    "policyType": "postureExceptionPolicy",
+    "actions": [
+      "alertOnly"
+    ],
+    "resources": [
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": ".*",
+          "namespace": ".*",
+          "name": ".*"
+        }
+      }
+    ],
+    "posturePolicies": [
+      {
+        "controlID": "C-0270"
+      }
+    ],
+    "reason": "DECISIONS 2026-12-16: no CPU limits by default",
+    "reviewBy": "2027-06-16"
+  },
+  {
+    "name": "C-0271 workloads without memory limits",
+    "policyType": "postureExceptionPolicy",
+    "actions": [
+      "alertOnly"
+    ],
+    "resources": [
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "DaemonSet",
+          "namespace": "longhorn-system",
+          "name": "longhorn-manager"
+        }
+      },
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "Deployment",
+          "namespace": "longhorn-system",
+          "name": "longhorn-driver-deployer"
+        }
+      },
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "Deployment",
+          "namespace": "longhorn-system",
+          "name": "longhorn-global-manager"
+        }
+      },
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "Deployment",
+          "namespace": "longhorn-system",
+          "name": "longhorn-ui"
+        }
+      },
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "Job",
+          "namespace": "argocd",
+          "name": "argocd-redis-secret-init"
+        }
+      },
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "Job",
+          "namespace": "longhorn-system",
+          "name": "longhorn-post-upgrade"
+        }
+      },
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "Job",
+          "namespace": "longhorn-system",
+          "name": "longhorn-uninstall"
+        }
+      },
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "Pod",
+          "namespace": "monitoring",
+          "name": "monitoring-grafana-test"
+        }
+      }
+    ],
+    "posturePolicies": [
+      {
+        "controlID": "C-0271"
+      }
+    ],
+    "reason": "waits for its follow-up PR (memory limits from measured use / secret-reading roles reviewed)",
+    "reviewBy": "2027-01-31"
+  },
+  {
+    "name": "C-0015 service accounts whose roles list Secrets",
+    "policyType": "postureExceptionPolicy",
+    "actions": [
+      "alertOnly"
+    ],
+    "resources": [
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "ServiceAccount",
+          "namespace": "argocd",
+          "name": "argocd-application-controller"
+        }
+      },
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "ServiceAccount",
+          "namespace": "argocd",
+          "name": "argocd-applicationset-controller"
+        }
+      },
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "ServiceAccount",
+          "namespace": "argocd",
+          "name": "argocd-notifications-controller"
+        }
+      },
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "ServiceAccount",
+          "namespace": "argocd",
+          "name": "argocd-redis-secret-init"
+        }
+      },
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "ServiceAccount",
+          "namespace": "argocd",
+          "name": "argocd-server"
+        }
+      },
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "ServiceAccount",
+          "namespace": "cert-manager",
+          "name": "cert-manager"
+        }
+      },
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "ServiceAccount",
+          "namespace": "cert-manager",
+          "name": "cert-manager-cainjector"
+        }
+      },
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "ServiceAccount",
+          "namespace": "cert-manager",
+          "name": "cert-manager-webhook"
+        }
+      },
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "ServiceAccount",
+          "namespace": "cnpg-system",
+          "name": "cnpg-cloudnative-pg"
+        }
+      },
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "ServiceAccount",
+          "namespace": "kyverno",
+          "name": "kyverno-admission-controller"
+        }
+      },
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "ServiceAccount",
+          "namespace": "kyverno",
+          "name": "kyverno-background-controller"
+        }
+      },
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "ServiceAccount",
+          "namespace": "kyverno",
+          "name": "kyverno-cleanup-controller"
+        }
+      },
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "ServiceAccount",
+          "namespace": "kyverno",
+          "name": "kyverno-reports-controller"
+        }
+      },
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "ServiceAccount",
+          "namespace": "longhorn-system",
+          "name": "longhorn-csi-service-account"
+        }
+      },
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "ServiceAccount",
+          "namespace": "longhorn-system",
+          "name": "longhorn-service-account"
+        }
+      },
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "ServiceAccount",
+          "namespace": "monitoring",
+          "name": "monitoring-grafana"
+        }
+      },
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "ServiceAccount",
+          "namespace": "monitoring",
+          "name": "monitoring-kube-prometheus-operator"
+        }
+      },
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "ServiceAccount",
+          "namespace": "monitoring",
+          "name": "monitoring-kube-state-metrics"
+        }
+      },
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "ServiceAccount",
+          "namespace": "cnpg-system",
+          "name": "plugin-barman-cloud"
+        }
+      },
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "ServiceAccount",
+          "namespace": "velero",
+          "name": "velero-server"
+        }
+      }
+    ],
+    "posturePolicies": [
+      {
+        "controlID": "C-0015"
+      }
+    ],
+    "reason": "waits for its follow-up PR (memory limits from measured use / secret-reading roles reviewed)",
+    "reviewBy": "2027-01-31"
+  }
+]
