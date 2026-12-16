@@ -2462,6 +2462,39 @@ talosctl --nodes <ip> --endpoints <node listener> services | grep ext-qemu-guest
 
 **Fix.** Check that factory.talos.dev answers from this machine, then run the same target again: it downloads from the start and keeps a cached, verified image. On a line too slow to finish the image in 30 minutes, download over a faster line, then run the target again.
 
+## `✗ ruff: the Python files have lint findings or are not formatted`
+
+**Symptom.** `make scripts-check` prints ruff findings (`F401 ...`, `Would reformat`/`1 file would be reformatted`) and `✗ ruff: the Python files have lint findings or are not formatted (run: make scripts-fmt)`.
+
+**Check.**
+
+```
+.tools/bin/ruff check --no-cache scripts/*.py tests/*.py
+.tools/bin/ruff format --check --no-cache scripts/*.py tests/*.py
+```
+
+*Expected:* both end clean. The first lists lint findings (rule code and line), the second the files it would reformat.
+
+**Cause.** A Python file breaks a rule of `ruff.toml` or is not in ruff's format.
+
+**Fix.** `make scripts-fmt` fixes what ruff can fix and formats the files; fix the rest by hand. Where a rule is wrong for one line, add `# noqa: <rule>` with the reason on the same line, never a blanket skip.
+
+## `✗ mypy: type errors in the Python files (see above)`
+
+**Symptom.** `make scripts-check` prints `file.py:LINE: error: ... [code]` lines and `✗ mypy: type errors in the Python files (see above)`.
+
+**Check.**
+
+```
+.tools/bin/mypy --cache-dir=/dev/null scripts/*.py tests/*.py
+```
+
+*Expected:* `Success: no issues found in 3 source files`.
+
+**Cause.** A function has no type hints, or a hint disagrees with the code (`mypy.ini` is `strict`).
+
+**Fix.** Add or correct the hints by hand; `make scripts-fmt` cannot. A `# type: ignore[code]` needs the reason on the same line. Also here: `ruff not found; run make tools` or `mypy not found; run make tools` (exit 127) means the pinned tools are not installed: run `make tools`. `no Python files under scripts/ or tests/` (exit 2) means the files moved: the two steps refuse to check nothing.
+
 ## CI's `Scripts (shellcheck, shfmt, bats)` job is cancelled, and `CI OK` fails
 
 **Symptom.** A CI run shows the Scripts job as cancelled (not failed) after about its time limit, with no `not ok` line in its log, and `CI OK` fails because of it.

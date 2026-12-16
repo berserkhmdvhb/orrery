@@ -53,3 +53,6 @@ openstack	10.7.0	any	uv:python-openstackclient	-
 s5cmd	2.3.0	linux-amd64	https://github.com/peak/s5cmd/releases/download/v2.3.0/s5cmd_2.3.0_Linux-64bit.tar.gz	de0fdbfa3aceae55e069ba81a0fc17b2026567637603734a387b2fca06c299b4
 etcdutl	3.7.4	linux-amd64	https://github.com/etcd-io/etcd/releases/download/v3.7.4/etcd-v3.7.4-linux-amd64.tar.gz	a0d47d07d081c12611fe69dc81a16ae8dd758401c0fe3a83d508823a1dac558e
 rush	0.11.1	linux-amd64	https://github.com/shenwei356/rush/releases/download/v0.11.1/rush_linux_amd64.tar.gz	1a08baa9f2751c8581f0655fe1aa40a15595ffe70d5f3377d113060329c58fc4
+# C1 pins: ruff 0.17.6 of 2026-11-19 (0.17.7 of 2026-12-10 is under 7 days old on 2026-12-16), sha256 from ruff-x86_64-unknown-linux-gnu.tar.gz.sha256 next to the asset (equal to the GitHub release-asset digest); mypy 2.4.1 from tools/requirements/mypy.txt, compiled with --exclude-newer 2026-12-05.
+ruff	0.17.6	linux-amd64	https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-x86_64-unknown-linux-gnu.tar.gz	94b33791f48cd54ab35ad673a443a5c001d3e6d87effeaba9899070b700d45f3
+mypy	2.4.1	any	uv:mypy	-

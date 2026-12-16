@@ -14,14 +14,16 @@ what = sys.argv[2]
 FENCE = re.compile(r"^(```|~~~)")
 
 
-def docs():
+def docs() -> list[Path]:
     files = [root / "README.md"] + sorted((root / "docs").rglob("*.md")) + sorted((root / "records").glob("*.md"))
     return [f for f in files if f.exists()]
 
 
-def split(text):
+def split(text: str) -> tuple[list[str], list[str]]:
     """(prose, code): the lines outside fenced blocks, and the fenced blocks plus inline code spans."""
-    prose, code, fenced = [], [], False
+    prose: list[str] = []
+    code: list[str] = []
+    fenced = False
     for line in text.splitlines():
         if FENCE.match(line.strip()):
             fenced = not fenced
@@ -34,14 +36,15 @@ def split(text):
     return prose, code
 
 
-def slug(heading):
+def slug(heading: str) -> str:
     s = re.sub(r"`", "", heading.strip().lower())
     s = re.sub(r"[^\w\- ]", "", s)
     return s.replace(" ", "-")
 
 
-def anchors(path):
-    seen, out = {}, set()
+def anchors(path: Path) -> set[str]:
+    seen: dict[str, int] = {}
+    out: set[str] = set()
     for line in split(path.read_text())[0]:
         m = re.match(r"^#{1,6}\s+(.*?)\s*#*$", line)
         if m:
@@ -52,7 +55,7 @@ def anchors(path):
     return out
 
 
-bad = []
+bad: list[str] = []
 if what == "links":
     for f in docs():
         prose = " ".join(split(f.read_text())[0])
@@ -102,7 +105,21 @@ elif what == "kubectl-names":
     # `kubectl get backup` resolves to Longhorn's backups.longhorn.io, not CloudNativePG's: a resource word `backup` or `backups` after get,
     # describe, delete, edit, patch, wait or logs (alone, in a comma list, or as backup/NAME) must carry its group.
     verbs = {"get", "describe", "delete", "edit", "patch", "wait", "logs"}
-    takes_value = {"-n", "--namespace", "-l", "--selector", "-o", "--output", "--kubeconfig", "-c", "--container", "--timeout", "--for", "-f", "--field-selector"}
+    takes_value = {
+        "-n",
+        "--namespace",
+        "-l",
+        "--selector",
+        "-o",
+        "--output",
+        "--kubeconfig",
+        "-c",
+        "--container",
+        "--timeout",
+        "--for",
+        "-f",
+        "--field-selector",
+    }
     files = docs() + sorted((root / "gitops/app-db/restore").glob("*"))
     for f in files:
         fenced = f.suffix != ".md"  # a template's lines are all commands or comments; in a .md only fenced blocks run (prose may name the wrong form)

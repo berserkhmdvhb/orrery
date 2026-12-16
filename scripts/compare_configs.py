@@ -9,30 +9,49 @@ A value under a secret-looking key is never printed; two such values are compare
 Exit: 0 no structural difference (redacted differences alone do not count), 1 structural difference, 2 usage or input error.
 Needs PyYAML (python3-yaml) for YAML input and for a `spec` held as a string (what talosctl prints).
 """
+
 import hashlib
 import json
 import re
 import sys
 from pathlib import Path
+from typing import Any
 
-NAMES = {"key", "crt", "cert", "token", "secret", "ca", "id", "privatekey", "issuingca", "clusterid",
-         "clustersecret", "aescbc", "secretbox", "secretboxencryptionsecret", "bootstraptoken",
-         "encryptionkey", "acceptedcas"}
+NAMES = {
+    "key",
+    "crt",
+    "cert",
+    "token",
+    "secret",
+    "ca",
+    "id",
+    "privatekey",
+    "issuingca",
+    "clusterid",
+    "clustersecret",
+    "aescbc",
+    "secretbox",
+    "secretboxencryptionsecret",
+    "bootstraptoken",
+    "encryptionkey",
+    "acceptedcas",
+}
 SUFFIXES = ("secret", "token", "key", "ca")
 B64 = re.compile(r"^[A-Za-z0-9+/=_-]+$")
 TIMESTAMPS = {"/metadata/created", "/metadata/updated"}
+Leaves = dict[str, tuple[str | None, object]]  # path -> (hash, value); see flatten
 
 
-def secret_key(k):
+def secret_key(k: object) -> bool:
     k = str(k).lower()
     return k in NAMES or k.endswith(SUFFIXES)
 
 
-def digest(v):
+def digest(v: object) -> str:
     return hashlib.sha256(json.dumps(v, sort_keys=True, default=str).encode()).hexdigest()
 
 
-def flatten(o, path, out):
+def flatten(o: object, path: str, out: Leaves) -> None:
     """out[path] = (hash or None, value); redacted leaves keep only the hash."""
     if isinstance(o, dict):
         for k, v in o.items():
@@ -50,7 +69,7 @@ def flatten(o, path, out):
         out[path] = (None, o)
 
 
-def yaml_docs(text):
+def yaml_docs(text: str) -> list[Any]:
     """Parse multi-document YAML; PyYAML is imported here, so JSON input with parsed specs needs none."""
     try:
         import yaml
@@ -63,7 +82,7 @@ def yaml_docs(text):
         raise ValueError("invalid YAML") from e
 
 
-def load(path):
+def load(path: Path) -> Leaves:
     text = path.read_text()
     if path.suffix == ".json":
         dec, i, docs = json.JSONDecoder(), 0, []
@@ -76,12 +95,13 @@ def load(path):
             docs.append(d)
     else:
         docs = yaml_docs(text)
-    out = {}
+    out: Leaves = {}
     for res in docs:
         rid = (res.get("metadata") or {}).get("id", "resource")
         res = dict(res)
         if isinstance(res.get("spec"), str):
-            kinds, spec = {}, {}
+            kinds: dict[str, int] = {}
+            spec: dict[str, Any] = {}
             for d in yaml_docs(res["spec"]):
                 if not isinstance(d, dict):
                     continue
@@ -94,11 +114,11 @@ def load(path):
     return out
 
 
-def files(d):
+def files(d: str) -> dict[str, Path]:
     return {p.stem: p for p in sorted(Path(d).glob("*")) if p.suffix in (".yaml", ".json")}
 
 
-def main(argv):
+def main(argv: list[str]) -> int:
     ts = "--with-timestamps" in argv
     args = [a for a in argv if a != "--with-timestamps"]
     if len(args) != 2:
@@ -129,8 +149,7 @@ def main(argv):
         print(f"compare-configs: cannot read the configs: {type(e).__name__}", file=sys.stderr)
         return 2
     structural = counts["value differs"] + counts["only in A"] + counts["only in B"]
-    print(f"summary: {structural} structural differences, {counts['redacted value differs']} redacted value differs "
-          f"({len(fa)} nodes)")
+    print(f"summary: {structural} structural differences, {counts['redacted value differs']} redacted value differs ({len(fa)} nodes)")
     return 1 if structural else 0
 
 

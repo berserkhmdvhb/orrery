@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The checks on the scripts: shellcheck, shfmt and bats, then check/versions.sh.
+# The checks on the scripts: shellcheck, shfmt, ruff, mypy and bats, then check/versions.sh.
 # Usage: scripts/check/scripts.sh [-q]
 # Environment: BATS_JOBS (DRY_RUN and NO_COLOR are shared)
 # Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 124 a wait ran out, 127 a tool is missing
@@ -17,8 +17,10 @@ Usage: scripts/check/scripts.sh [-q]
 
   1. shellcheck over scripts/**/*.sh and tests/*.bats (the bats files carry `# shellcheck shell=bats`)
   2. shfmt -d -i 2 -ci over scripts/**/*.sh
-  3. bats tests/, in parallel (BATS_JOBS files at a time; files tagged serial run after, one at a time)
-  4. scripts/check/versions.sh
+  3. ruff check and ruff format --check over scripts/*.py and tests/*.py (ruff.toml; `make scripts-fmt` applies the fixes)
+  4. mypy --strict over the same files (mypy.ini)
+  5. bats tests/, in parallel (BATS_JOBS files at a time; files tagged serial run after, one at a time)
+  6. scripts/check/versions.sh
 One ✓ or ✗ line per step, then the result line.
 
 Environment:
@@ -32,13 +34,13 @@ EOS
   help_common
 }
 parse_args "$@"
-need_cmd shellcheck shfmt bats
+need_cmd shellcheck shfmt ruff mypy bats
 jobs="${BATS_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc)}"
 [[ "${jobs}" =~ ^[1-9][0-9]*$ ]] || usage_error "BATS_JOBS='${jobs}': use a positive integer (1 runs bats serially)"
 
 cd "${REPO_ROOT}"
 run_banner "scripts"
-banner "scripts" "shellcheck, shfmt, bats, versions"
+banner "scripts" "shellcheck, shfmt, ruff, mypy, bats, versions"
 mapfile -t sh_files < <(find scripts -name '*.sh' | sort)
 if out="$(shellcheck "${sh_files[@]}" tests/*.bats 2>&1)"; then
   pass "shellcheck: ${#sh_files[@]} scripts and the bats files are clean"
@@ -51,6 +53,24 @@ if out="$(shfmt -d -i 2 -ci "${sh_files[@]}" 2>&1)"; then
 else
   printf '%s\n' "${out}" >&2
   fail "shfmt: the scripts are not formatted (run: shfmt -w -i 2 -ci scripts)"
+fi
+# The Python files: the two steps need at least one, so a glob that matches nothing cannot pass. No cache files: ruff and mypy write none here.
+mapfile -t py_files < <(find scripts tests -maxdepth 1 -name '*.py' | sort)
+[[ "${#py_files[@]}" -gt 0 ]] || die "no Python files under scripts/ or tests/ (the ruff and mypy steps would check nothing)"
+ruff_rc=0
+out="$(ruff check --no-cache "${py_files[@]}" 2>&1)" || ruff_rc=1
+fmt_out="$(ruff format --check --no-cache "${py_files[@]}" 2>&1)" || ruff_rc=1
+if [[ "${ruff_rc}" == 0 ]]; then
+  pass "ruff: ${#py_files[@]} Python files are clean and formatted"
+else
+  printf '%s\n' "${out}" "${fmt_out}" >&2
+  fail "ruff: the Python files have lint findings or are not formatted (run: make scripts-fmt)"
+fi
+if out="$(mypy --cache-dir=/dev/null "${py_files[@]}" 2>&1)"; then
+  pass "mypy --strict: ${#py_files[@]} Python files type-check"
+else
+  printf '%s\n' "${out}" >&2
+  fail "mypy: type errors in the Python files (see above)"
 fi
 # The tests get the default local environment: the run-wide settings make exports (V=1, ORRERY_ENV, DRY_RUN, ...) never reach them (tests/setup_suite.bash
 # unsets them too, for a bats run by hand). GITHUB_ACTIONS and CI stay as they are.
