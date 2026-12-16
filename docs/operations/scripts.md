@@ -465,7 +465,7 @@ make scripts-check BATS_JOBS=1        # serial, as before; needs no rush
 make scripts-check BATS_JOBS=4        # 4 files at once
 ```
 
-`BATS_JOBS` is a per-target variable: give it on the `make` line (an exported one is blanked, like `NODE`). One file, as the Makefile's `PATH` has it:
+`BATS_JOBS` is run-wide: give it in the environment (`BATS_JOBS=1 make scripts-check`) or on the `make` line; empty means the default. One file, as the Makefile's `PATH` has it:
 
 ```
 PATH="$PWD/.tools/bin:$PATH" BATS_TEST_TIMEOUT=60 .tools/bin/bats tests/<file>.bats

@@ -2416,7 +2416,7 @@ gh run view <run id> --json jobs -q '.jobs[] | "\(.name): \(.conclusion) \(.star
 
 **Cause.** The job hit its time limit while the tests were still running. The suite grows with every change: with 1313 tests it took 8 to 10 minutes on the runner, so the old 10-minute limit cancelled a run on `main` on 2026-12-14 (PR #97). The limit is now 20 minutes.
 
-**Fix.** Re-run the failed job (`gh run rerun <run id> --failed`). If runs come close to the limit again, raise `timeout-minutes` in a pull request, or make bats run its files in parallel. A cancel that is not near the limit is a hung test: read the last lines of the job's log to find it.
+**Fix.** Re-run the failed job (`gh run rerun <run id> --failed`). If runs come close to the limit again, raise `timeout-minutes` in a pull request. (`make scripts-check` already runs the files in parallel, `BATS_JOBS` sets how many; the 2-core runner took about 6 minutes.) A cancel that is not near the limit is a hung test: read the last lines of the job's log to find it.
 
 ## A test fails only in the parallel run
 
