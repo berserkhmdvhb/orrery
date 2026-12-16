@@ -1,5 +1,6 @@
 #!/usr/bin/env bats
 # shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
+bats_require_minimum_version 1.5.0
 
 # The lab scripts that wrap what the Makefile used to do inline: machines.sh, cluster.sh and down.sh. tofu and the libvirt
 # tools are stubs; the calls they get are in $BATS_TEST_TMPDIR/calls.

@@ -1,5 +1,6 @@
 #!/usr/bin/env bats
 # shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
+bats_require_minimum_version 1.5.0
 
 # scripts/check/render.sh: checks on the rendered Applications (what make gitops-lint feeds it): every OpenTelemetry Collector
 # config validates with the release binary of the image's version, and every StatefulSet with volumes deletes its PVCs.

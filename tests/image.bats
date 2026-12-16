@@ -1,4 +1,5 @@
 # shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
+bats_require_minimum_version 1.5.0
 ID1=$(printf 'ab%.0s' {1..32})
 ID2=$(printf 'cd%.0s' {1..32})
 NAME1="talos-${ID1}-v1.14.7-metal-amd64.qcow2"

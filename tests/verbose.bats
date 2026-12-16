@@ -211,3 +211,12 @@ mk() {
   [[ "${stderr}" == *"command failed (exit 1): false scripts/virt.sh list"* ]]
   [[ "${stderr}" != *"${ROOT}/scripts"* ]]
 }
+
+@test "BATS_JOBS reaches scripts-check from the environment and from the command line, and an empty value is no setting" {
+  BATS_JOBS=3 run make -C "${ROOT}" -pn scripts-check
+  grep -q '^BATS_JOBS = 3$' <<<"${output}"
+  run make -C "${ROOT}" -pn scripts-check BATS_JOBS=2
+  grep -q '^BATS_JOBS = 2$' <<<"${output}"
+  BATS_JOBS='' run make -C "${ROOT}" -pn scripts-check
+  run ! grep -q '^BATS_JOBS = [0-9]' <<<"${output}"
+}

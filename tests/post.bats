@@ -1,4 +1,5 @@
 # shellcheck shell=bats disable=SC2154,SC2016,SC2030,SC2031 # BATS_* are bats's; single quotes hold script text
+bats_require_minimum_version 1.5.0
 # The post-checks (scripts/lib/post.sh): what each local target reads back at its end, and the health section of `make status`. Stubs only: the
 # virsh, kubectl, talosctl and git stubs answer from environment variables, and every call lands in $BATS_TEST_TMPDIR/calls.
 

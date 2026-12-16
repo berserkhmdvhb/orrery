@@ -139,7 +139,7 @@ help:
 	  tools "Install the pinned toolchain into ./.tools" \
 	  secrets-check "gitleaks over the git history" \
 	  actions-check "actionlint and zizmor (offline) over .github/" \
-	  scripts-check "shellcheck and shfmt over scripts/ and the bats files, bats tests/, check/versions.sh, then the names gate (check/names.sh; a violation fails)" \
+	  scripts-check "shellcheck and shfmt over scripts/ and the bats files, bats tests/ in parallel (BATS_JOBS=n files at a time, default the core count; BATS_JOBS=1 is serial), check/versions.sh, then the names gate (check/names.sh; a violation fails)" \
 	  rules-check "promtool check rules over every PrometheusRule in gitops/monitors" \
 	  tofu-check "tofu fmt, validate and test per root" \
 	  check "Run all the gates above" \

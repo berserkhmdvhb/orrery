@@ -51,7 +51,7 @@ echo $?
 
 *Expected:* `make tools` installs the pinned tools into `.tools/bin` and verifies each sha256. `make check`
 ends with exit code 0 and gitleaks reports no leaks. The links in `.tools/bin` are relative (`../opt/<tool>-<version>/...`), so they hold
-if the repository or a worktree is moved or removed; running `make tools` again replaces any old absolute link.
+if the repository or a worktree is moved or removed; running `make tools` again replaces any old absolute link. `make tools` also installs `rush` (the runner `bats --jobs` uses to run the test files in parallel): `make tools` has already checked the archive's sha256 against `tools/pins.tsv`; the version shows offline with `.tools/bin/rush -h | grep -m1 '^Version:'` (`Version: 0.11.1`). Do not run `rush --version` (`-V`): it checks GitHub for a newer release. A normal run (`rush -j 2 ...`) makes no network connection.
 
 *Version updates:* Dependabot (`.github/dependabot.yml`) opens one grouped pull request a week for the workflow
 actions and one for the providers of `machines`, `ovh` and `talos`, each release at least 7 days old. A provider
