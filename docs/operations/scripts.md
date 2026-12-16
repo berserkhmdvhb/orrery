@@ -454,7 +454,11 @@ A script whose stdout is data says so in a fourth line: `# stdout: data` (all of
 ## Tests
 
 `make scripts-check` runs shellcheck (`.shellcheckrc`: `external-sources`, `require-variable-braces`, `check-unassigned-uppercase`) over `scripts/**/*.sh`
-and `tests/*.bats`, `shfmt -d -i 2 -ci` over the scripts, `bats tests/` and `scripts/check/versions.sh`. `tests/characterization.bats`
+and `tests/*.bats`, `shfmt -d -i 2 -ci` over the scripts, `ruff check` and `ruff format --check` (`ruff.toml`: rule sets E, F, W, I, B, UP and S, Python 3.13) and
+`mypy --strict` (`mypy.ini`) over `scripts/*.py` and `tests/*.py`, `bats tests/` and `scripts/check/versions.sh`. `make scripts-fmt` applies the fixes ruff offers
+(`ruff check --fix`, `ruff format`); mypy findings need a hand edit. Both tools are pinned (`make tools`: ruff by sha256, mypy from `tools/requirements/mypy.txt`).
+No Python file under `scripts/` and `tests/` is exit 2, never a pass. A `# noqa: <rule>` needs its reason on the same line (`scripts/safe_extract.py` has one, S202). `tests/check-python.bats` runs the two steps
+with the real tools over a copy of the files. The Python files carry type hints only: behaviour is guarded by `tests/compare-configs.bats` and `tests/docs.bats`. `tests/characterization.bats`
 compares the stub call log of `gitops up/down`, `stop`, `start` and `down` with `tests/golden/`: a refactor may change how a script talks to you,
 not which commands it runs. Change a golden file only in a commit of its own, with the reason in the message.
 
@@ -563,7 +567,7 @@ The Lodestar shell standard (draft 6, 2026-12-14) has 60 S-rules. This table map
 | S70 | test | `runlog.bats: the log exists: mode 600 in a 700 directory, named <UTC time>-<run id>-<target>, every line with a UTC time` `runlog.bats: the newest 30 logs are kept` |
 | S71 | test | `redact.bats: longest first: abcd and abcdefgh registered, xabcdefghx becomes x***x` `redact.bats: the digit rule: 10.0.0.1 leaves 10.0.0.11 and 110.0.0.1 alone` |
 | S72 | test | `redact.bats: scripts/redact.sh masks everything the ovh scripts register, and the API address` |
-| S80 | test | `shell-standard.bats: S80: .shellcheckrc enables require-variable-braces and check-unassigned-uppercase` `check-scripts.bats: scripts.sh: every step passes: four ✓ lines in order, the result line, exit 0` |
+| S80 | test | `shell-standard.bats: S80: .shellcheckrc enables require-variable-braces and check-unassigned-uppercase` `check-scripts.bats: scripts.sh: every step passes: six ✓ lines in order, the result line, exit 0` |
 | S81 | test | `skeleton.bats: .editorconfig agrees with the shfmt flags scripts/check/scripts.sh passes` |
 | S82 | test | `shell-standard.bats: S82: every script is named by a bats file` |
 | S83 | test | `runlog.bats: a value registered before the log starts, after it starts and by a child script is masked in the log, the private dir and TMPDIR hold no SENTINEL after` `redact.bats: tofu.sh ovh plan and apply: no registered value reaches stdout or stderr, the stub's data lines are masked` |

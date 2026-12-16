@@ -108,7 +108,7 @@ ifneq ($(call is_on,V),)
 export ORRERY_VERBOSE := 1
 endif
 
-.PHONY: help tools secrets-check actions-check scripts-check rules-check tofu-check check addons-verify addons-lock cilium-render cilium-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status backup-keygen etcd-snapshot etcd-offsite-backup etcd-offsite-fetch etcd-recover certs-check talos-secrets-export talos-secrets-check talos-secrets-import certs-rotate certs-restart talosconfig-regain ca-export probe-run writer-run writer-check drill-check-images talos-upgrade k8s-upgrade nodes-reboot capacity-check host-watch host-report image-fetch ovh-image ovh-firewall ovh-allowlist-check ovh-check machines-up machines-down cluster-up cluster-down up down stop start status naming-sync state-move ui-open ui-list
+.PHONY: help tools secrets-check actions-check scripts-check scripts-fmt rules-check tofu-check check addons-verify addons-lock cilium-render cilium-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status backup-keygen etcd-snapshot etcd-offsite-backup etcd-offsite-fetch etcd-recover certs-check talos-secrets-export talos-secrets-check talos-secrets-import certs-rotate certs-restart talosconfig-regain ca-export probe-run writer-run writer-check drill-check-images talos-upgrade k8s-upgrade nodes-reboot capacity-check host-watch host-report image-fetch ovh-image ovh-firewall ovh-allowlist-check ovh-check machines-up machines-down cluster-up cluster-down up down stop start status naming-sync state-move ui-open ui-list
 
 # The names a person typed before task 10c3: each prints the warning and runs the new target.
 $(eval $(call renamed_target,secrets,secrets-check))
@@ -139,7 +139,8 @@ help:
 	  tools "Install the pinned toolchain into ./.tools" \
 	  secrets-check "gitleaks over the git history" \
 	  actions-check "actionlint and zizmor (offline) over .github/" \
-	  scripts-check "shellcheck and shfmt over scripts/ and the bats files, bats tests/ in parallel (BATS_JOBS=n files at a time, default the core count; BATS_JOBS=1 is serial), check/versions.sh, then the names gate (check/names.sh; a violation fails)" \
+	  scripts-check "shellcheck and shfmt over scripts/ and the bats files, ruff (lint and format) and mypy --strict over the Python files, bats tests/ in parallel (BATS_JOBS=n files at a time, default the core count; BATS_JOBS=1 is serial), check/versions.sh, then the names gate (check/names.sh; a violation fails)" \
+	  scripts-fmt "Runs ruff check --fix and ruff format over scripts/*.py and tests/*.py (the fixes scripts-check asks for)" \
 	  rules-check "promtool check rules over every PrometheusRule in gitops/monitors" \
 	  tofu-check "tofu fmt, validate and test per root" \
 	  check "Run all the gates above" \
@@ -207,6 +208,10 @@ actions-check:
 scripts-check:
 	@scripts/check/scripts.sh
 	@scripts/check/names.sh
+
+scripts-fmt:
+	@.tools/bin/ruff check --fix --no-cache scripts/*.py tests/*.py
+	@.tools/bin/ruff format --no-cache scripts/*.py tests/*.py
 
 rules-check:
 	@scripts/check/rules.sh

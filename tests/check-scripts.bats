@@ -5,7 +5,7 @@ bats_require_minimum_version 1.5.0
 
 # scripts/check/actions.sh and scripts/check/scripts.sh (characterisation tests, rule C01: they pin today's verdict lines and exit codes
 # before the hardening changes anything). Each test copies scripts/ into its own directory, so REPO_ROOT is the copy, and puts stubs for
-# the five tools (shellcheck, shfmt, bats, actionlint, zizmor) first on PATH: the real tools and the real suite never run. A stub prints one line on
+# the seven tools (shellcheck, shfmt, ruff, mypy, bats, actionlint, zizmor) first on PATH: the real tools and the real suite never run. A stub prints one line on
 # stderr, exits with $STUB_RC_<NAME> (0 when unset) and appends its argv to $STUB_CALLS.
 
 setup() {
@@ -15,9 +15,10 @@ setup() {
   cp -r "${ROOT}/scripts" "${T}/scripts"
   : > "${T}/.github/workflows/ci.yml"
   : > "${T}/tests/x.bats"
+  : > "${T}/tests/x.py"
   # versions.sh reads the real repo's files; the copy's is a stand-in with a settable result
   printf '#!/usr/bin/env bash\nexit "${STUB_RC_VERSIONS:-0}"\n' > "${T}/scripts/check/versions.sh"
-  for t in shellcheck shfmt bats actionlint zizmor; do
+  for t in shellcheck shfmt ruff mypy bats actionlint zizmor; do
     printf '#!/usr/bin/env bash\nprintf "%%s %%s\\n" "%s" "$*" >> "${STUB_CALLS}"\nrc=STUB_RC_%s\necho "stub %s output" >&2\nexit "${!rc:-0}"\n' \
       "${t}" "${t^^}" "${t}" > "${BATS_TEST_TMPDIR}/bin/${t}"
     chmod +x "${BATS_TEST_TMPDIR}/bin/${t}"
@@ -25,7 +26,7 @@ setup() {
   export PATH="${BATS_TEST_TMPDIR}/bin:${PATH}"
   export STUB_CALLS="${BATS_TEST_TMPDIR}/calls"
   : > "${STUB_CALLS}"
-  unset CI GITHUB_ACTIONS DRY_RUN STUB_RC_SHELLCHECK STUB_RC_SHFMT STUB_RC_BATS STUB_RC_ACTIONLINT STUB_RC_ZIZMOR STUB_RC_VERSIONS
+  unset CI GITHUB_ACTIONS DRY_RUN STUB_RC_SHELLCHECK STUB_RC_SHFMT STUB_RC_RUFF STUB_RC_MYPY STUB_RC_BATS STUB_RC_ACTIONLINT STUB_RC_ZIZMOR STUB_RC_VERSIONS
   export NO_COLOR=1
   export BATS_JOBS=1 # the older tests pin the serial command; the BATS_JOBS tests set their own
 }
@@ -76,11 +77,11 @@ nscripts() { find "${T}/scripts" -name '*.sh' | wc -l; }
 }
 
 # --- check/scripts.sh --------------------------------------------------------------------------------------------------------------
-@test "scripts.sh: every step passes: four ✓ lines in order, the result line, exit 0" {
+@test "scripts.sh: every step passes: six ✓ lines in order, the result line, exit 0" {
   run --separate-stderr "${T}/scripts/check/scripts.sh"
   [ "${status}" -eq 0 ]
   n="$(nscripts)"
-  [[ "${stderr}" == *"✓ shellcheck: ${n} scripts and the bats files are clean"*"✓ shfmt -d -i 2 -ci: ${n} scripts are formatted"*"✓ bats tests/"*"✓ versions.sh"*"✓ 4 checks passed ("* ]]
+  [[ "${stderr}" == *"✓ shellcheck: ${n} scripts and the bats files are clean"*"✓ shfmt -d -i 2 -ci: ${n} scripts are formatted"*"✓ ruff: "*" Python files are clean and formatted"*"✓ mypy --strict: "*" Python files type-check"*"✓ bats tests/"*"✓ versions.sh"*"✓ 6 checks passed ("* ]]
   # the stub bats got the copy's tests/, never the real suite
   grep -qx 'bats tests/' "${STUB_CALLS}"
   grep -q '^shellcheck .*scripts/check/scripts.sh .*tests/x.bats$' "${STUB_CALLS}"
@@ -140,7 +141,7 @@ stub_rush() { printf '#!/usr/bin/env bash\nexit 0\n' > "${BATS_TEST_TMPDIR}/bin/
   [ "${status}" -eq 0 ]
   grep -qx 'bats --jobs 3 --parallel-binary-name rush --no-parallelize-within-files --filter-tags !serial tests/' "${STUB_CALLS}"
   grep -qx 'bats --filter-tags serial tests/' "${STUB_CALLS}"
-  [[ "${stderr}" == *"✓ 4 checks passed ("* ]]
+  [[ "${stderr}" == *"✓ 6 checks passed ("* ]]
 }
 
 @test "scripts.sh: a tag that only ends in serial (notserial) is not the serial tag" {
@@ -177,40 +178,73 @@ stub_rush() { printf '#!/usr/bin/env bash\nexit 0\n' > "${BATS_TEST_TMPDIR}/bin/
   grep -qx 'ENV V=unset Y=unset E=unset N=unset P=unset D=unset G=true C=true T=60' "${STUB_CALLS}"
 }
 
-@test "scripts.sh: shellcheck fails: its output, the ✗ line, the other steps still run, 1 of 4 failed, exit 1" {
+@test "scripts.sh: shellcheck fails: its output, the ✗ line, the other steps still run, 1 of 6 failed, exit 1" {
   STUB_RC_SHELLCHECK=1 run --separate-stderr "${T}/scripts/check/scripts.sh"
   [ "${status}" -eq 1 ]
   [[ "${stderr}" == *"stub shellcheck output"* ]]
   grep -qx '✗ shellcheck found problems' <<<"${stderr}"
   grep -q '✓ shfmt' <<<"${stderr}"
-  [[ "${stderr}" == *"✗ 1 of 4 checks failed ("* ]]
+  [[ "${stderr}" == *"✗ 1 of 6 checks failed ("* ]]
 }
 
-@test "scripts.sh: shfmt fails: its output, the ✗ line with the fix hint, 1 of 4 failed, exit 1" {
+@test "scripts.sh: shfmt fails: its output, the ✗ line with the fix hint, 1 of 6 failed, exit 1" {
   STUB_RC_SHFMT=1 run --separate-stderr "${T}/scripts/check/scripts.sh"
   [ "${status}" -eq 1 ]
   [[ "${stderr}" == *"stub shfmt output"* ]]
   grep -qx '✗ shfmt: the scripts are not formatted (run: shfmt -w -i 2 -ci scripts)' <<<"${stderr}"
-  [[ "${stderr}" == *"✗ 1 of 4 checks failed ("* ]]
+  [[ "${stderr}" == *"✗ 1 of 6 checks failed ("* ]]
 }
 
-@test "scripts.sh: bats fails: the ✗ line, 1 of 4 failed, exit 1" {
+@test "scripts.sh: bats fails: the ✗ line, 1 of 6 failed, exit 1" {
   STUB_RC_BATS=1 run --separate-stderr "${T}/scripts/check/scripts.sh"
   [ "${status}" -eq 1 ]
   [[ "${stderr}" == *"stub bats output"* ]]
   grep -qx '✗ bats tests/ (see above)' <<<"${stderr}"
-  [[ "${stderr}" == *"✗ 1 of 4 checks failed ("* ]]
+  [[ "${stderr}" == *"✗ 1 of 6 checks failed ("* ]]
 }
 
-@test "scripts.sh: versions.sh fails: the ✗ line, 1 of 4 failed, exit 1" {
+@test "scripts.sh: versions.sh fails: the ✗ line, 1 of 6 failed, exit 1" {
   STUB_RC_VERSIONS=1 run --separate-stderr "${T}/scripts/check/scripts.sh"
   [ "${status}" -eq 1 ]
   grep -qx '✗ versions.sh (see above)' <<<"${stderr}"
-  [[ "${stderr}" == *"✗ 1 of 4 checks failed ("* ]]
+  [[ "${stderr}" == *"✗ 1 of 6 checks failed ("* ]]
 }
 
-@test "scripts.sh: every step fails: 4 of 4 failed, exit 1" {
-  STUB_RC_SHELLCHECK=1 STUB_RC_SHFMT=1 STUB_RC_BATS=1 STUB_RC_VERSIONS=1 run --separate-stderr "${T}/scripts/check/scripts.sh"
+@test "scripts.sh: every step fails: 6 of 6 failed, exit 1" {
+  STUB_RC_SHELLCHECK=1 STUB_RC_SHFMT=1 STUB_RC_RUFF=1 STUB_RC_MYPY=1 STUB_RC_BATS=1 STUB_RC_VERSIONS=1 run --separate-stderr "${T}/scripts/check/scripts.sh"
   [ "${status}" -eq 1 ]
-  [[ "${stderr}" == *"✗ 4 of 4 checks failed ("* ]]
+  [[ "${stderr}" == *"✗ 6 of 6 checks failed ("* ]]
+}
+
+@test "scripts.sh: ruff and mypy run after shfmt, on every Python file, with no cache files" {
+  run --separate-stderr "${T}/scripts/check/scripts.sh"
+  [ "${status}" -eq 0 ]
+  grep -qx 'ruff check --no-cache scripts/compare_configs.py scripts/safe_extract.py tests/x.py' "${STUB_CALLS}"
+  grep -qx 'ruff format --check --no-cache scripts/compare_configs.py scripts/safe_extract.py tests/x.py' "${STUB_CALLS}"
+  grep -qx 'mypy --cache-dir=/dev/null scripts/compare_configs.py scripts/safe_extract.py tests/x.py' "${STUB_CALLS}"
+  [ "$(grep -n '^shfmt\|^ruff check\|^mypy\|^bats' "${STUB_CALLS}" | cut -d: -f2 | cut -d' ' -f1 | uniq | tr '\n' ' ')" = 'shfmt ruff mypy bats ' ]
+}
+
+@test "scripts.sh: ruff fails: its output, the ✗ line with the fix hint, mypy still runs, 1 of 6 failed, exit 1" {
+  STUB_RC_RUFF=1 run --separate-stderr "${T}/scripts/check/scripts.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"stub ruff output"* ]]
+  grep -qx '✗ ruff: the Python files have lint findings or are not formatted (run: make scripts-fmt)' <<<"${stderr}"
+  grep -q '✓ mypy' <<<"${stderr}"
+  [[ "${stderr}" == *"✗ 1 of 6 checks failed ("* ]]
+}
+
+@test "scripts.sh: mypy fails: its output, the ✗ line, 1 of 6 failed, exit 1" {
+  STUB_RC_MYPY=1 run --separate-stderr "${T}/scripts/check/scripts.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"stub mypy output"* ]]
+  grep -qx '✗ mypy: type errors in the Python files (see above)' <<<"${stderr}"
+  [[ "${stderr}" == *"✗ 1 of 6 checks failed ("* ]]
+}
+
+@test "scripts.sh: no Python file at all is an error, never a pass" {
+  rm "${T}"/scripts/*.py "${T}"/tests/*.py
+  run --separate-stderr "${T}/scripts/check/scripts.sh"
+  [ "${status}" -ne 0 ]
+  [[ "${stderr}" == *"no Python files under scripts/ or tests/"* ]]
 }
