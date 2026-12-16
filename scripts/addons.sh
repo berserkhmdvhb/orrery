@@ -104,12 +104,12 @@ refs() {
   } | sed -E 's#^([^:/ ]+/)#oci://\1#' | sort -u
 }
 
-# pull_chart URL NAME VERSION DIR REF [HELM_ARG...]: helm pull of REF, retried (a dropped connection is transient), nothing else retried.
+# pull_chart URL NAME VERSION DIR HELM_ARG...: helm pull HELM_ARG... --version VERSION --destination DIR (the argument order is the recorded call), retried (a dropped connection is transient), nothing else retried.
 # On a final failure: one clear line and a non-zero return, so the caller never reads a missing archive. helm's output goes to stdout.
 pull_chart() {
-  local url="$1" name="$2" ver="$3" dir="$4" ref="$5" tries=3
-  shift 5
-  retry --attempts "${tries}" --timeout 120 --label "helm pull ${name}" -- run_read helm pull "${ref}" --version "${ver}" --destination "${dir}" "$@" ||
+  local url="$1" name="$2" ver="$3" dir="$4" tries=3
+  shift 4
+  retry --attempts "${tries}" --timeout 120 --label "helm pull ${name}" -- run_read helm pull "$@" --version "${ver}" --destination "${dir}" ||
     {
       err "${name} ${ver}: download failed from ${url} after ${tries} tries"
       return 1
