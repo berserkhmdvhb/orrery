@@ -21,12 +21,39 @@ setup() {
   cp -r "${ROOT}/scripts" "${T}/scripts"
   cat > "${T}/scripts/addons.sh" <<'EOS'
 #!/usr/bin/env bash
-[[ -z "${STUB_RENDER_FAIL:-}" ]] || exit 1
-for i in $(seq 1 "${STUB_IMAGES:-11}"); do printf -- '---\nkind: Pod\nspec:\n  containers:\n    - name: c\n      image: "registry.example/vendor/img%s:v1"\n' "${i}"; done
+[[ -z "${STUB_RENDER_FAIL:-}" || ( "${STUB_RENDER_FAIL}" != 1 && "${STUB_RENDER_FAIL}" != "${ORRERY_ENV}" ) ]] || exit 1
+for i in $(seq 1 "${STUB_IMAGES:-31}"); do printf -- '---\nkind: Pod\nspec:\n  containers:\n    - name: c\n      image: "registry.example/vendor/img%s:v1"\n' "${i}"; done
 printf -- '---\nkind: Pod\nspec:\n  containers:\n    - image: ghcr.io/lodestar-platform/fullstack_template/backend@sha256:aaaa\n'
 printf -- '---\nkind: Pod\nmetadata:\n  annotations:\n    "helm.sh/hook": test-success\nspec:\n  containers:\n    - image: registry.example/tests/bats:v1\n'
 printf -- '---\nkind: Pod\nmetadata:\n  annotations:\n    "helm.sh/hook": pre-install\nspec:\n  containers:\n    - image: registry.example/hooks/pre:v1\n'
 printf -- '---\nkind: Cluster\nspec:\n  imageName: registry.example/db/postgres:16\n'
+cat <<'EOY'
+---
+kind: Deployment
+spec:
+  template:
+    spec:
+      containers:
+        - name: operator
+          args:
+            - --prometheus-config-reloader=registry.example/prom/config-reloader:v1
+            - --acme-http01-solver-image=registry.example/acme/solver:v1
+            - --image-pull-policy=Always
+            - --log-level=info
+          env:
+            - name: CSI_ATTACHER_IMAGE
+              value: registry.example/csi/attacher:v1
+            - name: IMAGE_PULL_POLICY
+              value: IfNotPresent
+        - name: manager
+          command: [longhorn-manager]
+          args: ["-d", "daemon", "--engine-image", "longhornio/longhorn-engine:v1", "--instance-manager-image=longhornio/longhorn-instance-manager:v1"]
+---
+kind: ConfigMap
+data:
+  SIDECAR_IMAGE: "registry.example/cm/sidecar:v1@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  OTHER: "registry.example/cm/not-an-image-key:v1"
+EOY
 EOS
   chmod +x "${T}/scripts/addons.sh"
   printf 'abc123\n' > "${T}/image/schematic.id"
@@ -36,6 +63,7 @@ EOS
   printf 'images:\n  backend:\n    registry: ghcr.io\n    repository: lodestar-platform/fullstack_template/backend\n  frontend:\n    registry: ghcr.io\n    repository: lodestar-platform/fullstack_template/frontend\n' > "${T}/gitops/values/app.yaml"
   cat > "${BATS_TEST_TMPDIR}/bin/grype" <<'EOS'
 #!/usr/bin/env bash
+touch "${STUB_CALLS}.grype-called"
 printf '%s TMPDIR=%s DB=%s\n' "$*" "${TMPDIR}" "${GRYPE_DB_CACHE_DIR}" >> "${STUB_CALLS}"
 if [[ "$1" == db ]]; then echo "stub grype db" >&2; exit "${STUB_RC_DB:-0}"; fi
 ref="${1#registry:}"
@@ -45,7 +73,7 @@ if [[ -n "${STUB_GRYPE_JSON:-}" ]]; then cp "${STUB_GRYPE_JSON}" "${out}"
 else printf '{"matches":[{"vulnerability":{"id":"CVE-1","severity":"Critical"}},{"vulnerability":{"id":"CVE-1","severity":"Critical"}},{"vulnerability":{"id":"CVE-2","severity":"Low"}}],"source":{"target":{"manifestDigest":"sha256:dddd"}}}\n' > "${out}"; fi
 exit "${STUB_RC_GRYPE:-0}"
 EOS
-  printf '#!/usr/bin/env bash\nprintf "talosctl %%s\\n" "$*" >> "${STUB_CALLS}"\nprintf "registry.example/talos/kubelet:v1\\nregistry.example/talos/etcd:v3\\n"\n' > "${BATS_TEST_TMPDIR}/bin/talosctl"
+  printf '#!/usr/bin/env bash\nprintf "talosctl %%s\\n" "$*" >> "${STUB_CALLS}"\nfor i in $(seq 1 "${STUB_TALOS:-6}"); do echo "registry.example/talos/img${i}:v1"; done\n' > "${BATS_TEST_TMPDIR}/bin/talosctl"
   printf '#!/usr/bin/env bash\nexit 0\n' > "${BATS_TEST_TMPDIR}/bin/sleep"
   chmod +x "${BATS_TEST_TMPDIR}/bin/talosctl" "${BATS_TEST_TMPDIR}/bin/grype" "${BATS_TEST_TMPDIR}/bin/sleep"
   stub_path "${BATS_TEST_TMPDIR}/bin"
@@ -55,16 +83,16 @@ EOS
   export NO_COLOR=1 TMPDIR="${BATS_TEST_TMPDIR}" ORRERY_TOOLS_DIR="${T}/.tools"
 }
 
-@test "addons-scan.sh: 19 images, the template's and a test hook skipped and counted, one table with critical and high per image, exit 0 on findings" {
+@test "addons-scan.sh: 49 images, the template's and a test hook skipped and counted, one table with critical and high per image, exit 0 on findings" {
   run --separate-stderr "${T}/scripts/check/addons-scan.sh"
   [ "${status}" -eq 0 ]
-  grep -qx '✓ 19 third-party images to scan: from the renders 14, from gitops/ manifests 1, Talos system 4 (a ref in two sources counts in each)' <<<"${stderr}"
+  grep -qxF "✓ 49 third-party images to scan (${T}/.tools/cache/grype/images.txt): from the renders 34, from args, env and ConfigMaps 6, from gitops/ manifests 1, Talos system 8 (a ref in two sources counts in each)" <<<"${stderr}"
   grep -qx '✓ skipped 2: 1 built by the template (its own CI scans them), 1 Helm test hook (Argo CD never runs one)' <<<"${stderr}"
   grep -qx '⚠ registry.example/vendor/img1:v1: 1 critical, 0 high (0 medium, 1 low or unknown)' <<<"${stderr}"
-  grep -qxF '⚠ 19 critical and 0 high findings over 19 images (advisory; reports in '"${T}"'/.tools/cache/grype/report-*.json)' <<<"${stderr}"
+  grep -qxF '⚠ 49 critical and 0 high findings over 49 images (advisory; reports in '"${T}"'/.tools/cache/grype/report-*.json)' <<<"${stderr}"
   grep -q 'CRITICAL  HIGH IMAGE DIGEST' <<<"${stderr}"
   grep -q 'factory.talos.dev/installer/abc123:v9.9.9 sha256:dddd' <<<"${stderr}"
-  [ "$(grep -c '^registry:' "${STUB_CALLS}")" -eq 19 ]
+  [ "$(grep -c '^registry:' "${STUB_CALLS}")" -eq 49 ]
 }
 
 @test "addons-scan.sh: the template's image is never scanned, matched by repository" {
@@ -92,7 +120,7 @@ EOS
   run --separate-stderr "${T}/scripts/check/addons-scan.sh"
   [ "${status}" -eq 0 ]
   grep -qx 'talosctl image default --k8s-version v1.2.3' "${STUB_CALLS}"
-  grep -q '^registry:registry.example/talos/kubelet:v1 ' "${STUB_CALLS}"
+  grep -q '^registry:registry.example/talos/img1:v1 ' "${STUB_CALLS}"
   grep -q '^registry:ghcr.io/siderolabs/talos:v9.9.9 ' "${STUB_CALLS}"
   grep -q '^registry:factory.talos.dev/installer/abc123:v9.9.9 ' "${STUB_CALLS}"
 }
@@ -114,18 +142,46 @@ EOS
   run ! grep -q 'critical and' <<<"${stderr}"
 }
 
-@test "addons-scan.sh: a render that fails fails the step, naming the environment, and nothing is scanned" {
-  STUB_RENDER_FAIL=1 run --separate-stderr "${T}/scripts/check/addons-scan.sh"
+@test "addons-scan.sh: the ovh render failing stops the run too, naming ovh, grype never called" {
+  STUB_RENDER_FAIL=ovh run --separate-stderr "${T}/scripts/check/addons-scan.sh"
   [ "${status}" -eq 1 ]
-  grep -qx '✗ local: the chart render failed or is empty (see above)' <<<"${stderr}"
-  run ! grep -q "^registry:" "${STUB_CALLS}"
+  grep -qx '✗ ovh: the chart render failed or is empty (see above); nothing is scanned' <<<"${stderr}"
+  [ ! -e "${STUB_CALLS}.grype-called" ]
 }
 
-@test "addons-scan.sh: fewer images than the floor fails and says how many" {
-  STUB_IMAGES=0 run --separate-stderr "${T}/scripts/check/addons-scan.sh"
+@test "addons-scan.sh: a render that fails exits 1 naming the environment, before the DB fetch: grype is never called" {
+  STUB_RENDER_FAIL=1 run --separate-stderr "${T}/scripts/check/addons-scan.sh"
   [ "${status}" -eq 1 ]
-  grep -qx '✗ found 8 third-party images, at least 10 expected (a render that shrank, or a pattern that matched nothing)' <<<"${stderr}"
-  run ! grep -q "^registry:" "${STUB_CALLS}"
+  grep -qx '✗ local: the chart render failed or is empty (see above); nothing is scanned' <<<"${stderr}"
+  [ ! -e "${STUB_CALLS}.grype-called" ]
+}
+
+@test "addons-scan.sh: a renders count under its floor fails naming the source, the count and the floor, and grype is never called" {
+  STUB_IMAGES=5 run --separate-stderr "${T}/scripts/check/addons-scan.sh"
+  [ "${status}" -eq 1 ]
+  grep -qx '✗ the renders gave 8 third-party images, at least 30 expected (a render that shrank, or a pattern that matched nothing); nothing is scanned' <<<"${stderr}"
+  [ ! -e "${STUB_CALLS}.grype-called" ]
+}
+
+@test "addons-scan.sh: a Talos count under its floor fails naming it, and grype is never called" {
+  STUB_TALOS=1 run --separate-stderr "${T}/scripts/check/addons-scan.sh"
+  [ "${status}" -eq 1 ]
+  grep -qx '✗ talosctl gave 3 Talos images, at least 8 expected; nothing is scanned' <<<"${stderr}"
+  [ ! -e "${STUB_CALLS}.grype-called" ]
+}
+
+@test "addons-scan.sh: a container arg, an env value and a ConfigMap key that name an image are scanned (config reloader, engine image, CSI env, acme solver, sidecar)" {
+  run --separate-stderr "${T}/scripts/check/addons-scan.sh"
+  [ "${status}" -eq 0 ]
+  for r in registry.example/prom/config-reloader:v1 longhornio/longhorn-engine:v1 longhornio/longhorn-instance-manager:v1 registry.example/csi/attacher:v1 registry.example/acme/solver:v1 'registry.example/cm/sidecar:v1@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc'; do
+    grep -qF "registry:${r} " "${STUB_CALLS}" || { echo "not scanned: ${r}"; false; }
+  done
+}
+
+@test "addons-scan.sh: image-pull-policy args, IMAGE_PULL_POLICY env and a ConfigMap key without image in its name are not images" {
+  run --separate-stderr "${T}/scripts/check/addons-scan.sh"
+  [ "${status}" -eq 0 ]
+  run ! grep -qE 'registry:(Always|IfNotPresent|info)|not-an-image-key' "${STUB_CALLS}"
 }
 
 @test "addons-scan.sh: an empty image list fails with its count" {
@@ -133,7 +189,7 @@ EOS
   : > "${T}/scripts/addons.sh"
   run --separate-stderr "${T}/scripts/check/addons-scan.sh"
   [ "${status}" -eq 1 ]
-  [[ "${stderr}" == *'✗ local: the chart render failed or is empty (see above)'* ]]
+  [[ "${stderr}" == *'✗ local: the chart render failed or is empty (see above); nothing is scanned'* ]]
 }
 
 @test "addons-scan.sh: a DB that cannot be fetched fails in one line and scans nothing" {
