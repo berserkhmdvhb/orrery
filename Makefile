@@ -54,7 +54,7 @@ is_on = $(if $(filter 1 true yes on,$($(1))),1,$(if $(filter-out 0 false no off,
 PER_TARGET_VARS := NODES_FILE NODES UPGRADE_START DURATION_SECONDS DURATION AVOID_NODES AVOID TO_VERSION VERSION NODE SINCE FROM \
   BUILD_ID BUILD OUTPUT_DIR DIR SNAPSHOT_NAME NAME INTERVAL_SECONDS INTERVAL OUTPUT_FILE OUT MARGIN_GIB MARGIN SCRATCH_GIB SCRATCH \
   MIN_DAYS CERT_MIN_DAYS HOST PROBE_HOST CA_CERT_FILE PROBE_CACERT ADDRESS PROBE_ADDR REVISION GITOPS_REVISION \
-  FILE SNAPSHOT_FILE ACKS_FILE WATCH_FILE ARGS KEEP KEEP_IMAGE
+  FILE SNAPSHOT_FILE ACKS_FILE WATCH_FILE ARGS KEEP KEEP_IMAGE BATS_JOBS
 $(foreach v,$(PER_TARGET_VARS),$(if $(filter environment,$(origin $(v))),$(eval $(v) :=)))
 
 # A value for one target is the script's long option in UPPER_SNAKE (N4.4); the old variable still works, with the warning.
@@ -139,7 +139,7 @@ help:
 	  tools "Install the pinned toolchain into ./.tools" \
 	  secrets-check "gitleaks over the git history" \
 	  actions-check "actionlint and zizmor (offline) over .github/" \
-	  scripts-check "shellcheck and shfmt over scripts/ and the bats files, bats tests/, check/versions.sh, then the names gate (check/names.sh; a violation fails)" \
+	  scripts-check "shellcheck and shfmt over scripts/ and the bats files, bats tests/ in parallel (BATS_JOBS=n files at a time, default the core count; BATS_JOBS=1 is serial), check/versions.sh, then the names gate (check/names.sh; a violation fails)" \
 	  rules-check "promtool check rules over every PrometheusRule in gitops/monitors" \
 	  tofu-check "tofu fmt, validate and test per root" \
 	  check "Run all the gates above" \
