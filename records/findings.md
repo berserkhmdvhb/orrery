@@ -374,7 +374,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 
 ### Every UI needed its own terminal and its own command
 - **Happened:** following the end-to-end runbook, each web UI needed its own `kubectl port-forward` in its own terminal, and what to look at in each was spread over two runbooks.
-- **Fix:** `make ui-open` / `make ui-list` (`scripts/ui.sh`) reach all of them in one command, reuse a forward that is already open, restart one that stops and stop only what they started; `docs/operations/uis.md` explains each UI. PR #TBD.
+- **Fix:** `make ui-open` / `make ui-list` (`scripts/ui.sh`) reach all of them in one command, reuse a forward that is already open, restart one that stops and stop only what they started; `docs/operations/uis.md` explains each UI. PR #128.
 - **Lodestar:** applies as a pattern for any platform with several UIs: one command and one page. Not yet applied there (no open item).
 
 ### A linter passed while checking nothing

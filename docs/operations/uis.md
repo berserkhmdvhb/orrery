@@ -6,8 +6,8 @@ One command reaches them all, on 127.0.0.1 only (no Ingress, no LoadBalancer, no
 cd ~/Documents/projects/k8s/repo/orrery
 make ui-list                          # the table below, with what holds each port now; starts nothing
 make ui-open                          # the six default UIs; stays in the foreground, Ctrl-C stops what it started
-make ui-open NAME="grafana prometheus"   # only those
-make ui-open NAME=loki                # the APIs (loki, tempo) only by name
+make ui-open UI="grafana prometheus"     # only those
+make ui-open UI=loki                  # the APIs (loki, tempo) only by name
 ORRERY_ENV=ovh make ui-open           # the same, through the ovh kubeconfig
 ```
 
@@ -29,6 +29,8 @@ does not work: [troubleshooting.md](troubleshooting.md#a-ui-port-is-in-use-or-a-
 | loki | `monitoring` / `loki` | http 3100 → 3100 | no (API) | log API | none |
 | tempo | `monitoring` / `tempo` | http 3200 → 3200 | no (API) | trace API | none |
 
+Each `✗` line is the signal that a UI did not open: after a later Ctrl-C the exit status is 130 whatever happened before.
+
 The script never prints a password: it names the file or the Secret. Read them in your own terminal (owner only), with the commands in
 [operate.md](operate.md#argo-cd-the-ui-and-the-applications) and [operate.md](operate.md#monitoring-grafana-prometheus-and-alertmanager).
 The manual form of each forward stays in those sections.
@@ -41,8 +43,9 @@ Sign in as `admin`. Start with **Explore** (compass icon):
   `{k8s_namespace_name="monitoring"}`. To browse without writing a query, use **Go queryless** (or **Drilldown → Logs**).
 - **Traces.** Data source **Tempo**, query type *Search*. A log line with a `trace_id` has a **Trace in Tempo** button; the click-through
   is in [operate.md](operate.md#the-grafana-click-through-owner-only-it-needs-the-grafana-login).
-- **Dashboards.** The ones that come with the monitoring chart: *Kubernetes / Compute Resources / Namespace (Pods)* and *Cluster*, *Node
-  Exporter / Nodes*, *CoreDNS*, and the etcd and API server ones. Nothing you edit is saved across a Grafana Pod restart.
+- **Dashboards.** The default dashboards of kube-prometheus-stack (this repository sets none of its own), such as *Kubernetes / Compute
+  Resources / Namespace (Pods)* and *Cluster*, *Node Exporter / Nodes*, *CoreDNS*, etcd and the API server. Nothing you edit is saved across a
+  Grafana Pod restart.
 
 ## Prometheus: http://127.0.0.1:9090
 
@@ -79,7 +82,7 @@ whether scheduling is on. **Backup** lists backups when a target is set. A volum
 
 ## Loki and Tempo: APIs with no page
 
-`make ui-open NAME=loki` or `NAME=tempo` opens the API port. Use Grafana to read them, or `curl` as in
+`make ui-open UI=loki` or `UI=tempo` opens the API port. Use Grafana to read them, or `curl` as in
 [operate.md](operate.md#logs-events-and-traces-loki-tempo-and-grafana).
 
 ## The logs' collector has no UI

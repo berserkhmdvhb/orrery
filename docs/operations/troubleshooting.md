@@ -862,6 +862,37 @@ kubectl --kubeconfig "${HOME}/.local/state/orrery/local/kubeconfig" -n argocd lo
 - `gitops-down`: a child Application waits on its finalizer while its resources delete. Look at its events; do not
   remove the finalizer by hand unless you have checked what it would leave behind.
 
+## `unknown UI: <name>; the names are: ...`, or `a subcommand is needed`, or `list takes no arguments`
+
+**Symptom.** `make ui-open UI=grafan` (or `scripts/ui.sh` by hand) exits 2 with one of these lines and nothing started.
+
+**Check.** `make ui-list` prints the valid names (grafana prometheus alertmanager argocd hubble longhorn loki tempo).
+
+**Cause.** A misspelled name in `UI=`, a name separated by commas instead of spaces, or, when `scripts/ui.sh` runs by hand, no subcommand
+(`open` or `list`), an unknown one, or extra words after `list`.
+
+**Fix.** Spell the names as in the table of [uis.md](uis.md), separated by spaces: `make ui-open UI="grafana prometheus"`.
+
+## `ORRERY_UI_READY_SECONDS must be a positive integer`
+
+**Symptom.** `make ui-open` exits 2 with this line before any forward starts.
+
+**Check.** `printenv ORRERY_UI_READY_SECONDS`.
+
+**Cause.** The variable is set to something that is not a whole number of 1 or more (empty is fine: the default is 20).
+
+**Fix.** `unset ORRERY_UI_READY_SECONDS`, or set it to a number such as `60` for a slow machine.
+
+## `ss could not list the listening ports`
+
+**Symptom.** `make ui-open` or `make ui-list` stops with `✗ ss could not list the listening ports`.
+
+**Check.** `ss -ltnpH 'sport = :3000'` by hand: the error it prints is the cause.
+
+**Cause.** `ss` (the `iproute2` package) is broken, or the sandbox or container you run in forbids reading the socket table.
+
+**Fix.** Run the command in your normal terminal, or install `iproute2`. Without the port table the script cannot tell a free port from a busy one, so it does not guess.
+
 ## A UI port is in use, or a port-forward keeps restarting, or a UI never answers
 
 **Symptom.** `make ui-open` prints one of:
@@ -878,7 +909,7 @@ cd ~/Documents/projects/k8s/repo/orrery
 make ui-list
 ```
 
-shows what holds each port. For a forward that stops or never answers, add `V=1` (`make ui-open NAME=grafana V=1`) to see the kubectl command, and run
+shows what holds each port. For a forward that stops or never answers, add `V=1` (`make ui-open UI=grafana V=1`) to see the kubectl command, and run
 `make status` for the cluster.
 
 **Cause and fix.**
