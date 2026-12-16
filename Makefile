@@ -54,7 +54,7 @@ is_on = $(if $(filter 1 true yes on,$($(1))),1,$(if $(filter-out 0 false no off,
 PER_TARGET_VARS := NODES_FILE NODES UPGRADE_START DURATION_SECONDS DURATION AVOID_NODES AVOID TO_VERSION VERSION NODE SINCE FROM \
   BUILD_ID BUILD OUTPUT_DIR DIR SNAPSHOT_NAME NAME INTERVAL_SECONDS INTERVAL OUTPUT_FILE OUT MARGIN_GIB MARGIN SCRATCH_GIB SCRATCH \
   MIN_DAYS CERT_MIN_DAYS HOST PROBE_HOST CA_CERT_FILE PROBE_CACERT ADDRESS PROBE_ADDR REVISION GITOPS_REVISION \
-  FILE SNAPSHOT_FILE ACKS_FILE WATCH_FILE ARGS KEEP KEEP_IMAGE
+  FILE SNAPSHOT_FILE ACKS_FILE WATCH_FILE ARGS KEEP KEEP_IMAGE UI
 $(foreach v,$(PER_TARGET_VARS),$(if $(filter environment,$(origin $(v))),$(eval $(v) :=)))
 
 # A value for one target is the script's long option in UPPER_SNAKE (N4.4); the old variable still works, with the warning.
@@ -64,8 +64,7 @@ $(eval $(call renamed_var,AVOID,AVOID_NODES))
 $(eval $(call renamed_var,VERSION,TO_VERSION))
 $(eval $(call renamed_var,BUILD,BUILD_ID))
 $(eval $(call renamed_var,DIR,OUTPUT_DIR))
-# NAME is the UI names of ui-open, so its old meaning (SNAPSHOT_NAME) is renamed for the other targets only.
-$(if $(filter-out ui-open,$(MAKECMDGOALS)),$(eval $(call renamed_var,NAME,SNAPSHOT_NAME)))
+$(eval $(call renamed_var,NAME,SNAPSHOT_NAME))
 $(eval $(call renamed_var,INTERVAL,INTERVAL_SECONDS))
 $(eval $(call renamed_var,OUT,OUTPUT_FILE))
 $(eval $(call renamed_var,MARGIN,MARGIN_GIB))
@@ -191,7 +190,7 @@ help:
 	  start "Start the node VMs that are not running (preflight first)" \
 	  status "List the orrery- domains and any leftover networks, pools and volumes, then check the health of the lab (ORRERY_ENV=ovh: the OpenStack project instead)" \
 	  naming-sync "Copy the shared naming convention from lodestar-platform/.github (FROM=<file or URL> for another source)" \
-	  ui-open "Port-forward the lab's web UIs on 127.0.0.1 and keep them until Ctrl-C: grafana prometheus alertmanager argocd hubble longhorn (NAME=\"grafana prometheus\" only those; loki and tempo, the APIs, by name); reuses a port-forward already open" \
+	  ui-open "Port-forward the lab's web UIs on 127.0.0.1 and keep them until Ctrl-C: grafana prometheus alertmanager argocd hubble longhorn (UI=\"grafana prometheus\" only those; loki and tempo, the APIs, by name); reuses a port-forward already open" \
 	  ui-list "Read-only: the table of the UIs with their URLs, what holds each port now, what each is for and how to sign in; starts nothing" \
 	  state-move "Move local's state and the Talos secrets bundles to the per-environment layout (~/.local/state/orrery/local, ~/.config/orrery/<env>/); DRY_RUN=1 prints the moves and runs none"
 	@$(if $(RENAMED_TARGETS),printf '\nRenamed (until $(RENAMES_END)): %s\n' '$(RENAMED_TARGETS)')
@@ -369,9 +368,11 @@ start:
 status:
 	@scripts/status.sh
 
-# make ui-open [NAME="grafana prometheus"], make ui-list: the lab's web UIs (scripts/ui.sh).
+# make ui-open [UI="grafana prometheus"], make ui-list: the lab's web UIs (scripts/ui.sh). The names reach the script in the environment
+# (ORRERY_UI_NAMES), never in the recipe's text: a shell never sees them.
+ui-open: export ORRERY_UI_NAMES = $(UI)
 ui-open:
-	@scripts/ui.sh open $(foreach n,$(NAME),"$(n)")
+	@scripts/ui.sh open
 
 ui-list:
 	@scripts/ui.sh list

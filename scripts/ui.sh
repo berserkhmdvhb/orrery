@@ -2,7 +2,7 @@
 # The lab's web UIs in one command: `open` port-forwards each one on 127.0.0.1 and keeps it alive until Ctrl-C; `list` prints the table.
 # It reads the cluster only through kubectl port-forward and opens no browser. Stdout is for people: the table and one line per UI.
 # Usage: scripts/ui.sh open [NAME...] | scripts/ui.sh list
-# Environment: ORRERY_ENV (local, the default, or ovh), ORRERY_UI_READY_SECONDS (default 20), ORRERY_UI_BACKOFF_SECONDS (default "1 2 5"), NO_COLOR
+# Environment: ORRERY_ENV (local, the default, or ovh), ORRERY_UI_READY_SECONDS (default 20), ORRERY_UI_BACKOFF_SECONDS (default "1 2 5"), ORRERY_UI_NAMES (the names open takes when it is given none), NO_COLOR
 # Exit codes: 0 done, 1 a UI could not be opened, 2 misuse or a guard refused, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
@@ -30,9 +30,10 @@ Environment:
   ORRERY_ENV                  local (the default) or ovh: picks the kubeconfig
   ORRERY_UI_READY_SECONDS     how long a UI may take to answer (default 20)
   ORRERY_UI_BACKOFF_SECONDS   the waits before each of the three restarts (default "1 2 5")
+  ORRERY_UI_NAMES             the names open takes when it is given none (make ui-open UI="grafana prometheus" sets it)
 Examples:
   make ui-open
-  make ui-open NAME="grafana prometheus"
+  make ui-open UI="grafana prometheus"
   scripts/ui.sh list
 EOS
   help_common
@@ -89,10 +90,11 @@ port_holder() {
   fi
 }
 
-# same_forward PID NAMESPACE SERVICE: PID is a kubectl port-forward of that namespace and Service (read from /proc/PID/cmdline).
+# same_forward PID NAMESPACE SERVICE LOCAL:REMOTE KUBECONFIG: PID is a kubectl port-forward of that namespace, Service and ports, on that kubeconfig
+# (read from /proc/PID/cmdline): a forward of another environment's cluster is not this one.
 same_forward() {
   local -a a=()
-  local i t kc=0 pf=0 sv=0 nsm=0
+  local i t kc=0 pf=0 sv=0 nsm=0 pm=0 km=0
   [[ "$1" =~ ^[0-9]+$ && -r "/proc/$1/cmdline" ]] || return 1
   mapfile -d '' -t a <"/proc/$1/cmdline" 2>/dev/null || return 1
   for ((i = 0; i < ${#a[@]}; i++)); do
@@ -100,10 +102,13 @@ same_forward() {
     [[ "${t##*/}" != kubectl ]] || kc=1
     [[ "${t}" != port-forward ]] || pf=1
     [[ "${t}" != "svc/$3" && "${t}" != "service/$3" ]] || sv=1
+    [[ "${t}" != "$4" ]] || pm=1
+    [[ "${t}" != "--kubeconfig=$5" ]] || km=1
+    [[ "${t}" != --kubeconfig || "${a[i + 1]:-}" != "$5" ]] || km=1
     [[ "${t}" != "--namespace=$2" ]] || nsm=1
     [[ ("${t}" != -n && "${t}" != --namespace) || "${a[i + 1]:-}" != "$2" ]] || nsm=1
   done
-  [[ "${kc}${pf}${sv}${nsm}" == 1111 ]]
+  [[ "${kc}${pf}${sv}${nsm}${pm}${km}" == 111111 ]]
 }
 
 ui_url() { printf '%s://127.0.0.1:%s' "${scheme}" "${lport}"; }
@@ -118,7 +123,7 @@ ui_list() {
     port_holder "${lport}"
     if [[ "${HELD}" == 0 ]]; then
       state=free
-    elif same_forward "${HOLDER_PID}" "${ns}" "${svc}"; then
+    elif same_forward "${HOLDER_PID}" "${ns}" "${svc}" "${lport}:${rport}" "$(orrery_state_dir)/kubeconfig"; then
       state="open: kubectl port-forward (pid ${HOLDER_PID})"
     else
       state="in use by ${HOLDER_NAME}${HOLDER_PID:+ (pid ${HOLDER_PID})}"
@@ -126,12 +131,12 @@ ui_list() {
     sign=$(ui_signin "${name}")
     printf '%-13s %-24s %-34s %-24s %s\n' "${name}" "$(ui_url)" "${state}" "${purpose}$([[ "${default}" == yes ]] || printf ' (by name)')" "${sign:-none}"
   done
-  printf 'make ui-open starts the default UIs; make ui-open NAME="grafana prometheus" only those (docs/operations/uis.md).\n'
+  printf 'make ui-open starts the default UIs; make ui-open UI="grafana prometheus" only those (docs/operations/uis.md).\n'
 }
 
 # --- open ------------------------------------------------------------------------------------------------------------------------
 declare -A M_PID=() M_STATE=() M_DEADLINE=() M_NEXT=() M_UP=() M_RESTARTS=() M_NS=() M_SVC=() M_LPORT=() M_RPORT=() M_SCHEME=() M_LINE=()
-M_ORDER=()
+ui_order=()
 tmp=''
 
 # say_ok TEXT / say_fail TEXT: a ✓ or ✗ result line on stdout, counted for the result line.
@@ -164,7 +169,7 @@ stop_forward() {
 # stop_all: the exit hook; ends the forwards this run started, by PID.
 stop_all() {
   local n pids=()
-  for n in ${M_ORDER[@]+"${M_ORDER[@]}"}; do
+  for n in ${ui_order[@]+"${ui_order[@]}"}; do
     [[ -z "${M_PID[${n}]:-}" ]] || {
       kill "${M_PID[${n}]}" 2>/dev/null || :
       pids+=("${M_PID[${n}]}")
@@ -210,8 +215,10 @@ died() {
 }
 
 ui_open() {
-  local n sel=("$@") kc row ready line sign any_active
-  local -a names=()
+  local n kc row ready line sign any_active
+  local -a names=() sel=("$@")
+  # make ui-open UI="..." hands the names over in ORRERY_UI_NAMES; they are split on spaces only, never run
+  [[ ${#sel[@]} -gt 0 || -z "${ORRERY_UI_NAMES:-}" ]] || read -r -a sel <<<"${ORRERY_UI_NAMES}"
   if [[ ${#sel[@]} -eq 0 ]]; then
     for row in "${UI_ROWS[@]}"; do
       ui_row "${row%%|*}"
@@ -238,14 +245,14 @@ ui_open() {
     ui_row "${n}"
     port_holder "${lport}"
     if [[ "${HELD}" == 1 ]]; then
-      if same_forward "${HOLDER_PID}" "${ns}" "${svc}"; then
+      if same_forward "${HOLDER_PID}" "${ns}" "${svc}" "${lport}:${rport}" "$(orrery_state_dir)/kubeconfig"; then
         say_ok "${n} already open: $(ui_url)"
       else
         say_fail "${n}: port ${lport} is in use by ${HOLDER_NAME}${HOLDER_PID:+ (pid ${HOLDER_PID})}"
       fi
       continue
     fi
-    M_ORDER+=("${n}")
+    ui_order+=("${n}")
     M_NS[${n}]=${ns} M_SVC[${n}]=${svc} M_LPORT[${n}]=${lport} M_RPORT[${n}]=${rport} M_SCHEME[${n}]=${scheme}
     sign=$(ui_signin "${n}")
     printf -v line '%-12s %-23s %s' "${n}" "$(ui_url)" "${purpose}${sign:+; ${sign}}"
@@ -254,10 +261,10 @@ ui_open() {
     M_UP[${n}]=0
     start_forward "${n}"
   done
-  [[ ${#M_ORDER[@]} -eq 0 ]] || info "Ctrl-C stops the forwards this run started (and no others)"
+  [[ ${#ui_order[@]} -eq 0 ]] || info "Ctrl-C stops the forwards this run started (and no others)"
   while :; do
     any_active=0
-    for n in ${M_ORDER[@]+"${M_ORDER[@]}"}; do
+    for n in ${ui_order[@]+"${ui_order[@]}"}; do
       case ${M_STATE[${n}]} in
         failed) continue ;;
         backoff)
