@@ -105,9 +105,9 @@ scan() {
     return 0
   fi
   rm -f "${report}"
-  # Offline: kubescape v4 has no update-check or analytics switch (none in --help or its strings). It exports telemetry only when an OTLP
-  # endpoint is set, so OTEL_EXPORTER_OTLP_ENDPOINT is unset for the call; --keep-local keeps results from the backend, --use-artifacts-from
-  # reads the controls from disk. Verified under strace: no connect() at all during a scan (docs/operations/troubleshooting.md).
+  # Offline: kubescape v4 has no update-check or analytics switch (none in --help or its strings). --keep-local keeps results from the backend and
+  # --use-artifacts-from reads the controls from disk. The strace in records/findings.md ("The rendered manifests had no security scan") is the proof
+  # that no network syscall happens; env -u OTEL_EXPORTER_OTLP_ENDPOINT is belt and braces (telemetry is exported only when that endpoint is set).
   HOME="${cache}/home" env -u OTEL_EXPORTER_OTLP_ENDPOINT kubescape scan framework nsa,mitre "${render}" "$@" --use-artifacts-from "${cache}/artifacts" \
     --exceptions "${exceptions}" --keep-local --fail-on-degraded-config --format json --output "${report}" >"${log}" 2>&1 || rc=$?
   if ! n="$(jq -e -r '.resources | length' "${report}" 2>/dev/null)"; then
