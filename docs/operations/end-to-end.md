@@ -148,7 +148,7 @@ If root keeps an old revision: [debug.md](debug.md#a-sync-keeps-retrying-an-old-
 
 ## 5. Each add-on, verified
 
-Every UI is reached by port-forward on 127.0.0.1 only; one command per terminal, each blocks until Ctrl-C.
+Every UI is reached by port-forward on 127.0.0.1 only. `make ui-open` opens all of them in one terminal (see [uis.md](uis.md)); the commands below are the manual way, one per terminal, each blocks until Ctrl-C.
 
 ### Argo CD
 

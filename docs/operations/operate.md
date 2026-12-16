@@ -177,6 +177,16 @@ different nodes, and the three nodes `Ready` with scheduling `true`. After `make
 through `unknown` or `degraded` for a short while and return to `healthy`. If one stays, see
 [troubleshooting](troubleshooting.md#a-longhorn-volume-is-degraded).
 
+## Open the UIs: `make ui-open`
+
+```
+make ui-open
+```
+
+opens Grafana, Prometheus, Alertmanager, Argo CD, Hubble and Longhorn in one command (`make ui-list` shows the table, `UI="grafana prometheus"`
+picks some). What each one is for and what to look at first: [uis.md](uis.md). The per-UI port-forward commands in the sections here stay as the
+manual way.
+
 ## Monitoring: Grafana, Prometheus and Alertmanager
 
 Each UI is reached only by port-forward on 127.0.0.1: no Ingress, no LoadBalancer. Run one command per terminal (each blocks
