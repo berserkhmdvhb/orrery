@@ -255,7 +255,7 @@ vc_script() {
 }
 
 @test "gitops-lint calls velero_checks on the render of every chart" {
-  grep -q '^velero_checks "${t}"$' "${F}"
+  grep -q '^when_rendered "${t}.ok" velero velero_checks "${t}"$' "${F}"
 }
 
 @test "the real values keep Velero to cluster objects: no location, no node agent, no volume snapshots, and a daily Schedule of 72 h" {
