@@ -105,6 +105,22 @@ so neither the NIC nor the disk works.
 **Fix.** Machine type `pc` (i440fx), already set in `machines/main.tf`. Do not switch to q35 + UEFI: a probe
 did not boot, because the Talos factory image here is BIOS-only.
 
+## `checkov: N failed checks`, `checkov: N files could not be parsed`, `checkov exited N ...`, `checkov gave no JSON result` or `checkov scanned no checks at all`
+
+**Symptom.** `make tofu-check` ends its checkov step with one of these lines.
+
+**Check.**
+
+```
+.tools/bin/checkov -d . --framework terraform --compact --skip-download --skip-path '/\.tools/' --skip-path '/tests/' --skip-path '\.tftest\.hcl$'
+```
+
+*Expected:* the failed checks with their file and line, or the parse error.
+
+**Cause.** `N failed checks`: a resource breaks a security check (the lines above list `CKV_ID resource file`). `could not be parsed`: checkov cannot read a `.tf` file, so it would escape the scan (checkov itself only warns). `exited N` or `no JSON result`: checkov crashed after or before its output, so its counts mean nothing. `scanned no checks at all`: the scan found no OpenTofu file or no checks for its resources, so a pass would mean nothing.
+
+**Fix.** A real finding: fix it in the `.tf`, but only after reading the plan: a change to a live `ovh/` resource is applied by hand. A finding that does not apply to this lab: add `# checkov:skip=CKV_ID: <the reason, specific to this lab>` inside the resource block. A parse error: fix the syntax (`tofu validate` names it). A crash: rerun the command above and read its stderr; `make tools` reinstalls the pinned checkov.
+
 ## `tofu.sh: tofu not found; run make tools`
 
 **Symptom.** Any `scripts/tofu.sh ...` command exits 1 with this message.

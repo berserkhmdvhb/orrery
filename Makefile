@@ -142,7 +142,7 @@ help:
 	  scripts-check "shellcheck and shfmt over scripts/ and the bats files, ruff (lint and format) and mypy --strict over the Python files, bats tests/ in parallel (BATS_JOBS=n files at a time, default the core count; BATS_JOBS=1 is serial), check/versions.sh, then the names gate (check/names.sh; a violation fails)" \
 	  scripts-fmt "Runs scripts/check/scripts-fmt.sh: ruff check --fix and ruff format over scripts/*.py and tests/*.py (the fixes scripts-check asks for)" \
 	  rules-check "promtool check rules over every PrometheusRule in gitops/monitors" \
-	  tofu-check "tofu fmt, validate and test per root" \
+	  tofu-check "tofu fmt, validate and test per root, then checkov (no network) over the OpenTofu files" \
 	  check "Run all the gates above" \
 	  addons-verify "Pull each chart and check it against addons/charts.lock (needs network)" \
 	  addons-lock "Pull charts with no lock line and append their sha256 to addons/charts.lock" \

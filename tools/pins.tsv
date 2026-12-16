@@ -56,3 +56,5 @@ rush	0.11.1	linux-amd64	https://github.com/shenwei356/rush/releases/download/v0.
 # C1 pins: ruff 0.17.6 of 2026-11-19 (0.17.7 of 2026-12-10 is under 7 days old on 2026-12-16), sha256 from ruff-x86_64-unknown-linux-gnu.tar.gz.sha256 next to the asset (equal to the GitHub release-asset digest); mypy 2.4.1 from tools/requirements/mypy.txt, compiled with --exclude-newer 2026-12-05.
 ruff	0.17.6	linux-amd64	https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-x86_64-unknown-linux-gnu.tar.gz	94b33791f48cd54ab35ad673a443a5c001d3e6d87effeaba9899070b700d45f3
 mypy	2.4.1	any	uv:mypy	-
+# C2 pin: checkov 3.4.5, the version infra pins (scripts/policy.sh), from tools/requirements/checkov.txt, compiled with --exclude-newer 2026-12-05.
+checkov	3.4.5	any	uv:checkov	-

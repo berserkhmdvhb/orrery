@@ -935,3 +935,10 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **After:** `tests/tools.bats` checks the three flags and the absence of `--retry-all-errors`.
 - **Record:** PR #130.
 - **Lodestar:** the same flags belong in infra's and Pages' tools scripts (own PRs).
+
+### The OpenTofu had no security scan
+- **Before:** `make tofu-check` ran `tofu fmt`, `validate` and `test`. Nothing read the `.tf` files for security problems, though infra and the template run checkov over theirs.
+- **Fix:** checkov 3.4.5 (infra's version, `uv:checkov` with a hashed `tools/requirements/checkov.txt`) is the last step of `scripts/check/tofu.sh`: `--framework terraform --compact --skip-download`, `.tools/` and `tests/` skipped. It fails on a failed check, a parse error (checkov only warns), a non-zero exit with clean counts, no JSON, and a scan that saw no check, as infra's `policy.sh` does.
+- **After:** on the three roots it reports 4 passed, 0 failed: checkov has few checks for the libvirt, Talos and OpenStack providers, so no skip and no `.tf` change was needed. `tests/check-tofu.bats` covers the clean, failed, parse error, crash, no JSON and nothing-scanned cases with a stub.
+- **Record:** PR #131.
+- **Lodestar:** a scanner that exits 0 on an empty scan needs a count floor; "0 failed" alone passes a run that looked at nothing.
