@@ -85,6 +85,7 @@ EOS
 }
 
 @test "a verify plan that fails: ✗ the second plan failed, exit 1" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs" # the plan is retried (3 tries) and fails on purpose: no real 10 s and 20 s pauses
   STUB_FAIL_ARGS='-out=.*/verify' run "${TOFU}" machines verify
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"✗ the second plan failed (machines)"* ]]

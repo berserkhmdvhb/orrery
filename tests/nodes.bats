@@ -1,5 +1,6 @@
 #!/usr/bin/env bats
 # shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
+bats_require_minimum_version 1.5.0
 
 # scripts/nodes.sh remove NODE, against the model cluster of tests/stubs/nodes (kubectl, kubectl-cnpg and talosctl are stubs that
 # record their calls). The goldens are the whole call sequence of a worker, a control plane with a standby instance, and a node
