@@ -88,12 +88,12 @@ extra_refs() {
 }
 
 # refs ENV: the image references of ENV's render, one per line (the ones only a Helm test hook names go to ${hook_refs}); the extra ones to ${cache}/src-extra.txt.
-# Argo CD never runs a Helm test hook (other hooks it maps to sync hooks, so they stay). A render that fails or is empty sets render_failed.
+# Argo CD never runs a Helm test hook (other hooks it maps to sync hooks, so they stay). A render that fails or is empty sets list_failed.
 refs() {
   local env="$1" render="${cache}/render-$1.yaml" notest='(.metadata.annotations["helm.sh/hook"] // "") | test("test")'
   if ! ORRERY_ENV="${env}" "${here}/../addons.sh" render-apps >"${render}" || [[ ! -s "${render}" ]]; then
     fail "${env}: the chart render failed or is empty (see above); nothing is scanned"
-    render_failed=1
+    list_failed=1
     return 0
   fi
   yq "select(${notest} | not)" "${render}" >"${render}.kept"
@@ -107,7 +107,7 @@ refs() {
 
 # the image list, into ${cache}/images.txt; the counts per source and the skipped ones in the variables below
 list_images() {
-  local own="${cache}/template-repos.txt" schematic tver kv src ref repo hit
+  local own="${cache}/template-repos.txt" schematic tver kv src ref repo hit talos_images
   hook_refs="${cache}/hook-refs.txt"
   : >"${hook_refs}"
   : >"${cache}/src-extra.txt"
@@ -117,17 +117,22 @@ list_images() {
     cat talos/manifests/cilium*.yaml | image_refs
   } >"${cache}/src-renders.txt"
   cat talos/manifests/cilium*.yaml | extra_refs >>"${cache}/src-extra.txt"
-  [[ "${render_failed}" == 0 ]] || return 0
+  [[ "${list_failed}" == 0 ]] || return 0
   # the plain manifests under gitops/ (not the chart values, not the policy tests); the CloudNativePG Cluster and its restore template name theirs in imageName
   { grep -rhE --exclude-dir=values --exclude-dir=tests '^[[:space:]-]*(image|imageName):' gitops | image_refs; } >"${cache}/src-gitops.txt" || true
   schematic="$(tr -d '[:space:]' <image/schematic.id)"
   tver="$(tr -d '[:space:]' <image/talos-version)"
   kv="$(tr -d '[:space:]' <image/kubernetes-version)"
   # offline and deterministic: talosctl prints the images of its own pinned version (versions.sh keeps the pin equal to image/talos-version) for the pinned Kubernetes
+  if ! talos_images="$(run_read talosctl image default --k8s-version "${kv}")"; then
+    fail "talosctl image default failed (run make tools); nothing is scanned"
+    list_failed=1
+    return 0
+  fi
   {
     echo "factory.talos.dev/installer/${schematic}:${tver}"
     echo "ghcr.io/siderolabs/talos:${tver}"
-    run_read talosctl image default --k8s-version "${kv}"
+    [[ -z "${talos_images}" ]] || echo "${talos_images}"
   } >"${cache}/src-talos.txt"
   # the template's own images: registry/repository of each entry under images: in gitops/values/app.yaml
   yq '.images[] | .registry + "/" + .repository' gitops/values/app.yaml >"${own}"
@@ -146,7 +151,7 @@ list_images() {
   sort -u "${cache}"/third-*.txt >"${cache}/images.txt"
   skipped_template="$(sort -u "${cache}/skipped-template.txt" | wc -l)"
   # a test hook's image counts only when no other resource names it
-  skipped_hooks="$(sort -u "${hook_refs}" | grep -vxFf "${cache}/images.txt" -f "${cache}/skipped-template.txt" | wc -l || true)"
+  skipped_hooks="$(sort -u "${hook_refs}" | grep -cvxFf "${cache}/images.txt" -f "${cache}/skipped-template.txt" || true)"
   skipped=$((skipped_template + skipped_hooks))
   n_renders="$(wc -l <"${cache}/third-renders.txt")"
   n_extra="$(wc -l <"${cache}/third-extra.txt")"
@@ -160,7 +165,7 @@ one_image() {
   slug="$(tr -c 'A-Za-z0-9._\n-' '_' <<<"${ref}")"
   report="${cache}/report-${slug}.json"
   log="${cache}/scan-${slug}.log"
-  retry --attempts 2 --delay 10 --timeout 900 --label "grype ${ref%%@*}" -- grype "registry:${ref}" --output json --file "${report}" >"${log}" 2>&1 || rc=$?
+  retry --attempts 2 --delay 10 --timeout 900 --label "grype ${ref%%@*}" -- run_read grype "registry:${ref}" --output json --file "${report}" >"${log}" 2>&1 || rc=$?
   rm -rf "${cache}/tmp"
   mkdir -p "${cache}/tmp"
   if ((rc != 0)); then
@@ -186,14 +191,15 @@ one_image() {
   fi
 }
 
-skipped=0 skipped_template=0 skipped_hooks=0 n_renders=0 n_extra=0 n_gitops=0 render_failed=0 n_talos=0 hook_refs="" scanned=0 TOTAL_CRIT=0 TOTAL_HIGH=0
+skipped=0 skipped_template=0 skipped_hooks=0 n_renders=0 n_extra=0 n_gitops=0 list_failed=0 n_talos=0 hook_refs="" scanned=0 TOTAL_CRIT=0 TOTAL_HIGH=0
 step "image list"
 list_images
-n="$(wc -l <"${cache}/images.txt")"
-if [[ "${render_failed}" == 1 ]]; then
-  : # the ✗ line above names the environment; no scan
+n=0
+[[ "${list_failed}" == 1 ]] || n="$(wc -l <"${cache}/images.txt")"
+if [[ "${list_failed}" == 1 ]]; then
+  : # the ✗ line above names the environment or talosctl; no scan
 elif ((n == 0)); then
-  fail "the image list is empty (0 images)"
+  fail "the image list is empty (0 images); nothing is scanned"
 elif ((n_renders < FLOOR_RENDERS)); then
   fail "the renders gave ${n_renders} third-party images, at least ${FLOOR_RENDERS} expected (a render that shrank, or a pattern that matched nothing); nothing is scanned"
 elif ((n_talos < FLOOR_TALOS)); then
