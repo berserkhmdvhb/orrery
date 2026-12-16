@@ -2578,7 +2578,7 @@ env | grep -E '^(ORRERY_|DRY_RUN|NO_COLOR)'
 
 ## `make gitops-scan` fails: `is not installed`, `is not the pinned`, `kubescape gave no JSON result`, `kubescape exited N`, `kubescape read N resources` or `needs a non-empty "reason"`
 
-**Symptom.** `make gitops-scan` ends with a `✗` line of one of these kinds. A `⚠` line (findings) is not a failure.
+**Symptom.** `make gitops-scan` ends with a `✗` line of one of these kinds. A `⚠` line (medium and low findings, or an exception due for review) is not a failure; a `✗` for a high or critical finding is the next entry.
 
 **Cause.** `is not installed` or `is not the pinned`: `make tools` has not run since the pins `kubescape`, `kubescape-nsa`, `kubescape-mitre` or `kubescape-inputs` changed, or a file in `.tools/opt` was altered. `the chart render failed`: the chart pull needs the network (see the lines above it). `no JSON result` or `exited N`: kubescape crashed; the last lines of its log are printed and the whole log is `.tools/cache/kubescape/scan-<env>.log`. `read N resources`: the render shrank or the paths matched nothing (the floor `FLOOR_RESOURCES` in `scripts/check/gitops-scan.sh`). `needs a non-empty "reason"`: an entry of `gitops/kubescape-exceptions.json` has none.
 
@@ -2608,13 +2608,13 @@ env | grep -E '^(ORRERY_|DRY_RUN|NO_COLOR)'
 
 **Fix.** Download the asset the pin names and look at its keys; use the release's file that holds the controls' inputs, or adapt the `jq` in `artifacts()` of `scripts/check/gitops-scan.sh` and its test.
 
-## `make gitops-scan`: `gitops/kubescape-exceptions.json is missing` or `must be a JSON array and every entry needs a non-empty "reason"`
+## `make gitops-scan`: `gitops/kubescape-exceptions.json is missing` or `must be a JSON array and every entry needs a non-empty "reason" and a "reviewBy" date`
 
 **Symptom.** A `✗` line before any scan.
 
-**Cause.** The file was deleted, is not valid JSON, is not an array, or an entry has no `reason`.
+**Cause.** The file was deleted, is not valid JSON, is not an array, or an entry has no `reason` or no `reviewBy` (YYYY-MM-DD).
 
-**Fix.** Restore the file (an empty array is valid), or give every entry a `reason` saying why the finding cannot be fixed in an upstream chart.
+**Fix.** Restore the file (an empty array is valid), or give every entry a `reason` saying why the finding is accepted and a `reviewBy` date.
 
 ## `make gitops-scan`: `<env>: the result has no NSA framework`, `... no MITRE framework` or `<env>: NSA evaluated no resource`
 
