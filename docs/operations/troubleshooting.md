@@ -915,7 +915,7 @@ shows what holds each port. For a forward that stops or never answers, add `V=1`
 **Cause and fix.**
 
 - *In use.* Something else listens on that port (another program, or a port-forward of a different Service). Stop it, or
-  give up that UI. A port-forward of the same Service is reused and is not an error.
+  give up that UI. A port-forward of the same Service, ports and kubeconfig is reused and is not an error; the kubeconfig is compared as the text of its path, so one started with a symlink or a relative path to the same file counts as in use: stop it and run `make ui-open` again.
 - *Keeps restarting.* The Pod behind the Service restarts or is not Ready (`kubectl -n <namespace> get pods`), or the node is stopped. Fix the Pod
   (see [operate.md](operate.md#argo-cd-the-ui-and-the-applications) and [debug.md](debug.md)) and run `make ui-open` again.
 - *Never answers.* The Service has no ready Pod yet (just after `make start` or `make gitops-up`), or the UI is slow: wait, then run again; a slower machine can set

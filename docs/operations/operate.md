@@ -183,7 +183,7 @@ through `unknown` or `degraded` for a short while and return to `healthy`. If on
 make ui-open
 ```
 
-opens Grafana, Prometheus, Alertmanager, Argo CD, Hubble and Longhorn in one command (`make ui-list` shows the table, `NAME="grafana prometheus"`
+opens Grafana, Prometheus, Alertmanager, Argo CD, Hubble and Longhorn in one command (`make ui-list` shows the table, `UI="grafana prometheus"`
 picks some). What each one is for and what to look at first: [uis.md](uis.md). The per-UI port-forward commands in the sections here stay as the
 manual way.
 

@@ -29,6 +29,8 @@ does not work: [troubleshooting.md](troubleshooting.md#a-ui-port-is-in-use-or-a-
 | loki | `monitoring` / `loki` | http 3100 → 3100 | no (API) | log API | none |
 | tempo | `monitoring` / `tempo` | http 3200 → 3200 | no (API) | trace API | none |
 
+A forward counts as the same one only when its command line names the same kubeconfig path, namespace, Service and ports; the kubeconfig is compared as the text of its path, so a forward started with a symlinked or relative path to the same file is reported as in use (the safe side): stop it and run `make ui-open` again.
+
 Each `✗` line is the signal that a UI did not open: after a later Ctrl-C the exit status is 130 whatever happened before.
 
 The script never prints a password: it names the file or the Secret. Read them in your own terminal (owner only), with the commands in
