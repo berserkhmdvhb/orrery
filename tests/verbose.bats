@@ -195,4 +195,19 @@ mk() {
   ORRERY_VERBOSE=1 run --separate-stderr "${T}"
   [[ "${stderr}" != *sekrit-value-1* ]]
   [[ "${stderr}" == "▷ true 'scripts/"* ]]
+  [[ "${stderr}" == *"***"* ]]
+}
+
+@test "a path argument equal to the root and a slash is printed unchanged, not as an empty argument" {
+  mk 'run_read printf "%s\n" "'"${ROOT}"'/"'
+  ORRERY_VERBOSE=1 run --separate-stderr "${T}"
+  [ "${stderr}" = "▷ printf %s\\\\n ${ROOT}/" ]
+}
+
+@test "the error line of a failing command shows a path under the root as scripts/..." {
+  mk 'run false "'"${ROOT}"'/scripts/virt.sh" list'
+  run --separate-stderr "${T}"
+  [ "${status}" -ne 0 ]
+  [[ "${stderr}" == *"command failed (exit 1): false scripts/virt.sh list"* ]]
+  [[ "${stderr}" != *"${ROOT}/scripts"* ]]
 }
