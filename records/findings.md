@@ -892,3 +892,11 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **After:** CI on standard runners is free for public repositories. Secret scanning push protection, a ruleset on `main` requiring `CI OK`, and approval for outside contributors' workflows follow the switch.
 - **Record:** PR #124.
 - **Lodestar:** none yet.
+
+### A stop test failed on main: a 1 s deadline on a busy runner
+- **Before:** after #124 merged, CI on main failed one test, `stop: workers are shut down, and off, before the control plane is asked` (status not 0). The same tree had passed in the PR's run.
+- **Cause:** `tests/stop-start.bats`' `setup()` gives every test `ORRERY_STOP_TIMEOUT_SECONDS=1`, which keeps the forced-power-off tests fast. Four tests expect a graceful stop under that same 1 s. When the stubbed shutdown and the polling took over 1 s (bats now runs files in parallel on a 2-core runner, since #123), `stop.sh` took the forced-power-off path. Without a terminal or `ORRERY_YES` it refuses, so it exits 2. With `STUB_SHUTDOWN_SLEEP=1.5`, all four failed locally the same way.
+- **Fix:** the four graceful tests set `ORRERY_STOP_TIMEOUT_SECONDS=30` themselves. The graceful path returns as soon as the nodes are off, so this costs no time. The forced tests keep 1 s.
+- **After:** with `STUB_SHUTDOWN_SLEEP=1.5` the four pass, and the file is 19/19 with and without `GITHUB_ACTIONS=true CI=true`.
+- **Record:** PR #125.
+- **Lodestar:** a timeout that a test needs to expire belongs only to the tests that expect it to expire. Tests of the success path get a generous one.

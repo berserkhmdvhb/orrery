@@ -4,6 +4,8 @@ load lib/stub-path
 setup() {
   stub_path "${BATS_TEST_DIRNAME}/stubs"
   export ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
+  # 1 s keeps the forced-power-off tests fast. A test that expects a graceful stop sets its own 30 s: the graceful
+  # path returns as soon as the nodes are off, and 1 s failed on a busy CI runner (records/findings.md).
   export ORRERY_STOP_TIMEOUT_SECONDS=1 ORRERY_STOP_POLL_SECONDS=0.2
   STOP="${BATS_TEST_DIRNAME}/../scripts/stop.sh"
   START="${BATS_TEST_DIRNAME}/../scripts/start.sh"
@@ -21,7 +23,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 
 @test "stop: graceful shutdown works, destroy is never called" {
   nodes_are running
-  STUB_SHUTDOWN_WORKS=1 run "${STOP}"
+  ORRERY_STOP_TIMEOUT_SECONDS=30 STUB_SHUTDOWN_WORKS=1 run "${STOP}"
   [ "${status}" -eq 0 ]
   [[ "$(calls)" == *"shutdown orrery-cp1"* ]]
   [[ "$(calls)" != *destroy* ]]
@@ -29,7 +31,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 
 @test "stop: workers are shut down, and off, before the control plane is asked" {
   nodes_are running
-  STUB_SHUTDOWN_WORKS=1 run "${STOP}"
+  ORRERY_STOP_TIMEOUT_SECONDS=30 STUB_SHUTDOWN_WORKS=1 run "${STOP}"
   [ "${status}" -eq 0 ]
   cp=$(calls | grep -n 'shutdown orrery-cp1' | cut -d: -f1)
   w1=$(calls | grep -n 'shutdown orrery-w1' | cut -d: -f1)
@@ -86,7 +88,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 
 @test "stop: a graceful stop needs no confirmation: no terminal and no ORRERY_YES" {
   nodes_are running
-  STUB_SHUTDOWN_WORKS=1 run "${STOP}" < /dev/null
+  ORRERY_STOP_TIMEOUT_SECONDS=30 STUB_SHUTDOWN_WORKS=1 run "${STOP}" < /dev/null
   [ "${status}" -eq 0 ]
 }
 
@@ -155,7 +157,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 
 @test "stop: a successful domstate that warns on stderr still reads as running" {
   nodes_are running
-  STUB_DOMSTATE_WARN=1 STUB_SHUTDOWN_WORKS=1 run "${STOP}"
+  STUB_DOMSTATE_WARN=1 ORRERY_STOP_TIMEOUT_SECONDS=30 STUB_SHUTDOWN_WORKS=1 run "${STOP}"
   [ "${status}" -eq 0 ]
   [[ "$(calls)" == *"shutdown orrery-w1"* ]]
   [[ "${output}" != *"already off"* ]]
