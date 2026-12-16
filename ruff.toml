@@ -1,0 +1,8 @@
+# ruff: lint and format for scripts/*.py and tests/*.py (make scripts-check; make scripts-fix applies the fixes).
+target-version = "py313"
+line-length = 160
+extend-exclude = [".tools", ".worktrees"]
+
+[lint]
+# E pycodestyle errors, F pyflakes, W pycodestyle warnings, I import order, B bugbear, UP pyupgrade, S bandit.
+select = ["E", "F", "W", "I", "B", "UP", "S"]

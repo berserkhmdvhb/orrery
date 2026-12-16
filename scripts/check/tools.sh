@@ -70,6 +70,7 @@ exes_for() {
     age) echo "age/age:age age/age-keygen:age-keygen" ;;
     etcdutl) echo "etcd-v${VER}-linux-amd64/etcdutl:etcdutl" ;;
     promtool) echo "prometheus-${VER}.linux-amd64/promtool:promtool" ;;
+    ruff) echo "ruff-x86_64-unknown-linux-gnu/ruff:ruff" ;;
     *) echo "$1:$1" ;;
   esac
 }
