@@ -230,14 +230,14 @@ ui_open() {
     done
     names=("${sel[@]}")
   fi
+  ready=${ORRERY_UI_READY_SECONDS:-20}
+  [[ "${ready}" =~ ^[1-9][0-9]*$ ]] || usage_error "ORRERY_UI_READY_SECONDS must be a positive integer"
   need_cmd kubectl ss curl
   kc="$(orrery_state_dir)/kubeconfig"
   [[ -f "${kc}" ]] || die "${G_FAIL} the kubeconfig is missing ($(display_path "${kc}")): is the cluster up? (make status)" 2
   use_kubeconfig "${kc}"
   need_cluster "${kc}"
   run_banner "ui"
-  ready=${ORRERY_UI_READY_SECONDS:-20}
-  [[ "${ready}" =~ ^[1-9][0-9]*$ ]] || usage_error "ORRERY_UI_READY_SECONDS must be a positive integer"
   tmp=$(make_private_dir)
   cleanup_add "${tmp}"
   exit_hook_add stop_all
