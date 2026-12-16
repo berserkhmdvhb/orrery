@@ -30,7 +30,7 @@ runbooks then show only what is specific to a step.
   One header per run: a script started by one that showed it (same run id, `ORRERY_BANNER_SHOWN`) prints one `── orrery · <title> · <command>` line instead; on ovh the region is read from the credentials file (`OS_REGION_NAME` only).
   `ORRERY_BANNER=box|plain|group` forces a form; `ORRERY_BANNER=off` prints none and is for the tests only. The run id
   (`ORRERY_RUN_ID`, six hex characters) is made once per `make` invocation (and by a script run outside make) and inherited by every
-  child script; the `Makefile` also exports `ORRERY_MAKE_TARGET` (the goals as typed). `-q` prints no banner.
+  child script; the `Makefile` also exports `ORRERY_MAKE_TARGET` (the goals as typed). `-q` prints no banner. The banner's command line and the error line of a failed command show a path under the repository as `scripts/...`, like the `▷` and `▶` lines.
 - **A run log** (`run_log_start TARGET`) is written by every mutating target and nothing else: `machines.sh up|down`, `cluster.sh up|down`,
   `down.sh`, `gitops.sh up|down`, `certs.sh rotate`, `etcd.sh recover`, `upgrade.sh` and `nodes.sh` (so `make up` writes two logs, machines and
   cluster, with one run id). It starts right after the arguments are checked and never in a `data_script`. Stdout and stderr both still reach the
