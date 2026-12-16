@@ -58,3 +58,8 @@ ruff	0.17.6	linux-amd64	https://github.com/astral-sh/ruff/releases/download/0.17
 mypy	2.4.1	any	uv:mypy	-
 # C2 pin: checkov 3.4.5, the version infra pins (scripts/policy.sh), from tools/requirements/checkov.txt, compiled with --exclude-newer 2026-12-05.
 checkov	3.4.5	any	uv:checkov	-
+# C3 pins: kubescape v4.0.21 of 2026-11-13 (the newest release; sha256 from its checksums.sha256) and the regolibrary release v2.0.39 of 2026-10-20 (the newest) whose control artifacts it scans against, offline (--use-artifacts-from): the NSA and MITRE frameworks and default_config_inputs (its sha256 from the release's checksums.txt; the scan loads the files from .tools/opt, verified again, into .tools/cache/kubescape). Data rows install like a binary but link nothing into .tools/bin.
+kubescape	v4.0.21	linux-amd64	https://github.com/kubescape/kubescape/releases/download/v4.0.21/kubescape_4.0.21_linux_amd64	7a997a0d46ea37f83fa33d318e615721f569f3721b36a96f7f2c0254b6570fae
+kubescape-nsa	v2.0.39	any	https://github.com/kubescape/regolibrary/releases/download/v2.0.39/nsa	d5f079fb766304b264a5749499f1a3a466ab88bca7730dd72b48c3bd9a931432
+kubescape-mitre	v2.0.39	any	https://github.com/kubescape/regolibrary/releases/download/v2.0.39/mitre	6f2c268bb17e9945399ce3f215164f1149e9efa4b60485423cffda1d3b7bc0a6
+kubescape-inputs	v2.0.39	any	https://github.com/kubescape/regolibrary/releases/download/v2.0.39/default_config_inputs	6e05e01793eecc8dad788ae3b0d83138ae9eddb6f5932c113ae1bd8ffc97b8c7
