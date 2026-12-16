@@ -942,3 +942,11 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **After:** on the three roots it reports 4 passed, 0 failed: checkov has few checks for the libvirt, Talos and OpenStack providers, so no skip and no `.tf` change was needed. `tests/check-tofu.bats` covers the clean, failed, parse error, crash, no JSON and nothing-scanned cases with a stub.
 - **Record:** PR #131.
 - **Lodestar:** a scanner that exits 0 on an empty scan needs a count floor; "0 failed" alone passes a run that looked at nothing.
+
+### The rendered manifests had no security scan
+- **Before:** `make gitops-lint` checked schemas, replicas and requests. Nothing scored the rendered Applications and the plain manifests against the NSA and MITRE controls, though the owner asked for kubescape.
+- **Fix:** `make gitops-scan` (`scripts/check/gitops-scan.sh`) runs kubescape v4.0.21 offline over the local and ovh renders and the manifests under `gitops/`. The control artifacts are pinned: regolibrary v2.0.39 `nsa`, `mitre` and `default_config_inputs` rows in `tools/pins.tsv`, installed by `make tools` (a data row links nothing into bin), re-verified by sha256 at each scan; `controls-inputs.json` is derived from the inputs file with `jq`. Findings are `⚠`, exit 0 (advisory); a failed render, an altered artifact, a crash, no JSON, a missing framework or fewer than 200 resources fail. Exceptions: `gitops/kubescape-exceptions.json`, each with a `reason`.
+- **After:** first run, 209 resources per environment: NSA 81.4% (0 critical, 6 high, 8 medium, 1 low), MITRE 82.3% (0 critical, 5 high, 7 medium, 0 low), the same for local and ovh. `tests/check-gitops-scan.bats` covers the cases with stubs. Which controls become blocking is a later triage with the owner.
+- **Record:** PR #132.
+- **Lodestar:** `kubescape download artifacts` writes re-serialised files, not the release assets; the release's framework files carry no rules (the binary has them), so pin the release assets and derive only `controls-inputs.json`.
+

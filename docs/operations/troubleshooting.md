@@ -2575,3 +2575,11 @@ env | grep -E '^(ORRERY_|DRY_RUN|NO_COLOR)'
 **Cause.** The answer was not exactly `yes` (or the operation's name), for example a trailing space or a capital letter. The line does not repeat what was typed, so a secret pasted by mistake is not printed or logged.
 
 **Fix.** Run the target again and type `yes` (or the operation's name) exactly, or set `ORRERY_YES=1` for an unattended run (not for break-glass operations).
+
+## `make gitops-scan` fails: `is not installed`, `is not the pinned`, `kubescape gave no JSON result`, `kubescape exited N`, `kubescape read N resources` or `needs a non-empty "reason"`
+
+**Symptom.** `make gitops-scan` ends with a `✗` line of one of these kinds. A `⚠` line (findings) is not a failure.
+
+**Cause.** `is not installed` or `is not the pinned`: `make tools` has not run since the pins `kubescape`, `kubescape-nsa`, `kubescape-mitre` or `kubescape-inputs` changed, or a file in `.tools/opt` was altered. `the chart render failed`: the chart pull needs the network (see the lines above it). `no JSON result` or `exited N`: kubescape crashed; the last lines of its log are printed and the whole log is `.tools/cache/kubescape/scan-<env>.log`. `read N resources`: the render shrank or the paths matched nothing (the floor `FLOOR_RESOURCES` in `scripts/check/gitops-scan.sh`). `needs a non-empty "reason"`: an entry of `gitops/kubescape-exceptions.json` has none.
+
+**Fix.** `make tools`, then run again. After a deliberate change in the number of resources, set the floor to the count in the `⚠`/`✓` lines. Add a `reason` to the exception, or remove it. The scan never reaches the network itself; if it seems to, run `.tools/bin/kubescape` with the log's arguments and `HTTPS_PROXY=http://127.0.0.1:9`.
