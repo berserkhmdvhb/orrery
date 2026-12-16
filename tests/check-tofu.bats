@@ -15,7 +15,7 @@ setup() {
   : > "${T}/machines/a.tf"
   : > "${T}/ovh/b.tf"
   printf '#!/usr/bin/env bash\nexit 0\n' > "${BATS_TEST_TMPDIR}/bin/tofu"
-  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "${STUB_CALLS}"\n[[ -z "${STUB_CK_JSON:-}" ]] || cat "${STUB_CK_JSON}"\necho "stub checkov stderr" >&2\nexit "${STUB_RC_CHECKOV:-0}"\n' > "${BATS_TEST_TMPDIR}/bin/checkov"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "${STUB_CALLS}"\n[[ -z "${STUB_CK_JSON:-}" ]] || cat "${STUB_CK_JSON}"\necho "stub checkov stderr" >&2\n[[ "${LOG_LEVEL:-}" != DEBUG ]] || echo "DEBUG failed while parsing file /talos/bad.tf" >&2\nexit "${STUB_RC_CHECKOV:-0}"\n' > "${BATS_TEST_TMPDIR}/bin/checkov"
   chmod +x "${BATS_TEST_TMPDIR}/bin/tofu" "${BATS_TEST_TMPDIR}/bin/checkov"
   export PATH="${BATS_TEST_TMPDIR}/bin:${PATH}"
   export STUB_CALLS="${BATS_TEST_TMPDIR}/calls"
@@ -35,12 +35,12 @@ ck_json() {
 JSON
 }
 
-@test "tofu.sh: checkov clean: a ✓ line with the counts, the scan covers the three roots and skips .tools and tests" {
+@test "tofu.sh: checkov clean: a ✓ line with the counts, the scan runs over the repository and skips .tools and tests" {
   ck_json 12 0 2 0
   run --separate-stderr "${T}/scripts/check/tofu.sh"
   [ "${status}" -eq 0 ]
   grep -qx '✓ checkov 9.9.9: 12 passed, 0 failed, 2 skipped, 0 parsing errors' <<<"${stderr}"
-  grep -qx -- '-d machines -d ovh -d talos --framework terraform --compact --skip-download --skip-path /\.tools/ --skip-path /tests/ --skip-path \.tftest\.hcl$ --quiet -o json' "${STUB_CALLS}"
+  grep -qxF -- '-d . --framework terraform --compact --skip-download --skip-path /\.tools/ --skip-path /tests/ --skip-path \.tftest\.hcl$ --quiet -o json' "${STUB_CALLS}"
 }
 
 @test "tofu.sh: a failed check fails the step and lists it" {
