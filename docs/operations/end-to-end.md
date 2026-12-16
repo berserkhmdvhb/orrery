@@ -52,13 +52,14 @@ stat -c '%a %n' ~/.config/orrery ~/.config/orrery/*
 ```
 make check
 make gitops-lint
+make gitops-scan
 make addons-verify
 make status
 ```
 
-Also `make gitops-scan` (advisory, needs network for the chart pulls): kubescape over the same render and the plain manifests under `gitops/`, for local and ovh. *Expected:* `✓ control artifacts verified`, `✓ gitops/kubescape-exceptions.json: N exceptions, each with a reason`, then one `⚠` (findings) or `✓` line per framework (NSA, MITRE) and environment with the compliance score and the failed controls by severity, and `✓ N checks passed`, exit 0. Findings never fail it; the JSON reports are in `.tools/cache/kubescape/report-<env>.json`. An exception goes in `gitops/kubescape-exceptions.json` with a `reason`.
+`make gitops-scan` is advisory (kubescape over the same render and the plain manifests under `gitops/`, for local and ovh; it needs network for the chart pulls). *Expected:* `✓ control artifacts verified`, `✓ gitops/kubescape-exceptions.json: N exceptions, each with a reason`, then one `⚠` (findings) or `✓` line per framework (NSA, MITRE) and environment with the compliance score and the failed controls by severity, and `✓ N checks passed`, exit 0. Findings never fail it; the JSON reports are in `.tools/cache/kubescape/report-<env>.json`. An exception goes in `gitops/kubescape-exceptions.json` with a `reason`.
 
-*Expected:* each of the first three exits 0 and ends with its `✓ N checks passed` line (`gitops-lint` and `addons-verify` need
+*Expected:* each of the first four exits 0 and ends with its `✓ N checks passed` line (`gitops-lint`, `gitops-scan` and `addons-verify` need
 network). `make status` prints `✓ no orrery- domains`, `✓ no orrery- leftovers`, `✓ 2 checks passed`. Anything else on a clean
 machine: [teardown.md](teardown.md#verify). Time: `make tools` 66 s (fresh clone, first install), `make check` 232 s, `make gitops-lint` 46 s,
 `make addons-verify` 14 s, `make status` 1 s.
