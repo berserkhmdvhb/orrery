@@ -862,5 +862,5 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Cause:** `V` was in the Makefile's `PER_TARGET_VARS`, so an environment `V` was blanked like `NODE` or `HOST`. That guard is for variables that choose a target; verbose only adds read-only stderr output. The printer quoted each argument as it was.
 - **Fix:** `V` is run-wide (environment or command line), out of `PER_TARGET_VARS`. `_quote_argv` shows an argument that starts with the repository root as `scripts/...` (`display_path`), after the masking, for display only.
 - **After:** `tests/verbose.bats` (environment `V=1`, `NODE` still blanked, `▷` and `▶` short paths, outside paths unchanged, a secret in a shortened path masked).
-- **Record:** PR #TBD.
+- **Record:** PR #121.
 - **Lodestar:** none yet.
