@@ -811,6 +811,14 @@ documentation), and every Application has an `argocd.argoproj.io/sync-wave` anno
 
 **Fix.** The script's temp files are `mktemp --suffix=.yaml`, and `step_check` fails when kubeconform found fewer resources than the step's floor or prints no summary. The floors are `FLOOR_APPS=11`, `FLOOR_DIRS=12` and `FLOOR_RENDER=258` in `scripts/check/gitops-lint.sh`. After a deliberate change in the number of resources, read the real counts from the `✓` lines of `make gitops-lint` and set the floors to them.
 
+## `make gitops-lint` or `addons-verify` says `download failed from <url> after 3 tries`, or `not checked, the chart render failed`
+
+**Symptom.** A line such as `addons.sh: argo-cd 10.20.2: download failed from https://argoproj.github.io/argo-helm after 3 tries`, then `✗ every chart-backed Application (locked archive, valueFiles)` and one `✗ <group>: not checked, the chart render failed (see above)` line for each check that reads the render (velero, rendered charts, memory and CPU requests, collector configs and, for ovh, `ovh: render checks`, whose other checks still run). The run fails.
+
+**Cause.** The `helm pull` of a locked chart failed on every try (a reset connection, a DNS error, the repository down). Each pull is tried 3 times, 120 s each, with a pause of 10 s then 20 s, and a `⚠ helm pull <chart> failed (exit N), attempt 2 of 3` line per retry. The `not checked` lines are not new failures: the render the checks read does not exist, so they say so once instead of one `found nothing` line per item.
+
+**Fix.** Read the `⚠` lines and the first `✗`: they name the chart and the repository. Check the network (`curl -sI <url>/index.yaml`), then run `make gitops-lint` again; a single dropped connection is usually retried away by itself. A chart that is gone (`not found`, `404`) is a changed `targetRevision`: see the lock and `make addons-verify`.
+
 ## A fresh build has no DNS: Argo CD cannot reach the repository
 
 **Symptom.** `make gitops-up` stops with `✗ no ready kube-dns endpoint 120s after applying gitops/coredns`, or Argo CD's `repo-server` logs `Unable to resolve` / `no such host` for `github.com` and no Application ever syncs, on a cluster just built by `make up`.

@@ -864,3 +864,11 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **After:** `tests/verbose.bats` (environment `V=1`, `NODE` still blanked, `▷` and `▶` short paths, outside paths unchanged, a secret in a shortened path masked).
 - **Record:** PR #121.
 - **Lodestar:** none yet.
+
+### One dropped chart download made `make gitops-lint` print 40 lines
+- **Before:** one `helm pull` of the Argo CD chart got a reset connection and `make gitops-lint` failed with about 40 lines; the repository answered seconds later and the ovh half of the same run pulled fine.
+- **Cause:** the pull had no retry (only the Gateway API curl did). `fetch_sha` runs inside `$(...)`, where the ERR trap is inherited but errexit is not, so it went on to `sha256sum` and `cut` on a missing archive. Every check that reads the render then reported `found nothing`, one line per item, and buried the one real cause.
+- **Fix:** `fetch_sha` pulls through `retry` (3 tries, 120 s each) and returns at once with one `download failed from <url> after 3 tries` line; its callers stop on it. `gitops-lint.sh` skips the checks that read the render when it failed, with one `not checked, the chart render failed (see above)` line per group. No global `inherit_errexit`.
+- **After:** `tests/addons.bats` (a pull that fails once passes with one retry warning; one that always fails gives one line and no `sha256sum` error or `command failed`) and `tests/gitops-lint.bats` (one line per group, none when the render worked).
+- **Record:** PR #122.
+- **Lodestar:** none yet.

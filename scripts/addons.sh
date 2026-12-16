@@ -104,6 +104,18 @@ refs() {
   } | sed -E 's#^([^:/ ]+/)#oci://\1#' | sort -u
 }
 
+# pull_chart URL NAME VERSION DIR HELM_ARG...: helm pull HELM_ARG... --version VERSION --destination DIR (the argument order is the recorded call), retried (a dropped connection is transient), nothing else retried.
+# On a final failure: one clear line and a non-zero return, so the caller never reads a missing archive. helm's output goes to stdout.
+pull_chart() {
+  local url="$1" name="$2" ver="$3" dir="$4" tries=3
+  shift 4
+  retry --attempts "${tries}" --timeout 120 --label "helm pull ${name}" -- run_read helm pull "$@" --version "${ver}" --destination "${dir}" ||
+    {
+      err "${name} ${ver}: download failed from ${url} after ${tries} tries"
+      return 1
+    }
+}
+
 # fetch_sha URL NAME VERSION: sha256 of the artifact, left in $tmp_dir/NAME-VERSION/. A repository URL means a pulled
 # chart archive (NAME-VERSION.tgz); a release-file URL (the Gateway API CRDs) means a downloaded NAME-VERSION.yaml.
 fetch_sha() {
@@ -112,12 +124,15 @@ fetch_sha() {
   mkdir -p "${dir}"
   case "${url}" in
     https://*/releases/download/*)
-      run_read curl --fail --silent --show-error --location --connect-timeout 10 --max-time 120 --retry 5 --retry-all-errors -o "${dir}/${name}-${ver}.yaml" "${url}"
+      run_read curl --fail --silent --show-error --location --connect-timeout 10 --max-time 120 --retry 5 --retry-all-errors -o "${dir}/${name}-${ver}.yaml" "${url}" || return
       sha256sum "${dir}/${name}-${ver}.yaml" | cut -d' ' -f1
       return
       ;;
-    oci://*) helm pull "${url%/}/${name}" --version "${ver}" --destination "${dir}" | sed -n 's/^Digest: //p' >"${dir}/digest" ;;
-    *) helm pull "${name}" --repo "${url}" --version "${ver}" --destination "${dir}" >/dev/null ;;
+    oci://*)
+      pull_chart "${url}" "${name}" "${ver}" "${dir}" "${url%/}/${name}" >"${dir}/pull.out" || return
+      sed -n 's/^Digest: //p' "${dir}/pull.out" >"${dir}/digest"
+      ;;
+    *) pull_chart "${url}" "${name}" "${ver}" "${dir}" "${name}" --repo "${url}" >/dev/null || return ;;
   esac
   sha256sum "${dir}/${name}-${ver}.tgz" | cut -d' ' -f1
 }
@@ -158,7 +173,10 @@ cmd_verify() {
       fail "${name} ${ver} has no line in addons/charts.lock"
       continue
     fi
-    got="$(fetch_sha "${url}" "${name}" "${ver}")"
+    got="$(fetch_sha "${url}" "${name}" "${ver}")" || {
+      fail "${name} ${ver} was not fetched (see above)"
+      continue
+    }
     if [[ "${got}" != "${want}" ]]; then
       fail "${name} ${ver} sha256 differs from the lock (lock ${want}, pulled ${got})"
     else
@@ -170,7 +188,7 @@ cmd_verify() {
 }
 
 cmd_lock() {
-  local list url name ver new=""
+  local list url name ver new="" got
   run_banner "addons lock"
   banner "addons lock" "append a lock line for each reference that has none"
   list="$(refs)"
@@ -182,7 +200,8 @@ cmd_lock() {
   tmp
   while read -r url name ver; do
     [[ -z "$(locked_sha "${url}" "${name}" "${ver}")" ]] || continue
-    new+="${url} ${name} ${ver} $(fetch_sha "${url}" "${name}" "${ver}")"$'\n'
+    got="$(fetch_sha "${url}" "${name}" "${ver}")" || exit 1
+    new+="${url} ${name} ${ver} ${got}"$'\n'
     ok "locked ${name} ${ver}"
   done <<<"${list}"
   [[ -n "${new}" ]] || {
@@ -207,7 +226,7 @@ fetch_locked() {
   local want got
   want="$(locked_sha "$1" "$2" "$3")"
   [[ -n "${want}" ]] || die "$2 $3 has no line in addons/charts.lock (run: scripts/addons.sh lock)"
-  got="$(fetch_sha "$1" "$2" "$3")"
+  got="$(fetch_sha "$1" "$2" "$3")" || exit 1
   [[ "${got}" == "${want}" ]] || die "$2 $3 sha256 differs from the lock (lock ${want}, fetched ${got})"
 }
 

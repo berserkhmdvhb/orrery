@@ -381,3 +381,68 @@ template_fixture() { # a gitops app that uses the template chart, locked
   [ "${status}" -eq 0 ]
   grep -qF -- 'curl --fail --silent --show-error --location --connect-timeout 10 --max-time 120 --retry 5 --retry-all-errors -o ' "${BATS_TEST_TMPDIR}/calls"
 }
+
+# a dropped chart download: retried, then one clear stop (no sha256sum or cut on a missing archive)
+@test "verify retries a helm pull that fails once: it passes and the retry warning shows once" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs"
+  printf 'https://helm.example.test cilium 1.2.3 %s\n' "${SUM}" > "${LOCK}"
+  STUB_HELM_PULL_FAILS=1 run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
+  [ "${status}" -eq 0 ]
+  [ "$(grep -c 'attempt 2 of 3' <<<"${output}")" -eq 1 ]
+  [ "$(grep -c '^helm pull' "${BATS_TEST_TMPDIR}/calls")" -eq 2 ]
+}
+
+@test "verify stops with one download-failed line when helm pull always fails" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs"
+  printf 'https://helm.example.test cilium 1.2.3 %s\n' "${SUM}" > "${LOCK}"
+  STUB_HELM_PULL_FAILS=99 run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
+  [ "${status}" -ne 0 ]
+  [ "$(grep -c 'download failed from https://helm.example.test after 3 tries' <<<"${output}")" -eq 1 ]
+  [[ "${output}" != *sha256sum* ]]
+  [[ "${output}" != *"No such file"* ]]
+  [[ "${output}" != *"command failed"* ]]
+  [ "$(grep -c '^helm pull' "${BATS_TEST_TMPDIR}/calls")" -eq 3 ]
+}
+
+@test "fetch stops at a download that always fails, with no command-failed line" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs"
+  printf 'https://helm.example.test cilium 1.2.3 %s\n' "${SUM}" > "${LOCK}"
+  STUB_HELM_PULL_FAILS=99 run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" fetch https://helm.example.test cilium 1.2.3 "${BATS_TEST_TMPDIR}/out"
+  [ "${status}" -ne 0 ]
+  [ "$(grep -c 'download failed' <<<"${output}")" -eq 1 ]
+  [[ "${output}" != *"command failed"* ]]
+  [[ "${output}" != *sha256sum* ]]
+}
+
+@test "an oci:// pull that fails once is retried and still reads Digest: from helm's output file" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs"
+  rm "${ADDONS_ROOT}/addons/cilium/Chart.yaml"
+  mkdir -p "${ADDONS_ROOT}/gitops/apps"
+  printf 'spec:\n  source:\n    repoURL: registry.example.test/charts\n    chart: ocichart\n    targetRevision: 7.8.9\n' >"${ADDONS_ROOT}/gitops/apps/a.yaml"
+  printf 'oci://registry.example.test/charts ocichart 7.8.9 %s\n' "${SUM}" >"${LOCK}"
+  STUB_HELM_PULL_FAILS=1 run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
+  [ "${status}" -eq 0 ]
+  [ "$(grep -c 'attempt 2 of 3' <<<"${output}")" -eq 1 ]
+}
+
+@test "an oci:// pull that always fails gives one download-failed line and a non-zero exit" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs"
+  rm "${ADDONS_ROOT}/addons/cilium/Chart.yaml"
+  mkdir -p "${ADDONS_ROOT}/gitops/apps"
+  printf 'spec:\n  source:\n    repoURL: registry.example.test/charts\n    chart: ocichart\n    targetRevision: 7.8.9\n' >"${ADDONS_ROOT}/gitops/apps/a.yaml"
+  printf 'oci://registry.example.test/charts ocichart 7.8.9 %s\n' "${SUM}" >"${LOCK}"
+  STUB_HELM_PULL_FAILS=99 run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
+  [ "${status}" -ne 0 ]
+  [ "$(grep -c 'download failed from oci://registry.example.test/charts after 3 tries' <<<"${output}")" -eq 1 ]
+  [[ "${output}" != *sha256sum* ]]
+  [[ "${output}" != *"command failed"* ]]
+}
+
+@test "a Gateway API download that fails stops at once: no sha256sum on a missing file" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs"
+  gateway_fixture
+  STUB_CURL_FAIL_GET=1 run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
+  [ "${status}" -ne 0 ]
+  [[ "${output}" != *sha256sum* ]]
+  [[ "${output}" != *"No such file"* ]]
+}
