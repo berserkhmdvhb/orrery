@@ -124,13 +124,18 @@ echo "lb 198.51.100.77:6443"'
 }
 
 @test "values reach the logger through a file of mode 600 in a mode-700 directory, not through argv or the environment" {
-  mk 'redaction::add SENTINEL-argv-9
+  # The scans below read every process on the machine, and bats runs other test files at the same time, so the
+  # probe value is unique to this run (a fixed word could be in another test's argv or environment). It goes into
+  # the script's text only: putting it in an environment variable would be the leak the test looks for.
+  local probe="LeakProbe${RANDOM}${RANDOM}x${BATS_TEST_NUMBER}"
+  mk 'redaction::add @PROBE@
 run_log_start demo
 d=${ORRERY_LOG_REGS%/*}
 echo "mode $(stat -c %a "${d}") $(stat -c %a "${ORRERY_LOG_REGS}")"
-! ps -eww -o args= | grep -q '[S]ENTINEL-argv-9' || echo ARGV-LEAK
-! tr "\0" "\n" </proc/$$/environ | grep -q SENTINEL || echo ENV-LEAK
-for p in /proc/[0-9]*; do ! tr "\0" "\n" <"${p}/environ" 2>/dev/null | grep -q SENTINEL || echo ENV-LEAK; done'
+! ps -eww -o args= | grep -q '[L]@PROBE_TAIL@' || echo ARGV-LEAK
+! tr "\0" "\n" </proc/$$/environ | grep -q @PROBE@ || echo ENV-LEAK
+for p in /proc/[0-9]*; do ! tr "\0" "\n" <"${p}/environ" 2>/dev/null | grep -q @PROBE@ || echo ENV-LEAK; done'
+  sed -i -e "s/@PROBE_TAIL@/${probe#L}/g" -e "s/@PROBE@/${probe}/g" "${T}"
   run --separate-stderr "${T}"
   [ "${status}" -eq 0 ]
   [[ "${output}" == "mode 700 600" ]]
