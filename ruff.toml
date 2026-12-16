@@ -1,5 +1,6 @@
-# ruff: lint and format for scripts/*.py and tests/*.py (make scripts-check; make scripts-fix applies the fixes).
+# ruff: lint and format for scripts/*.py and tests/*.py (make scripts-check; make scripts-fmt applies the fixes).
 target-version = "py313"
+# 160, not the default 88: the files already carry prose lines up to 153 characters (docstrings, messages), which a narrower limit would wrap.
 line-length = 160
 extend-exclude = [".tools", ".worktrees"]
 

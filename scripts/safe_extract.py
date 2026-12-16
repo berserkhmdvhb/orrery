@@ -62,7 +62,7 @@ def extract_zip(archive: Path, dest: Path) -> None:
             if mode and not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
                 msg = f"member {info.filename} is not a regular file or directory"
                 raise UnsafeTreeError(msg)
-        zf.extractall(dest)  # noqa: S202 (every member was checked above: no escape, only regular files and directories)
+        zf.extractall(dest)  # noqa: S202  # every member was checked above: no escape, only regular files and directories
 
 
 def main(argv: list[str]) -> int:

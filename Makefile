@@ -140,7 +140,7 @@ help:
 	  secrets-check "gitleaks over the git history" \
 	  actions-check "actionlint and zizmor (offline) over .github/" \
 	  scripts-check "shellcheck and shfmt over scripts/ and the bats files, ruff (lint and format) and mypy --strict over the Python files, bats tests/ in parallel (BATS_JOBS=n files at a time, default the core count; BATS_JOBS=1 is serial), check/versions.sh, then the names gate (check/names.sh; a violation fails)" \
-	  scripts-fmt "Runs ruff check --fix and ruff format over scripts/*.py and tests/*.py (the fixes scripts-check asks for)" \
+	  scripts-fmt "Runs scripts/check/scripts-fmt.sh: ruff check --fix and ruff format over scripts/*.py and tests/*.py (the fixes scripts-check asks for)" \
 	  rules-check "promtool check rules over every PrometheusRule in gitops/monitors" \
 	  tofu-check "tofu fmt, validate and test per root" \
 	  check "Run all the gates above" \
@@ -210,8 +210,7 @@ scripts-check:
 	@scripts/check/names.sh
 
 scripts-fmt:
-	@.tools/bin/ruff check --fix --no-cache scripts/*.py tests/*.py
-	@.tools/bin/ruff format --no-cache scripts/*.py tests/*.py
+	@scripts/check/scripts-fmt.sh
 
 rules-check:
 	@scripts/check/rules.sh
