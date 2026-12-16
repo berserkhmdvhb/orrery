@@ -37,11 +37,20 @@ mk() {
 }
 
 @test "a step's duration runs to the next step; the last one to the result line" {
-  # SECONDS is set by hand: a sleep across whole-second SECONDS can read one more or less
-  mk 'SECONDS=100; step one; SECONDS=102; step two; SECONDS=103; summary x'
+  # SECONDS is set by hand, 10 s and then 20 s apart. Bash keeps counting wall-clock seconds after each assignment, so
+  # a read can land a second or two late on a busy machine: each duration may be off by up to 2 s, never more. The
+  # other ways of measuring stay far outside those ranges: the last step timed from the start would be 30 s.
+  mk 'SECONDS=100; step one; SECONDS=110; step two; SECONDS=130; summary x'
   run --separate-stderr "${T}"
-  [[ "${stderr}" =~ one\ +2s ]]
-  [[ "${stderr}" =~ two\ +1s ]]
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" =~ one\ +([0-9]+)s ]]
+  local one="${BASH_REMATCH[1]}"
+  [[ "${stderr}" =~ two\ +([0-9]+)s ]]
+  local two="${BASH_REMATCH[1]}"
+  [ "${one}" -ge 8 ]
+  [ "${one}" -le 12 ]
+  [ "${two}" -ge 18 ]
+  [ "${two}" -le 22 ]
 }
 
 @test "with a run log the table sits before the result line and the log line stays last" {
