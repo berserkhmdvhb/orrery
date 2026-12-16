@@ -934,4 +934,4 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** the download passes `--retry 3 --retry-delay 5 --retry-connrefused`. curl's own retry repeats only transient answers (a timeout, 408, 429, 500, 502, 503, 504) and honours `Retry-After`; a 404 fails at once, which the library's `retry` would not do. No `--retry-all-errors`. The sha256 check after the download stays the only trust: a retried transfer starts over.
 - **After:** `tests/tools.bats` checks the three flags and the absence of `--retry-all-errors`.
 - **Record:** PR #130.
-- **Lodestar:** the same flags belong in infra's and Pages' `scripts/tools.sh` (own PRs).
+- **Lodestar:** the same flags belong in infra's and Pages' tools scripts (own PRs).
