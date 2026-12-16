@@ -2,6 +2,7 @@
 # shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
 
 bats_require_minimum_version 1.5.0
+load lib/stub-path
 
 # The checkov step of scripts/check/tofu.sh. Each test copies scripts/ into its own directory and puts stubs for tofu and checkov first on
 # PATH: the real tools never run. The tofu stub exits 0; the checkov stub appends its argv to $STUB_CALLS, prints the file $STUB_CK_JSON on
@@ -17,7 +18,7 @@ setup() {
   printf '#!/usr/bin/env bash\nexit 0\n' > "${BATS_TEST_TMPDIR}/bin/tofu"
   printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "${STUB_CALLS}"\n[[ -z "${STUB_CK_JSON:-}" ]] || cat "${STUB_CK_JSON}"\necho "stub checkov stderr" >&2\n[[ "${LOG_LEVEL:-}" != DEBUG ]] || echo "DEBUG failed while parsing file /talos/bad.tf" >&2\nexit "${STUB_RC_CHECKOV:-0}"\n' > "${BATS_TEST_TMPDIR}/bin/checkov"
   chmod +x "${BATS_TEST_TMPDIR}/bin/tofu" "${BATS_TEST_TMPDIR}/bin/checkov"
-  export PATH="${BATS_TEST_TMPDIR}/bin:${PATH}"
+  stub_path "${BATS_TEST_TMPDIR}/bin"
   export STUB_CALLS="${BATS_TEST_TMPDIR}/calls"
   : > "${STUB_CALLS}"
   unset CI GITHUB_ACTIONS DRY_RUN STUB_RC_CHECKOV STUB_CK_JSON
@@ -86,4 +87,19 @@ JSON
   [[ "${stderr}" == *checkov* ]]
   run --separate-stderr "${T}/scripts/check/tofu.sh" -h
   [[ "${output}${stderr}" == *"checkov"* ]]
+}
+
+@test "tofu.sh: checkov's JSON as a list (one object per framework) is read through .[0]" {
+  ck_json 12 0 2 0
+  printf '[%s]\n' "$(cat "${STUB_CK_JSON}")" > "${STUB_CK_JSON}.list"
+  STUB_CK_JSON="${STUB_CK_JSON}.list" run --separate-stderr "${T}/scripts/check/tofu.sh"
+  [ "${status}" -eq 0 ]
+  grep -qx '✓ checkov 9.9.9: 12 passed, 0 failed, 2 skipped, 0 parsing errors' <<<"${stderr}"
+}
+
+@test "tofu.sh: an empty JSON file (0 bytes) fails the step with the no-result line" {
+  : > "${BATS_TEST_TMPDIR}/empty.json"
+  STUB_CK_JSON="${BATS_TEST_TMPDIR}/empty.json" run --separate-stderr "${T}/scripts/check/tofu.sh"
+  [ "${status}" -eq 1 ]
+  grep -qx '✗ checkov gave no JSON result' <<<"${stderr}"
 }
