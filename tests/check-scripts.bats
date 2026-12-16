@@ -143,6 +143,17 @@ stub_rush() { printf '#!/usr/bin/env bash\nexit 0\n' > "${BATS_TEST_TMPDIR}/bin/
   [[ "${stderr}" == *"✓ 4 checks passed ("* ]]
 }
 
+@test "scripts.sh: a tag that only ends in serial (notserial) is not the serial tag" {
+  stub_rush
+  printf '# bats file_tags=notserial\n@test "a" { :; }\n' > "${T}/tests/s.bats"
+  BATS_JOBS=3 run --separate-stderr "${T}/scripts/check/scripts.sh"
+  [ "$(grep -c '^bats ' "${STUB_CALLS}")" -eq 1 ]
+  printf '# bats file_tags=fast, serial\n@test "a" { :; }\n' > "${T}/tests/s.bats"
+  : > "${STUB_CALLS}"
+  BATS_JOBS=3 run --separate-stderr "${T}/scripts/check/scripts.sh"
+  [ "$(grep -c '^bats ' "${STUB_CALLS}")" -eq 2 ]
+}
+
 @test "scripts.sh: no file tagged serial: no second pass" {
   stub_rush
   BATS_JOBS=3 run --separate-stderr "${T}/scripts/check/scripts.sh"
