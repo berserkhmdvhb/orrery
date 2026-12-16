@@ -25,6 +25,7 @@ cd ~/Documents/projects/k8s/repo/orrery
 | Build | [build.md](build.md) | fetch the image, create the network, pool, volumes and three VMs, then the Talos cluster |
 | Build, by hand | [Talos by hand](../../records/0001-build-by-hand-then-from-code.md) | build the Talos cluster with `talosctl` alone (Part A) |
 | Operate | [operate.md](operate.md) | stop, start, look at, and repair the nodes day to day |
+| Operate, the UIs | [uis.md](uis.md) | `make ui-open` and `make ui-list`: every web UI (Grafana, Prometheus, Alertmanager, Argo CD, Hubble, Longhorn) in one command, and what to look at first in each |
 | Scripts | [scripts.md](scripts.md) | how every script behaves: `-h`, `DRY_RUN`, `ORRERY_YES`, exit codes, lab and CI |
 | Troubleshooting | [troubleshooting.md](troubleshooting.md) | symptom, check, cause, fix |
 | Build, network | [build.md, section 6](build.md#6-the-network-cilium-comes-with-make-up), [Cilium by hand, then from code](../../records/addons-cilium.md) | Cilium replaces Flannel and kube-proxy; `cilium status`, Hubble and flows are in [operate.md](operate.md#cilium-status-hubble-flows) |

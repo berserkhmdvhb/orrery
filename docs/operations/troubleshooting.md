@@ -862,6 +862,35 @@ kubectl --kubeconfig "${HOME}/.local/state/orrery/local/kubeconfig" -n argocd lo
 - `gitops-down`: a child Application waits on its finalizer while its resources delete. Look at its events; do not
   remove the finalizer by hand unless you have checked what it would leave behind.
 
+## A UI port is in use, or a port-forward keeps restarting, or a UI never answers
+
+**Symptom.** `make ui-open` prints one of:
+
+- `✗ <name>: port <p> is in use by <process> (pid <n>)`
+- `⚠ <name>: the port-forward stopped; restarting`, then `✗ <name>: the port-forward keeps stopping (3 restarts in 60 s)`
+- `✗ <name>: never answered within 20 s; last output: ...`
+- `✗ the kubeconfig is missing (...)`
+
+**Check.**
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+make ui-list
+```
+
+shows what holds each port. For a forward that stops or never answers, add `V=1` (`make ui-open NAME=grafana V=1`) to see the kubectl command, and run
+`make status` for the cluster.
+
+**Cause and fix.**
+
+- *In use.* Something else listens on that port (another program, or a port-forward of a different Service). Stop it, or
+  give up that UI. A port-forward of the same Service is reused and is not an error.
+- *Keeps restarting.* The Pod behind the Service restarts or is not Ready (`kubectl -n <namespace> get pods`), or the node is stopped. Fix the Pod
+  (see [operate.md](operate.md#argo-cd-the-ui-and-the-applications) and [debug.md](debug.md)) and run `make ui-open` again.
+- *Never answers.* The Service has no ready Pod yet (just after `make start` or `make gitops-up`), or the UI is slow: wait, then run again; a slower machine can set
+  `ORRERY_UI_READY_SECONDS=60`. The last output line is kubectl's own (for example `unable to forward port because pod is not running`).
+- *No kubeconfig.* The cluster is not built or this is the wrong `ORRERY_ENV`: `make status`, then `make cluster-up`.
+
 ## A Prometheus target is down
 
 **Symptom.** In http://127.0.0.1:9090/targets (see [operate](operate.md#monitoring-grafana-prometheus-and-alertmanager)) a
