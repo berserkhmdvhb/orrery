@@ -33,23 +33,60 @@ setup() {
   export NO_COLOR=1 TMPDIR="${BATS_TEST_TMPDIR}" ORRERY_TOOLS_DIR="${T}/.tools"
 }
 
-# ks_json RESOURCES FAILED_HIGH: the stub's kubescape report: both frameworks, control C-1 (High) failed when FAILED_HIGH is 1, C-2 (Low) passed.
+# ks_json RESOURCES FAILED [SEVERITY] [SUBSTATUS]: the stub's kubescape report: both frameworks, control C-1 (SEVERITY, default High) failed when FAILED is 1,
+# C-2 (Low) passed. A failed C-1 is on one Deployment, app/web, with kubescape's subStatus SUBSTATUS ("w/exceptions" when an exception covers it).
 ks_json() {
   STUB_KS_JSON="${BATS_TEST_TMPDIR}/ks.json"
   export STUB_KS_JSON
-  jq -n --argjson n "$1" --argjson h "$2" '
+  jq -n --argjson n "$1" --argjson h "$2" --arg sev "${3:-High}" --arg sub "${4:-}" '
     def fw($name): {name: $name, complianceScore: 81.44, ResourceCounters: {passedResources: 3, failedResources: 2},
       controls: {"C-1": {status: (if $h == 1 then "failed" else "passed" end)}, "C-2": {status: "passed"}}};
-    {resources: [range($n) | {}], summaryDetails: {controls: {"C-1": {severity: "High"}, "C-2": {severity: "Low"}}, frameworks: [fw("NSA"), fw("MITRE")]}}' > "${STUB_KS_JSON}"
+    {resources: ([range($n) | {}] + [{resourceID: "/app/Deployment/web", object: {kind: "Deployment", name: "web", namespace: "app"}}]),
+     results: [{resourceID: "/app/Deployment/web", controls: [{controlID: "C-1", name: "Thing one", severity: $sev, status: {status: (if $h == 1 then "failed" else "passed" end), subStatus: $sub}}]}],
+     summaryDetails: {controls: {"C-1": {severity: $sev}, "C-2": {severity: "Low"}}, frameworks: [fw("NSA"), fw("MITRE")]}}' > "${STUB_KS_JSON}"
 }
 
-@test "gitops-scan.sh: findings are ⚠ lines with the score and the severities, exit 0, one per framework and environment" {
-  ks_json 250 1
+@test "gitops-scan.sh: a medium finding is a ⚠ line with the score and the severities, exit 0, one per framework and environment" {
+  ks_json 250 1 Medium
   run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
   [ "${status}" -eq 0 ]
-  grep -qx '⚠ local NSA: compliance score 81.4%, failed controls: 0 critical, 1 high, 0 medium, 0 low (250 resources read)' <<<"${stderr}"
-  grep -qx '⚠ ovh MITRE: compliance score 81.4%, failed controls: 0 critical, 1 high, 0 medium, 0 low (250 resources read)' <<<"${stderr}"
+  grep -qx '⚠ local NSA: compliance score 81.4%, failed controls: 0 critical, 0 high, 1 medium, 0 low (251 resources read)' <<<"${stderr}"
+  grep -qx '⚠ ovh MITRE: compliance score 81.4%, failed controls: 0 critical, 0 high, 1 medium, 0 low (251 resources read)' <<<"${stderr}"
+  run ! grep -q '✗' <<<"${stderr}"
   [ "$(grep -c 'scan framework nsa,mitre' "${STUB_CALLS}")" -eq 2 ]
+}
+
+@test "gitops-scan.sh: a high finding without an exception is ✗ in every environment, naming control, resource and where to add the exception" {
+  ks_json 250 1 High
+  run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *'✗ local C-1 Thing one (High): Deployment app/web has no exception: fix it, or add one to gitops/kubescape-exceptions.json with a reason and a reviewBy (docs/operations/troubleshooting.md, "gitops-scan: a high or critical finding")'* ]]
+  [[ "${stderr}" == *'✗ ovh C-1 Thing one (High): Deployment app/web has no exception'* ]]
+}
+
+@test "gitops-scan.sh: a critical finding without an exception is ✗, and every unexcepted resource gets its own line" {
+  ks_json 250 1 Critical
+  jq '.results += [{resourceID: "/app/Deployment/api", controls: [{controlID: "C-1", name: "Thing one", severity: "Critical", status: {status: "failed"}}]}]
+      | .resources += [{resourceID: "/app/Deployment/api", object: {kind: "Deployment", name: "api", namespace: "app"}}]' "${STUB_KS_JSON}" > "${STUB_KS_JSON}.2"
+  STUB_KS_JSON="${STUB_KS_JSON}.2" run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *'✗ local C-1 Thing one (Critical): Deployment app/api has no exception'* ]]
+  [[ "${stderr}" == *'✗ local C-1 Thing one (Critical): Deployment app/web has no exception'* ]]
+}
+
+@test "gitops-scan.sh: the same high finding with an exception (kubescape's w/exceptions) passes with exit 0" {
+  ks_json 250 1 High "w/exceptions"
+  printf '[{"name":"C-1 web","reason":"upstream chart","reviewBy":"2027-06-16"}]\n' > "${T}/gitops/kubescape-exceptions.json"
+  ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 0 ]
+  run ! grep -q '✗' <<<"${stderr}"
+}
+
+@test "gitops-scan.sh: the severity is the report's own field, not a band guessed from anything else" {
+  ks_json 250 1 Low
+  run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 0 ]
+  grep -qx '⚠ local NSA: compliance score 81.4%, failed controls: 0 critical, 0 high, 0 medium, 1 low (251 resources read)' <<<"${stderr}"
 }
 
 @test "gitops-scan.sh: the scan is offline and local: the pinned artifacts, the exceptions, --keep-local, no submit" {
@@ -57,7 +94,7 @@ ks_json() {
   run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
   [ "${status}" -eq 0 ]
   grep -q -- "--use-artifacts-from ${T}/.tools/cache/kubescape/artifacts --exceptions gitops/kubescape-exceptions.json --keep-local --fail-on-degraded-config --format json" "${STUB_CALLS}"
-  grep -qx '✓ local NSA: compliance score 81.4%, no failed control (250 resources read)' <<<"${stderr}"
+  grep -qx '✓ local NSA: compliance score 81.4%, no failed control (251 resources read)' <<<"${stderr}"
   [ "$(jq -c . "${T}/.tools/cache/kubescape/artifacts/controls-inputs.json")" = '{"a":["b"]}' ]
   run ! grep -q -- '--submit' "${STUB_CALLS}"
   [ -f "${T}/.tools/cache/kubescape/artifacts/nsa.json" ] && [ -f "${T}/.tools/cache/kubescape/artifacts/mitre.json" ]
@@ -93,24 +130,64 @@ ks_json() {
 
 @test "gitops-scan.sh: an exception without a reason fails" {
   ks_json 250 0
-  printf '[{"name":"x","policyType":"postureExceptionPolicy"}]\n' > "${T}/gitops/kubescape-exceptions.json"
+  printf '[{"name":"x","policyType":"postureExceptionPolicy","reviewBy":"2027-06-16"}]\n' > "${T}/gitops/kubescape-exceptions.json"
   run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
   [ "${status}" -eq 1 ]
   [[ "${stderr}" == *'every entry needs a non-empty "reason"'* ]]
 }
 
-@test "gitops-scan.sh: an exception with a reason passes and is counted" {
+@test "gitops-scan.sh: an exception without a reviewBy, or with one that is not a date, fails" {
   ks_json 250 0
   printf '[{"name":"x","reason":"upstream chart"}]\n' > "${T}/gitops/kubescape-exceptions.json"
   run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *'and a "reviewBy" date (YYYY-MM-DD)'* ]]
+  printf '[{"name":"x","reason":"upstream chart","reviewBy":"2027-13-45"}]\n' > "${T}/gitops/kubescape-exceptions.json"
+  run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *'"x" has reviewBy 2027-13-45, which is not a date'* ]]
+}
+
+@test "gitops-scan.sh: an exception past its reviewBy fails, naming it; on the day itself it still holds" {
+  ks_json 250 0
+  printf '[{"name":"x","reason":"upstream chart","reviewBy":"2027-01-31"}]\n' > "${T}/gitops/kubescape-exceptions.json"
+  ORRERY_TODAY=2027-02-01 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *'✗ gitops/kubescape-exceptions.json: "x" is past its reviewBy 2027-01-31 (today 2027-02-01)'* ]]
+  ORRERY_TODAY=2027-01-31 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
   [ "${status}" -eq 0 ]
-  grep -qx '✓ gitops/kubescape-exceptions.json: 1 exceptions, each with a reason' <<<"${stderr}"
+}
+
+@test "gitops-scan.sh: an exception due within 30 days is a ⚠ naming it, exit 0; one 31 days out is not" {
+  ks_json 250 0
+  printf '[{"name":"x","reason":"upstream chart","reviewBy":"2027-01-31"}]\n' > "${T}/gitops/kubescape-exceptions.json"
+  ORRERY_TODAY=2027-01-01 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 0 ]
+  grep -qx '⚠ gitops/kubescape-exceptions.json: "x" is due for review by 2027-01-31 (within 30 days)' <<<"${stderr}"
+  ORRERY_TODAY=2026-12-31 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 0 ]
+  run ! grep -q 'due for review' <<<"${stderr}"
+}
+
+@test "gitops-scan.sh: ORRERY_TODAY is a test seam: refused (exit 2) when bats is not running the script" {
+  ks_json 250 0
+  BATS_TEST_FILENAME='' ORRERY_TODAY=2027-01-01 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *'ORRERY_TODAY is a test seam'* ]]
+}
+
+@test "gitops-scan.sh: an exception with a reason and a reviewBy passes and is counted" {
+  ks_json 250 0
+  printf '[{"name":"x","reason":"upstream chart","reviewBy":"2027-06-16"}]\n' > "${T}/gitops/kubescape-exceptions.json"
+  ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 0 ]
+  grep -qx '✓ gitops/kubescape-exceptions.json: 1 exceptions, each with a reason and a reviewBy' <<<"${stderr}"
 }
 
 @test "gitops-scan.sh: a non-empty exceptions file with a reason on every entry is the file passed to kubescape with --exceptions" {
   ks_json 250 0
-  printf '[{"name":"x","reason":"upstream chart"},{"name":"y","reason":"accepted"}]\n' > "${T}/gitops/kubescape-exceptions.json"
-  run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  printf '[{"name":"x","reason":"upstream chart","reviewBy":"2027-06-16"},{"name":"y","reason":"accepted","reviewBy":"2027-06-16"}]\n' > "${T}/gitops/kubescape-exceptions.json"
+  ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
   [ "${status}" -eq 0 ]
   [ "$(grep -c -- '--exceptions gitops/kubescape-exceptions.json ' "${STUB_CALLS}")" -eq 2 ]
 }
@@ -138,7 +215,7 @@ ks_json() {
 }
 
 @test "gitops-scan.sh: a scan that read fewer resources than the floor fails" {
-  ks_json 3 0
+  ks_json 2 0
   run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
   [ "${status}" -eq 1 ]
   grep -qx '✗ local: kubescape read 3 resources, at least 150 expected (a render that shrank, or paths it ignored)' <<<"${stderr}"
