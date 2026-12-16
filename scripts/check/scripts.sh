@@ -59,7 +59,7 @@ bats_env=(env -u ORRERY_VERBOSE -u ORRERY_YES -u ORRERY_ENV -u ORRERY_NODES_FILE
 bats_rc=0
 if [[ "${jobs}" -gt 1 ]]; then
   need_cmd rush
-  if grep -qs '^# bats file_tags=.*serial' tests/*.bats; then
+  if grep -qsE '^# bats file_tags=(.*[,[:space:]])?serial([,[:space:]]|$)' tests/*.bats; then
     "${bats_env[@]}" bats --jobs "${jobs}" --parallel-binary-name rush --no-parallelize-within-files --filter-tags '!serial' tests/ >&2 || bats_rc=1
     "${bats_env[@]}" bats --filter-tags serial tests/ >&2 || bats_rc=1
   else
