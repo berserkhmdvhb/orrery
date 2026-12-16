@@ -127,7 +127,7 @@ list_images() {
   {
     echo "factory.talos.dev/installer/${schematic}:${tver}"
     echo "ghcr.io/siderolabs/talos:${tver}"
-    talosctl image default --k8s-version "${kv}"
+    run_read talosctl image default --k8s-version "${kv}"
   } >"${cache}/src-talos.txt"
   # the template's own images: registry/repository of each entry under images: in gitops/values/app.yaml
   yq '.images[] | .registry + "/" + .repository' gitops/values/app.yaml >"${own}"
