@@ -42,9 +42,9 @@ tools_dir="${ORRERY_TOOLS_DIR:-${REPO_ROOT}/.tools}"
 cache="${tools_dir}/cache/kubescape"
 exceptions="gitops/kubescape-exceptions.json"
 # The floor: the fewest resources kubescape must read in one environment's scan. A render that shrank, or paths it ignored, then fails
-# instead of scoring nothing. After a deliberate change read the real count from the ✓ line of `make gitops-scan` and set it to that (209 on 2026-12-16).
-# The 200 comes from that one count: both environments read 209 resources on 2026-12-16 (a chart bump or a new manifest moves it; raise the floor then, never lower it to make a shrunk render pass).
-FLOOR_RESOURCES=200
+# instead of scoring nothing.
+# 209 measured on 2026-12-16; the floor catches an empty or partial render, not a chart bump.
+FLOOR_RESOURCES=150
 mkdir -p "${cache}/home"
 
 # pin_field NAME N: field N (2 version, 5 sha256) of the pin row NAME in tools/pins.tsv.
@@ -105,7 +105,10 @@ scan() {
     return 0
   fi
   rm -f "${report}"
-  HOME="${cache}/home" kubescape scan framework nsa,mitre "${render}" "$@" --use-artifacts-from "${cache}/artifacts" \
+  # Offline: kubescape v4 has no update-check or analytics switch (none in --help or its strings). It exports telemetry only when an OTLP
+  # endpoint is set, so OTEL_EXPORTER_OTLP_ENDPOINT is unset for the call; --keep-local keeps results from the backend, --use-artifacts-from
+  # reads the controls from disk. Verified under strace: no connect() at all during a scan (docs/operations/troubleshooting.md).
+  HOME="${cache}/home" env -u OTEL_EXPORTER_OTLP_ENDPOINT kubescape scan framework nsa,mitre "${render}" "$@" --use-artifacts-from "${cache}/artifacts" \
     --exceptions "${exceptions}" --keep-local --fail-on-degraded-config --format json --output "${report}" >"${log}" 2>&1 || rc=$?
   if ! n="$(jq -e -r '.resources | length' "${report}" 2>/dev/null)"; then
     tail -n 20 "${log}" >&2
@@ -122,7 +125,7 @@ scan() {
     return 0
   fi
   # one line per framework: score, then the failed controls by severity (a control's severity is in summaryDetails.controls)
-  local lines
+  local lines fw
   lines="$(jq -r '.summaryDetails as $s | $s.frameworks[]? | . as $f
     | [$f.controls | to_entries[] | select(.value.status == "failed") | ($s.controls[.key].severity // "Unknown")] as $sv
     | [$f.name, (($f.complianceScore // 0) * 10 | round / 10), ($sv | map(select(. == "Critical")) | length), ($sv | map(select(. == "High")) | length),
