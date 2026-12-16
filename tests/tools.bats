@@ -132,5 +132,14 @@ pin() { printf '# comment\n%s\t%s\tlinux-amd64\t%s\t%s\n' "$1" "$2" "$3" "$4" > 
   : > "${BATS_TEST_TMPDIR}/calls"
   run "${TOOLS}" install
   [ "${status}" -eq 0 ]
-  grep -qF -- 'curl -fsSL --proto =file --proto-redir =https --connect-timeout 10 --max-time 300 -o ' "${BATS_TEST_TMPDIR}/calls"
+  grep -qF -- 'curl -fsSL --proto =file --proto-redir =https --connect-timeout 10 --max-time 300 --retry 3 --retry-delay 5 --retry-connrefused -o ' "${BATS_TEST_TMPDIR}/calls"
+}
+
+@test "a tool download retries a transient failure with curl's own retry, and never --retry-all-errors" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs"
+  : > "${BATS_TEST_TMPDIR}/calls"
+  STUB_CURL_FILE="${A}/fake-bin" run "${TOOLS}" install
+  [ "${status}" -eq 0 ]
+  grep -E '^curl ' "${BATS_TEST_TMPDIR}/calls" | grep -qF -- ' --retry 3 --retry-delay 5 --retry-connrefused '
+  run ! grep -qF -- '--retry-all-errors' "${BATS_TEST_TMPDIR}/calls"
 }

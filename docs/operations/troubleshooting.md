@@ -2458,9 +2458,17 @@ talosctl --nodes <ip> --endpoints <node listener> services | grep ext-qemu-guest
 
 **Symptom.** `make image-fetch`, `make ovh-image`, `make tools` or `make addons-verify` (the pinned tool downloads and the Gateway API CRD file) stops at `downloading <file>` (or at `schematic ID from the factory`) with `curl: (28) Operation timed out after ... milliseconds`, or `curl: (28) Operation too slow. Less than 10240 bytes/sec transferred the last 60 seconds`. The `.part` file is removed.
 
-**Cause.** curl exit 28 means a time limit ended the call. Now the schematic request gives up after 10 s to connect and 60 s in all, and the image download after 10 s to connect, 1800 s in all (30 minutes), or when it moves less than 10 KiB/s for 60 s. Before, a stalled connection waited for the operating system, for hours. The tool downloads give up after 10 s to connect and 300 s in all, and the Gateway API CRD file after 10 s to connect and 120 s per try (it tries up to 6 times). A dead link to the host, a captive network or a very slow line causes it.
+**Cause.** curl exit 28 means a time limit ended the call. Now the schematic request gives up after 10 s to connect and 60 s in all, and the image download after 10 s to connect, 1800 s in all (30 minutes), or when it moves less than 10 KiB/s for 60 s. Before, a stalled connection waited for the operating system, for hours. The tool downloads give up after 10 s to connect and 300 s per try, and the Gateway API CRD file after 10 s to connect and 120 s per try (it tries up to 6 times). The tool downloads retry a timeout three times, 5 s apart, so a timeout you see was already tried 4 times. A dead link to the host, a captive network or a very slow line causes it.
 
 **Fix.** Check that factory.talos.dev answers from this machine, then run the same target again: it downloads from the start and keeps a cached, verified image. On a line too slow to finish the image in 30 minutes, download over a faster line, then run the target again.
+
+## `make tools` stops with `curl: (22) The requested URL returned error: 504` (or 502, 503, 429)
+
+**Symptom.** `make tools`, locally or in a CI job's `Run make tools` step, prints `curl: (22) The requested URL returned error: 504` (or 502, 503, 429), then `tools.sh: scripts/check/tools.sh:<line>: command failed (exit 22): curl …` and `✗ tools.sh failed (exit 22, …)`.
+
+**Cause.** The release server (GitHub's, for most pins) answered with a server error. A tool download retries a timeout or an HTTP 408, 429, 500, 502, 503 or 504 three times, 5 s apart, so this one was already tried 4 times. A 404 is not retried: the release or the file in `tools/pins.tsv` moved.
+
+**Fix.** Run the job or the target again; a server error rarely lasts. If it fails again, open the release URL from `tools/pins.tsv` by hand (`curl -fsSIL <url>`) to see whether the release or the file moved.
 
 ## `✗ ruff: the Python files have lint findings or are not formatted`
 
