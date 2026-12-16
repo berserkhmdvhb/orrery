@@ -10,6 +10,8 @@ on:
     paths:
       - addons/charts.lock
       - gitops/**
+      - .github/workflows/images.yml
+      - scripts/check/addons-scan.sh
 
 permissions:
   contents: read
