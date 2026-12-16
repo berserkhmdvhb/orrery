@@ -51,7 +51,7 @@ cache="${tools_dir}/cache/grype"
 # instead of scanning what is left. They catch an empty or collapsed source, not a partial one (a render that lost one chart still clears them): only a second,
 # independent list of what the lab runs says which image is missing, and the cluster is not read here (scripts.md, "addons-scan.sh", has the read-only
 # comparison for the owner). The smaller sources (gitops/ manifests, args/env/ConfigMaps) have none.
-FLOOR_RENDERS=30 # 38 measured on 2026-12-16 (image: and imageName: of both renders and the Cilium manifests)
+FLOOR_RENDERS=30 # 37 measured on 2026-12-16 (image: and imageName: of both renders and the Cilium manifests)
 FLOOR_TALOS=8    # 12 measured on 2026-12-16 (installer, talos, and talosctl image default)
 mkdir -p "${cache}/db" "${cache}/tmp"
 # grype keeps its DB here; its image layers go through TMPDIR (no setting of its own): both on disk, never /tmp (a 31 GB RAM disk).
