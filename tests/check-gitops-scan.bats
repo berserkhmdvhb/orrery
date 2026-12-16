@@ -97,6 +97,14 @@ ks_json() {
   grep -qx '✓ gitops/kubescape-exceptions.json: 1 exceptions, each with a reason' <<<"${stderr}"
 }
 
+@test "gitops-scan.sh: a non-empty exceptions file with a reason on every entry is the file passed to kubescape with --exceptions" {
+  ks_json 250 0
+  printf '[{"name":"x","reason":"upstream chart"},{"name":"y","reason":"accepted"}]\n' > "${T}/gitops/kubescape-exceptions.json"
+  run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 0 ]
+  [ "$(grep -c -- '--exceptions gitops/kubescape-exceptions.json ' "${STUB_CALLS}")" -eq 2 ]
+}
+
 @test "gitops-scan.sh: a render that fails fails the step, naming the environment" {
   ks_json 250 0
   STUB_RENDER_FAIL=1 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"

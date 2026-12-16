@@ -43,6 +43,7 @@ cache="${tools_dir}/cache/kubescape"
 exceptions="gitops/kubescape-exceptions.json"
 # The floor: the fewest resources kubescape must read in one environment's scan. A render that shrank, or paths it ignored, then fails
 # instead of scoring nothing. After a deliberate change read the real count from the ✓ line of `make gitops-scan` and set it to that (209 on 2026-12-16).
+# The 200 comes from that one count: both environments read 209 resources on 2026-12-16 (a chart bump or a new manifest moves it; raise the floor then, never lower it to make a shrunk render pass).
 FLOOR_RESOURCES=200
 mkdir -p "${cache}/home"
 
