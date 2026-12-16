@@ -63,3 +63,5 @@ kubescape	v4.0.21	linux-amd64	https://github.com/kubescape/kubescape/releases/do
 kubescape-nsa	v2.0.39	any	https://github.com/kubescape/regolibrary/releases/download/v2.0.39/nsa	d5f079fb766304b264a5749499f1a3a466ab88bca7730dd72b48c3bd9a931432
 kubescape-mitre	v2.0.39	any	https://github.com/kubescape/regolibrary/releases/download/v2.0.39/mitre	6f2c268bb17e9945399ce3f215164f1149e9efa4b60485423cffda1d3b7bc0a6
 kubescape-inputs	v2.0.39	any	https://github.com/kubescape/regolibrary/releases/download/v2.0.39/default_config_inputs	6e05e01793eecc8dad788ae3b0d83138ae9eddb6f5932c113ae1bd8ffc97b8c7
+# C4 pin: grype v0.122.1 of 2026-11-18 (the newest release at least 7 days old on 2026-12-16), sha256 from grype_0.122.1_checksums.txt. Its vulnerability DB is not pinned: it is current facts, fetched into .tools/cache/grype.
+grype	0.122.1	linux-amd64	https://github.com/anchore/grype/releases/download/v0.122.1/grype_0.122.1_linux_amd64.tar.gz	f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538

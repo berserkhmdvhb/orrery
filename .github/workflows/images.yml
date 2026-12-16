@@ -1,0 +1,44 @@
+name: Images
+
+# Advisory: grype over the third-party images the lab runs (make addons-scan). Weekly, because a new CVE lands without a change here; and when a PR
+# changes the chart lock or gitops/. It is not a required check and not part of `CI OK`: findings are warnings, a crash or an unpullable image fails.
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - addons/charts.lock
+      - gitops/**
+      - .github/workflows/images.yml
+      - scripts/check/addons-scan.sh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  grype:
+    name: Images (grype)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - run: make tools addons-scan
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: grype-reports
+          path: .tools/cache/grype/report-*.json
+          if-no-files-found: error
+          retention-days: 14
