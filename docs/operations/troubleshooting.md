@@ -813,7 +813,7 @@ documentation), and every Application has an `argocd.argoproj.io/sync-wave` anno
 
 ## `make gitops-lint` or `addons-verify` says `download failed from <url> after 3 tries`, or `not checked, the chart render failed`
 
-**Symptom.** A line such as `addons.sh: argo-cd 10.20.2: download failed from https://argoproj.github.io/argo-helm after 3 tries`, then `✗ every chart-backed Application (locked archive, valueFiles)` and one `✗ <group>: not checked, the chart render failed (see above)` line for each check that reads the render (velero, rendered charts, memory and CPU requests, collector configs and, for ovh, the ovh render checks). The run fails.
+**Symptom.** A line such as `addons.sh: argo-cd 10.20.2: download failed from https://argoproj.github.io/argo-helm after 3 tries`, then `✗ every chart-backed Application (locked archive, valueFiles)` and one `✗ <group>: not checked, the chart render failed (see above)` line for each check that reads the render (velero, rendered charts, memory and CPU requests, collector configs and, for ovh, `ovh: render checks`, whose other checks still run). The run fails.
 
 **Cause.** The `helm pull` of a locked chart failed on every try (a reset connection, a DNS error, the repository down). Each pull is tried 3 times, 120 s each, with a pause of 10 s then 20 s, and a `⚠ helm pull <chart> failed (exit N), attempt 2 of 3` line per retry. The `not checked` lines are not new failures: the render the checks read does not exist, so they say so once instead of one `found nothing` line per item.
 
