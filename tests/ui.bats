@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
+# shellcheck shell=bats disable=SC2154,SC2016,SC2030,SC2031 # BATS_* are bats's; single quotes hold script text
 
 bats_require_minimum_version 1.5.0
 
@@ -70,7 +70,10 @@ EOS
 
 teardown() {
   local p
+  # a PID is ended only while it runs and its command line is this test's own (a stub of this directory, the script, or the test's sleep)
   for p in ${UI_PID} $(awk '{print $1}' "${T}/stub.pids" 2>/dev/null) $(cat "${T}/held.pids" 2>/dev/null); do
+    kill -0 "${p}" 2>/dev/null || continue
+    tr '\0' ' ' <"/proc/${p}/cmdline" 2>/dev/null | grep -qF -e "${T}/bin/" -e "${ROOT}/scripts/ui.sh" -e "sleep 300" || continue
     kill "${p}" 2>/dev/null || true
   done 2>/dev/null
   for p in ${UI_PID}; do wait "${p}" 2>/dev/null || true; done
@@ -114,9 +117,9 @@ gone() {
   done
 }
 
-# holder PORT SERVICE NAMESPACE: a stub kubectl port-forward the test started; it holds PORT in the ss stub's file.
+# holder PORT SERVICE NAMESPACE [KUBECONFIG]: a stub kubectl port-forward the test started; it holds PORT in the ss stub's file.
 holder() {
-  "${T}/bin/kubectl" --kubeconfig "${KC_LOCAL}" -n "$3" port-forward --address 127.0.0.1 "svc/$2" "$1:80" 3>&- &
+  "${T}/bin/kubectl" --kubeconfig "${4:-${KC_LOCAL}}" -n "$3" port-forward --address 127.0.0.1 "svc/$2" "$1:80" 3>&- &
   H_PID=$!
   echo "${H_PID}" >>"${T}/held.pids"
   printf '%s %s kubectl\n' "$1" "${H_PID}" >>"${T}/ports"
@@ -194,6 +197,20 @@ stub_pids_of() { grep -F "$1" "${T}/stub.pids" | awk '{print $1}'; }
   gone "$(awk '{print $1}' "${T}/stub.pids")"
 }
 
+@test "Ctrl-C (INT) exits 130 and every forward this run started is gone" {
+  env --default-signal=INT setsid "${ROOT}/scripts/ui.sh" open >"${OUT}" 2>&1 3>&- </dev/null &
+  UI_PID=$!
+  wait_for '^✓ ' 6
+  pids=$(awk '{print $1}' "${T}/stub.pids")
+  [ "$(wc -w <<<"${pids}")" -eq 6 ]
+  ui_rc=0
+  kill -INT -- "-${UI_PID}"
+  wait "${UI_PID}" || ui_rc=$?
+  [ "${ui_rc}" -eq 130 ]
+  # shellcheck disable=SC2086
+  gone ${pids}
+}
+
 @test "ORRERY_ENV=ovh uses the ovh kubeconfig" {
   ORRERY_ENV=ovh start_ui open grafana
   wait_for '^✓ grafana'
@@ -242,6 +259,28 @@ stub_pids_of() { grep -F "$1" "${T}/stub.pids" | awk '{print $1}'; }
   [ "${ui_rc}" -eq 143 ]
   gone "${prom}"
   kill -0 "${H_PID}"
+}
+
+@test "a port held by a forward of another cluster (another kubeconfig) is in use, not reused" {
+  holder 3000 monitoring-grafana monitoring "${KC_LOCAL}"
+  ORRERY_ENV=ovh run "${ROOT}/scripts/ui.sh" open grafana
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ grafana: port 3000 is in use by kubectl (pid ${H_PID})"* ]]
+  [[ "${output}" != *"already open"* ]]
+  [ ! -s "${T}/kubectl.calls" ]
+  run "${ROOT}/scripts/ui.sh" open grafana
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓ grafana already open"* ]]
+}
+
+@test "a port held by a forward of the same Service on other ports is in use, not reused" {
+  "${T}/bin/kubectl" --kubeconfig "${KC_LOCAL}" -n monitoring port-forward --address 127.0.0.1 svc/monitoring-grafana 3000:3000 3>&- &
+  H_PID=$!
+  echo "${H_PID}" >"${T}/held.pids"
+  printf '3000 %s kubectl\n' "${H_PID}" >"${T}/ports"
+  run "${ROOT}/scripts/ui.sh" open grafana
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ grafana: port 3000 is in use by kubectl"* ]]
 }
 
 @test "only reused forwards: nothing to keep alive, exit 0 at once" {
@@ -301,9 +340,9 @@ stub_pids_of() { grep -F "$1" "${T}/stub.pids" | awk '{print $1}'; }
 }
 
 @test "a UI that never answers is ✗ and stopped; the others stay" {
-  ORRERY_UI_READY_SECONDS=2 STUB_CURL_FAIL=9090 start_ui open grafana prometheus
+  ORRERY_UI_READY_SECONDS=5 STUB_CURL_FAIL=9090 start_ui open grafana prometheus
   wait_for '^✗ prometheus'
-  grep -q '^✓ grafana' "${OUT}"
+  [ "$(grep -n '^✓ grafana' "${OUT}" | head -n1 | cut -d: -f1)" -lt "$(grep -n '^✗ prometheus' "${OUT}" | head -n1 | cut -d: -f1)" ]
   prom=$(stub_pids_of monitoring-kube-prometheus-prometheus)
   gone "${prom}"
   graf=$(stub_pids_of monitoring-grafana)
@@ -339,13 +378,29 @@ stub_pids_of() { grep -F "$1" "${T}/stub.pids" | awk '{print $1}'; }
   [[ "${output}" == *"kubeconfig is missing"* ]]
 }
 
-@test "make ui-open and ui-list run the script; NAME is the UI names, with no rename warning" {
-  run make -C "${ROOT}" -n ui-open NAME="grafana prometheus"
+# make puts the repository's own .tools/bin ahead of the stubs, so only the paths that end before the first kubectl call run through make here.
+@test "make ui-open UI=...: the names reach the script in the environment; make ui-list runs list" {
+  run make -C "${ROOT}" ui-open UI=bogus
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"unknown UI: bogus"* ]]
+  run make -C "${ROOT}" ui-list
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *'scripts/ui.sh open "grafana" "prometheus"'* ]]
-  [[ "${output}" != *"⚠"* ]]
-  run make -C "${ROOT}" -n ui-open
-  [[ "${output}" == *'scripts/ui.sh open'* ]]
-  run make -C "${ROOT}" -n ui-list
-  [[ "${output}" == *'scripts/ui.sh list'* ]]
+  [[ "${output}" == *"argocd-initial-admin-secret"* ]]
+}
+
+@test "make ui-open: a UI value with shell syntax is never run, it is an unknown UI (2)" {
+  run make -C "${ROOT}" ui-open UI="\`touch ${T}/marker1\`"
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"unknown UI"* ]]
+  run make -C "${ROOT}" ui-open UI='$$(touch '"${T}"'/marker2)'
+  [ "${status}" -eq 2 ]
+  run make -C "${ROOT}" ui-open UI="x; touch ${T}/marker3"
+  [ "${status}" -eq 2 ]
+  [ ! -e "${T}/marker1" ] && [ ! -e "${T}/marker2" ] && [ ! -e "${T}/marker3" ]
+  [ ! -s "${T}/kubectl.calls" ]
+}
+
+@test "NAME still means SNAPSHOT_NAME: make's old-name warning is unchanged" {
+  run make -C "${ROOT}" -n ui-list NAME=x
+  [[ "${output}" == *"NAME is now SNAPSHOT_NAME"* ]]
 }
