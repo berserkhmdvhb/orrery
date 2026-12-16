@@ -57,10 +57,10 @@ bats_rc=0
 if [[ "${jobs}" -gt 1 ]]; then
   need_cmd rush
   if grep -qs '^# bats file_tags=.*serial' tests/*.bats; then
-    BATS_TEST_TIMEOUT=60 bats --jobs "${jobs}" --no-parallelize-within-files --filter-tags '!serial' tests/ >&2 || bats_rc=1
+    BATS_TEST_TIMEOUT=60 bats --jobs "${jobs}" --parallel-binary-name rush --no-parallelize-within-files --filter-tags '!serial' tests/ >&2 || bats_rc=1
     BATS_TEST_TIMEOUT=60 bats --filter-tags serial tests/ >&2 || bats_rc=1
   else
-    BATS_TEST_TIMEOUT=60 bats --jobs "${jobs}" --no-parallelize-within-files tests/ >&2 || bats_rc=1
+    BATS_TEST_TIMEOUT=60 bats --jobs "${jobs}" --parallel-binary-name rush --no-parallelize-within-files tests/ >&2 || bats_rc=1
   fi
 else
   BATS_TEST_TIMEOUT=60 bats tests/ >&2 || bats_rc=1

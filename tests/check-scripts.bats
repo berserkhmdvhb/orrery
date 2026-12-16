@@ -102,7 +102,7 @@ stub_rush() { printf '#!/usr/bin/env bash\nexit 0\n' > "${BATS_TEST_TMPDIR}/bin/
   stub_rush
   BATS_JOBS=4 run --separate-stderr "${T}/scripts/check/scripts.sh"
   [ "${status}" -eq 0 ]
-  grep -qx 'bats --jobs 4 --no-parallelize-within-files tests/' "${STUB_CALLS}"
+  grep -qx 'bats --jobs 4 --parallel-binary-name rush --no-parallelize-within-files tests/' "${STUB_CALLS}"
   grep -qx '✓ bats tests/ (4 jobs)' <<<"${stderr}"
 }
 
@@ -118,7 +118,7 @@ stub_rush() { printf '#!/usr/bin/env bash\nexit 0\n' > "${BATS_TEST_TMPDIR}/bin/
   BATS_JOBS= run --separate-stderr "${T}/scripts/check/scripts.sh"
   [ "${status}" -eq 0 ]
   if [ "${n}" -gt 1 ]; then
-    grep -qx "bats --jobs ${n} --no-parallelize-within-files tests/" "${STUB_CALLS}"
+    grep -qx "bats --jobs ${n} --parallel-binary-name rush --no-parallelize-within-files tests/" "${STUB_CALLS}"
   else
     grep -qx 'bats tests/' "${STUB_CALLS}"
   fi
@@ -138,7 +138,7 @@ stub_rush() { printf '#!/usr/bin/env bash\nexit 0\n' > "${BATS_TEST_TMPDIR}/bin/
   printf '# bats file_tags=serial\n@test "a" { :; }\n' > "${T}/tests/s.bats"
   BATS_JOBS=3 run --separate-stderr "${T}/scripts/check/scripts.sh"
   [ "${status}" -eq 0 ]
-  grep -qx 'bats --jobs 3 --no-parallelize-within-files --filter-tags !serial tests/' "${STUB_CALLS}"
+  grep -qx 'bats --jobs 3 --parallel-binary-name rush --no-parallelize-within-files --filter-tags !serial tests/' "${STUB_CALLS}"
   grep -qx 'bats --filter-tags serial tests/' "${STUB_CALLS}"
   [[ "${stderr}" == *"✓ 4 checks passed ("* ]]
 }
