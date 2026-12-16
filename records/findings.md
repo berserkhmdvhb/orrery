@@ -900,3 +900,12 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **After:** with `STUB_SHUTDOWN_SLEEP=1.5` the four pass, and the file is 19/19 with and without `GITHUB_ACTIONS=true CI=true`.
 - **Record:** PR #125.
 - **Lodestar:** a timeout that a test needs to expire belongs only to the tests that expect it to expire. Tests of the success path get a generous one.
+
+### A leak test matched another test's process while bats ran files in parallel
+- **Before:** after #125 merged, CI on main failed `values reach the logger through a file of mode 600 in a mode-700 directory, not through argv or the environment` (`tests/runlog.bats`). Its output had an extra `ENV-LEAK` line.
+- **Cause:** to prove a registered value never reaches another process, the test scans every process on the machine: `ps -eww` for argv, and `/proc/[0-9]*/environ` for the bare word `SENTINEL`. Since #123, bats runs test files at the same time. `tests/redact.bats` runs a child with `SENTINEL-HIDDEN-VALUE` in its environment, and whenever the two overlapped, the scan found that word in a process that had nothing to do with the logger. With an unrelated `env OTHER_TEST_SENTINEL=1 sleep 60` running, main's version failed every time.
+- **Fix:** the test writes a probe unique to its run (`LeakProbe<random><random>x<test number>`) into the script's text, never into an environment variable, which would itself be the leak it looks for. It scans for exactly that probe.
+- **After:** the same check passes next to the unrelated process. `tests/runlog.bats` is 19/19 with and without `GITHUB_ACTIONS=true CI=true`. Two full suite runs as a loaded 2-core runner (`taskset -c 0,1`, 2 jobs, two busy loops on the same CPUs) passed 1,591/1,591 each.
+- **The other suspects** a scan turned up (short deadlines, wall-clock bounds, background processes) passed under that load, and each was checked against the code: they expect their deadline to expire, or kill only their own PIDs.
+- **Record:** PR #126.
+- **Lodestar:** a test that scans the whole machine must look for a value no other test can hold; a fixed word is shared by every test running at the same time.
