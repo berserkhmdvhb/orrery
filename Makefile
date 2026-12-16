@@ -64,7 +64,8 @@ $(eval $(call renamed_var,AVOID,AVOID_NODES))
 $(eval $(call renamed_var,VERSION,TO_VERSION))
 $(eval $(call renamed_var,BUILD,BUILD_ID))
 $(eval $(call renamed_var,DIR,OUTPUT_DIR))
-$(eval $(call renamed_var,NAME,SNAPSHOT_NAME))
+# NAME is the UI names of ui-open, so its old meaning (SNAPSHOT_NAME) is renamed for the other targets only.
+$(if $(filter-out ui-open,$(MAKECMDGOALS)),$(eval $(call renamed_var,NAME,SNAPSHOT_NAME)))
 $(eval $(call renamed_var,INTERVAL,INTERVAL_SECONDS))
 $(eval $(call renamed_var,OUT,OUTPUT_FILE))
 $(eval $(call renamed_var,MARGIN,MARGIN_GIB))
@@ -108,7 +109,7 @@ ifneq ($(call is_on,V),)
 export ORRERY_VERBOSE := 1
 endif
 
-.PHONY: help tools secrets-check actions-check scripts-check rules-check tofu-check check addons-verify addons-lock cilium-render cilium-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status backup-keygen etcd-snapshot etcd-offsite-backup etcd-offsite-fetch etcd-recover certs-check talos-secrets-export talos-secrets-check talos-secrets-import certs-rotate certs-restart talosconfig-regain ca-export probe-run writer-run writer-check drill-check-images talos-upgrade k8s-upgrade nodes-reboot capacity-check host-watch host-report image-fetch ovh-image ovh-firewall ovh-allowlist-check ovh-check machines-up machines-down cluster-up cluster-down up down stop start status naming-sync state-move
+.PHONY: help tools secrets-check actions-check scripts-check rules-check tofu-check check addons-verify addons-lock cilium-render cilium-check gitops-lint gitops-keygen gitops-up gitops-down gitops-status backup-keygen etcd-snapshot etcd-offsite-backup etcd-offsite-fetch etcd-recover certs-check talos-secrets-export talos-secrets-check talos-secrets-import certs-rotate certs-restart talosconfig-regain ca-export probe-run writer-run writer-check drill-check-images talos-upgrade k8s-upgrade nodes-reboot capacity-check host-watch host-report image-fetch ovh-image ovh-firewall ovh-allowlist-check ovh-check machines-up machines-down cluster-up cluster-down up down stop start status naming-sync state-move ui-open ui-list
 
 # The names a person typed before task 10c3: each prints the warning and runs the new target.
 $(eval $(call renamed_target,secrets,secrets-check))
@@ -190,6 +191,8 @@ help:
 	  start "Start the node VMs that are not running (preflight first)" \
 	  status "List the orrery- domains and any leftover networks, pools and volumes, then check the health of the lab (ORRERY_ENV=ovh: the OpenStack project instead)" \
 	  naming-sync "Copy the shared naming convention from lodestar-platform/.github (FROM=<file or URL> for another source)" \
+	  ui-open "Port-forward the lab's web UIs on 127.0.0.1 and keep them until Ctrl-C: grafana prometheus alertmanager argocd hubble longhorn (NAME=\"grafana prometheus\" only those; loki and tempo, the APIs, by name); reuses a port-forward already open" \
+	  ui-list "Read-only: the table of the UIs with their URLs, what holds each port now, what each is for and how to sign in; starts nothing" \
 	  state-move "Move local's state and the Talos secrets bundles to the per-environment layout (~/.local/state/orrery/local, ~/.config/orrery/<env>/); DRY_RUN=1 prints the moves and runs none"
 	@$(if $(RENAMED_TARGETS),printf '\nRenamed (until $(RENAMES_END)): %s\n' '$(RENAMED_TARGETS)')
 
@@ -365,6 +368,13 @@ start:
 
 status:
 	@scripts/status.sh
+
+# make ui-open [NAME="grafana prometheus"], make ui-list: the lab's web UIs (scripts/ui.sh).
+ui-open:
+	@scripts/ui.sh open $(foreach n,$(NAME),"$(n)")
+
+ui-list:
+	@scripts/ui.sh list
 
 # make naming-sync [FROM=<file or URL>]: refresh the shared part of NAMING.md.
 naming-sync:

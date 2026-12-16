@@ -23,6 +23,7 @@ setup() {
   : >"${T}/ports" && : >"${T}/pids" && : >"${T}/kubectl.calls"
   cat >"${T}/bin/kubectl" <<'EOS'
 #!/bin/bash
+case "$*" in *"get --raw /readyz"*) exit 0 ;; esac
 printf '%s\n' "$*" >> "${BATS_TEST_TMPDIR}/kubectl.calls"
 printf '%s\n' "$$ $*" >> "${BATS_TEST_TMPDIR}/stub.pids"
 spec="${!#}"
@@ -71,7 +72,7 @@ teardown() {
   local p
   for p in ${UI_PID} $(awk '{print $1}' "${T}/stub.pids" 2>/dev/null) $(cat "${T}/held.pids" 2>/dev/null); do
     kill "${p}" 2>/dev/null || true
-  done
+  done 2>/dev/null
   for p in ${UI_PID}; do wait "${p}" 2>/dev/null || true; done
 }
 
@@ -167,7 +168,7 @@ stub_pids_of() { grep -F "$1" "${T}/stub.pids" | awk '{print $1}'; }
     grep -qF -- "--kubeconfig ${KC_LOCAL} ${want}" "${T}/kubectl.calls" || { echo "missing: ${want}"; cat "${T}/kubectl.calls"; false; }
   done
   [ "$(wc -l <"${T}/kubectl.calls")" -eq 6 ]
-  ! grep -q 'svc/loki\|svc/tempo' "${T}/kubectl.calls"
+  run ! grep -q 'svc/loki\|svc/tempo' "${T}/kubectl.calls"
   grep -q 'grafana .*http://127.0.0.1:3000 .*logs, traces, dashboards; admin, password in ~/.config/orrery/grafana-admin-password' "${OUT}"
   grep -- ' -k ' "${T}/curl.calls" | grep -q 'https://127.0.0.1:8080'
   [ ! -e "${T}/xdg-open.calls" ]
@@ -235,7 +236,7 @@ stub_pids_of() { grep -F "$1" "${T}/stub.pids" | awk '{print $1}'; }
   wait_for '^✓ prometheus'
   grep -q '^✓ grafana already open: http://127.0.0.1:3000' "${OUT}"
   [ "$(wc -l <"${T}/kubectl.calls")" -eq 1 ]
-  ! grep -q 'monitoring-grafana' "${T}/kubectl.calls"
+  run ! grep -q 'monitoring-grafana' "${T}/kubectl.calls"
   prom=$(stub_pids_of monitoring-kube-prometheus-prometheus)
   stop_ui TERM
   [ "${ui_rc}" -eq 143 ]
@@ -279,7 +280,9 @@ stub_pids_of() { grep -F "$1" "${T}/stub.pids" | awk '{print $1}'; }
 
 @test "a forward that ends once is restarted, with one ⚠ line" {
   STUB_EXIT_PORT=3000 STUB_EXITS=1 start_ui open grafana
+  wait_for '⚠ grafana: the port-forward stopped; restarting'
   wait_for '^✓ grafana'
+  for _ in $(seq 100); do [ "$(wc -l <"${T}/kubectl.calls")" -ge 2 ] && break; sleep 0.1; done
   [ "$(grep -c '⚠ grafana: the port-forward stopped; restarting' "${OUT}")" -eq 1 ]
   [ "$(wc -l <"${T}/kubectl.calls")" -eq 2 ]
   stop_ui TERM
@@ -316,7 +319,7 @@ stub_pids_of() { grep -F "$1" "${T}/stub.pids" | awk '{print $1}'; }
   start_ui open
   wait_for '^✓ ' 6
   stop_ui TERM
-  ! grep -q 'fixture-grafana-pw-5521\|kubeconfig-token-xyz' "${OUT}"
+  run ! grep -q 'fixture-grafana-pw-5521\|kubeconfig-token-xyz' "${OUT}"
 }
 
 @test "-h prints the usage; a missing or unknown subcommand is a usage error (2)" {
