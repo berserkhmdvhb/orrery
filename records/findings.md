@@ -928,3 +928,10 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **After:** the same `sleep 1.1` passes. `tests/steps.bats` is 9/9 with and without `GITHUB_ACTIONS=true CI=true`. A scan of every test for a hand-set `SECONDS` or an exact duration found no other: the rest accept a range or compare configured values, not measured time.
 - **Record:** PR #127. This is the third timing failure on main since #123, after #125 (a 1 s stop deadline) and #126 (a machine-wide process scan).
 - **Lodestar:** a test that sets the clock by hand must allow for the clock to keep moving; an exact duration is exact only if nothing reads wall time.
+
+### One GitHub 504 failed a tool download, and CI with it
+- **Before:** on 2026-12-16 a GitHub 504 on the tofu download failed CI twice in an hour (infra #92 and orrery #129, run 49881693876). `scripts/check/tools.sh` called `curl` once.
+- **Fix:** the download passes `--retry 3 --retry-delay 5 --retry-connrefused`. curl's own retry repeats only transient answers (a timeout, 408, 429, 500, 502, 503, 504) and honours `Retry-After`; a 404 fails at once, which the library's `retry` would not do. No `--retry-all-errors`. The sha256 check after the download stays the only trust: a retried transfer starts over.
+- **After:** `tests/tools.bats` checks the three flags and the absence of `--retry-all-errors`.
+- **Record:** PR #130.
+- **Lodestar:** the same flags belong in infra's and Pages' `scripts/tools.sh` (own PRs).
