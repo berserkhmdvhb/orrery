@@ -73,13 +73,13 @@ if [[ -n "${STUB_GRYPE_JSON:-}" ]]; then cp "${STUB_GRYPE_JSON}" "${out}"
 else printf '{"matches":[{"vulnerability":{"id":"CVE-1","severity":"Critical"}},{"vulnerability":{"id":"CVE-1","severity":"Critical"}},{"vulnerability":{"id":"CVE-2","severity":"Low"}}],"source":{"target":{"manifestDigest":"sha256:dddd"}}}\n' > "${out}"; fi
 exit "${STUB_RC_GRYPE:-0}"
 EOS
-  printf '#!/usr/bin/env bash\nprintf "talosctl %%s\\n" "$*" >> "${STUB_CALLS}"\nfor i in $(seq 1 "${STUB_TALOS:-6}"); do echo "registry.example/talos/img${i}:v1"; done\n' > "${BATS_TEST_TMPDIR}/bin/talosctl"
+  printf '#!/usr/bin/env bash\nprintf "talosctl %%s\\n" "$*" >> "${STUB_CALLS}"\n[[ -z "${STUB_RC_TALOSCTL:-}" ]] || exit "${STUB_RC_TALOSCTL}"\nfor i in $(seq 1 "${STUB_TALOS:-6}"); do echo "registry.example/talos/img${i}:v1"; done\n' > "${BATS_TEST_TMPDIR}/bin/talosctl"
   printf '#!/usr/bin/env bash\nexit 0\n' > "${BATS_TEST_TMPDIR}/bin/sleep"
   chmod +x "${BATS_TEST_TMPDIR}/bin/talosctl" "${BATS_TEST_TMPDIR}/bin/grype" "${BATS_TEST_TMPDIR}/bin/sleep"
   stub_path "${BATS_TEST_TMPDIR}/bin"
   export STUB_CALLS="${BATS_TEST_TMPDIR}/calls"
   : > "${STUB_CALLS}"
-  unset CI GITHUB_ACTIONS DRY_RUN STUB_RC_DB STUB_RC_GRYPE STUB_GRYPE_JSON STUB_PULL_FAIL STUB_RENDER_FAIL STUB_IMAGES
+  unset CI GITHUB_ACTIONS DRY_RUN STUB_RC_TALOSCTL STUB_RC_DB STUB_RC_GRYPE STUB_GRYPE_JSON STUB_PULL_FAIL STUB_RENDER_FAIL STUB_IMAGES
   export NO_COLOR=1 TMPDIR="${BATS_TEST_TMPDIR}" ORRERY_TOOLS_DIR="${T}/.tools"
 }
 
@@ -184,12 +184,23 @@ EOS
   run ! grep -qE 'registry:(Always|IfNotPresent|info)|not-an-image-key' "${STUB_CALLS}"
 }
 
-@test "addons-scan.sh: an empty image list fails with its count" {
-  rm "${T}/talos/manifests/cilium.yaml"
-  : > "${T}/scripts/addons.sh"
-  run --separate-stderr "${T}/scripts/check/addons-scan.sh"
+@test "addons-scan.sh: every source succeeds but every ref is the template's: 0 images left, exit 1 with the empty-list line, grype never called" {
+  rm "${T}/gitops/coredns/deployment.yaml"
+  printf '        image: "ghcr.io/lodestar-platform/fullstack_template/backend@sha256:bbbb"\n' > "${T}/talos/manifests/cilium.yaml"
+  cp "${T}/talos/manifests/cilium.yaml" "${T}/talos/manifests/cilium.ovh.yaml"
+  printf '#!/usr/bin/env bash\nprintf -- "---\\nkind: Pod\\nspec:\\n  containers:\\n    - image: ghcr.io/lodestar-platform/fullstack_template/backend@sha256:aaaa\\n"\n' > "${T}/scripts/addons.sh"
+  printf 'images:\n  backend:\n    registry: ghcr.io\n    repository: lodestar-platform/fullstack_template/backend\n  installer:\n    registry: factory.talos.dev\n    repository: installer/abc123\n  talos:\n    registry: ghcr.io\n    repository: siderolabs/talos\n' > "${T}/gitops/values/app.yaml"
+  STUB_TALOS=0 run --separate-stderr "${T}/scripts/check/addons-scan.sh"
   [ "${status}" -eq 1 ]
-  [[ "${stderr}" == *'✗ local: the chart render failed or is empty (see above); nothing is scanned'* ]]
+  grep -qx '✗ the image list is empty (0 images); nothing is scanned' <<<"${stderr}"
+  [ ! -e "${STUB_CALLS}.grype-called" ]
+}
+
+@test "addons-scan.sh: a failing talosctl image default fails with its own line before the DB fetch, grype never called" {
+  STUB_RC_TALOSCTL=1 run --separate-stderr "${T}/scripts/check/addons-scan.sh"
+  [ "${status}" -eq 1 ]
+  grep -qx '✗ talosctl image default failed (run make tools); nothing is scanned' <<<"${stderr}"
+  [ ! -e "${STUB_CALLS}.grype-called" ]
 }
 
 @test "addons-scan.sh: a DB that cannot be fetched fails in one line and scans nothing" {
