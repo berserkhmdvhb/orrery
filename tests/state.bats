@@ -36,6 +36,8 @@ setup() {
 }
 
 teardown() {
+  # flock runs its command as a child: kill that too, or it holds the test's output open for its 30 s read and rush (bats --jobs) reports the file failed
+  [ -z "${PID:-}" ] || pkill -P "${PID}" 2>/dev/null || true
   [ -z "${PID:-}" ] || kill "${PID}" 2>/dev/null || true
 }
 

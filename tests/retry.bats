@@ -161,7 +161,7 @@ retry --attempts 1 --timeout 5 -- flaky 9 "${sentinel}" 7 --flag=2'
   [[ "${stderr}" != *"return"* ]]
   mk 'v=SENTINEL-value-123
 retry --timeout 5 -- no-such-command-xyz "${v}"'
-  run --separate-stderr "${T}"
+  run -127 --separate-stderr "${T}"
   [ "${status}" -eq 127 ]
   [[ "${stderr}" == *'command failed (exit 127): retry --timeout 5 -- no-such-command-xyz "${v}"'* ]]
   [[ "${stderr}" != *"SENTINEL"* && "${stderr}" != *"return"* ]]
