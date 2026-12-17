@@ -71,8 +71,9 @@ grafana:
     passwordKey: admin-password
   # The chart's own ClusterRole (grafana 14.7.0, templates/clusterrole.yaml:14-17) hardcodes `secrets` next to `configmaps` whenever a sidecar is
   # enabled, and no value drops it. So the chart skips its ClusterRole and its binding points at ours (extraManifests below): ConfigMaps only.
+  # Ours has the chart's own name: a binding's roleRef is immutable, so a new name would make the sync fail on the existing binding.
   rbac:
-    useExistingClusterRole: monitoring-grafana-configmaps
+    useExistingClusterRole: monitoring-grafana-clusterrole
   # No persistence: the dashboards come from the chart and nothing is edited in the UI that must survive.
   persistence:
     enabled: false
@@ -259,7 +260,7 @@ extraManifests:
   - apiVersion: rbac.authorization.k8s.io/v1
     kind: ClusterRole
     metadata:
-      name: monitoring-grafana-configmaps
+      name: monitoring-grafana-clusterrole
       labels:
         app.kubernetes.io/name: grafana
         app.kubernetes.io/instance: monitoring

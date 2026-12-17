@@ -987,13 +987,13 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Before:** the two reducible C-0015 entries of PR #136 ("C-0015 Grafana", "C-0015 kube-state-metrics", `reviewBy` 2027-01-31). Grafana's dashboard and datasource sidecars ran with `resource: both` and its ClusterRole named `configmaps` and `secrets`; kube-state-metrics listed and watched Secrets for its `kube_secret_*` metadata metrics.
 - **Change:** in `gitops/values/monitoring.yaml`:
   - the dashboard and datasource sidecars have `resource: configmap`. No dashboard or datasource here comes from a Secret (28 labelled objects in the render, all ConfigMaps);
-  - `grafana.rbac.useExistingClusterRole: monitoring-grafana-configmaps`, and that ClusterRole (core `configmaps`, get, watch, list) is in `extraManifests`;
+  - `grafana.rbac.useExistingClusterRole: monitoring-grafana-clusterrole`, and that ClusterRole (core `configmaps`, get, watch, list) is in `extraManifests`;
   - kube-state-metrics has an explicit `collectors` list, the chart's default of 94.3.0 without `secrets`. Nothing in the rules or dashboards uses `kube_secret_*`.
 
   The two exceptions are removed. Argo CD rolls the Grafana and kube-state-metrics Pods when it applies the change.
-- **After:** in the render of both environments no ClusterRole or Role bound to Grafana's ServiceAccount names `secrets` (the binding's `roleRef` is `monitoring-grafana-configmaps`), and kube-state-metrics' ClusterRole and `--resources` lack it. `make gitops-scan` exits 0 with 21 exceptions, 0 unexcepted high or critical, 0 stale, in both environments.
+- **After:** in the render of both environments no ClusterRole or Role bound to Grafana's ServiceAccount names `secrets` (the binding's `roleRef` is `monitoring-grafana-clusterrole`), and kube-state-metrics' ClusterRole and `--resources` lack it. `make gitops-scan` exits 0 with 21 exceptions, 0 unexcepted high or critical, 0 stale, in both environments.
 - **Record:** PR #137.
-- **Lodestar:** `resource: configmap` alone left `secrets` in Grafana's ClusterRole: the chart (grafana 14.7.0, `templates/clusterrole.yaml:14-17`) hardcodes it whenever a sidecar is enabled, and no value drops it. Read the rendered rules, not the value's name. On a Grafana chart bump compare the chart's ClusterRole with ours: a new sidecar may need more than ConfigMaps.
+- **Lodestar:** `resource: configmap` alone left `secrets` in Grafana's ClusterRole: the chart (grafana 14.7.0, `templates/clusterrole.yaml:14-17`) hardcodes it whenever a sidecar is enabled, and no value drops it. Read the rendered rules, not the value's name. On a Grafana chart bump compare the chart's ClusterRole with ours: a new sidecar may need more than ConfigMaps. The name is the chart's own, because a binding's `roleRef` can't change.
 
 ### The images the lab runs had no vulnerability scan
 - **Before:** `make gitops-lint` and `make gitops-scan` checked the manifests. Nothing looked at the images they name, though the lab runs about 50 third-party ones.
