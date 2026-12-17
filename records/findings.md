@@ -965,3 +965,17 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Record:** PR #133.
 - **Lodestar:** a list built from `image:` alone is partial: operators pass images in args, env and ConfigMaps, so read those generically (any flag, env or key with `image` in its name that holds a reference), and compare the list with the running cluster once. A floor catches a collapsed list, never a partial one.
 - **Lodestar:** grype has no temp-dir setting: its layers follow `TMPDIR`, so a machine with a RAM `/tmp` must point it at disk or the scan fills memory.
+
+### The first minutes after `make start` said the wrong things
+- **Before:** the owner tried `make ui-open` right after `make start` (2026-12-16) and three tools misled:
+  - `make status` said "is the cluster up? make cluster-up" while the API server was still starting;
+  - it called every Argo CD Application Healthy while Prometheus, Loki and Tempo were Pending, their Longhorn volumes attaching (up about 8 minutes after the start);
+  - `make ui-open` gave up on a Pending Pod after 3 restarts in 60 s.
+- **Fix:** each one now tells the state it is in.
+  - `make status` says the API server is not answering yet (no age: the VM start time is in neither `virsh list` nor an OpenStack call it already makes) and adds a Pods check. A Pod not Running and Ready (or Succeeded) is `⚠` while the newest node's Ready transition is under 15 minutes old, `✗` after. The age is that transition, not `creationTimestamp`, which a stop and start keeps.
+  - `make ui-open` prints `⏳`, waits up to 10 minutes with `kubectl wait`, then forwards; that wait is not a restart.
+  - `make start` waits up to 15 minutes for the nodes and every Pod, then prints `✓`, or `⚠` naming the late Pods with exit 0.
+  - `gitops-scan.sh` gained five cluster-scoped kinds, and its two silent paths now speak: a `✗` hint naming `cluster_kinds`, and a `✗` when `jq` fails in the stale-exception check. `addons-scan` prints `images.txt` repo-relative. `tests/tools.bats` has its `bats_require_minimum_version`.
+- **After:** `tests/post.bats`, `ui.bats`, `stop-start.bats` and `check-gitops-scan.bats` cover the API not answering, Pods Pending under and over 15 minutes, the UI wait, its timeout, and the start's wait, timeout and ⚠ with exit 0, all with stubs and no real sleep. Not tried against a real start (the owner's next one).
+- **Record:** PR #135.
+- **Lodestar:** a status check that reads "Healthy" from a controller can pass while the workloads it manages are not running; read the Pods too, and say "still starting" with the age rather than failing or passing. A wait on a not-yet-ready dependency is a bounded `wait`, not a counted retry.
