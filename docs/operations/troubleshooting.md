@@ -2503,11 +2503,19 @@ talosctl --nodes <ip> --endpoints <node listener> services | grep ext-qemu-guest
 
 ## `make tools` stops with `curl: (22) The requested URL returned error: 504` (or 502, 503, 429)
 
-**Symptom.** `make tools`, locally or in a CI job's `Run make tools` step, prints `curl: (22) The requested URL returned error: 504` (or 502, 503, 429), then `tools.sh: scripts/check/tools.sh:<line>: command failed (exit 22): curl …` and `✗ tools.sh failed (exit 22, …)`.
+**Symptom.** `make tools`, locally or in a CI job's `Run make tools` step, prints `curl: (22) The requested URL returned error: 504` (or 502, 503, 429), then `tools.sh: download of <tool> <version> failed (curl exit 22)` and `✗ tools.sh failed (exit 22, …)`.
 
-**Cause.** The release server (GitHub's, for most pins) answered with a server error. A tool download retries a timeout or an HTTP 408, 429, 500, 502, 503 or 504 three times, 5 s apart, so this one was already tried 4 times. A 404 is not retried: the release or the file in `tools/pins.tsv` moved.
+**Cause.** The release server (GitHub's, for most pins) answered with a server error. A tool download retries a timeout or an HTTP 408, 429, 500, 502, 503 or 504 three times, 5 s apart, so this one was already tried 4 times. A 404 is not retried: the release or the file in `tools/pins.tsv` moved. A connection reset is a different entry: see [`make tools` retries a reset download](#make-tools-retries-a-reset-download-curl-exit-35-52-or-56).
 
 **Fix.** Run the job or the target again; a server error rarely lasts. If it fails again, open the release URL from `tools/pins.tsv` by hand (`curl -fsSIL <url>`) to see whether the release or the file moved.
+
+## `make tools` retries a reset download (`curl exit 35`, `52` or `56`)
+
+**Symptom.** `make tools`, locally or in a CI job's `Run make tools` step, prints `⚠ download of <tool> reset (curl exit 35), attempt 2 of 3` (or exit 52, 56) and goes on. If the third try is reset too, the run stops with `tools.sh: download of <tool> <version> failed (curl exit 56) after 3 attempts` and `✗ tools.sh failed (exit 56, …)`.
+
+**Cause.** A connection reset during TLS (35), an empty reply (52) or a reset while receiving (56). curl's own `--retry` does not cover these, so `tools.sh` runs the download up to 3 times, 5 s apart; any other exit fails at once.
+
+**Fix.** The cause is transient: run `make tools` or the CI job again. If it fails again, open the release URL from `tools/pins.tsv` by hand (`curl -fsSIL <url>`) and check the network (a proxy or a firewall that resets TLS).
 
 ## `✗ ruff: the Python files have lint findings or are not formatted`
 
