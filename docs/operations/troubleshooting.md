@@ -1069,7 +1069,7 @@ cd ~/Documents/projects/k8s/repo/orrery
 kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig get pods -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name} {range .status.containerStatuses[*]}{.name} {.lastState.terminated.reason}{"; "}{end}{"\n"}{end}' | grep OOMKilled
 ```
 
-*Expected when it is this:* a line such as `longhorn-system/longhorn-manager-x7k2p longhorn-manager OOMKilled;`.
+*Expected when it is this:* a line such as `monitoring/monitoring-grafana-5d9c7b8f4-x7k2p grafana OOMKilled;`.
 
 **Cause.** The container's limit (peak x 1.5, or x 2 for stores and caches, rounded up to 64 MiB) is below a peak the 19 h of history did not contain.
 

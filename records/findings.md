@@ -34,7 +34,8 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
   | monitoring-grafana-test (Pod) | monitoring | none | chart has no default | 256Mi |
 
   No request was lowered. Every other container already had a limit.
-- **Record:** PR #<to be filled>.
+  Every container's peak is in the PR #140 description; the containers not listed above already had limits.
+- **Record:** PR #140.
 - **Lodestar:** n/a for infra (no kubescape gate there yet); the template sets limits on its containers.
 
 ### No CPU request starved the Gateway's Envoy
