@@ -1012,3 +1012,10 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **After:** `tests/post.bats`, `ui.bats`, `stop-start.bats` and `check-gitops-scan.bats` cover the API not answering, Pods Pending under and over 15 minutes, the UI wait, its timeout, and the start's wait, timeout and ⚠ with exit 0, all with stubs and no real sleep. Not tried against a real start (the owner's next one).
 - **Record:** PR #135.
 - **Lodestar:** a status check that reads "Healthy" from a controller can pass while the workloads it manages are not running; read the Pods too, and say "still starting" with the age rather than failing or passing. A wait on a not-yet-ready dependency is a bounded `wait`, not a counted retry.
+
+### A tools download failed on a reset connection that curl does not retry
+- **Before:** `--retry 3 --retry-connrefused` (PR #130) covers timeouts, refused connections and HTTP 408, 429 and 5xx, but a connection reset during TLS or the transfer makes curl exit 35 or 56 at once. PR #136's OpenTofu job failed that way and passed on a rerun. `--retry-all-errors` would also retry a real 404, which PR #130 ruled out.
+- **Fix:** `scripts/check/tools.sh` runs the download in a loop of at most 3 attempts, 5 s apart, that repeats only on curl exit 35, 52 or 56 (`⚠ download of <tool> reset (curl exit N), attempt K of 3`). Any other exit fails at once; the third failure says `after 3 attempts`. The curl arguments are unchanged. A partial file from a failed try is overwritten by the next try and removed with the temp directory; the sha256 check only sees a file from a try that exited 0.
+- **After:** `tests/tools.bats` covers exit 35 then 0, 52 then 0, 56 three times, 22 once (one call) and the same arguments on every try, with the curl stub's opt-in `STUB_CURL_EXITS` and the `nosleep` stub. No live call.
+- **Record:** PR #139.
+- **Lodestar:** a client's built-in retry list is not "transient errors": check which exits it skips (a reset) and which it must not retry (a 404), and bound the extra loop.
