@@ -1058,6 +1058,23 @@ the certgen job ... nor cert-manager ... is enabled to create the TLS secret`.
 **Fix.** `prometheusOperator.tls.enabled: false` next to `admissionWebhooks.enabled: false` in `gitops/values/monitoring.yaml`.
 `make gitops-lint` finds this before a sync (see [the render check](#the-render-check-catches-value-and-chart-mismatches)).
 
+## A Pod is `OOMKilled` after the memory limits were set
+
+**Symptom.** A container restarts (`CrashLoopBackOff`, or restarts rising) after the C-0271 change, in any namespace.
+
+**Check.**
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig get pods -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name} {range .status.containerStatuses[*]}{.name} {.lastState.terminated.reason}{"; "}{end}{"\n"}{end}' | grep OOMKilled
+```
+
+*Expected when it is this:* a line such as `monitoring/monitoring-grafana-5d9c7b8f4-x7k2p grafana OOMKilled;`.
+
+**Cause.** The container's limit (peak x 1.5, or x 2 for stores and caches, rounded up to 64 MiB) is below a peak the 19 h of history did not contain.
+
+**Fix.** Measure the new peak ([operate.md](operate.md#memory-limits-how-they-were-set-and-how-to-re-measure)), set the limit to peak x 1.5 (x 2 for a store or cache) rounded up to 64 MiB, and raise the request with it if the limit would end below it. Push; Argo CD restarts the Pod. Check: no `OOMKilled` in the next hour.
+
 ## Grafana is `CrashLoopBackOff` with `OOMKilled`
 
 **Symptom.** `kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n monitoring get pods` shows the Grafana Pod `2/3` and restarting.

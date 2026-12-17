@@ -312,7 +312,7 @@
     "reviewBy": "2027-06-16"
   },
   {
-    "name": "C-0271 workloads without memory limits",
+    "name": "C-0271 longhorn containers without a memory limit",
     "policyType": "postureExceptionPolicy",
     "actions": [
       "alertOnly"
@@ -339,23 +339,7 @@
         "attributes": {
           "kind": "Deployment",
           "namespace": "longhorn-system",
-          "name": "longhorn-global-manager"
-        }
-      },
-      {
-        "designatorType": "Attributes",
-        "attributes": {
-          "kind": "Deployment",
-          "namespace": "longhorn-system",
           "name": "longhorn-ui"
-        }
-      },
-      {
-        "designatorType": "Attributes",
-        "attributes": {
-          "kind": "Job",
-          "namespace": "argocd",
-          "name": "argocd-redis-secret-init"
         }
       },
       {
@@ -373,14 +357,6 @@
           "namespace": "longhorn-system",
           "name": "longhorn-uninstall"
         }
-      },
-      {
-        "designatorType": "Attributes",
-        "attributes": {
-          "kind": "Pod",
-          "namespace": "monitoring",
-          "name": "monitoring-grafana-test"
-        }
       }
     ],
     "posturePolicies": [
@@ -388,8 +364,8 @@
         "controlID": "C-0271"
       }
     ],
-    "reason": "waits for its follow-up PR: memory limits from measured use (make capacity-check)",
-    "reviewBy": "2027-01-31"
+    "reason": "the Longhorn 1.13.0 chart has no resources value for the pre-pull-share-manager-image container, the driver deployer and its init container, the UI, and the post-upgrade and uninstall Jobs, and longhorn-manager itself has no limit by decision (an OOM kill disrupts every volume on its node)",
+    "reviewBy": "2027-06-16"
   },
   {
     "name": "C-0015 Argo CD",
