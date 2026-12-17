@@ -2631,7 +2631,31 @@ env | grep -E '^(ORRERY_|DRY_RUN|NO_COLOR)'
  "reason": "storage needs the node disks", "reviewBy": "2027-06-16"}
 ```
 
-Name the resource (kind, namespace, name; each is a regular expression, so `.*` widens it: do that only with a recorded decision) and one control; the `reviewBy` is at most six months away.
+Name the resource (kind, namespace, name; each is a regular expression, so `.*` widens it: do that only with a recorded decision) and one control; the `reviewBy` should be at most six months away (nothing enforces it). Kubescape matches each attribute as a full, case-sensitive regular expression (checked with the pinned kubescape: name `web` covered `web` only, not `web-extra` or `WEB`), so no anchors are needed. The script allows only literal letters, digits, `_` and `-`, exactly one control per entry, and `.*` only in the C-0270 entry (DECISIONS 2026-12-16).
+
+## `make gitops-scan`: `<env>: the report has no results ...` or `<env> C-NNNN <control>: failed with no severity ...`
+
+**Symptom.** A `✗` line for an environment, or for one failed control, though no high finding is listed.
+
+**Cause.** The gate fails closed. The report has no `results` (a kubescape version with another format, or a partial report), or a failed control has a severity that is not critical, high, medium or low, so the gate cannot tell whether it blocks.
+
+**Fix.** Look at `.tools/cache/kubescape/report-<env>.json` (`jq '.results | length'`, `jq '.summaryDetails.controls["C-NNNN"].severity'`) and at `scan-<env>.log`. After a kubescape bump, adapt the gate to the new format in `scripts/check/gitops-scan.sh`; do not add an exception for this.
+
+## `make gitops-scan`: `"<name>" must name exactly one posturePolicies[].controlID`, `needs a kind and a name`, `has a regular expression in resources[N].attributes.<key>` or `has resources[N].attributes keys other than kind, namespace and name`
+
+**Symptom.** A `✗` line naming the exceptions entry, before any scan result.
+
+**Cause.** The entry is wider than the file allows: two controls, no `kind` or `name`, a pattern such as `web.*`, a dot, or an attribute such as `labels`. Kubescape reads every attribute as a regular expression, so a pattern would cover more resources than the entry names.
+
+**Fix.** One entry per control; name each resource by literal kind, namespace and name (letters, digits, `_`, `-`). Only the C-0270 entry (no CPU limits, DECISIONS 2026-12-16) may use `.*`.
+
+## `make gitops-scan`: `⚠ exception C-NNNN <kind> <namespace>/<name> ("<entry>") matches no resource in either environment`
+
+**Symptom.** A `⚠` line, exit unchanged.
+
+**Cause.** No report lists the entry as applied (`rules[].exception[].name`): the workload was renamed or removed, or the control now passes. The check is per entry, so an entry with several resources is flagged only when none of them matches.
+
+**Fix.** Delete the entry, or correct the resource it names.
 
 ## `make gitops-scan`: `"<name>" is past its reviewBy <date>`, `has reviewBy <date>, which is not a date`, or `"<name>" is due for review by <date> (within 30 days)`
 
