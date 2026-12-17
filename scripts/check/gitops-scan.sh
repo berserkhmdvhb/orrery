@@ -104,7 +104,10 @@ today() {
 review_dates() {
   local file="$1" now soon name by ok=0
   now="$(today)" || exit "$?" # not under set -e here: the callers use ||, so a refusal must leave on its own
-  soon="$(date -u -d "${now} +30 days" +%F)"
+  soon="$(date -u -d "${now} +30 days" +%F)" || {
+    fail "${file}: could not work out the date 30 days from ${now}"
+    return 1
+  }
   while IFS=$'\t' read -r name by; do
     [[ -n "${name}" ]] || continue
     if ! date -u -d "${by}" +%F >/dev/null 2>&1; then
@@ -166,25 +169,35 @@ exceptions_ok() {
 }
 
 # builtin_bindings ENV PATH...: the bindings in ENV's render and in PATH... (the very arguments kubescape gets) to a ClusterRole that none of them defines
-# (a built-in one, with no rules for kubescape to read), one JSON object per (role, subject) into ${cache}/builtin-ENV.json. yq reads the files (it takes
-# the !!value tag in a CRD that PyYAML refuses).
+# (a built-in one, with no rules for kubescape to read) go to ${cache}/builtin-ENV.json as {roles, bindings, found: [one object per (role, subject)]}.
+# yq reads the files (it takes the !!value tag in a CRD that PyYAML refuses); the items of a List document count too. No ClusterRole or no binding at
+# all is ✗ (a read that saw nothing).
 builtin_bindings() {
-  local env="$1" render="${cache}/render-$1.yaml" out="${cache}/builtin-$1.json" files=() p f
+  local env="$1" render="${cache}/render-$1.yaml" out="${cache}/builtin-$1.json" files=() p f listed
   shift
   rm -f "${out}"
   files=("${render}")
   for p in "$@"; do
     if [[ -d "${p}" ]]; then
-      while IFS= read -r -d '' f; do files+=("${f}"); done < <(find "${p}" -type f \( -name '*.yaml' -o -name '*.yml' \) -print0 | sort -z)
+      if ! listed="$(find "${p}" -type f \( -name '*.yaml' -o -name '*.yml' \) | sort)"; then
+        fail "${env}: could not list the manifests under ${p}"
+        return 0
+      fi
+      while IFS= read -r f; do [[ -z "${f}" ]] || files+=("${f}"); done <<<"${listed}"
     elif [[ -f "${p}" ]]; then
       files+=("${p}")
     fi # a path that is not there is kubescape's to report
   done
-  if ! yq -o=json -I0 'select(.kind == "ClusterRole" or .kind == "ClusterRoleBinding" or .kind == "RoleBinding")' "${files[@]}" | jq -s -c '
-    [.[] | select(.kind == "ClusterRole") | .metadata.name] as $def
-    | [.[] | select((.kind == "ClusterRoleBinding" or .kind == "RoleBinding") and .roleRef.kind == "ClusterRole" and ((.roleRef.name | IN($def[])) | not))
-      | . as $b | .subjects[]? | {role: $b.roleRef.name, kind: .kind, namespace: (.namespace // ""), name: .name, binding: "\($b.kind) \(if $b.metadata.namespace then "\($b.metadata.namespace)/" else "" end)\($b.metadata.name)"}]' >"${out}"; then
+  if ! yq -o=json -I0 'select(.kind == "ClusterRole" or .kind == "ClusterRoleBinding" or .kind == "RoleBinding" or ((.kind // "") | test("List$")))' "${files[@]}" | jq -s -c '
+    [.[] | if (.kind | endswith("List")) then (.items // [])[] else . end] as $all
+    | [$all[] | select(.kind == "ClusterRole") | .metadata.name] as $def
+    | [$all[] | select(.kind == "ClusterRoleBinding" or .kind == "RoleBinding")] as $bind
+    | {roles: ($def | length), bindings: ($bind | length), found: [$bind[] | select(.roleRef.kind == "ClusterRole" and ((.roleRef.name | IN($def[])) | not))
+      | . as $b | .subjects[]? | {role: $b.roleRef.name, kind: .kind, namespace: (.namespace // ""), name: .name, binding: "\($b.kind) \(if $b.metadata.namespace then "\($b.metadata.namespace)/" else "" end)\($b.metadata.name)"}]}' >"${out}"; then
     fail "${env}: the bindings to built-in roles could not be read from the render and the plain manifests"
+    rm -f "${out}"
+  elif ! jq -e '.roles > 0 and .bindings > 0' "${out}" >/dev/null; then
+    fail "${env}: no ClusterRole or binding found in the scanned objects"
     rm -f "${out}"
   fi
 }
@@ -192,7 +205,7 @@ builtin_bindings() {
 # builtin_ok: every (role, subject) bound in either render to a ClusterRole the render does not define is in gitops/builtin-role-bindings.json, which
 # is well formed and in date; an entry that no render uses is ⚠.
 builtin_ok() {
-  local ok=1 allow="gitops/builtin-role-bindings.json" env problems dates n line keys found stale
+  local ok=1 allow="gitops/builtin-role-bindings.json" env problems dates n line keys found stale dup role subj binding nl no
   [[ -s "${cache}/builtin-local.json" && -s "${cache}/builtin-ovh.json" ]] || return 0
   if [[ ! -f "${allow}" ]]; then
     fail "${allow} is missing"
@@ -211,10 +224,18 @@ builtin_ok() {
     return 0
   fi
   dates="$(jq -r '.[] | [.name, .reviewBy] | @tsv' "${allow}")"
-  review_dates "${allow}" <<<"${dates}" || return 0
   keys='def k: "\(.role)\t\(.kind)\t\(.namespace // "")\t\(.name)";'
+  dup="$(jq -r "${keys}"' group_by(k)[] | select(length > 1) | .[0] | "\(.role) \(.kind) \(if .namespace then "\(.namespace)/" else "" end)\(.name)"' "${allow}")" || {
+    fail "${allow}: could not check the entries for duplicates"
+    return 0
+  }
+  if [[ -n "${dup}" ]]; then
+    while IFS= read -r line; do fail "${allow}: ${line} is listed more than once"; done <<<"${dup}"
+    return 0
+  fi
+  review_dates "${allow}" <<<"${dates}" || ok=0
   for env in local ovh; do
-    found="$(jq -r --slurpfile a "${allow}" "${keys}"' ([$a[0][] | k]) as $ok | .[] | select(k | IN($ok[]) | not)
+    found="$(jq -r --slurpfile a "${allow}" "${keys}"' ([$a[0][] | k]) as $ok | .found[] | select(k | IN($ok[]) | not)
       | "\(.role)\t\(.kind) \(if .namespace != "" then "\(.namespace)/" else "" end)\(.name)\t\(.binding)"' "${cache}/builtin-${env}.json" | sort -u)" || {
       fail "${env}: could not compare the bindings with ${allow}"
       return 0
@@ -225,7 +246,7 @@ builtin_ok() {
       ok=0
     done <<<"${found}"
   done
-  stale="$(jq -r --slurpfile l "${cache}/builtin-local.json" --slurpfile o "${cache}/builtin-ovh.json" "${keys}"' ([($l[0] + $o[0])[] | k]) as $used
+  stale="$(jq -r --slurpfile l "${cache}/builtin-local.json" --slurpfile o "${cache}/builtin-ovh.json" "${keys}"' ([($l[0].found + $o[0].found)[] | k]) as $used
     | .[] | select(k | IN($used[]) | not) | "\(.role) \(.kind) \(if .namespace then "\(.namespace)/" else "" end)\(.name)"' "${allow}")" || {
     fail "${allow}: could not read the entries for the stale check"
     return 0
@@ -234,8 +255,13 @@ builtin_ok() {
     [[ -n "${line}" ]] || continue
     alert "${allow}: ${line} matches no binding in either environment (stale)"
   done <<<"${stale}"
-  n="$(jq 'length' "${allow}")"
-  [[ "${ok}" == 0 ]] || pass "${allow}: ${n} bindings to roles the render doesn't define, each named with a reason"
+  local cnt='[.found[] | "\(.role) \(.kind) \(.namespace) \(.name)"] | unique | length'
+  if ! nl="$(jq "${cnt}" "${cache}/builtin-local.json")" || ! no="$(jq "${cnt}" "${cache}/builtin-ovh.json")" ||
+    ! n="$(jq -s '[.[].found[] | "\(.role) \(.kind) \(.namespace) \(.name)"] | unique | length' "${cache}/builtin-local.json" "${cache}/builtin-ovh.json")"; then
+    fail "${allow}: could not count the bindings found"
+    return 0
+  fi
+  [[ "${ok}" == 0 ]] || pass "${allow}: ${n} bindings to roles the scanned objects don't define, each named with a reason (local ${nl}, ovh ${no})"
 }
 
 # scan ENV PATH...: render the Applications for ENV, run kubescape over the render and PATH..., read the report.

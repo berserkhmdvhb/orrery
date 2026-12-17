@@ -20,7 +20,7 @@
     "kind": "ServiceAccount",
     "namespace": "kyverno",
     "name": "kyverno-admission-controller",
-    "reason": "Kyverno's admission controller reads resources to evaluate policies and to write reports; built-in view is read-only and excludes Secrets",
+    "reason": "Kyverno's admission controller reads resources to evaluate policies; built-in view is read-only and excludes Secrets",
     "reviewBy": "2027-06-16"
   },
   {
@@ -28,7 +28,7 @@
     "kind": "ServiceAccount",
     "namespace": "kyverno",
     "name": "kyverno-background-controller",
-    "reason": "Kyverno's background controller reads resources to evaluate policies and to write reports; built-in view is read-only and excludes Secrets",
+    "reason": "Kyverno's background controller reads resources to evaluate policies; built-in view is read-only and excludes Secrets",
     "reviewBy": "2027-06-16"
   },
   {
@@ -36,7 +36,7 @@
     "kind": "ServiceAccount",
     "namespace": "kyverno",
     "name": "kyverno-reports-controller",
-    "reason": "Kyverno's reports controller reads resources to evaluate policies and to write reports; built-in view is read-only and excludes Secrets",
+    "reason": "Kyverno's reports controller reads resources to evaluate policies; built-in view is read-only and excludes Secrets",
     "reviewBy": "2027-06-16"
   }
 ]
