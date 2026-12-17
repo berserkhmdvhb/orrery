@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Start the nodes in nodes.json that are not running. The preflight runs only if one needs starting, and sizes memory for those nodes.
 # Usage: scripts/start.sh [-q]
-# Environment: ORRERY_PREFLIGHT_FILE, ORRERY_START_WAIT_SECONDS (tests only)
+# Environment: ORRERY_PREFLIGHT_FILE, ORRERY_START_TIMEOUT_SECONDS (tests only)
 # Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
@@ -24,7 +24,7 @@ runs, the add-ons are late (make status shows them). With no kubeconfig it does 
 
 Environment:
   ORRERY_PREFLIGHT_FILE  the preflight script (default: scripts/preflight.sh; the tests set a stub)
-  ORRERY_START_WAIT_SECONDS  the wait's limit (default 900); honoured only under bats, refused (exit 2) anywhere else
+  ORRERY_START_TIMEOUT_SECONDS  the wait's limit (default 900); honoured only under bats, refused (exit 2) anywhere else
 Examples:
   make start
   DRY_RUN=1 scripts/start.sh
@@ -33,8 +33,8 @@ EOS
 }
 parse_args "$@"
 [ ${#args[@]} -eq 0 ] || usage_error "no arguments expected, got: ${args[*]}"
-# ORRERY_START_WAIT_SECONDS is a test seam: refused before anything is started when bats is not running the script
-[[ -z "${ORRERY_START_WAIT_SECONDS:-}" || -n "${BATS_TEST_FILENAME:-}" ]] || die "${G_FAIL} ORRERY_START_WAIT_SECONDS is a test seam and is refused outside the tests" 2
+# ORRERY_START_TIMEOUT_SECONDS is a test seam: refused before anything is started when bats is not running the script
+[[ -z "${ORRERY_START_TIMEOUT_SECONDS:-}" || -n "${BATS_TEST_FILENAME:-}" ]] || die "${G_FAIL} ORRERY_START_TIMEOUT_SECONDS is a test seam and is refused outside the tests" 2
 need_local
 need_lab
 need_cmd python3
@@ -80,10 +80,10 @@ wait_ready_pods() {
     info "no kubeconfig yet ($(display_path "${kc}") is missing; make cluster-up writes it): not waiting for the add-ons"
     return 0
   fi
-  [[ -z "${ORRERY_START_WAIT_SECONDS:-}" ]] || limit=${ORRERY_START_WAIT_SECONDS}
+  [[ -z "${ORRERY_START_TIMEOUT_SECONDS:-}" ]] || limit=${ORRERY_START_TIMEOUT_SECONDS}
   use_kubeconfig "${kc}"
   deadline=$((SECONDS + limit))
-  info "waiting up to 15 min for the API server, the nodes and every Pod to be Ready (make status shows them while you wait)"
+  info "waiting up to $((limit / 60)) min for the API server, the nodes and every Pod to be Ready (make status shows them while you wait)"
   while :; do
     waiting_on=''
     if ! run_read "${KC[@]}" --request-timeout=10s get --raw /readyz >/dev/null 2>&1; then
@@ -110,7 +110,7 @@ wait_ready_pods() {
     [[ "${SECONDS}" -lt "${deadline}" ]] || break
     sleep 15
   done
-  alert "the lab runs, but the add-ons are late: after 15 min ${waiting_on}; make status shows them, and they usually come up on their own"
+  alert "the lab runs, but the add-ons are late: after $(((limit + 59) / 60)) min ${waiting_on}; make status shows them, and they usually come up on their own"
 }
 
 step "preflight for ${todo[*]}"

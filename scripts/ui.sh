@@ -139,7 +139,7 @@ ui_list() {
 
 # --- open ------------------------------------------------------------------------------------------------------------------------
 UI_WAIT_SECONDS=600 # how long a pod that is not running yet may take to be Ready
-declare -A M_PID=() M_STATE=() M_DEADLINE=() M_NEXT=() M_UP=() M_RESTARTS=() M_NS=() M_SVC=() M_LPORT=() M_RPORT=() M_SCHEME=() M_LINE=() M_SEL=()
+declare -A M_PID=() M_STATE=() M_DEADLINE=() M_NEXT=() M_UP=() M_RESTARTS=() M_NS=() M_SVC=() M_LPORT=() M_RPORT=() M_SCHEME=() M_LINE=() M_SEL=() M_WAITED=()
 ui_order=()
 tmp=''
 
@@ -196,9 +196,9 @@ give_up() {
   M_STATE[$1]=failed
 }
 
-# pod_not_running TEXT: the port-forward's last output says the pod it needs is not running (kubectl: "unable to forward port because pod is not
+# is_pod_not_running TEXT: the port-forward's last output says the pod it needs is not running (kubectl: "unable to forward port because pod is not
 # running. Current status=Pending"), or has no pod or endpoint at all.
-pod_not_running() {
+is_pod_not_running() {
   case $1 in
     *"Current status="* | *"pod is not running"* | *"no endpoints available"* | *"does not have a running pod"*) return 0 ;;
   esac
@@ -218,7 +218,7 @@ begin_wait() {
   fi
   M_SEL[${n}]=${sel}
   printf '%s %s: the pod is still starting; waiting up to %s min\n' "${G_WAIT}" "${n}" "$((UI_WAIT_SECONDS / 60))"
-  local -a argv=("${KCW[@]}" -n "${M_NS[${n}]}" wait --for=condition=Ready pod -l "${sel}" "--timeout=${UI_WAIT_SECONDS}s")
+  local -a argv=("${KCW[@]}" -n "${M_NS[${n}]}" wait --for=condition=Ready pod -l "${sel}" "--field-selector=status.phase!=Failed,status.phase!=Succeeded" "--timeout=${UI_WAIT_SECONDS}s")
   ! is_on ORRERY_VERBOSE || _print_line "${G_READ}" "${argv[@]}" >&"${_VERBOSE_FD}"
   "${argv[@]}" >"${tmp}/${n}.wait.log" 2>&1 </dev/null &
   M_PID[${n}]=$!
@@ -228,12 +228,13 @@ begin_wait() {
 # wait_failed NAME: the wait ended without a Ready pod: a ✗ naming the pod and the read-only command that shows why.
 wait_failed() {
   local n=$1 pod
-  pod=$(run_read "${KC[@]}" -n "${M_NS[${n}]}" get pods -l "${M_SEL[${n}]}" -o name 2>/dev/null | head -n 1) || pod=''
+  pod=$(run_read "${KC[@]}" -n "${M_NS[${n}]}" get pods -l "${M_SEL[${n}]}" --field-selector=status.phase!=Failed,status.phase!=Succeeded -o name 2>/dev/null | head -n 1) || pod=''
   if [[ -n "${pod}" ]]; then
     say_fail "${n}: ${pod} was not Ready in $((UI_WAIT_SECONDS / 60)) min: kubectl -n ${M_NS[${n}]} describe ${pod}"
   else
     say_fail "${n}: no pod with ${M_SEL[${n}]} was Ready in $((UI_WAIT_SECONDS / 60)) min: kubectl -n ${M_NS[${n}]} get pods -l ${M_SEL[${n}]}"
   fi
+  { tail -n 5 "${tmp}/${n}.wait.log" 2>/dev/null || :; } | redaction::stream | sed 's/^/    /'
   M_STATE[${n}]=failed
 }
 
@@ -243,7 +244,8 @@ died() {
   read -r -a delays <<<"${ORRERY_UI_BACKOFF_SECONDS:-1 2 5}"
   wait "${M_PID[${n}]}" 2>/dev/null || :
   M_PID[${n}]=''
-  if pod_not_running "$(last_output "${n}")"; then
+  # a wait that ended well and was followed by the same failure before the UI answered is a restart like any other (it bounds the cycle)
+  if is_pod_not_running "$(last_output "${n}")" && [[ "${M_WAITED[${n}]:-0}" != 1 ]]; then
     begin_wait "${n}"
     return 0
   fi
@@ -324,6 +326,7 @@ ui_open() {
             M_PID[${n}]=''
             if [[ "${rc}" -eq 0 ]]; then
               M_DEADLINE[${n}]=$((SECONDS + ready))
+              M_WAITED[${n}]=1
               start_forward "${n}"
             else
               wait_failed "${n}"
@@ -344,7 +347,7 @@ ui_open() {
             died "${n}"
           elif [[ "${M_UP[${n}]}" == 0 ]]; then
             if answers "${n}"; then
-              M_UP[${n}]=1 M_STATE[${n}]=up
+              M_UP[${n}]=1 M_STATE[${n}]=up M_WAITED[${n}]=0
               say_ok "${M_LINE[${n}]}"
             elif [[ "${SECONDS}" -ge "${M_DEADLINE[${n}]}" ]]; then
               row=$(last_output "${n}")
