@@ -1,0 +1,42 @@
+[
+  {
+    "role": "cluster-admin",
+    "kind": "ServiceAccount",
+    "namespace": "velero",
+    "name": "velero-server",
+    "reason": "Velero backs up and restores every resource, Secrets included; cluster-admin is the same acceptance as its C-0035 kubescape exception",
+    "reviewBy": "2027-06-16"
+  },
+  {
+    "role": "cluster-admin",
+    "kind": "ServiceAccount",
+    "namespace": "longhorn-system",
+    "name": "longhorn-support-bundle",
+    "reason": "Longhorn's support-bundle manager collects cluster state for a bug report; the binding to cluster-admin is the chart's",
+    "reviewBy": "2027-06-16"
+  },
+  {
+    "role": "view",
+    "kind": "ServiceAccount",
+    "namespace": "kyverno",
+    "name": "kyverno-admission-controller",
+    "reason": "Kyverno's admission controller reads resources to evaluate policies and to write reports; built-in view is read-only and excludes Secrets",
+    "reviewBy": "2027-06-16"
+  },
+  {
+    "role": "view",
+    "kind": "ServiceAccount",
+    "namespace": "kyverno",
+    "name": "kyverno-background-controller",
+    "reason": "Kyverno's background controller reads resources to evaluate policies and to write reports; built-in view is read-only and excludes Secrets",
+    "reviewBy": "2027-06-16"
+  },
+  {
+    "role": "view",
+    "kind": "ServiceAccount",
+    "namespace": "kyverno",
+    "name": "kyverno-reports-controller",
+    "reason": "Kyverno's reports controller reads resources to evaluate policies and to write reports; built-in view is read-only and excludes Secrets",
+    "reviewBy": "2027-06-16"
+  }
+]
