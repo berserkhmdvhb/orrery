@@ -985,7 +985,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 
 ### Grafana and kube-state-metrics no longer read Secrets cluster-wide
 - **Before:** the two reducible C-0015 entries of PR #136 ("C-0015 Grafana", "C-0015 kube-state-metrics", `reviewBy` 2027-01-31). Grafana's dashboard and datasource sidecars ran with `resource: both` and its ClusterRole named `configmaps` and `secrets`; kube-state-metrics listed and watched Secrets for its `kube_secret_*` metadata metrics.
-- **Change:** in `gitops/values/monitoring.yaml`:
+- **Fix:** in `gitops/values/monitoring.yaml`:
   - the dashboard and datasource sidecars have `resource: configmap`. No dashboard or datasource here comes from a Secret (28 labelled objects in the render, all ConfigMaps);
   - `grafana.rbac.useExistingClusterRole: monitoring-grafana-clusterrole`, and that ClusterRole (core `configmaps`, get, watch, list) is in `extraManifests`;
   - kube-state-metrics has an explicit `collectors` list, the chart's default of 94.3.0 without `secrets`. Nothing in the rules or dashboards uses `kube_secret_*`.
