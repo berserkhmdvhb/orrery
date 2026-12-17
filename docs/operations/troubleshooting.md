@@ -2639,6 +2639,14 @@ env | grep -E '^(ORRERY_|DRY_RUN|NO_COLOR)'
 
 **Fix.** Restore the file (an empty array is valid), or give every entry a `reason` saying why the finding is accepted and a `reviewBy` date.
 
+## `make gitops-scan`: a new binding to a built-in role (`<env>: <kind> <ns>/<name> is bound to <role>, a role the render does not define, by <binding>, and is not in gitops/builtin-role-bindings.json`)
+
+**Symptom.** A `✗` line naming the role, the subject (ServiceAccount `namespace/name`, or a User or Group) and the binding.
+
+**Cause.** A chart (new, or a new version) binds a subject to a ClusterRole that the render does not define: a built-in one such as `cluster-admin`, `admin`, `edit`, `view` or `system:*`. Kubescape reads only rendered rules, so it cannot see what the grant allows (`admin` and `edit` read Secrets; `cluster-admin` does everything).
+
+**Fix.** Read the chart's template for the binding and decide what the component needs. Either change the values so the binding goes away or is narrower, or add an entry to `gitops/builtin-role-bindings.json` with `role`, `kind`, `namespace` (ServiceAccount only), `name`, a `reason` saying what the component does with the grant, and a `reviewBy` date. An entry that no render binds any more is a `⚠` (stale): delete it. Other `✗` lines name a malformed entry (keys, empty reason, bad date) or a past `reviewBy`.
+
 ## `make gitops-scan`: `<env> C-NNNN <control> (High): <kind> <namespace>/<name> has no exception`
 
 **Symptom.** `✗` lines, one per environment, control and resource, and exit 1. The control is of high or critical severity (the `severity` field of `.tools/cache/kubescape/report-<env>.json`) and no exception covers the resource. `✗ <env>: the report could not be read for high and critical findings` is the same check failing to read the report.
