@@ -2578,7 +2578,7 @@ env | grep -E '^(ORRERY_|DRY_RUN|NO_COLOR)'
 
 ## `make gitops-scan` fails: `is not installed`, `is not the pinned`, `kubescape gave no JSON result`, `kubescape exited N`, `kubescape read N resources` or `needs a non-empty "reason"`
 
-**Symptom.** `make gitops-scan` ends with a `✗` line of one of these kinds. A `⚠` line (findings) is not a failure.
+**Symptom.** `make gitops-scan` ends with a `✗` line of one of these kinds. A `⚠` line (medium and low findings, or an exception due for review) is not a failure; a `✗` for a high or critical finding is the next entry.
 
 **Cause.** `is not installed` or `is not the pinned`: `make tools` has not run since the pins `kubescape`, `kubescape-nsa`, `kubescape-mitre` or `kubescape-inputs` changed, or a file in `.tools/opt` was altered. `the chart render failed`: the chart pull needs the network (see the lines above it). `no JSON result` or `exited N`: kubescape crashed; the last lines of its log are printed and the whole log is `.tools/cache/kubescape/scan-<env>.log`. `read N resources`: the render shrank or the paths matched nothing (the floor `FLOOR_RESOURCES` in `scripts/check/gitops-scan.sh`). `needs a non-empty "reason"`: an entry of `gitops/kubescape-exceptions.json` has none.
 
@@ -2608,13 +2608,70 @@ env | grep -E '^(ORRERY_|DRY_RUN|NO_COLOR)'
 
 **Fix.** Download the asset the pin names and look at its keys; use the release's file that holds the controls' inputs, or adapt the `jq` in `artifacts()` of `scripts/check/gitops-scan.sh` and its test.
 
-## `make gitops-scan`: `gitops/kubescape-exceptions.json is missing` or `must be a JSON array and every entry needs a non-empty "reason"`
+## `make gitops-scan`: `gitops/kubescape-exceptions.json is missing` or `must be a JSON array and every entry needs a non-empty "reason" and a "reviewBy" date`
 
 **Symptom.** A `✗` line before any scan.
 
-**Cause.** The file was deleted, is not valid JSON, is not an array, or an entry has no `reason`.
+**Cause.** The file was deleted, is not valid JSON, is not an array, or an entry has no `reason` or no `reviewBy` (YYYY-MM-DD).
 
-**Fix.** Restore the file (an empty array is valid), or give every entry a `reason` saying why the finding cannot be fixed in an upstream chart.
+**Fix.** Restore the file (an empty array is valid), or give every entry a `reason` saying why the finding is accepted and a `reviewBy` date.
+
+## `make gitops-scan`: `<env> C-NNNN <control> (High): <kind> <namespace>/<name> has no exception`
+
+**Symptom.** `✗` lines, one per environment, control and resource, and exit 1. The control is of high or critical severity (the `severity` field of `.tools/cache/kubescape/report-<env>.json`) and no exception covers the resource. `✗ <env>: the report could not be read for high and critical findings` is the same check failing to read the report.
+
+**Cause.** A new manifest or chart version fails a control, or an exception names a resource that was renamed.
+
+**Fix.** Fix the manifest or the Helm value. When the finding is accepted, add an entry to `gitops/kubescape-exceptions.json`, then run `make gitops-scan` again and check that the line is gone:
+
+```json
+{"name": "C-0057 longhorn-manager", "policyType": "postureExceptionPolicy", "actions": ["alertOnly"],
+ "resources": [{"designatorType": "Attributes", "attributes": {"kind": "DaemonSet", "namespace": "longhorn-system", "name": "longhorn-manager"}}],
+ "posturePolicies": [{"controlID": "C-0057"}],
+ "reason": "storage needs the node disks", "reviewBy": "2027-06-16"}
+```
+
+Name the resource (kind, namespace, name; each is a regular expression, so `.*` widens it: do that only with a recorded decision) and one control; the `reviewBy` should be at most six months away (nothing enforces it). Kubescape matches each attribute as a full, case-sensitive regular expression (checked with the pinned kubescape: name `web` covered `web` only, not `web-extra` or `WEB`), so no anchors are needed. The script allows only literal letters, digits, `_`, `-` and `:` (so `system:node` is fine), a dot only written escaped (in the JSON, `"kube-root-ca\\.crt"`), exactly one control per entry, a namespace on every namespaced kind (an empty namespace means "any" to kubescape; cluster-scoped kinds such as `ClusterRole` and `Node` need none: the `cluster_kinds` list in the script), and `.*` only in the C-0270 entry (DECISIONS 2026-12-16).
+
+## `make gitops-scan`: `<env>: the report has no results ...` or `<env> C-NNNN <control>: failed with no severity ...`
+
+**Symptom.** A `✗` line for an environment, or for one failed control, though no high finding is listed.
+
+**Cause.** The gate fails closed. The report has no `results` (a kubescape version with another format, or a partial report), or a failed control has a severity that is not critical, high, medium or low, so the gate cannot tell whether it blocks.
+
+**Fix.** Look at `.tools/cache/kubescape/report-<env>.json` (`jq '.results | length'`, `jq '.summaryDetails.controls["C-NNNN"].severity'`) and at `scan-<env>.log`. After a kubescape bump, adapt the gate to the new format in `scripts/check/gitops-scan.sh`; do not add an exception for this.
+
+## `make gitops-scan`: `"<name>" must name exactly one posturePolicies[].controlID`, `needs a kind and a name`, `has a regular expression in resources[N].attributes.<key>` or `needs a namespace in resources[N].attributes`, `has a non-string value`, `has an unescaped "."` or `has resources[N].attributes keys other than kind, namespace and name`
+
+**Symptom.** A `✗` line naming the exceptions entry, before any scan result.
+
+**Cause.** The entry is wider than the file allows: two controls, no `kind` or `name`, a pattern such as `web.*`, a dot, or an attribute such as `labels`. Kubescape reads every attribute as a regular expression, so a pattern would cover more resources than the entry names.
+
+**Fix.** One entry per control; name each resource by literal kind, namespace and name (letters, digits, `_`, `-`, `:`; a dot written `\\.` in the JSON so it stays a literal dot in kubescape's regular expression; every value a string). A namespaced kind needs its namespace. Only the C-0270 entry (no CPU limits, DECISIONS 2026-12-16) may use `.*`.
+
+## `make gitops-scan`: `⚠ exception C-NNNN <kind> <namespace>/<name> ("<entry>") matches no resource in either environment`
+
+**Symptom.** A `⚠` line, exit unchanged.
+
+**Cause.** No report lists the entry as applied (`rules[].exception[].name`): the workload was renamed or removed, or the control now passes. The check is per entry, so an entry with several resources is flagged only when none of them matches.
+
+**Fix.** Delete the entry, or correct the resource it names.
+
+## `make gitops-scan`: `"<name>" is past its reviewBy <date>`, `has reviewBy <date>, which is not a date`, or `"<name>" is due for review by <date> (within 30 days)`
+
+**Symptom.** A `✗` (past, or not a date) or a `⚠` (due within 30 days) line naming the exceptions entry.
+
+**Cause.** The `reviewBy` of the entry has come near or gone by.
+
+**Fix.** Look at the finding again. If it can be fixed now, fix it and delete the entry. If it still stands, move `reviewBy` at most six months on and say in the `reason` what was reviewed. The date comes from `date -u +%F`.
+
+## `make gitops-scan`: `ORRERY_TODAY is a test seam and is refused outside the tests`
+
+**Symptom.** Exit 2 before any scan.
+
+**Cause.** `ORRERY_TODAY` is set in your shell.
+
+**Fix.** `unset ORRERY_TODAY`. Only bats may set it.
 
 ## `make gitops-scan`: `<env>: the result has no NSA framework`, `... no MITRE framework` or `<env>: NSA evaluated no resource`
 
