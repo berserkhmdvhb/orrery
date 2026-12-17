@@ -151,7 +151,7 @@ install_uv() { # pkg
 }
 
 install_pin() { # uses NAME VER URL SHA
-  local dest file
+  local dest file attempt rc
   case "${URL}" in
     uv:python)
       run env UV_PYTHON_BIN_DIR="${ORRERY_TOOLS_DIR}/bin" uv python install "${VER}"
@@ -176,7 +176,22 @@ install_pin() { # uses NAME VER URL SHA
       tmp_dir="$(make_private_dir "${TMPDIR:-/tmp}")"
       cleanup_add "${tmp_dir}"
       file="${tmp_dir}/${URL##*/}"
-      run_read curl -fsSL --proto "${ORRERY_TOOLS_PROTO:-=https}" --proto-redir =https --connect-timeout 10 --max-time 300 --retry 3 --retry-delay 5 --retry-connrefused -o "${file}" "${URL}"
+      # curl's own --retry skips a reset connection (exit 35, 52, 56); those get 2 more tries here, 5 s apart. Any other exit fails at once.
+      # A partial file from a failed try is overwritten by the next one (-o) and removed with tmp_dir; verify never sees it.
+      attempt=1
+      while :; do
+        rc=0
+        run_read curl -fsSL --proto "${ORRERY_TOOLS_PROTO:-=https}" --proto-redir =https --connect-timeout 10 --max-time 300 --retry 3 --retry-delay 5 --retry-connrefused -o "${file}" "${URL}" || rc=$?
+        [[ "${rc}" -ne 0 ]] || break
+        case "${rc}" in
+          35 | 52 | 56) ;;
+          *) die "download of ${NAME} ${VER} failed (curl exit ${rc})" "${rc}" ;;
+        esac
+        [[ "${attempt}" -lt 3 ]] || die "download of ${NAME} ${VER} failed (curl exit ${rc}) after ${attempt} attempts" "${rc}"
+        attempt=$((attempt + 1))
+        alert "download of ${NAME} reset (curl exit ${rc}), attempt ${attempt} of 3"
+        sleep 5
+      done
       verify "${file}" "${SHA}"
       part_dir="${dest}.part"
       cleanup_add "${part_dir}"
