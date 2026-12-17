@@ -2639,6 +2639,23 @@ env | grep -E '^(ORRERY_|DRY_RUN|NO_COLOR)'
 
 **Fix.** Restore the file (an empty array is valid), or give every entry a `reason` saying why the finding is accepted and a `reviewBy` date.
 
+## `make gitops-scan`: a new binding to a built-in role (`<env>: <kind> <ns>/<name> is bound to <role>, a role the render does not define, by <binding>, and is not in gitops/builtin-role-bindings.json`)
+
+**Symptom.** A `✗` line naming the role, the subject (ServiceAccount `namespace/name`, or a User or Group) and the binding.
+
+**Cause.** A chart (new, or a new version) binds a subject to a ClusterRole that the render does not define: a built-in one such as `cluster-admin`, `admin`, `edit`, `view` or `system:*`. Kubescape reads only rendered rules, so it cannot see what the grant allows (`admin` and `edit` read Secrets; `cluster-admin` does everything).
+
+**Fix.** Read the chart's template for the binding and decide what the component needs. Either change the values so the binding goes away or is narrower, or add an entry to `gitops/builtin-role-bindings.json` with `role`, `kind`, `namespace` (ServiceAccount only), `name`, a `reason` saying what the component does with the grant, and a `reviewBy` date. An entry that no render binds any more is a `⚠` (stale): delete it. Other `✗` lines name a malformed entry (keys, empty reason, bad date) or a past `reviewBy`.
+
+Other messages of the same check:
+- `<env>: no ClusterRole or binding found in the scanned objects`: the render and the plain manifests under `gitops/` hold no ClusterRole, or no ClusterRoleBinding or RoleBinding, so the check saw nothing (a failed read, or a render that shrank). Run `make gitops-lint` and look at the render; it is never a pass.
+- `<env>: the chart render holds no ClusterRole or binding`: the chart render alone has none (the plain manifests do not stand in for it). Same fix: look at the render (`scripts/addons.sh render-apps`).
+- `<env>: the bindings to built-in roles could not be read from the render and the plain manifests`: `yq` failed on the render or a manifest (a malformed document). Run `yq . <file>` on the files under `gitops/` to find it.
+- `<env>: could not list the manifests under <path>`: `find` failed on that path (permissions). Fix the path.
+- `gitops/builtin-role-bindings.json: <role> <kind> <ns>/<name> is listed more than once`: two entries have the same role, kind, namespace and name. Delete one.
+- `could not work out the date 30 days from <date>` (prefixed with `gitops/builtin-role-bindings.json` or `gitops/kubescape-exceptions.json`): `date` failed on the day it was given; under bats, check `ORRERY_TODAY`; otherwise run `date -d '<date> +30 days'` by hand.
+- `gitops/builtin-role-bindings.json: could not count the bindings found`, `could not check the entries for duplicates` or `could not read the entries for the stale check`, or `<env>: could not compare the bindings with gitops/builtin-role-bindings.json`: `jq` failed on the file or on the found list. Check the file with `.tools/bin/jq . gitops/builtin-role-bindings.json`, then rerun `make gitops-scan`. If it still fails, `make tools` reinstalls the pinned jq.
+
 ## `make gitops-scan`: `<env> C-NNNN <control> (High): <kind> <namespace>/<name> has no exception`
 
 **Symptom.** `✗` lines, one per environment, control and resource, and exit 1. The control is of high or critical severity (the `severity` field of `.tools/cache/kubescape/report-<env>.json`) and no exception covers the resource. `✗ <env>: the report could not be read for high and critical findings` is the same check failing to read the report.
