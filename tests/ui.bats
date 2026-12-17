@@ -24,6 +24,9 @@ setup() {
   cat >"${T}/bin/kubectl" <<'EOS'
 #!/bin/bash
 case "$*" in *"get --raw /readyz"*) exit 0 ;; esac
+# the wait for a pod that is not running yet: wait ends at once with STUB_WAIT_RC (default 0); the Service's selector and its pod are read
+case "$*" in *" wait "*) printf '%s\n' "$*" >> "${BATS_TEST_TMPDIR}/wait.calls"; exit "${STUB_WAIT_RC:-0}" ;; esac
+case "$*" in *" get svc/"*) echo "app=ui,"; exit 0 ;; *" get pods "*) echo "pod/ui-0"; exit 0 ;; esac
 printf '%s\n' "$*" >> "${BATS_TEST_TMPDIR}/kubectl.calls"
 printf '%s\n' "$$ $*" >> "${BATS_TEST_TMPDIR}/stub.pids"
 spec="${!#}"
@@ -31,7 +34,7 @@ lport="${spec%%:*}"
 if [ "${lport}" = "${STUB_EXIT_PORT:-}" ]; then
   echo x >> "${BATS_TEST_TMPDIR}/runs.${lport}"
   if [ "$(wc -l < "${BATS_TEST_TMPDIR}/runs.${lport}")" -le "${STUB_EXITS:-0}" ]; then
-    echo "error: lost connection to pod" >&2
+    echo "${STUB_EXIT_MSG:-error: lost connection to pod}" >&2
     exit 1
   fi
 fi
@@ -324,6 +327,32 @@ stub_pids_of() { grep -F "$1" "${T}/stub.pids" | awk '{print $1}'; }
   for _ in $(seq 100); do [ "$(wc -l <"${T}/kubectl.calls")" -ge 2 ] && break; sleep 0.1; done
   [ "$(grep -c '⚠ grafana: the port-forward stopped; restarting' "${OUT}")" -eq 1 ]
   [ "$(wc -l <"${T}/kubectl.calls")" -eq 2 ]
+  stop_ui TERM
+}
+
+@test "a forward whose pod is Pending prints ⏳, waits for Ready (bounded), then forwards, with no restart ⚠" {
+  STUB_EXIT_PORT=3000 STUB_EXITS=1 STUB_EXIT_MSG='error: unable to forward port because pod is not running. Current status=Pending' start_ui open grafana
+  wait_for '^⏳ grafana: the pod is still starting; waiting up to 10 min$'
+  wait_for '^✓ grafana'
+  grep -q -- '-n monitoring wait --for=condition=Ready pod -l app=ui --timeout=600s' "${T}/wait.calls"
+  [ "$(grep -c '⏳ grafana' "${OUT}")" -eq 1 ]
+  run ! grep -q 'port-forward stopped; restarting' "${OUT}"
+  stop_ui TERM
+}
+
+@test "a pod that is not running does not use up the restart limit: it is waited for each time, and only later stops count" {
+  STUB_EXIT_PORT=3000 STUB_EXITS=5 STUB_EXIT_MSG='error: unable to forward port because pod is not running. Current status=Pending' start_ui open grafana
+  wait_for '^⏳ grafana' 5
+  for _ in $(seq 100); do [ "$(wc -l <"${T}/kubectl.calls")" -ge 6 ] && break; sleep 0.1; done
+  [ "$(grep -c '⏳ grafana' "${OUT}")" -eq 5 ]
+  run ! grep -q 'keeps stopping' "${OUT}"
+  stop_ui TERM
+}
+
+@test "a pod still not Ready when the wait ends is a ✗ naming the pod and the read-only command; the other UIs stay" {
+  STUB_WAIT_RC=1 STUB_EXIT_PORT=3000 STUB_EXITS=1 STUB_EXIT_MSG='error: unable to forward port because pod is not running. Current status=Pending' start_ui open grafana prometheus
+  wait_for '^✗ grafana: pod/ui-0 was not Ready in 10 min: kubectl -n monitoring describe pod/ui-0$'
+  wait_for '^✓ prometheus'
   stop_ui TERM
 }
 

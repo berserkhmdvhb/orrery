@@ -86,7 +86,7 @@ EOS
 @test "addons-scan.sh: 49 images, the template's and a test hook skipped and counted, one table with critical and high per image, exit 0 on findings" {
   run --separate-stderr "${T}/scripts/check/addons-scan.sh"
   [ "${status}" -eq 0 ]
-  grep -qxF "✓ 49 third-party images to scan (${T}/.tools/cache/grype/images.txt): from the renders 34, from args, env and ConfigMaps 6, from gitops/ manifests 1, Talos system 8 (a ref in two sources counts in each)" <<<"${stderr}"
+  grep -qxF "✓ 49 third-party images to scan (.tools/cache/grype/images.txt): from the renders 34, from args, env and ConfigMaps 6, from gitops/ manifests 1, Talos system 8 (a ref in two sources counts in each)" <<<"${stderr}"
   grep -qx '✓ skipped 2: 1 built by the template (its own CI scans them), 1 Helm test hook (Argo CD never runs one)' <<<"${stderr}"
   grep -qx '⚠ registry.example/vendor/img1:v1: 1 critical, 0 high (0 medium, 1 low or unknown)' <<<"${stderr}"
   grep -qxF '⚠ 49 critical and 0 high findings over 49 images (advisory; reports in '"${T}"'/.tools/cache/grype/report-*.json)' <<<"${stderr}"
