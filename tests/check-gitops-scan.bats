@@ -134,12 +134,23 @@ ks_json() {
     '"name":"a","policyType":"postureExceptionPolicy","resources":[{"designatorType":"Attributes","attributes":{"kind":"Deployment","name":"web"}}],"posturePolicies":[{}]|"a" must name exactly one posturePolicies[].controlID' \
     '"name":"a","policyType":"postureExceptionPolicy","resources":[{"designatorType":"Attributes","attributes":{"name":"web"}}],"posturePolicies":[{"controlID":"C-1"}]|"a" needs a kind and a name in resources[0].attributes' \
     '"name":"a","policyType":"postureExceptionPolicy","resources":[{"designatorType":"Attributes","attributes":{"kind":"Deployment","name":"web","labels":"x"}}],"posturePolicies":[{"controlID":"C-1"}]|"a" has resources[0].attributes keys other than kind, namespace and name' \
+    '"name":"a","policyType":"postureExceptionPolicy","resources":[{"designatorType":"Attributes","attributes":{"kind":"Deployment","name":"web"}}],"posturePolicies":[{"controlID":"C-1"}]|"a" needs a namespace in resources[0].attributes (kind Deployment is namespaced)' \
+    '"name":"a","policyType":"postureExceptionPolicy","resources":[{"designatorType":"Attributes","attributes":{"kind":"ConfigMap","namespace":"app","name":"kube-root-ca.crt"}}],"posturePolicies":[{"controlID":"C-1"}]|"a" has an unescaped "." in resources[0].attributes.name: write \\. for a dot' \
+    '"name":"a","policyType":"postureExceptionPolicy","resources":[{"designatorType":"Attributes","attributes":{"kind":"Deployment","namespace":7,"name":"web"}}],"posturePolicies":[{"controlID":"C-1"}]|"a" has a non-string value in resources[0].attributes.namespace' \
     '"name":"a","policyType":"postureExceptionPolicy","resources":[],"posturePolicies":[{"controlID":"C-1"}]|"a" needs at least one resource'; do
     printf '[{%s,"reason":"r","reviewBy":"2027-06-16"}]\n' "${bad%%|*}" > "${T}/gitops/kubescape-exceptions.json"
     ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
     [ "${status}" -eq 1 ]
     [[ "${stderr}" == *"✗ gitops/kubescape-exceptions.json: ${bad#*|}"* ]]
   done
+}
+
+@test "gitops-scan.sh: a cluster-scoped kind needs no namespace, and : and an escaped dot are literal" {
+  ks_json 250 0
+  printf '[{"name":"a","policyType":"postureExceptionPolicy","resources":[{"designatorType":"Attributes","attributes":{"kind":"ClusterRole","name":"system:node"}},{"designatorType":"Attributes","attributes":{"kind":"ConfigMap","namespace":"app","name":"kube-root-ca\\.crt"}}],"posturePolicies":[{"controlID":"C-1"}],"reason":"r","reviewBy":"2027-06-16"}]\n' > "${T}/gitops/kubescape-exceptions.json"
+  ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 0 ]
+  grep -qx '✓ gitops/kubescape-exceptions.json: 1 exceptions, each with a reason, a reviewBy and a narrow, literal resource' <<<"${stderr}"
 }
 
 @test "gitops-scan.sh: .* is allowed in an exception for C-0270 only" {
