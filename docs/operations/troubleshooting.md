@@ -2653,7 +2653,8 @@ Other messages of the same check:
 - `<env>: the bindings to built-in roles could not be read from the render and the plain manifests`: `yq` failed on the render or a manifest (a malformed document). Run `yq . <file>` on the files under `gitops/` to find it.
 - `<env>: could not list the manifests under <path>`: `find` failed on that path (permissions). Fix the path.
 - `gitops/builtin-role-bindings.json: <role> <kind> <ns>/<name> is listed more than once`: two entries have the same role, kind, namespace and name. Delete one.
-- `gitops/builtin-role-bindings.json: could not work out the date 30 days from <date>` or `could not count the bindings found`: `date` or `jq` failed; run the same command by hand and fix the tool or the file.
+- `could not work out the date 30 days from <date>` (prefixed with `gitops/builtin-role-bindings.json` or `gitops/kubescape-exceptions.json`): `date` failed on the day it was given; under bats, check `ORRERY_TODAY`; otherwise run `date -d '<date> +30 days'` by hand.
+- `gitops/builtin-role-bindings.json: could not count the bindings found`, `could not check the entries for duplicates` or `could not read the entries for the stale check`, or `<env>: could not compare the bindings with gitops/builtin-role-bindings.json`: `jq` failed on the file or on the found list. Check the file with `.tools/bin/jq . gitops/builtin-role-bindings.json`, then rerun `make gitops-scan`. If it still fails, `make tools` reinstalls the pinned jq.
 
 ## `make gitops-scan`: `<env> C-NNNN <control> (High): <kind> <namespace>/<name> has no exception`
 
