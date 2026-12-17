@@ -245,7 +245,7 @@ ks_json() {
   printf '[{"name":"x",'"${EXC}"',"reason":"upstream chart","reviewBy":"2027-06-16"}]\n' > "${T}/gitops/kubescape-exceptions.json"
   ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
   [ "${status}" -eq 0 ]
-  grep -qx '✓ gitops/kubescape-exceptions.json: 1 exceptions, each with a reason and a reviewBy' <<<"${stderr}"
+  grep -qx '✓ gitops/kubescape-exceptions.json: 1 exceptions, each with a reason, a reviewBy and a narrow, literal resource' <<<"${stderr}"
 }
 
 @test "gitops-scan.sh: a non-empty exceptions file with a reason on every entry is the file passed to kubescape with --exceptions" {

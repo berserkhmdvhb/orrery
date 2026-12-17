@@ -102,7 +102,7 @@ today() {
 
 # exceptions_ok: a JSON array in which every entry has a non-empty reason and a reviewBy date; a reviewBy in the past is ✗, one within 30 days ⚠.
 exceptions_ok() {
-  local now soon name by ok=1 n
+  local now soon name by ok=1 n problems dates line
   if [[ ! -f "${exceptions}" ]]; then
     fail "${exceptions} is missing"
     return 0
@@ -110,9 +110,33 @@ exceptions_ok() {
     fail "${exceptions} must be a JSON array and every entry needs a non-empty \"reason\" and a \"reviewBy\" date (YYYY-MM-DD)"
     return 0
   fi
+  # narrow and literal: one control, kind and name given, every attribute a literal (kubescape matches a full, case-sensitive regular expression;
+  # checked with the pinned kubescape on 2026-12-17: name "web" did not cover "web-extra" or "WEB", "we" covered nothing). The one wide case is
+  # .* in an exception for C-0270 (DECISIONS 2026-12-16: no CPU limits by default).
+  problems="$(jq -r '.[] | (.name // "(unnamed)" | tojson) as $n | (.posturePolicies // []) as $p
+    | ((($p | type) == "array") and (($p[0].controlID? // "") == "C-0270")) as $wide
+    | (if ($p | type) == "array" and ($p | length) == 1 and (($p[0].controlID? // "") | type == "string" and test("^C-[0-9]+$")) then empty
+       else "\($n) must name exactly one posturePolicies[].controlID" end),
+      (if ((.resources // []) | length) > 0 then empty else "\($n) needs at least one resource" end),
+      ((.resources // []) | to_entries[] | .key as $i | (.value.attributes // {}) as $a
+        | (if ($a | has("kind")) and ($a | has("name")) then empty else "\($n) needs a kind and a name in resources[\($i)].attributes" end),
+          (if ($a | keys | all(. == "kind" or . == "namespace" or . == "name")) then empty else "\($n) has resources[\($i)].attributes keys other than kind, namespace and name" end),
+          ($a | to_entries[] | select(.key == "kind" or .key == "namespace" or .key == "name")
+            | select(((.value | tostring | test("^[A-Za-z0-9_-]+$")) | not) and (($wide and .value == ".*") | not))
+            | "\($n) has a regular expression in resources[\($i)].attributes.\(.key): only literals are allowed"))' "${exceptions}" 2>&1)" ||
+    problems="could not read the entries: ${problems}"
+  if [[ -n "${problems}" ]]; then
+    while IFS= read -r line; do fail "${exceptions}: ${line}"; done <<<"${problems}"
+    return 0
+  fi
   now="$(today)"
   soon="$(date -u -d "${now} +30 days" +%F)"
+  if ! dates="$(jq -r '.[] | [(.name // "(unnamed)"), .reviewBy] | @tsv' "${exceptions}")"; then
+    fail "${exceptions}: could not read the reviewBy dates"
+    return 0
+  fi
   while IFS=$'\t' read -r name by; do
+    [[ -n "${name}" ]] || continue
     if ! date -u -d "${by}" +%F >/dev/null 2>&1; then
       fail "${exceptions}: \"${name}\" has reviewBy ${by}, which is not a date"
       ok=0
@@ -122,9 +146,9 @@ exceptions_ok() {
     elif [[ "${by}" < "${soon}" || "${by}" == "${soon}" ]]; then
       alert "${exceptions}: \"${name}\" is due for review by ${by} (within 30 days)"
     fi
-  done < <(jq -r '.[] | [(.name // "(unnamed)"), .reviewBy] | @tsv' "${exceptions}")
+  done <<<"${dates}"
   n="$(jq 'length' "${exceptions}")"
-  [[ "${ok}" == 0 ]] || pass "${exceptions}: ${n} exceptions, each with a reason and a reviewBy"
+  [[ "${ok}" == 0 ]] || pass "${exceptions}: ${n} exceptions, each with a reason, a reviewBy and a narrow, literal resource"
 }
 
 # scan ENV PATH...: render the Applications for ENV, run kubescape over the render and PATH..., read the report.
@@ -178,22 +202,52 @@ scan() {
   done
   # the gate: every failed control of high or critical severity (the control's own severity field) on a resource no exception covers (kubescape
   # marks a covered one subStatus "w/exceptions"); one ✗ line each, all of them. A resource can come under several paths: one line per control and resource.
+  # Fail closed: a report without results, or a failed control whose severity is not critical, high, medium or low, is ✗, never a pass.
   local c cname sev kind rns rname found
-  if ! found="$(jq -r '.summaryDetails.controls as $c | (.resources | map(select(.resourceID != null) | {(.resourceID): .object}) | add // {}) as $o | .results[]? | . as $r | ($o[$r.resourceID] // {}) as $x
-    | $r.controls[]? | (.severity // $c[.controlID].severity // "") as $sev
-    | select(.status.status == "failed" and ($sev == "High" or $sev == "Critical") and ((.status.subStatus // "") != "w/exceptions"))
-    | [.controlID, .name, $sev, ($x.kind // "unknown"), ($x.namespace // $x.metadata.namespace // "-"), ($x.name // $x.metadata.name // $r.resourceID)] | @tsv' "${report}" | sort -u)"; then
+  if ! jq -e '(.results // []) | length > 0' "${report}" >/dev/null 2>&1; then
+    fail "${env}: the report has no results to check for high and critical findings (a format change, or a partial report)"
+    return 0
+  fi
+  if ! found="$(jq -r '.summaryDetails.controls as $c | (.resources | map(select(.resourceID != null) | {(.resourceID): .object}) | add // {}) as $o | .results[] | . as $r | ($o[$r.resourceID] // {}) as $x
+    | $r.controls[]? | select(.status.status == "failed") | (.severity // $c[.controlID].severity // "") as $sev
+    | if ($sev | tostring | ascii_downcase) as $l | ["critical", "high", "medium", "low"] | index($l) | not then ["SEV", .controlID, .name, $sev]
+      elif ($sev == "High" or $sev == "Critical" or $sev == "high" or $sev == "critical") and ((.status.subStatus // "") != "w/exceptions")
+      then ["GATE", .controlID, .name, $sev, ($x.kind // "unknown"), ($x.namespace // $x.metadata.namespace // "-"), ($x.name // $x.metadata.name // $r.resourceID)]
+      else empty end | @tsv' "${report}" | sort -u)"; then
     fail "${env}: the report could not be read for high and critical findings (the report is ${report})"
     return 0
   fi
-  while IFS=$'\t' read -r c cname sev kind rns rname; do
-    [[ -n "${c}" ]] || continue
+  local tag
+  while IFS=$'\t' read -r tag c cname sev kind rns rname; do
+    [[ -n "${tag}" ]] || continue
+    if [[ "${tag}" == SEV ]]; then
+      fail "${env} ${c} ${cname}: failed with no severity or one that is not critical, high, medium or low (\"${sev}\" is not gated): the gate cannot rank it"
+      continue
+    fi
     [[ "${rns}" == - ]] && rns="" || rns="${rns}/"
-    fail "${env} ${c} ${cname} (${sev}): ${kind} ${rns}${rname} has no exception: fix it, or add one to ${exceptions} with a reason and a reviewBy (docs/operations/troubleshooting.md, \"gitops-scan: a high or critical finding\")"
+    fail "${env} ${c} ${cname} (${sev}): ${kind} ${rns}${rname} has no exception: fix it, or add one to ${exceptions} with a reason and a reviewBy (docs/operations/troubleshooting.md: \"make gitops-scan: <env> C-NNNN <control> (High): <kind> <namespace>/<name> has no exception\")"
   done <<<"${found}"
+  # the exceptions kubescape applied: rules[].exception[].name in the results, for the stale check after both environments
+  if ! jq -r '[.results[]?.controls[]?.rules[]?.exception[]?.name] | unique[]' "${report}" >"${cache}/applied-${env}.txt"; then
+    fail "${env}: the applied exceptions could not be read from the report"
+    rm -f "${cache}/applied-${env}.txt"
+  fi
+}
+
+# stale_exceptions: ⚠ for an exception entry whose name no environment's report lists as applied (both scans must have read their reports).
+stale_exceptions() {
+  local line names
+  [[ -f "${cache}/applied-local.txt" && -f "${cache}/applied-ovh.txt" ]] || return 0
+  names="$(cat "${cache}/applied-local.txt" "${cache}/applied-ovh.txt" | jq -R . | jq -s -c .)" || return 0
+  while IFS= read -r line; do
+    [[ -n "${line}" ]] || continue
+    alert "exception ${line} matches no resource in either environment"
+  done < <(jq -r --argjson names "${names}" '.[] | select(.name as $n | $names | index($n) | not)
+    | "\(.posturePolicies[0].controlID) \([.resources[].attributes | "\(.kind) \(if .namespace then "\(.namespace)/" else "" end)\(.name)"] | join(", ")) (\(.name | tojson))"' "${exceptions}")
 }
 
 step "artifacts and exceptions"
+rm -f "${cache}"/applied-*.txt
 if artifacts; then
   exceptions_ok
   common=(gitops/coredns gitops/policies/*.yaml gitops/app-db gitops/app-extra gitops/cnpg-extra gitops/barman-cloud-extra gitops/monitors gitops/root.yaml)
@@ -201,5 +255,6 @@ if artifacts; then
   scan local gitops/cilium-config gitops/gateway/*.yaml "${common[@]}"
   step "ovh"
   scan ovh gitops/gateway/ovh "${common[@]}"
+  stale_exceptions
 fi
 summary

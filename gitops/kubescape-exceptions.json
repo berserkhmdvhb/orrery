@@ -388,7 +388,7 @@
         "controlID": "C-0271"
       }
     ],
-    "reason": "waits for its follow-up PR (memory limits from measured use / secret-reading roles reviewed)",
+    "reason": "waits for its follow-up PR: memory limits from measured use (make capacity-check)",
     "reviewBy": "2027-01-31"
   },
   {
@@ -564,7 +564,7 @@
         "controlID": "C-0015"
       }
     ],
-    "reason": "waits for its follow-up PR (memory limits from measured use / secret-reading roles reviewed)",
+    "reason": "waits for its follow-up PR: review of the roles that read Secrets",
     "reviewBy": "2027-01-31"
   }
 ]
