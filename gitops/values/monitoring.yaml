@@ -69,6 +69,11 @@ grafana:
     existingSecret: grafana-admin
     userKey: admin-user
     passwordKey: admin-password
+  # The chart's own ClusterRole (grafana 14.7.0, templates/clusterrole.yaml:14-17) hardcodes `secrets` next to `configmaps` whenever a sidecar is
+  # enabled, and no value drops it. So the chart skips its ClusterRole and its binding points at ours (extraManifests below): ConfigMaps only.
+  # Ours has the chart's own name: a binding's roleRef is immutable, so a new name would make the sync fail on the existing binding.
+  rbac:
+    useExistingClusterRole: monitoring-grafana-clusterrole
   # No persistence: the dashboards come from the chart and nothing is edited in the UI that must survive.
   persistence:
     enabled: false
@@ -129,6 +134,13 @@ grafana:
         memory: 100Mi
       limits:
         memory: 200Mi
+    # The chart's default, "both", adds `secrets` to Grafana's cluster-wide ClusterRole. Every dashboard and datasource here is a
+    # ConfigMap (the chart's own dashboards, additionalDataSources above), so the sidecars watch ConfigMaps only. A dashboard or
+    # datasource delivered as a Secret is no longer picked up. Alerts, plugins and notifiers sidecars are off.
+    dashboards:
+      resource: configmap
+    datasources:
+      resource: configmap
 
 prometheusOperator:
   # The chart's admission webhook comes with pre-install hook Jobs (certificate patching) that delete themselves on success.
@@ -157,6 +169,36 @@ prometheusOperator:
         memory: 64Mi
 
 kube-state-metrics:
+  # The chart's default collectors (kube-state-metrics chart in kube-prometheus-stack 94.3.0) without `secrets`: that collector gives only
+  # kube_secret_* metadata metrics, nothing here uses them, and it puts a cluster-wide list and watch on Secrets in the ClusterRole.
+  collectors:
+    - certificatesigningrequests
+    - configmaps
+    - cronjobs
+    - daemonsets
+    - deployments
+    - endpointslices
+    - horizontalpodautoscalers
+    - ingresses
+    - jobs
+    - leases
+    - limitranges
+    - mutatingwebhookconfigurations
+    - namespaces
+    - networkpolicies
+    - nodes
+    - persistentvolumeclaims
+    - persistentvolumes
+    - poddisruptionbudgets
+    - pods
+    - replicasets
+    - replicationcontrollers
+    - resourcequotas
+    - services
+    - statefulsets
+    - storageclasses
+    - validatingwebhookconfigurations
+    - volumeattachments
   # Upstream's example: 3 nodes hold a few thousand objects.
   resources:
     requests:
@@ -210,3 +252,19 @@ kubeScheduler:
 # talos/patches/controlplane.yaml serves plain-HTTP metrics on 2381. The job name is the one the chart's etcd rules use.
 kubeEtcd:
   enabled: false
+
+# Grafana's ClusterRole, ConfigMaps only: the sidecars read the dashboard and datasource ConfigMaps in every namespace, never Secrets
+# (grafana.rbac.useExistingClusterRole above says why the chart's own cannot be used). On a Grafana chart bump compare the chart's
+# clusterrole.yaml rules with this one: a new sidecar may need more than ConfigMaps.
+extraManifests:
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRole
+    metadata:
+      name: monitoring-grafana-clusterrole
+      labels:
+        app.kubernetes.io/name: grafana
+        app.kubernetes.io/instance: monitoring
+    rules:
+      - apiGroups: [""]
+        resources: [configmaps]
+        verbs: [get, watch, list]

@@ -983,6 +983,18 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Record:** PR #136.
 - **Lodestar:** an exception without its own reason is a to-do; the review is what turns it into an acceptance, or into a change.
 
+### Grafana and kube-state-metrics no longer read Secrets cluster-wide
+- **Before:** the two reducible C-0015 entries of PR #136 ("C-0015 Grafana", "C-0015 kube-state-metrics", `reviewBy` 2027-01-31). Grafana's dashboard and datasource sidecars ran with `resource: both` and its ClusterRole named `configmaps` and `secrets`; kube-state-metrics listed and watched Secrets for its `kube_secret_*` metadata metrics.
+- **Fix:** in `gitops/values/monitoring.yaml`:
+  - the dashboard and datasource sidecars have `resource: configmap`. No dashboard or datasource here comes from a Secret (28 labelled objects in the render, all ConfigMaps);
+  - `grafana.rbac.useExistingClusterRole: monitoring-grafana-clusterrole`, and that ClusterRole (core `configmaps`, get, watch, list) is in `extraManifests`;
+  - kube-state-metrics has an explicit `collectors` list, the chart's default of 94.3.0 without `secrets`. Nothing in the rules or dashboards uses `kube_secret_*`.
+
+  The two exceptions are removed. Argo CD rolls the Grafana and kube-state-metrics Pods when it applies the change.
+- **After:** in the render of both environments no ClusterRole or Role bound to Grafana's ServiceAccount names `secrets` (the binding's `roleRef` is `monitoring-grafana-clusterrole`), and kube-state-metrics' ClusterRole and `--resources` lack it. `make gitops-scan` exits 0 with 21 exceptions, 0 unexcepted high or critical, 0 stale, in both environments.
+- **Record:** PR #137.
+- **Lodestar:** `resource: configmap` alone left `secrets` in Grafana's ClusterRole: the chart (grafana 14.7.0, `templates/clusterrole.yaml:14-17`) hardcodes it whenever a sidecar is enabled, and no value drops it. Read the rendered rules, not the value's name. On a Grafana chart bump compare the chart's ClusterRole with ours: a new sidecar may need more than ConfigMaps. The name is the chart's own, because a binding's `roleRef` can't change.
+
 ### A binding to a built-in role was invisible to the scan
 - **Before:** kubescape reads the rules of rendered roles. A binding to a built-in ClusterRole (`cluster-admin`, `view`, `admin`, `edit`, `system:*`) has none, so the scan saw nothing there, and a chart bump could add one unnoticed. The lab had five, all ClusterRoleBindings: Velero's server and Longhorn's support bundle to `cluster-admin`, and Kyverno's admission, background and reports controllers to `view`.
 - **Fix:** `make gitops-scan` lists, per environment, every ClusterRoleBinding and RoleBinding in the render and the plain manifests under `gitops/` (the same objects as the kubescape scan) whose `roleRef` is a ClusterRole none of them defines, and matches each subject by (role, kind, namespace, name) against `gitops/builtin-role-bindings.json` (literal entries with a `reason` and a `reviewBy`). A missing pair is `✗`, a stale entry `⚠`, a malformed entry or a past `reviewBy` `✗`. It reads the render with the pinned `yq` (the render holds a `!!value` tag that PyYAML's `safe_load` refuses). The date checks share one helper with the exceptions. It fails closed: no ClusterRole or binding in the scanned objects, or in the chart render alone, a failed `yq` or `find`, and a duplicate entry are `✗`, so it never passes on nothing, and the `✓` line prints the count found, not the file's length. `tests/check-gitops-scan.bats` covers the cases with a small render and file.

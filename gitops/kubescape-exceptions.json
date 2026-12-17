@@ -646,53 +646,5 @@
     ],
     "reason": "Velero backs up and restores every resource, Secrets included: it is bound to the built-in cluster-admin and has every verb in velero; the same acceptance as its C-0035 entry",
     "reviewBy": "2027-06-16"
-  },
-  {
-    "name": "C-0015 Grafana",
-    "policyType": "postureExceptionPolicy",
-    "actions": [
-      "alertOnly"
-    ],
-    "resources": [
-      {
-        "designatorType": "Attributes",
-        "attributes": {
-          "kind": "ServiceAccount",
-          "namespace": "monitoring",
-          "name": "monitoring-grafana"
-        }
-      }
-    ],
-    "posturePolicies": [
-      {
-        "controlID": "C-0015"
-      }
-    ],
-    "reason": "waits for its follow-up PR: the dashboard and datasource sidecars may read Secrets cluster-wide; a values change limiting them to ConfigMaps is proposed to the owner, as Argo CD applies it to the lab",
-    "reviewBy": "2027-01-31"
-  },
-  {
-    "name": "C-0015 kube-state-metrics",
-    "policyType": "postureExceptionPolicy",
-    "actions": [
-      "alertOnly"
-    ],
-    "resources": [
-      {
-        "designatorType": "Attributes",
-        "attributes": {
-          "kind": "ServiceAccount",
-          "namespace": "monitoring",
-          "name": "monitoring-kube-state-metrics"
-        }
-      }
-    ],
-    "posturePolicies": [
-      {
-        "controlID": "C-0015"
-      }
-    ],
-    "reason": "waits for its follow-up PR: it lists Secrets for its kube_secret_* metadata metrics; a values change dropping that collector is proposed to the owner, as Argo CD applies it to the lab",
-    "reviewBy": "2027-01-31"
   }
 ]
