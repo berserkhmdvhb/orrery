@@ -958,6 +958,31 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Record:** PR #134.
 - **Lodestar:** kubescape marks an excepted resource in its report (`subStatus: w/exceptions`), so the gate reads its verdict instead of matching resources itself; a jq read inside a process substitution swallowed its own crash, so read into a variable and fail on the exit code.
 
+### The roles that read Secrets were excepted as one block
+- **Before:** C3b recorded C-0015 ("list Kubernetes secrets") as one exception for 20 ServiceAccounts, with "waits for its follow-up PR" and `reviewBy` 2027-01-31.
+- **Review:** 27 roles grant Secret access, all from upstream charts:
+  - 15 ClusterRoles bound cluster-wide: 13 with rules naming `secrets`, plus Argo CD's two wildcard ClusterRoles;
+  - 12 Roles in one namespace: 11 naming `secrets`, plus Velero's wildcard Role.
+
+  Each grant was read for what its component does with Secrets, and each entry's reason now states the grant's real scope and verbs:
+  - **By design** (`reviewBy` 2027-06-16):
+    - Argo CD: the controller is cluster admin, and the server can get, patch and delete any resource;
+    - cert-manager: it reads and writes certificate, issuer and ACME Secrets cluster-wide;
+    - Kyverno: Roles in its own namespace only;
+    - Longhorn: it reads cluster-wide and has every verb in its namespace;
+    - the Prometheus operator: it reads referenced Secrets and writes the generated config, cluster-wide;
+    - Velero: it is bound to `cluster-admin`.
+  - **Reducible** (`reviewBy` 2027-01-31; values changes that Argo CD applies to the lab, so they go to the owner):
+    - Grafana's dashboard and datasource sidecars read Secrets cluster-wide;
+    - kube-state-metrics lists Secrets for its `kube_secret_*` metadata metrics;
+    - the CloudNativePG operator and its Barman Cloud plugin have cluster-wide CRUD on Secrets, where a namespace-scoped operator may do.
+
+    `gitops/values/loki.yaml` already turned off Loki's rules sidecar for the same reason.
+  - **An offline blind spot:** bindings to the built-in `cluster-admin` (Velero's server, and Longhorn's support-bundle ServiceAccount) carry no rendered rules, so an offline scan sees no Secret grant there. A check that names every binding to `cluster-admin` would close it.
+- **After:** nine C-0015 entries in place of one, three with the early date; `make gitops-scan` exits 0 with 23 exceptions, 0 unexcepted high or critical, 0 stale, in both environments.
+- **Record:** PR #136.
+- **Lodestar:** an exception without its own reason is a to-do; the review is what turns it into an acceptance, or into a change.
+
 ### The images the lab runs had no vulnerability scan
 - **Before:** `make gitops-lint` and `make gitops-scan` checked the manifests. Nothing looked at the images they name, though the lab runs about 50 third-party ones.
 - **Fix:** `make addons-scan` (`scripts/check/addons-scan.sh`) runs grype v0.122.1 (a pin with its sha256) over every image the manifests and Talos name: `image:` and `imageName:` of the local and ovh renders and the Cilium manifests, the images named in container args, env values and ConfigMaps, the plain manifests under `gitops/`, and the Talos images (installer, talos, `talosctl image default`), each straight from its registry (`registry:`, no docker). The template's images are skipped by their repository from `gitops/values/app.yaml` (its own CI scans them). The vulnerability DB is not pinned: it is current facts, fetched with `retry` into `.tools/cache/grype/db`; layers unpack under `.tools/cache/grype/tmp` through `TMPDIR` (the machine's `/tmp` is a RAM disk) and are deleted after each image. Findings are `⚠`, exit 0; an empty or short image list, a DB that cannot be fetched, an unpullable image, a missing report and a crash fail. `images.yml` runs it weekly and on a PR that changes `addons/charts.lock`, `gitops/`, `.github/workflows/images.yml` or `scripts/check/addons-scan.sh`, and uploads the JSON reports; it is not in `CI OK`.

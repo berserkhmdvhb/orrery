@@ -392,7 +392,7 @@
     "reviewBy": "2027-01-31"
   },
   {
-    "name": "C-0015 service accounts whose roles list Secrets",
+    "name": "C-0015 Argo CD",
     "policyType": "postureExceptionPolicy",
     "actions": [
       "alertOnly"
@@ -437,7 +437,23 @@
           "namespace": "argocd",
           "name": "argocd-server"
         }
-      },
+      }
+    ],
+    "posturePolicies": [
+      {
+        "controlID": "C-0015"
+      }
+    ],
+    "reason": "Argo CD deploys everything: the application controller is cluster admin (accepted under C-0035), and the server's ClusterRole can get, patch and delete any resource, Secrets included, for the UI's resource actions; in argocd its Roles read and write its own Secrets (cluster and repository credentials, notifications, the Redis password). Narrowing the server's ClusterRole gains little while the controller is cluster admin",
+    "reviewBy": "2027-06-16"
+  },
+  {
+    "name": "C-0015 cert-manager",
+    "policyType": "postureExceptionPolicy",
+    "actions": [
+      "alertOnly"
+    ],
+    "resources": [
       {
         "designatorType": "Attributes",
         "attributes": {
@@ -461,7 +477,23 @@
           "namespace": "cert-manager",
           "name": "cert-manager-webhook"
         }
-      },
+      }
+    ],
+    "posturePolicies": [
+      {
+        "controlID": "C-0015"
+      }
+    ],
+    "reason": "cert-manager reads and writes Secrets cluster-wide: the controller stores the certificates it issues and reads issuer, CA and ACME account Secrets; the cainjector reads CA Secrets to inject them; the webhook's Role manages its own CA Secret in cert-manager",
+    "reviewBy": "2027-06-16"
+  },
+  {
+    "name": "C-0015 CloudNativePG",
+    "policyType": "postureExceptionPolicy",
+    "actions": [
+      "alertOnly"
+    ],
+    "resources": [
       {
         "designatorType": "Attributes",
         "attributes": {
@@ -470,6 +502,30 @@
           "name": "cnpg-cloudnative-pg"
         }
       },
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "ServiceAccount",
+          "namespace": "cnpg-system",
+          "name": "plugin-barman-cloud"
+        }
+      }
+    ],
+    "posturePolicies": [
+      {
+        "controlID": "C-0015"
+      }
+    ],
+    "reason": "waits for its follow-up PR: the operator creates, updates and deletes the database credential Secrets cluster-wide, and the Barman Cloud plugin creates, reads and deletes backup Secrets cluster-wide; a namespace-scoped operator is evaluated with the owner (Argo CD applies it to the lab)",
+    "reviewBy": "2027-01-31"
+  },
+  {
+    "name": "C-0015 Kyverno",
+    "policyType": "postureExceptionPolicy",
+    "actions": [
+      "alertOnly"
+    ],
+    "resources": [
       {
         "designatorType": "Attributes",
         "attributes": {
@@ -501,15 +557,23 @@
           "namespace": "kyverno",
           "name": "kyverno-reports-controller"
         }
-      },
+      }
+    ],
+    "posturePolicies": [
       {
-        "designatorType": "Attributes",
-        "attributes": {
-          "kind": "ServiceAccount",
-          "namespace": "longhorn-system",
-          "name": "longhorn-csi-service-account"
-        }
-      },
+        "controlID": "C-0015"
+      }
+    ],
+    "reason": "Roles in the kyverno namespace only, no cluster-wide Secret access: the admission controller can get, list, watch, create, update, patch and delete Secrets there (its webhook certificates), the cleanup controller manages its four TLS Secrets, and the background and reports controllers read Secrets there",
+    "reviewBy": "2027-06-16"
+  },
+  {
+    "name": "C-0015 Longhorn",
+    "policyType": "postureExceptionPolicy",
+    "actions": [
+      "alertOnly"
+    ],
+    "resources": [
       {
         "designatorType": "Attributes",
         "attributes": {
@@ -522,10 +586,26 @@
         "designatorType": "Attributes",
         "attributes": {
           "kind": "ServiceAccount",
-          "namespace": "monitoring",
-          "name": "monitoring-grafana"
+          "namespace": "longhorn-system",
+          "name": "longhorn-csi-service-account"
         }
-      },
+      }
+    ],
+    "posturePolicies": [
+      {
+        "controlID": "C-0015"
+      }
+    ],
+    "reason": "Longhorn reads Secrets cluster-wide (backup target credentials, volume encryption and backing-image Secrets) and has every verb on Secrets in longhorn-system; its CSI driver gets the Secrets a volume names, cluster-wide",
+    "reviewBy": "2027-06-16"
+  },
+  {
+    "name": "C-0015 Prometheus operator",
+    "policyType": "postureExceptionPolicy",
+    "actions": [
+      "alertOnly"
+    ],
+    "resources": [
       {
         "designatorType": "Attributes",
         "attributes": {
@@ -533,23 +613,23 @@
           "namespace": "monitoring",
           "name": "monitoring-kube-prometheus-operator"
         }
-      },
+      }
+    ],
+    "posturePolicies": [
       {
-        "designatorType": "Attributes",
-        "attributes": {
-          "kind": "ServiceAccount",
-          "namespace": "monitoring",
-          "name": "monitoring-kube-state-metrics"
-        }
-      },
-      {
-        "designatorType": "Attributes",
-        "attributes": {
-          "kind": "ServiceAccount",
-          "namespace": "cnpg-system",
-          "name": "plugin-barman-cloud"
-        }
-      },
+        "controlID": "C-0015"
+      }
+    ],
+    "reason": "the operator reads, writes and deletes Secrets cluster-wide: it reads the Secrets that ServiceMonitors, PodMonitors and Alertmanager configs reference, and writes the generated Prometheus and Alertmanager configuration",
+    "reviewBy": "2027-06-16"
+  },
+  {
+    "name": "C-0015 Velero",
+    "policyType": "postureExceptionPolicy",
+    "actions": [
+      "alertOnly"
+    ],
+    "resources": [
       {
         "designatorType": "Attributes",
         "attributes": {
@@ -564,7 +644,55 @@
         "controlID": "C-0015"
       }
     ],
-    "reason": "waits for its follow-up PR: review of the roles that read Secrets",
+    "reason": "Velero backs up and restores every resource, Secrets included: it is bound to the built-in cluster-admin and has every verb in velero; the same acceptance as its C-0035 entry",
+    "reviewBy": "2027-06-16"
+  },
+  {
+    "name": "C-0015 Grafana",
+    "policyType": "postureExceptionPolicy",
+    "actions": [
+      "alertOnly"
+    ],
+    "resources": [
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "ServiceAccount",
+          "namespace": "monitoring",
+          "name": "monitoring-grafana"
+        }
+      }
+    ],
+    "posturePolicies": [
+      {
+        "controlID": "C-0015"
+      }
+    ],
+    "reason": "waits for its follow-up PR: the dashboard and datasource sidecars may read Secrets cluster-wide; a values change limiting them to ConfigMaps is proposed to the owner, as Argo CD applies it to the lab",
+    "reviewBy": "2027-01-31"
+  },
+  {
+    "name": "C-0015 kube-state-metrics",
+    "policyType": "postureExceptionPolicy",
+    "actions": [
+      "alertOnly"
+    ],
+    "resources": [
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "ServiceAccount",
+          "namespace": "monitoring",
+          "name": "monitoring-kube-state-metrics"
+        }
+      }
+    ],
+    "posturePolicies": [
+      {
+        "controlID": "C-0015"
+      }
+    ],
+    "reason": "waits for its follow-up PR: it lists Secrets for its kube_secret_* metadata metrics; a values change dropping that collector is proposed to the owner, as Argo CD applies it to the lab",
     "reviewBy": "2027-01-31"
   }
 ]
