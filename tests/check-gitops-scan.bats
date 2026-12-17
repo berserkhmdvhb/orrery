@@ -16,6 +16,8 @@ setup() {
   printf '#!/usr/bin/env bash\n[[ -z "${STUB_RENDER_FAIL:-}" ]] || exit 1\nprintf "kind: ConfigMap\\n"\n' > "${T}/scripts/addons.sh"
   chmod +x "${T}/scripts/addons.sh"
   printf '[]\n' > "${T}/gitops/kubescape-exceptions.json"
+  # the body of a valid exception entry (kubescape's postureExceptionPolicy): one control, one literal resource
+  EXC='"policyType":"postureExceptionPolicy","actions":["alertOnly"],"resources":[{"designatorType":"Attributes","attributes":{"kind":"Deployment","namespace":"app","name":"web"}}],"posturePolicies":[{"controlID":"C-1"}]'
   : > "${T}/tools/pins.tsv"
   local n d
   for n in nsa mitre inputs; do
@@ -60,7 +62,7 @@ ks_json() {
   ks_json 250 1 High
   run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
   [ "${status}" -eq 1 ]
-  [[ "${stderr}" == *'✗ local C-1 Thing one (High): Deployment app/web has no exception: fix it, or add one to gitops/kubescape-exceptions.json with a reason and a reviewBy (docs/operations/troubleshooting.md, "gitops-scan: a high or critical finding")'* ]]
+  [[ "${stderr}" == *'✗ local C-1 Thing one (High): Deployment app/web has no exception: fix it, or add one to gitops/kubescape-exceptions.json with a reason and a reviewBy (docs/operations/troubleshooting.md: "make gitops-scan: <env> C-NNNN <control> (High): <kind> <namespace>/<name> has no exception")'* ]]
   [[ "${stderr}" == *'✗ ovh C-1 Thing one (High): Deployment app/web has no exception'* ]]
 }
 
@@ -76,7 +78,7 @@ ks_json() {
 
 @test "gitops-scan.sh: the same high finding with an exception (kubescape's w/exceptions) passes with exit 0" {
   ks_json 250 1 High "w/exceptions"
-  printf '[{"name":"C-1 web","reason":"upstream chart","reviewBy":"2027-06-16"}]\n' > "${T}/gitops/kubescape-exceptions.json"
+  printf '[{"name":"C-1 web",'"${EXC}"',"reason":"upstream chart","reviewBy":"2027-06-16"}]\n' > "${T}/gitops/kubescape-exceptions.json"
   ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
   [ "${status}" -eq 0 ]
   run ! grep -q '✗' <<<"${stderr}"
@@ -87,6 +89,68 @@ ks_json() {
   run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
   [ "${status}" -eq 0 ]
   grep -qx '⚠ local NSA: compliance score 81.4%, failed controls: 0 critical, 0 high, 0 medium, 1 low (251 resources read)' <<<"${stderr}"
+}
+
+@test "gitops-scan.sh: a report without results is ✗ naming the environment, not a clean pass" {
+  ks_json 250 1 High
+  jq 'del(.results)' "${STUB_KS_JSON}" > "${STUB_KS_JSON}.2"
+  STUB_KS_JSON="${STUB_KS_JSON}.2" run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 1 ]
+  grep -qx '✗ local: the report has no results to check for high and critical findings (a format change, or a partial report)' <<<"${stderr}"
+  grep -qx '✗ ovh: the report has no results to check for high and critical findings (a format change, or a partial report)' <<<"${stderr}"
+}
+
+@test "gitops-scan.sh: a failed control with no severity, or one that is not critical, high, medium or low, is ✗ naming the control" {
+  ks_json 250 1 High
+  jq 'del(.results[].controls[].severity) | del(.summaryDetails.controls["C-1"].severity)' "${STUB_KS_JSON}" > "${STUB_KS_JSON}.2"
+  STUB_KS_JSON="${STUB_KS_JSON}.2" run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 1 ]
+  grep -qx '✗ local C-1 Thing one: failed with no severity or one that is not critical, high, medium or low ("" is not gated): the gate cannot rank it' <<<"${stderr}"
+  jq '.results[].controls[].severity = "Urgent"' "${STUB_KS_JSON}" > "${STUB_KS_JSON}.3"
+  STUB_KS_JSON="${STUB_KS_JSON}.3" run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 1 ]
+  grep -qx '✗ ovh C-1 Thing one: failed with no severity or one that is not critical, high, medium or low ("Urgent" is not gated): the gate cannot rank it' <<<"${stderr}"
+}
+
+@test "gitops-scan.sh: an exception that no report applied is a ⚠ (not ✗), and one the report names is not" {
+  ks_json 250 1 High "w/exceptions"
+  printf '[{"name":"C-1 web",'"${EXC}"',"reason":"upstream chart","reviewBy":"2027-06-16"}]\n' > "${T}/gitops/kubescape-exceptions.json"
+  ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 0 ]
+  grep -qx '⚠ exception C-1 Deployment app/web ("C-1 web") matches no resource in either environment' <<<"${stderr}"
+  jq '.results[].controls[].rules = [{name: "r", status: "failed", exception: [{name: "C-1 web"}]}]' "${STUB_KS_JSON}" > "${STUB_KS_JSON}.2"
+  STUB_KS_JSON="${STUB_KS_JSON}.2" ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 0 ]
+  run ! grep -q 'matches no resource' <<<"${stderr}"
+}
+
+@test "gitops-scan.sh: an exception that is too wide or malformed is ✗ naming the entry" {
+  ks_json 250 0
+  local bad
+  for bad in \
+    '"name":"a","policyType":"postureExceptionPolicy","resources":[{"designatorType":"Attributes","attributes":{"kind":"Deployment","name":"web.*"}}],"posturePolicies":[{"controlID":"C-1"}]|"a" has a regular expression in resources[0].attributes.name: only literals are allowed' \
+    '"name":"a","policyType":"postureExceptionPolicy","resources":[{"designatorType":"Attributes","attributes":{"kind":"Deployment","namespace":".*","name":"web"}}],"posturePolicies":[{"controlID":"C-1"}]|"a" has a regular expression in resources[0].attributes.namespace: only literals are allowed' \
+    '"name":"a","policyType":"postureExceptionPolicy","resources":[{"designatorType":"Attributes","attributes":{"kind":"Deployment","name":"web"}}],"posturePolicies":[{"controlID":"C-1"},{"controlID":"C-2"}]|"a" must name exactly one posturePolicies[].controlID' \
+    '"name":"a","policyType":"postureExceptionPolicy","resources":[{"designatorType":"Attributes","attributes":{"kind":"Deployment","name":"web"}}],"posturePolicies":[{}]|"a" must name exactly one posturePolicies[].controlID' \
+    '"name":"a","policyType":"postureExceptionPolicy","resources":[{"designatorType":"Attributes","attributes":{"name":"web"}}],"posturePolicies":[{"controlID":"C-1"}]|"a" needs a kind and a name in resources[0].attributes' \
+    '"name":"a","policyType":"postureExceptionPolicy","resources":[{"designatorType":"Attributes","attributes":{"kind":"Deployment","name":"web","labels":"x"}}],"posturePolicies":[{"controlID":"C-1"}]|"a" has resources[0].attributes keys other than kind, namespace and name' \
+    '"name":"a","policyType":"postureExceptionPolicy","resources":[],"posturePolicies":[{"controlID":"C-1"}]|"a" needs at least one resource'; do
+    printf '[{%s,"reason":"r","reviewBy":"2027-06-16"}]\n' "${bad%%|*}" > "${T}/gitops/kubescape-exceptions.json"
+    ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+    [ "${status}" -eq 1 ]
+    [[ "${stderr}" == *"✗ gitops/kubescape-exceptions.json: ${bad#*|}"* ]]
+  done
+}
+
+@test "gitops-scan.sh: .* is allowed in an exception for C-0270 only" {
+  ks_json 250 0
+  printf '[{"name":"cpu","policyType":"postureExceptionPolicy","resources":[{"designatorType":"Attributes","attributes":{"kind":".*","namespace":".*","name":".*"}}],"posturePolicies":[{"controlID":"C-0270"}],"reason":"DECISIONS 2026-12-16","reviewBy":"2027-06-16"}]\n' > "${T}/gitops/kubescape-exceptions.json"
+  ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 0 ]
+  printf '[{"name":"mem","policyType":"postureExceptionPolicy","resources":[{"designatorType":"Attributes","attributes":{"kind":".*","namespace":".*","name":".*"}}],"posturePolicies":[{"controlID":"C-0271"}],"reason":"r","reviewBy":"2027-06-16"}]\n' > "${T}/gitops/kubescape-exceptions.json"
+  ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *'"mem" has a regular expression in resources[0].attributes.kind: only literals are allowed'* ]]
 }
 
 @test "gitops-scan.sh: the scan is offline and local: the pinned artifacts, the exceptions, --keep-local, no submit" {
@@ -138,11 +202,11 @@ ks_json() {
 
 @test "gitops-scan.sh: an exception without a reviewBy, or with one that is not a date, fails" {
   ks_json 250 0
-  printf '[{"name":"x","reason":"upstream chart"}]\n' > "${T}/gitops/kubescape-exceptions.json"
+  printf '[{"name":"x",'"${EXC}"',"reason":"upstream chart"}]\n' > "${T}/gitops/kubescape-exceptions.json"
   run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
   [ "${status}" -eq 1 ]
   [[ "${stderr}" == *'and a "reviewBy" date (YYYY-MM-DD)'* ]]
-  printf '[{"name":"x","reason":"upstream chart","reviewBy":"2027-13-45"}]\n' > "${T}/gitops/kubescape-exceptions.json"
+  printf '[{"name":"x",'"${EXC}"',"reason":"upstream chart","reviewBy":"2027-13-45"}]\n' > "${T}/gitops/kubescape-exceptions.json"
   run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
   [ "${status}" -eq 1 ]
   [[ "${stderr}" == *'"x" has reviewBy 2027-13-45, which is not a date'* ]]
@@ -150,7 +214,7 @@ ks_json() {
 
 @test "gitops-scan.sh: an exception past its reviewBy fails, naming it; on the day itself it still holds" {
   ks_json 250 0
-  printf '[{"name":"x","reason":"upstream chart","reviewBy":"2027-01-31"}]\n' > "${T}/gitops/kubescape-exceptions.json"
+  printf '[{"name":"x",'"${EXC}"',"reason":"upstream chart","reviewBy":"2027-01-31"}]\n' > "${T}/gitops/kubescape-exceptions.json"
   ORRERY_TODAY=2027-02-01 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
   [ "${status}" -eq 1 ]
   [[ "${stderr}" == *'✗ gitops/kubescape-exceptions.json: "x" is past its reviewBy 2027-01-31 (today 2027-02-01)'* ]]
@@ -160,7 +224,7 @@ ks_json() {
 
 @test "gitops-scan.sh: an exception due within 30 days is a ⚠ naming it, exit 0; one 31 days out is not" {
   ks_json 250 0
-  printf '[{"name":"x","reason":"upstream chart","reviewBy":"2027-01-31"}]\n' > "${T}/gitops/kubescape-exceptions.json"
+  printf '[{"name":"x",'"${EXC}"',"reason":"upstream chart","reviewBy":"2027-01-31"}]\n' > "${T}/gitops/kubescape-exceptions.json"
   ORRERY_TODAY=2027-01-01 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
   [ "${status}" -eq 0 ]
   grep -qx '⚠ gitops/kubescape-exceptions.json: "x" is due for review by 2027-01-31 (within 30 days)' <<<"${stderr}"
@@ -178,7 +242,7 @@ ks_json() {
 
 @test "gitops-scan.sh: an exception with a reason and a reviewBy passes and is counted" {
   ks_json 250 0
-  printf '[{"name":"x","reason":"upstream chart","reviewBy":"2027-06-16"}]\n' > "${T}/gitops/kubescape-exceptions.json"
+  printf '[{"name":"x",'"${EXC}"',"reason":"upstream chart","reviewBy":"2027-06-16"}]\n' > "${T}/gitops/kubescape-exceptions.json"
   ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
   [ "${status}" -eq 0 ]
   grep -qx '✓ gitops/kubescape-exceptions.json: 1 exceptions, each with a reason and a reviewBy' <<<"${stderr}"
@@ -186,7 +250,7 @@ ks_json() {
 
 @test "gitops-scan.sh: a non-empty exceptions file with a reason on every entry is the file passed to kubescape with --exceptions" {
   ks_json 250 0
-  printf '[{"name":"x","reason":"upstream chart","reviewBy":"2027-06-16"},{"name":"y","reason":"accepted","reviewBy":"2027-06-16"}]\n' > "${T}/gitops/kubescape-exceptions.json"
+  printf '[{"name":"x",'"${EXC}"',"reason":"upstream chart","reviewBy":"2027-06-16"},{"name":"y",'"${EXC}"',"reason":"accepted","reviewBy":"2027-06-16"}]\n' > "${T}/gitops/kubescape-exceptions.json"
   ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
   [ "${status}" -eq 0 ]
   [ "$(grep -c -- '--exceptions gitops/kubescape-exceptions.json ' "${STUB_CALLS}")" -eq 2 ]
