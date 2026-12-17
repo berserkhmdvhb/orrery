@@ -155,3 +155,55 @@ pin() { printf '# comment\n%s\t%s\tlinux-amd64\t%s\t%s\n' "$1" "$2" "$3" "$4" > 
   grep -E '^curl ' "${BATS_TEST_TMPDIR}/calls" | grep -qF -- ' --retry 3 --retry-delay 5 --retry-connrefused '
   run ! grep -qF -- '--retry-all-errors' "${BATS_TEST_TMPDIR}/calls"
 }
+
+# curl's own --retry skips a reset connection; the script retries exit 35, 52 and 56 twice more (3 tries), 5 s apart. The nosleep stub makes the pause instant.
+@test "a reset connection (curl exit 35) is retried once: the download succeeds, with the ⚠ line" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs"
+  : > "${BATS_TEST_TMPDIR}/calls"
+  STUB_CURL_FILE="${A}/fake-bin" STUB_CURL_EXITS="35 0" run "${TOOLS}" install
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"⚠ download of fake reset (curl exit 35), attempt 2 of 3"* ]]
+  [ "$(grep -c '^curl ' "${BATS_TEST_TMPDIR}/calls")" -eq 2 ]
+  [ "$("${ORRERY_TOOLS_DIR}/bin/fake")" = fake-tool ]
+}
+
+@test "an empty reply (curl exit 52) is retried too" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs"
+  : > "${BATS_TEST_TMPDIR}/calls"
+  STUB_CURL_FILE="${A}/fake-bin" STUB_CURL_EXITS="52 0" run "${TOOLS}" install
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"curl exit 52"* ]]
+  [ "$(grep -c '^curl ' "${BATS_TEST_TMPDIR}/calls")" -eq 2 ]
+}
+
+@test "curl exit 56 three times fails after 3 attempts, naming them, and installs nothing" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs"
+  : > "${BATS_TEST_TMPDIR}/calls"
+  STUB_CURL_FILE="${A}/fake-bin" STUB_CURL_EXITS="56" run "${TOOLS}" install
+  [ "${status}" -eq 56 ]
+  [[ "${output}" == *"attempt 2 of 3"* ]]
+  [[ "${output}" == *"attempt 3 of 3"* ]]
+  [[ "${output}" == *"after 3 attempts"* ]]
+  [ "$(grep -c '^curl ' "${BATS_TEST_TMPDIR}/calls")" -eq 3 ]
+  [ ! -e "${ORRERY_TOOLS_DIR}/bin/fake" ]
+  [ ! -e "${ORRERY_TOOLS_DIR}/opt/fake-1.0" ]
+}
+
+@test "curl exit 22 (an HTTP 404) fails at once: one call, no retry line" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs"
+  : > "${BATS_TEST_TMPDIR}/calls"
+  STUB_CURL_FILE="${A}/fake-bin" STUB_CURL_EXITS="22" run "${TOOLS}" install
+  [ "${status}" -eq 22 ]
+  [[ "${output}" == *"curl exit 22"* ]]
+  [[ "${output}" != *"attempt 2 of 3"* ]]
+  [ "$(grep -c '^curl ' "${BATS_TEST_TMPDIR}/calls")" -eq 1 ]
+}
+
+@test "every attempt passes the same curl arguments" {
+  stub_path "${BATS_TEST_DIRNAME}/stubs/nosleep" "${BATS_TEST_DIRNAME}/stubs"
+  : > "${BATS_TEST_TMPDIR}/calls"
+  STUB_CURL_FILE="${A}/fake-bin" STUB_CURL_EXITS="35 56 0" run "${TOOLS}" install
+  [ "${status}" -eq 0 ]
+  [ "$(grep '^curl ' "${BATS_TEST_TMPDIR}/calls" | sort -u | wc -l)" -eq 1 ]
+  grep -qF -- 'curl -fsSL --proto =file --proto-redir =https --connect-timeout 10 --max-time 300 --retry 3 --retry-delay 5 --retry-connrefused -o ' "${BATS_TEST_TMPDIR}/calls"
+}

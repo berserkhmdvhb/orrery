@@ -11,6 +11,11 @@ while [ $# -gt 0 ]; do
   shift
 done
 [ -z "${STUB_CURL_FAIL:-}" ] || { echo "curl: (22) The requested URL returned error: 404" >&2; exit 22; }
+if [ -n "${STUB_CURL_EXITS:-}" ]; then # opt-in: the exit status of the 1st, 2nd, ... call ("35 0"); the last one repeats. A failing call leaves a partial file.
+  n=$(($(cat "$BATS_TEST_TMPDIR/curlcount" 2>/dev/null || echo 0) + 1)); echo "$n" > "$BATS_TEST_TMPDIR/curlcount"
+  read -ra codes <<< "$STUB_CURL_EXITS"; code=${codes[$((n - 1))]:-${codes[-1]}}
+  [ "$code" = 0 ] || { printf 'partial' > "$out"; echo "curl: ($code) stub failure" >&2; exit "$code"; }
+fi
 if [ "$post" = POST ] && [[ "$url" == */schematics ]]; then
   printf '{"id":"%s"}' "${STUB_SCHEMATIC_ID:-$(printf 'ab%.0s' {1..32})}"
 else
