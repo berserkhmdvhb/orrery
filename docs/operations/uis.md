@@ -47,7 +47,9 @@ Sign in as `admin`. Start with **Explore** (compass icon):
   is in [operate.md](operate.md#the-grafana-click-through-owner-only-it-needs-the-grafana-login).
 - **Dashboards.** The default dashboards of kube-prometheus-stack (this repository sets none of its own), such as *Kubernetes / Compute
   Resources / Namespace (Pods)* and *Cluster*, *Node Exporter / Nodes*, *CoreDNS*, etcd and the API server. Nothing you edit is saved across a
-  Grafana Pod restart.
+  Grafana Pod restart. To add a dashboard or a data source, ship it as a ConfigMap labelled `grafana_dashboard: "1"` or
+  `grafana_datasource: "1"`: only ConfigMaps are picked up (the sidecars have `resource: configmap`, and Grafana's ClusterRole
+  `monitoring-grafana-configmaps` cannot read Secrets), so one delivered as a Secret is ignored.
 
 ## Prometheus: http://127.0.0.1:9090
 

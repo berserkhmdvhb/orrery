@@ -983,6 +983,18 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Record:** PR #136.
 - **Lodestar:** an exception without its own reason is a to-do; the review is what turns it into an acceptance, or into a change.
 
+### Grafana and kube-state-metrics no longer read Secrets cluster-wide
+- **Before:** the two reducible C-0015 entries of PR #136 ("C-0015 Grafana", "C-0015 kube-state-metrics", `reviewBy` 2027-01-31). Grafana's dashboard and datasource sidecars ran with `resource: both` and its ClusterRole named `configmaps` and `secrets`; kube-state-metrics listed and watched Secrets for its `kube_secret_*` metadata metrics.
+- **Change:** in `gitops/values/monitoring.yaml`:
+  - the dashboard and datasource sidecars have `resource: configmap`. No dashboard or datasource here comes from a Secret (28 labelled objects in the render, all ConfigMaps);
+  - `grafana.rbac.useExistingClusterRole: monitoring-grafana-configmaps`, and that ClusterRole (core `configmaps`, get, watch, list) is in `extraManifests`;
+  - kube-state-metrics has an explicit `collectors` list, the chart's default of 94.3.0 without `secrets`. Nothing in the rules or dashboards uses `kube_secret_*`.
+
+  The two exceptions are removed. Argo CD rolls the Grafana and kube-state-metrics Pods when it applies the change.
+- **After:** in the render of both environments no ClusterRole or Role bound to Grafana's ServiceAccount names `secrets` (the binding's `roleRef` is `monitoring-grafana-configmaps`), and kube-state-metrics' ClusterRole and `--resources` lack it. `make gitops-scan` exits 0 with 21 exceptions, 0 unexcepted high or critical, 0 stale, in both environments.
+- **Record:** PR #137.
+- **Lodestar:** `resource: configmap` alone left `secrets` in Grafana's ClusterRole: the chart (grafana 14.7.0, `templates/clusterrole.yaml:14-17`) hardcodes it whenever a sidecar is enabled, and no value drops it. Read the rendered rules, not the value's name. On a Grafana chart bump compare the chart's ClusterRole with ours: a new sidecar may need more than ConfigMaps.
+
 ### The images the lab runs had no vulnerability scan
 - **Before:** `make gitops-lint` and `make gitops-scan` checked the manifests. Nothing looked at the images they name, though the lab runs about 50 third-party ones.
 - **Fix:** `make addons-scan` (`scripts/check/addons-scan.sh`) runs grype v0.122.1 (a pin with its sha256) over every image the manifests and Talos name: `image:` and `imageName:` of the local and ovh renders and the Cilium manifests, the images named in container args, env values and ConfigMaps, the plain manifests under `gitops/`, and the Talos images (installer, talos, `talosctl image default`), each straight from its registry (`registry:`, no docker). The template's images are skipped by their repository from `gitops/values/app.yaml` (its own CI scans them). The vulnerability DB is not pinned: it is current facts, fetched with `retry` into `.tools/cache/grype/db`; layers unpack under `.tools/cache/grype/tmp` through `TMPDIR` (the machine's `/tmp` is a RAM disk) and are deleted after each image. Findings are `⚠`, exit 0; an empty or short image list, a DB that cannot be fetched, an unpullable image, a missing report and a crash fail. `images.yml` runs it weekly and on a PR that changes `addons/charts.lock`, `gitops/`, `.github/workflows/images.yml` or `scripts/check/addons-scan.sh`, and uploads the JSON reports; it is not in `CI OK`.

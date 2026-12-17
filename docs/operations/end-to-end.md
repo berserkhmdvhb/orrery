@@ -336,6 +336,8 @@ section 5.
 - **A chart or pin bump:** take the newest stable release that is at least 7 days old (check the `created` date in the chart
   repository's `index.yaml`; orrery has no Renovate, so this is by hand). Edit the version (`addons/cilium/Chart.yaml`, or `targetRevision` in `gitops/apps/templates/<app>.yaml`),
   then `make addons-lock` (appends the new sha256; never edit an existing line), `make addons-verify` and `make gitops-lint`.
+  On a kube-prometheus-stack (Grafana) bump, compare the Grafana chart's `templates/clusterrole.yaml` rules with `monitoring-grafana-configmaps` in
+  `gitops/values/monitoring.yaml`: a new sidecar may need more than ConfigMaps.
   For Cilium also `make cilium-render` and `make cilium-check`. A tool pin changes in `tools/pins.tsv` with its sha256, then
   `make tools`. Detail: [setup, section 4](setup.md#4-the-tools-and-the-checks).
 - **A Talos patch** (`talos/patches/*.yaml`): edit, `scripts/tofu.sh talos plan` and read it, then `make cluster-up`. The Talos
