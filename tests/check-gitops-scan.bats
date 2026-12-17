@@ -470,7 +470,7 @@ allow_all() {
   ks_json 250 0
   render_bindings
   allow_all
-  cat >> "${STUB_RENDER_FILE}" <<'EOY'
+  cat >> "${BATS_TEST_TMPDIR}/render.yaml" <<'EOY'
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -630,7 +630,7 @@ EOY
   ks_json 250 0
   render_bindings
   allow_all
-  cat >> "${STUB_RENDER_FILE}" <<'EOY'
+  cat >> "${BATS_TEST_TMPDIR}/render.yaml" <<'EOY'
 ---
 kind: WidgetList
 items:
