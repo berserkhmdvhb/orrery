@@ -147,7 +147,7 @@ ks_json() {
 
 @test "gitops-scan.sh: a cluster-scoped kind needs no namespace, and : and an escaped dot are literal" {
   ks_json 250 0
-  printf '[{"name":"a","policyType":"postureExceptionPolicy","resources":[{"designatorType":"Attributes","attributes":{"kind":"ClusterRole","name":"system:node"}},{"designatorType":"Attributes","attributes":{"kind":"ConfigMap","namespace":"app","name":"kube-root-ca\\.crt"}}],"posturePolicies":[{"controlID":"C-1"}],"reason":"r","reviewBy":"2027-06-16"}]\n' > "${T}/gitops/kubescape-exceptions.json"
+  printf '[{"name":"a","policyType":"postureExceptionPolicy","resources":[{"designatorType":"Attributes","attributes":{"kind":"ClusterRole","name":"system:node"}},{"designatorType":"Attributes","attributes":{"kind":"ConfigMap","namespace":"app","name":"kube-root-ca\\\\.crt"}}],"posturePolicies":[{"controlID":"C-1"}],"reason":"r","reviewBy":"2027-06-16"}]\n' > "${T}/gitops/kubescape-exceptions.json"
   ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
   [ "${status}" -eq 0 ]
   grep -qx '✓ gitops/kubescape-exceptions.json: 1 exceptions, each with a reason, a reviewBy and a narrow, literal resource' <<<"${stderr}"

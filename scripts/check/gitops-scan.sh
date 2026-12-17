@@ -110,10 +110,12 @@ exceptions_ok() {
     fail "${exceptions} must be a JSON array and every entry needs a non-empty \"reason\" and a \"reviewBy\" date (YYYY-MM-DD)"
     return 0
   fi
+  # cluster_kinds: the kinds with no namespace, so an entry for one needs none; any other kind needs a namespace (an empty one means "any" to kubescape)
+  local cluster_kinds=(ClusterRole ClusterRoleBinding Namespace Node PersistentVolume StorageClass CustomResourceDefinition PriorityClass ValidatingWebhookConfiguration MutatingWebhookConfiguration APIService RuntimeClass IngressClass CSIDriver)
   # narrow and literal: one control, kind and name given, every attribute a literal (kubescape matches a full, case-sensitive regular expression;
   # checked with the pinned kubescape on 2026-12-17: name "web" did not cover "web-extra" or "WEB", "we" covered nothing). The one wide case is
   # .* in an exception for C-0270 (DECISIONS 2026-12-16: no CPU limits by default).
-  problems="$(jq -r '.[] | (.name // "(unnamed)" | tojson) as $n | (.posturePolicies // []) as $p
+  problems="$(jq -r --argjson cluster "$(jq -nc '$ARGS.positional' --args "${cluster_kinds[@]}")" '.[] | (.name // "(unnamed)" | tojson) as $n | (.posturePolicies // []) as $p
     | ((($p | type) == "array") and (($p[0].controlID? // "") == "C-0270")) as $wide
     | (if ($p | type) == "array" and ($p | length) == 1 and (($p[0].controlID? // "") | type == "string" and test("^C-[0-9]+$")) then empty
        else "\($n) must name exactly one posturePolicies[].controlID" end),
@@ -121,9 +123,14 @@ exceptions_ok() {
       ((.resources // []) | to_entries[] | .key as $i | (.value.attributes // {}) as $a
         | (if ($a | has("kind")) and ($a | has("name")) then empty else "\($n) needs a kind and a name in resources[\($i)].attributes" end),
           (if ($a | keys | all(. == "kind" or . == "namespace" or . == "name")) then empty else "\($n) has resources[\($i)].attributes keys other than kind, namespace and name" end),
-          ($a | to_entries[] | select(.key == "kind" or .key == "namespace" or .key == "name")
-            | select(((.value | tostring | test("^[A-Za-z0-9_-]+$")) | not) and (($wide and .value == ".*") | not))
-            | "\($n) has a regular expression in resources[\($i)].attributes.\(.key): only literals are allowed"))' "${exceptions}" 2>&1)" ||
+          (if $wide or ($a | has("namespace")) or ($cluster | index($a.kind // "")) then empty
+           else "\($n) needs a namespace in resources[\($i)].attributes (kind \($a.kind // "") is namespaced)" end),
+          ($a | to_entries[] | select(.key == "kind" or .key == "namespace" or .key == "name") | .key as $k | .value as $v
+            | if ($v | type) != "string" then "\($n) has a non-string value in resources[\($i)].attributes.\($k)"
+              elif $wide and $v == ".*" then empty
+              elif $v | test("^([A-Za-z0-9_:-]|\\\\\\.)+$") then empty
+              elif $v | test("^([A-Za-z0-9_:-]|\\\\\\.|\\.)+$") then "\($n) has an unescaped \".\" in resources[\($i)].attributes.\($k): write \\\\. for a dot"
+              else "\($n) has a regular expression in resources[\($i)].attributes.\($k): only literals are allowed" end))' "${exceptions}" 2>&1)" ||
     problems="could not read the entries: ${problems}"
   if [[ -n "${problems}" ]]; then
     while IFS= read -r line; do fail "${exceptions}: ${line}"; done <<<"${problems}"
@@ -236,14 +243,18 @@ scan() {
 
 # stale_exceptions: ⚠ for an exception entry whose name no environment's report lists as applied (both scans must have read their reports).
 stale_exceptions() {
-  local line names
+  local line names stale
   [[ -f "${cache}/applied-local.txt" && -f "${cache}/applied-ovh.txt" ]] || return 0
   names="$(cat "${cache}/applied-local.txt" "${cache}/applied-ovh.txt" | jq -R . | jq -s -c .)" || return 0
+  stale="$(jq -r --argjson names "${names}" '.[] | select(.name as $n | $names | index($n) | not)
+    | "\(.posturePolicies[0].controlID) \([.resources[].attributes | "\(.kind) \(if .namespace then "\(.namespace)/" else "" end)\(.name)"] | join(", ")) (\(.name | tojson))"' "${exceptions}")" || {
+    fail "${exceptions}: could not read the entries for the stale check"
+    return 0
+  }
   while IFS= read -r line; do
     [[ -n "${line}" ]] || continue
     alert "exception ${line} matches no resource in either environment"
-  done < <(jq -r --argjson names "${names}" '.[] | select(.name as $n | $names | index($n) | not)
-    | "\(.posturePolicies[0].controlID) \([.resources[].attributes | "\(.kind) \(if .namespace then "\(.namespace)/" else "" end)\(.name)"] | join(", ")) (\(.name | tojson))"' "${exceptions}")
+  done <<<"${stale}"
 }
 
 step "artifacts and exceptions"
