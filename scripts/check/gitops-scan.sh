@@ -36,7 +36,7 @@ EOS
   help_common
 }
 parse_args "$@"
-need_cmd kubescape jq
+need_cmd kubescape jq yq
 
 cd "${REPO_ROOT}"
 run_banner "gitops-scan"
@@ -100,9 +100,32 @@ today() {
   fi
 }
 
+# review_dates FILE: reads "name<TAB>reviewBy" lines on stdin. A reviewBy that is not a date or is in the past is ✗ (returns 1), one within 30 days ⚠.
+review_dates() {
+  local file="$1" now soon name by ok=0
+  now="$(today)" || exit "$?" # not under set -e here: the callers use ||, so a refusal must leave on its own
+  soon="$(date -u -d "${now} +30 days" +%F)" || {
+    fail "${file}: could not work out the date 30 days from ${now}"
+    return 1
+  }
+  while IFS=$'\t' read -r name by; do
+    [[ -n "${name}" ]] || continue
+    if ! date -u -d "${by}" +%F >/dev/null 2>&1; then
+      fail "${file}: \"${name}\" has reviewBy ${by}, which is not a date"
+      ok=1
+    elif [[ "${by}" < "${now}" ]]; then
+      fail "${file}: \"${name}\" is past its reviewBy ${by} (today ${now}): fix the finding or review the exception and move the date"
+      ok=1
+    elif [[ "${by}" < "${soon}" || "${by}" == "${soon}" ]]; then
+      alert "${file}: \"${name}\" is due for review by ${by} (within 30 days)"
+    fi
+  done
+  return "${ok}"
+}
+
 # exceptions_ok: a JSON array in which every entry has a non-empty reason and a reviewBy date; a reviewBy in the past is ✗, one within 30 days ⚠.
 exceptions_ok() {
-  local now soon name by ok=1 n problems dates line
+  local ok=1 n problems dates line
   if [[ ! -f "${exceptions}" ]]; then
     fail "${exceptions} is missing"
     return 0
@@ -136,26 +159,114 @@ exceptions_ok() {
     while IFS= read -r line; do fail "${exceptions}: ${line}"; done <<<"${problems}"
     return 0
   fi
-  now="$(today)"
-  soon="$(date -u -d "${now} +30 days" +%F)"
   if ! dates="$(jq -r '.[] | [(.name // "(unnamed)"), .reviewBy] | @tsv' "${exceptions}")"; then
     fail "${exceptions}: could not read the reviewBy dates"
     return 0
   fi
-  while IFS=$'\t' read -r name by; do
-    [[ -n "${name}" ]] || continue
-    if ! date -u -d "${by}" +%F >/dev/null 2>&1; then
-      fail "${exceptions}: \"${name}\" has reviewBy ${by}, which is not a date"
-      ok=0
-    elif [[ "${by}" < "${now}" ]]; then
-      fail "${exceptions}: \"${name}\" is past its reviewBy ${by} (today ${now}): fix the finding or review the exception and move the date"
-      ok=0
-    elif [[ "${by}" < "${soon}" || "${by}" == "${soon}" ]]; then
-      alert "${exceptions}: \"${name}\" is due for review by ${by} (within 30 days)"
-    fi
-  done <<<"${dates}"
+  review_dates "${exceptions}" <<<"${dates}" || ok=0
   n="$(jq 'length' "${exceptions}")"
   [[ "${ok}" == 0 ]] || pass "${exceptions}: ${n} exceptions, each with a reason, a reviewBy and a narrow, literal resource"
+}
+
+# builtin_bindings ENV PATH...: the bindings in ENV's render and in PATH... (the very arguments kubescape gets) to a ClusterRole that none of them defines
+# (a built-in one, with no rules for kubescape to read) go to ${cache}/builtin-ENV.json as {roles, bindings, found: [one object per (role, subject)]}.
+# yq reads the files (it takes the !!value tag in a CRD that PyYAML refuses); the items of a List document count too. No ClusterRole or no binding at
+# all is ✗ (a read that saw nothing).
+builtin_bindings() {
+  local env="$1" render="${cache}/render-$1.yaml" out="${cache}/builtin-$1.json" files=() p f listed
+  local lists='^(List|ClusterRoleList|ClusterRoleBindingList|RoleBindingList)$'
+  shift
+  rm -f "${out}"
+  files=("${render}")
+  for p in "$@"; do
+    if [[ -d "${p}" ]]; then
+      if ! listed="$(find "${p}" -type f \( -name '*.yaml' -o -name '*.yml' \) | sort)"; then
+        fail "${env}: could not list the manifests under ${p}"
+        return 0
+      fi
+      while IFS= read -r f; do [[ -z "${f}" ]] || files+=("${f}"); done <<<"${listed}"
+    elif [[ -f "${p}" ]]; then
+      files+=("${p}")
+    fi # a path that is not there is kubescape's to report
+  done
+  if ! yq -o=json -I0 'select(.kind == "ClusterRole" or .kind == "ClusterRoleBinding" or .kind == "RoleBinding" or ((.kind // "") | test("'"${lists}"'")))' "${files[@]}" | jq -s -c --arg lists "${lists}" '
+    [.[] | if (.kind | test($lists)) then (.items // [])[] else . end] as $all
+    | [$all[] | select(.kind == "ClusterRole") | .metadata.name] as $def
+    | [$all[] | select(.kind == "ClusterRoleBinding" or .kind == "RoleBinding")] as $bind
+    | {roles: ($def | length), bindings: ($bind | length), found: [$bind[] | select(.roleRef.kind == "ClusterRole" and ((.roleRef.name | IN($def[])) | not))
+      | . as $b | .subjects[]? | {role: $b.roleRef.name, kind: .kind, namespace: (.namespace // ""), name: .name, binding: "\($b.kind) \(if $b.metadata.namespace then "\($b.metadata.namespace)/" else "" end)\($b.metadata.name)"}]}' >"${out}"; then
+    fail "${env}: the bindings to built-in roles could not be read from the render and the plain manifests"
+    rm -f "${out}"
+  elif ! jq -e '.roles > 0 and .bindings > 0' "${out}" >/dev/null; then
+    fail "${env}: no ClusterRole or binding found in the scanned objects"
+    rm -f "${out}"
+  elif ! yq -o=json -I0 'select(.kind == "ClusterRole" or .kind == "ClusterRoleBinding" or .kind == "RoleBinding" or ((.kind // "") | test("'"${lists}"'")))' "${render}" |
+    jq -s -e --arg lists "${lists}" '[.[] | if (.kind | test($lists)) then (.items // [])[] else . end] | (any(.kind == "ClusterRole")) and (any(.kind == "ClusterRoleBinding" or .kind == "RoleBinding"))' >/dev/null; then
+    fail "${env}: the chart render holds no ClusterRole or binding"
+    rm -f "${out}"
+  fi
+}
+
+# builtin_ok: every (role, subject) bound in either render to a ClusterRole the render does not define is in gitops/builtin-role-bindings.json, which
+# is well formed and in date; an entry that no render uses is ⚠.
+builtin_ok() {
+  local ok=1 allow="gitops/builtin-role-bindings.json" env problems dates n line keys found stale dup role subj binding nl no
+  [[ -s "${cache}/builtin-local.json" && -s "${cache}/builtin-ovh.json" ]] || return 0
+  if [[ ! -f "${allow}" ]]; then
+    fail "${allow} is missing"
+    return 0
+  fi
+  problems="$(jq -r 'if type != "array" then "must be a JSON array" else .[] | (.name // "(unnamed)" | tojson) as $n
+    | (if type != "object" then "an entry is not an object"
+       else (if (keys | sort) == ((["role", "kind", "name", "reason", "reviewBy"] + (if .kind == "ServiceAccount" then ["namespace"] else [] end)) | sort) then empty
+             else "\($n) must have exactly the keys role, kind, namespace (ServiceAccount only), name, reason and reviewBy" end),
+            (if (.kind // "") | IN("ServiceAccount", "User", "Group") then empty else "\($n) has a kind that is not ServiceAccount, User or Group" end),
+            (to_entries[] | select((.value | type == "string" and length > 0) | not) | "\($n) has an empty or non-string \(.key)"),
+            (if (.reviewBy // "" | type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")) then empty else "\($n) needs a reviewBy date (YYYY-MM-DD)" end) end) end' "${allow}" 2>&1)" ||
+    problems="could not read the file: ${problems}"
+  if [[ -n "${problems}" ]]; then
+    while IFS= read -r line; do fail "${allow}: ${line}"; done <<<"${problems}"
+    return 0
+  fi
+  dates="$(jq -r '.[] | [.name, .reviewBy] | @tsv' "${allow}")"
+  keys='def k: "\(.role)\t\(.kind)\t\(.namespace // "")\t\(.name)";'
+  dup="$(jq -r "${keys}"' group_by(k)[] | select(length > 1) | .[0] | "\(.role) \(.kind) \(if .namespace then "\(.namespace)/" else "" end)\(.name)"' "${allow}")" || {
+    fail "${allow}: could not check the entries for duplicates"
+    return 0
+  }
+  if [[ -n "${dup}" ]]; then
+    while IFS= read -r line; do fail "${allow}: ${line} is listed more than once"; done <<<"${dup}"
+    return 0
+  fi
+  review_dates "${allow}" <<<"${dates}" || ok=0
+  for env in local ovh; do
+    found="$(jq -r --slurpfile a "${allow}" "${keys}"' ([$a[0][] | k]) as $ok | .found[] | select(k | IN($ok[]) | not)
+      | "\(.role)\t\(.kind) \(if .namespace != "" then "\(.namespace)/" else "" end)\(.name)\t\(.binding)"' "${cache}/builtin-${env}.json" | sort -u)" || {
+      fail "${env}: could not compare the bindings with ${allow}"
+      return 0
+    }
+    while IFS=$'\t' read -r role subj binding; do
+      [[ -n "${role}" ]] || continue
+      fail "${env}: ${subj} is bound to ${role}, a role the render does not define, by ${binding}, and is not in ${allow}: read the chart, then add an entry with a reason, or change the values (docs/operations/troubleshooting.md: \"a new binding to a built-in role\")"
+      ok=0
+    done <<<"${found}"
+  done
+  stale="$(jq -r --slurpfile l "${cache}/builtin-local.json" --slurpfile o "${cache}/builtin-ovh.json" "${keys}"' ([($l[0].found + $o[0].found)[] | k]) as $used
+    | .[] | select(k | IN($used[]) | not) | "\(.role) \(.kind) \(if .namespace then "\(.namespace)/" else "" end)\(.name)"' "${allow}")" || {
+    fail "${allow}: could not read the entries for the stale check"
+    return 0
+  }
+  while IFS= read -r line; do
+    [[ -n "${line}" ]] || continue
+    alert "${allow}: ${line} matches no binding in either environment (stale)"
+  done <<<"${stale}"
+  local cnt='[.found[] | "\(.role) \(.kind) \(.namespace) \(.name)"] | unique | length'
+  if ! nl="$(jq "${cnt}" "${cache}/builtin-local.json")" || ! no="$(jq "${cnt}" "${cache}/builtin-ovh.json")" ||
+    ! n="$(jq -s '[.[].found[] | "\(.role) \(.kind) \(.namespace) \(.name)"] | unique | length' "${cache}/builtin-local.json" "${cache}/builtin-ovh.json")"; then
+    fail "${allow}: could not count the bindings found"
+    return 0
+  fi
+  [[ "${ok}" == 0 ]] || pass "${allow}: ${n} bindings to roles the scanned objects don't define, each named with a reason (local ${nl}, ovh ${no})"
 }
 
 # scan ENV PATH...: render the Applications for ENV, run kubescape over the render and PATH..., read the report.
@@ -166,6 +277,7 @@ scan() {
     fail "${env}: the chart render failed or is empty (see above)"
     return 0
   fi
+  builtin_bindings "${env}" "$@"
   rm -f "${report}"
   # Offline: kubescape v4 has no update-check or analytics switch (none in --help or its strings). --keep-local keeps results from the backend and
   # --use-artifacts-from reads the controls from disk. The strace in records/findings.md ("The rendered manifests had no security scan") is the proof
@@ -265,7 +377,7 @@ stale_exceptions() {
 }
 
 step "artifacts and exceptions"
-rm -f "${cache}"/applied-*.txt
+rm -f "${cache}"/applied-*.txt "${cache}"/builtin-*.json
 if artifacts; then
   exceptions_ok
   common=(gitops/coredns gitops/policies/*.yaml gitops/app-db gitops/app-extra gitops/cnpg-extra gitops/barman-cloud-extra gitops/monitors gitops/root.yaml)
@@ -273,6 +385,7 @@ if artifacts; then
   scan local gitops/cilium-config gitops/gateway/*.yaml "${common[@]}"
   step "ovh"
   scan ovh gitops/gateway/ovh "${common[@]}"
+  builtin_ok
   stale_exceptions
 fi
 summary
