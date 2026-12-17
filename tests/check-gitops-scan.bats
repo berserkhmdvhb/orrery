@@ -464,3 +464,47 @@ allow_all() {
   [ "${status}" -eq 0 ]
   [[ "${stderr}" == *'⚠ gitops/builtin-role-bindings.json: "g" is due for review by 2027-01-16 (within 30 days)'* ]]
 }
+
+@test "gitops-scan.sh: the plain manifests are read too: a binding there to a built-in role is ✗ naming it, one to a ClusterRole defined in them is ignored, and so is a render binding to a role only they define" {
+  ks_json 250 0
+  render_bindings
+  allow_all
+  cat >> "${STUB_RENDER_FILE}" <<'EOY'
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: crb-plain-defined}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: plain-role}
+subjects:
+  - {kind: ServiceAccount, namespace: ns5, name: sa5}
+EOY
+  cat > "${T}/gitops/coredns/rbac.yaml" <<'EOY'
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: plain-role}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: plain-ok}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: plain-role}
+subjects:
+  - {kind: ServiceAccount, namespace: ns6, name: sa6}
+EOY
+  ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 0 ]
+  grep -qx "✓ gitops/builtin-role-bindings.json: 4 bindings to roles the render doesn't define, each named with a reason" <<<"${stderr}"
+  cat >> "${T}/gitops/coredns/rbac.yaml" <<'EOY'
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: plain-bad}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-admin}
+subjects:
+  - {kind: ServiceAccount, namespace: ns7, name: sa7}
+EOY
+  ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *'✗ local: ServiceAccount ns7/sa7 is bound to cluster-admin, a role the render does not define, by ClusterRoleBinding plain-bad, and is not in'* ]]
+  [[ "${stderr}" == *'✗ ovh: ServiceAccount ns7/sa7 is bound to cluster-admin'* ]]
+  run ! grep -q 'sa5\|sa6' <<<"${stderr}"
+}
