@@ -20,6 +20,23 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Record:** [03](0003-upgrades.md), [04](0004-sizing.md).
 - **Lodestar:** partly. The template sets CPU and memory requests on every container, but as fixed defaults (backend and frontend 1Gi each), not measured. Neither the infra repo nor GKE has a capacity check. **Open:** measure the app on GKE and add a one-node-down capacity check for Lodestar clusters (new OPEN item) (since 2026-12-10, from the RSS p95: see 'Working set counts page cache charged to the first reader').
 
+### No memory limit let one container take a node
+- **Expected:** a container without a memory limit is harmless while the requests fit.
+- **Happened:** kubescape's C-0271 flagged every container without a limit (8 resources per environment); on a 3-node laptop lab one runaway takes its node down, as the Cilium and kube-apiserver stall showed.
+- **Lesson:** limit = the measured peak x 1.5 (x 2 for the stores and caches that grow with data), rounded up to 64 MiB, never below the request. Peaks are `max_over_time(container_memory_working_set_bytes[7d])` over 19 h of history (2026-12-17); re-measure from [operate.md](../docs/operations/operate.md#memory-limits-how-they-were-set-and-how-to-re-measure). The Longhorn chart has no value for five of its containers, so their C-0271 exception stays, narrowed, with the reason.
+- **Limits set:**
+
+  | Container | Namespace | Peak MiB | Factor | Limit |
+  |---|---|---|---|---|
+  | longhorn-manager | longhorn-system | 212 | 1.5 | 320Mi (request 272Mi) |
+  | longhorn-global-manager | longhorn-system | 98 | 1.5 | 192Mi (request 48Mi) |
+  | secret-init (argocd-redis-secret-init Job) | argocd | none | chart has no default | 256Mi |
+  | monitoring-grafana-test (Pod) | monitoring | none | chart has no default | 256Mi |
+
+  No request was lowered. Every other container already had a limit.
+- **Record:** PR #<to be filled>.
+- **Lodestar:** n/a for infra (no kubescape gate there yet); the template sets limits on its containers.
+
 ### No CPU request starved the Gateway's Envoy
 - **Expected:** the Gateway keeps serving while a drain saturates a node's CPU.
 - **Happened:** requests failed with 000 during drains.
