@@ -195,6 +195,60 @@ post::apps_synced() {
   _post::good "every Argo CD Application is Synced and Healthy (${count})"
 }
 
+# post::api_answers: the API server answers /readyz (a read, 10 s at most). When it does not (the VMs run, Kubernetes is still starting) it is a ✗ saying
+# so, not "is the cluster up?"; the VMs' start time is not in what libvirt or OpenStack was asked, so the line has no age. Returns 1 then.
+post::api_answers() {
+  run_read "${KC[@]}" --request-timeout=10s get --raw /readyz >/dev/null 2>&1 && return 0
+  fail "the Kubernetes API server is not answering yet, though the VMs run: it needs a few minutes after make start; wait a minute and run make status again"
+  return 1
+}
+# _post::pods_read: one read of every pod. Sets _POST_PODS_N (how many) and _POST_PODS_BAD (ns/name per line: not Running and Ready, not Succeeded).
+# Returns 1 when the pods cannot be listed or none is listed: a cluster with no pod at all is not a healthy one.
+_post::pods_read() {
+  local rows
+  _POST_PODS_N=0 _POST_PODS_BAD=''
+  rows=$(retry --attempts 1 --timeout 30 -- run_read "${KC[@]}" get pods -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name} {.status.phase} {range .status.conditions[?(@.type=="Ready")]}{.status}{end}{"\n"}{end}' 2>/dev/null) || return 1
+  _POST_PODS_N=$(awk 'NF {n++} END {print n + 0}' <<<"${rows}")
+  [[ "${_POST_PODS_N}" -gt 0 ]] || return 1
+  _POST_PODS_BAD=$(awk 'NF && $2 != "Succeeded" && !($2 == "Running" && $3 == "True") {print $1}' <<<"${rows}")
+}
+# _post::boot_age: sets _POST_AGE to the seconds since the newest node became Ready (its Ready condition's lastTransitionTime, which a stop and start
+# renews and creationTimestamp does not); empty when it cannot be read.
+_post::boot_age() {
+  local t epoch
+  _POST_AGE=''
+  t=$(retry --attempts 1 --timeout 30 -- run_read "${KC[@]}" get nodes -o jsonpath='{range .items[*]}{range .status.conditions[?(@.type=="Ready")]}{.lastTransitionTime}{"\n"}{end}{end}' 2>/dev/null | sort | tail -n 1) || return 0
+  [[ -n "${t}" ]] || return 0 # date -d "" is midnight, not an error
+  epoch=$(date -u -d "${t}" +%s 2>/dev/null) || return 0
+  _POST_AGE=$(($(date -u +%s) - epoch))
+}
+# post::pods_ready: every pod is Running and Ready, or Succeeded. A pod that is not is a ⚠ while the newest node boot is under 15 minutes old (the add-ons
+# take up to about 10 minutes after a start: their volumes attach first), and a ✗ after that or when the age cannot be read.
+post::pods_ready() {
+  local shown when
+  local -a bad
+  if ! _post::pods_read && [[ "${_POST_PODS_N}" -eq 0 ]]; then
+    fail "the pods cannot be listed (kubectl get pods -A): wait a minute and run make status again"
+    return 1
+  fi
+  [[ -n "${_POST_PODS_BAD}" ]] || {
+    _post::good "every pod is Running and Ready, or Succeeded (${_POST_PODS_N})"
+    return 0
+  }
+  mapfile -t bad <<<"${_POST_PODS_BAD}"
+  shown=$(printf '%s ' "${bad[@]:0:10}")
+  [[ ${#bad[@]} -le 10 ]] || shown+="and $((${#bad[@]} - 10)) more "
+  _post::boot_age
+  if [[ -n "${_POST_AGE}" && "${_POST_AGE}" -lt 900 ]]; then
+    alert "${#bad[@]} pod(s) not ready yet: ${shown% }; still starting: the add-ons take up to about 10 minutes after a start; wait a minute and run make status again"
+    return 0
+  fi
+  when=", the node boot time cannot be read"
+  [[ -z "${_POST_AGE}" ]] || when=", $((_POST_AGE / 60)) min after the newest node booted"
+  fail "${#bad[@]} pod(s) neither Running and Ready nor Succeeded${when}: ${shown% }; kubectl get pods -A shows why (docs/operations/troubleshooting.md)"
+  return 1
+}
+
 # post::machines_up: the laptop's or ovh's read-back, by ORRERY_ENV.
 post::machines_up() {
   if [[ "${ORRERY_ENV}" == ovh ]]; then _post::servers_up; else _post::vms_running; fi
@@ -480,7 +534,7 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
 Usage: source scripts/lib/post.sh
 
 The post-checks of the local targets and the health section of `make status`: post::machines_up, post::cluster_up, post::gitops_up, post::talos_bundle,
-post::machines_down (both choose by ORRERY_ENV), and the parts post::nodes_ready, post::talos_services, post::talos_versions and post::apps_synced; for ovh
+post::machines_down (both choose by ORRERY_ENV), and the parts post::nodes_ready, post::talos_services, post::talos_versions, post::apps_synced, post::api_answers and post::pods_ready; for ovh
 post::servers_active, post::pools_online, post::no_ext_net_port, post::resources_gone and post::image_agent. Source it after common.sh; it does nothing when run.
 EOS
     help_common

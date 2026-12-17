@@ -111,7 +111,7 @@ exceptions_ok() {
     return 0
   fi
   # cluster_kinds: the kinds with no namespace, so an entry for one needs none; any other kind needs a namespace (an empty one means "any" to kubescape)
-  local cluster_kinds=(ClusterRole ClusterRoleBinding Namespace Node PersistentVolume StorageClass CustomResourceDefinition PriorityClass ValidatingWebhookConfiguration MutatingWebhookConfiguration APIService RuntimeClass IngressClass CSIDriver)
+  local cluster_kinds=(ClusterRole ClusterRoleBinding Namespace Node PersistentVolume StorageClass CustomResourceDefinition PriorityClass ValidatingWebhookConfiguration MutatingWebhookConfiguration APIService RuntimeClass IngressClass CSIDriver ClusterIssuer ClusterPolicy GatewayClass CiliumClusterwideNetworkPolicy VolumeSnapshotClass)
   # narrow and literal: one control, kind and name given, every attribute a literal (kubescape matches a full, case-sensitive regular expression;
   # checked with the pinned kubescape on 2026-12-17: name "web" did not cover "web-extra" or "WEB", "we" covered nothing). The one wide case is
   # .* in an exception for C-0270 (DECISIONS 2026-12-16: no CPU limits by default).
@@ -124,7 +124,7 @@ exceptions_ok() {
         | (if ($a | has("kind")) and ($a | has("name")) then empty else "\($n) needs a kind and a name in resources[\($i)].attributes" end),
           (if ($a | keys | all(. == "kind" or . == "namespace" or . == "name")) then empty else "\($n) has resources[\($i)].attributes keys other than kind, namespace and name" end),
           (if $wide or ($a | has("namespace")) or ($cluster | index($a.kind // "")) then empty
-           else "\($n) needs a namespace in resources[\($i)].attributes (kind \($a.kind // "") is namespaced)" end),
+           else "\($n) needs a namespace in resources[\($i)].attributes (kind \($a.kind // "") is namespaced): if \($a.kind // "") is cluster-scoped, add it to cluster_kinds in scripts/check/gitops-scan.sh" end),
           ($a | to_entries[] | select(.key == "kind" or .key == "namespace" or .key == "name") | .key as $k | .value as $v
             | if ($v | type) != "string" then "\($n) has a non-string value in resources[\($i)].attributes.\($k)"
               elif $wide and $v == ".*" then empty
@@ -243,9 +243,15 @@ scan() {
 
 # stale_exceptions: ⚠ for an exception entry whose name no environment's report lists as applied (both scans must have read their reports).
 stale_exceptions() {
-  local line names stale
+  local line names stale env part
   [[ -f "${cache}/applied-local.txt" && -f "${cache}/applied-ovh.txt" ]] || return 0
-  names="$(cat "${cache}/applied-local.txt" "${cache}/applied-ovh.txt" | jq -R . | jq -s -c .)" || return 0
+  names='[]'
+  for env in local ovh; do
+    part="$(jq -R . "${cache}/applied-${env}.txt" | jq -s -c .)" && names="$(jq -n -c --argjson a "${names}" --argjson b "${part}" '$a + $b')" || {
+      fail "${env}: could not read the applied resource names (${cache}/applied-${env}.txt), so the stale-exception check did not run"
+      return 0
+    }
+  done
   stale="$(jq -r --argjson names "${names}" '.[] | select(.name as $n | $names | index($n) | not)
     | "\(.posturePolicies[0].controlID) \([.resources[].attributes | "\(.kind) \(if .namespace then "\(.namespace)/" else "" end)\(.name)"] | join(", ")) (\(.name | tojson))"' "${exceptions}")" || {
     fail "${exceptions}: could not read the entries for the stale check"

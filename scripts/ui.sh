@@ -19,6 +19,9 @@ Usage: scripts/ui.sh open [NAME...]
   open   port-forward each named UI (no NAME: the default ones) on 127.0.0.1 only, wait until it answers, print one line per UI, then stay in the
          foreground until Ctrl-C. A port held by a port-forward of the same Service is reused (and left running at exit); a port held by anything
          else is a ✗ and that UI is skipped. A forward that stops is restarted after 1 s, 2 s, then 5 s; the 4th stop in 60 s gives up on it.
+         A forward that stops because its pod is not running yet (Pending, or no Ready pod: a lab just started) is not counted: it prints
+         ⏳ and waits up to 10 min for the pod to be Ready (kubectl wait), then forwards again; a pod still not Ready then is a ✗ naming it
+         and the read-only command that shows why.
          Ctrl-C (or TERM or HUP) stops the forwards this run started, and nothing else (exit 130, 143 or 129). No browser is opened.
          Exit 1 when a UI could not be opened.
   list   print the table: name, URL, whether the port is open now (and what holds it), what the UI is for and how to sign in. Starts nothing.
@@ -135,7 +138,8 @@ ui_list() {
 }
 
 # --- open ------------------------------------------------------------------------------------------------------------------------
-declare -A M_PID=() M_STATE=() M_DEADLINE=() M_NEXT=() M_UP=() M_RESTARTS=() M_NS=() M_SVC=() M_LPORT=() M_RPORT=() M_SCHEME=() M_LINE=()
+UI_WAIT_SECONDS=600 # how long a pod that is not running yet may take to be Ready
+declare -A M_PID=() M_STATE=() M_DEADLINE=() M_NEXT=() M_UP=() M_RESTARTS=() M_NS=() M_SVC=() M_LPORT=() M_RPORT=() M_SCHEME=() M_LINE=() M_SEL=()
 ui_order=()
 tmp=''
 
@@ -192,12 +196,54 @@ give_up() {
   M_STATE[$1]=failed
 }
 
+# pod_not_running TEXT: the port-forward's last output says the pod it needs is not running (kubectl: "unable to forward port because pod is not
+# running. Current status=Pending"), or has no pod or endpoint at all.
+pod_not_running() {
+  case $1 in
+    *"Current status="* | *"pod is not running"* | *"no endpoints available"* | *"does not have a running pod"*) return 0 ;;
+  esac
+  return 1
+}
+
+# begin_wait NAME: start the bounded wait for the Ready pod behind NAME's Service (kubectl wait on its selector, in the background like the forwards).
+begin_wait() {
+  local n=$1 sel
+  sel=$(run_read "${KC[@]}" -n "${M_NS[${n}]}" get "svc/${M_SVC[${n}]}" -o go-template='{{range $k, $v := .spec.selector}}{{$k}}={{$v}},{{end}}' 2>/dev/null) || sel=''
+  sel=${sel%,}
+  if [[ -z "${sel}" ]]; then
+    say_fail "${n}: the pod is not running and the Service ${M_SVC[${n}]} has no selector to wait on: kubectl -n ${M_NS[${n}]} get pods"
+    M_STATE[${n}]=failed
+    return 0
+  fi
+  M_SEL[${n}]=${sel}
+  printf '%s %s: the pod is still starting; waiting up to %s min\n' "${G_WAIT}" "${n}" "$((UI_WAIT_SECONDS / 60))"
+  "${KCW[@]}" -n "${M_NS[${n}]}" wait --for=condition=Ready pod -l "${sel}" "--timeout=${UI_WAIT_SECONDS}s" >"${tmp}/${n}.wait.log" 2>&1 </dev/null &
+  M_PID[${n}]=$!
+  M_STATE[${n}]=waiting
+}
+
+# wait_failed NAME: the wait ended without a Ready pod: a ✗ naming the pod and the read-only command that shows why.
+wait_failed() {
+  local n=$1 pod
+  pod=$(run_read "${KC[@]}" -n "${M_NS[${n}]}" get pods -l "${M_SEL[${n}]}" -o name 2>/dev/null | head -n 1) || pod=''
+  if [[ -n "${pod}" ]]; then
+    say_fail "${n}: ${pod} was not Ready in $((UI_WAIT_SECONDS / 60)) min: kubectl -n ${M_NS[${n}]} describe ${pod}"
+  else
+    say_fail "${n}: no pod with ${M_SEL[${n}]} was Ready in $((UI_WAIT_SECONDS / 60)) min: kubectl -n ${M_NS[${n}]} get pods -l ${M_SEL[${n}]}"
+  fi
+  M_STATE[${n}]=failed
+}
+
 # died NAME: its kubectl ended: restart it after the backoff, or give up on the 4th stop in 60 s.
 died() {
   local n=$1 t recent=() delays out
   read -r -a delays <<<"${ORRERY_UI_BACKOFF_SECONDS:-1 2 5}"
   wait "${M_PID[${n}]}" 2>/dev/null || :
   M_PID[${n}]=''
+  if pod_not_running "$(last_output "${n}")"; then
+    begin_wait "${n}"
+    return 0
+  fi
   for t in ${M_RESTARTS[${n}]:-}; do
     [[ $((SECONDS - t)) -ge 60 ]] || recent+=("${t}")
   done
@@ -215,7 +261,7 @@ died() {
 }
 
 ui_open() {
-  local n kc row ready line sign any_active
+  local n kc row ready line sign any_active rc
   local -a names=() sel=("$@")
   # make ui-open UI="..." hands the names over in ORRERY_UI_NAMES; they are split on spaces only, never run
   [[ ${#sel[@]} -gt 0 || -z "${ORRERY_UI_NAMES:-}" ]] || read -r -a sel <<<"${ORRERY_UI_NAMES}"
@@ -267,6 +313,20 @@ ui_open() {
     for n in ${ui_order[@]+"${ui_order[@]}"}; do
       case ${M_STATE[${n}]} in
         failed) continue ;;
+        waiting)
+          any_active=1
+          if ! kill -0 "${M_PID[${n}]}" 2>/dev/null; then
+            rc=0
+            wait "${M_PID[${n}]}" 2>/dev/null || rc=$?
+            M_PID[${n}]=''
+            if [[ "${rc}" -eq 0 ]]; then
+              M_DEADLINE[${n}]=$((SECONDS + ready))
+              start_forward "${n}"
+            else
+              wait_failed "${n}"
+            fi
+          fi
+          ;;
         backoff)
           any_active=1
           if [[ "${M_UP[${n}]}" == 0 && "${SECONDS}" -ge "${M_DEADLINE[${n}]}" ]]; then

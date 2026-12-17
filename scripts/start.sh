@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Start the nodes in nodes.json that are not running. The preflight runs only if one needs starting, and sizes memory for those nodes.
 # Usage: scripts/start.sh [-q]
-# Environment: ORRERY_PREFLIGHT_FILE
+# Environment: ORRERY_PREFLIGHT_FILE, ORRERY_START_WAIT_SECONDS (tests only)
 # Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+use_lib post
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 usage() {
@@ -17,9 +18,13 @@ Usage: scripts/start.sh [-q]
 
 Reads the nodes from nodes.json. A node already running is left alone. If any node needs starting, the preflight runs first,
 sized for those nodes, and a failing preflight stops the start with its exit code. Then each node is started.
+After a start it waits (up to 15 minutes, one progress line) until the API server answers, every node is Ready and every Pod is
+Running and Ready, or Succeeded; then it prints a ✓. On the timeout it prints a ⚠ naming what is not ready and still exits 0: the lab
+runs, the add-ons are late (make status shows them). With no kubeconfig it does not wait.
 
 Environment:
   ORRERY_PREFLIGHT_FILE  the preflight script (default: scripts/preflight.sh; the tests set a stub)
+  ORRERY_START_WAIT_SECONDS  the wait's limit (default 900); honoured only under bats, refused (exit 2) anywhere else
 Examples:
   make start
   DRY_RUN=1 scripts/start.sh
@@ -28,6 +33,8 @@ EOS
 }
 parse_args "$@"
 [ ${#args[@]} -eq 0 ] || usage_error "no arguments expected, got: ${args[*]}"
+# ORRERY_START_WAIT_SECONDS is a test seam: refused before anything is started when bats is not running the script
+[[ -z "${ORRERY_START_WAIT_SECONDS:-}" || -n "${BATS_TEST_FILENAME:-}" ]] || die "${G_FAIL} ORRERY_START_WAIT_SECONDS is a test seam and is refused outside the tests" 2
 need_local
 need_lab
 need_cmd python3
@@ -63,8 +70,52 @@ done
   exit 0
 }
 
+# wait_ready_pods: after the start, poll (15 s apart, 15 min at most) until the API answers, every node is Ready and every Pod is Running and Ready, or
+# Succeeded. A timeout is a ⚠ that names what is not ready, never a failure: the lab runs, the add-ons are late.
+wait_ready_pods() {
+  local kc limit=900 deadline late='' rows n st
+  ! dry || return 0
+  kc="$(orrery_state_dir)/kubeconfig"
+  if [[ ! -f "${kc}" ]]; then
+    info "no kubeconfig yet ($(display_path "${kc}") is missing; make cluster-up writes it): not waiting for the add-ons"
+    return 0
+  fi
+  [[ -z "${ORRERY_START_WAIT_SECONDS:-}" ]] || limit=${ORRERY_START_WAIT_SECONDS}
+  use_kubeconfig "${kc}"
+  deadline=$((SECONDS + limit))
+  info "waiting up to 15 min for the API server, the nodes and every Pod to be Ready (make status shows them while you wait)"
+  while :; do
+    late=''
+    if ! run_read "${KC[@]}" --request-timeout=10s get --raw /readyz >/dev/null 2>&1; then
+      late="the API server does not answer yet"
+    elif ! rows=$(retry --attempts 1 --timeout 30 -- run_read "${KC[@]}" get nodes -o jsonpath='{range .items[*]}{.metadata.name}{" "}{range .status.conditions[?(@.type=="Ready")]}{.status}{end}{"\n"}{end}' 2>/dev/null); then
+      late="the nodes cannot be listed"
+    else
+      while read -r n st; do
+        [[ -z "${n}" || "${st}" == True ]] || late+="node/${n} "
+      done <<<"${rows}"
+      [[ -z "${late}" ]] || late="nodes not Ready: ${late% }"
+      [[ -n "${late}" || -n "${rows//[$' \t\n']/}" ]] || late="no node is listed"
+    fi
+    if [[ -z "${late}" ]]; then
+      if ! _post::pods_read; then
+        late="the pods cannot be listed"
+      elif [[ -n "${_POST_PODS_BAD}" ]]; then
+        late="pods not Ready: $(paste -sd' ' <<<"${_POST_PODS_BAD}")"
+      else
+        ok "the nodes are Ready and every Pod is Running and Ready, or Succeeded (${_POST_PODS_N})"
+        return 0
+      fi
+    fi
+    [[ "${SECONDS}" -lt "${deadline}" ]] || break
+    sleep 15
+  done
+  alert "the lab runs, but the add-ons are late: after 15 min ${late}; make status shows them, and they usually come up on their own"
+}
+
 step "preflight for ${todo[*]}"
 "${ORRERY_PREFLIGHT_FILE:-${here}/preflight.sh}" "${todo[@]}" || exit $?
 step "starting ${todo[*]}"
 for n in "${todo[@]}"; do run "${here}/virt.sh" start "${n}"; done
+wait_ready_pods
 summary "started ${#todo[@]} node(s)"

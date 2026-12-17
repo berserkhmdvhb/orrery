@@ -38,7 +38,8 @@ of the lab is one info line, and so is a lab with no ACTIVE server; a failed che
 volumes, ports, load balancers, routers, networks, tagged floating IPs; images are not counted) and exits 1 when anything is left.
 
 Without --check, when at least one node runs and the client files exist, a health section follows: the Talos services, the nodes (every node
-Ready) and the Argo CD Applications (each Synced and Healthy), each a ✓ or a ✗ naming what is wrong; a failed check makes the exit 1. A lab
+Ready), the Argo CD Applications (each Synced and Healthy) and the pods (each Running and Ready, or Succeeded), each a ✓ or a ✗ naming what is wrong; a failed check makes the exit 1. While the API server does not answer, one ✗ says so and the Kubernetes checks are skipped. A pod
+that is not ready is a ⚠ while the newest node booted under 15 minutes ago (the add-ons need up to about 10 minutes), a ✗ after. A lab
 that is not defined, a stopped lab or missing client files get one info line instead, and no talosctl or kubectl call.
 
 Options:
@@ -86,8 +87,11 @@ ovh_status() {
     if [ -n "${f}" ]; then
       use_kubeconfig "${state_dir}/kubeconfig"
       post::talos_services || :
-      post::nodes_ready || :
-      post::apps_synced || :
+      if post::api_answers; then
+        post::nodes_ready || :
+        post::apps_synced || :
+        post::pods_ready || :
+      fi
     fi
     post::image_agent || :
   fi
@@ -198,8 +202,11 @@ if [ "${broken}" -eq 0 ] && [ "${CHECK}" -eq 0 ]; then
     _POST_COUNT=1
     use_kubeconfig "${state_dir}/kubeconfig"
     post::talos_services || :
-    post::nodes_ready || :
-    post::apps_synced || :
+    if post::api_answers; then
+      post::nodes_ready || :
+      post::apps_synced || :
+      post::pods_ready || :
+    fi
   fi
 fi
 summary 'reported (use --check to fail when anything is left)'

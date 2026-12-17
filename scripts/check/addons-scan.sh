@@ -205,7 +205,7 @@ elif ((n_renders < FLOOR_RENDERS)); then
 elif ((n_talos < FLOOR_TALOS)); then
   fail "talosctl gave ${n_talos} Talos images, at least ${FLOOR_TALOS} expected; nothing is scanned"
 else
-  pass "${n} third-party images to scan (${cache}/images.txt): from the renders ${n_renders}, from args, env and ConfigMaps ${n_extra}, from gitops/ manifests ${n_gitops}, Talos system ${n_talos} (a ref in two sources counts in each)"
+  pass "${n} third-party images to scan ($(display_path "${cache}")/images.txt): from the renders ${n_renders}, from args, env and ConfigMaps ${n_extra}, from gitops/ manifests ${n_gitops}, Talos system ${n_talos} (a ref in two sources counts in each)"
   pass "skipped ${skipped}: ${skipped_template} built by the template (its own CI scans them), ${skipped_hooks} Helm test hook (Argo CD never runs one)"
   step "vulnerability DB"
   db_rc=0
