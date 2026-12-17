@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
+# shellcheck shell=bats disable=SC2154,SC2016,SC2059 # BATS_* are bats's; single quotes hold script text; printf formats hold the JSON fixture $EXC
 
 bats_require_minimum_version 1.5.0
 load lib/stub-path
