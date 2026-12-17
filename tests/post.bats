@@ -401,6 +401,15 @@ lab_up() {
   [[ "${output}" != *"✗"* ]]
 }
 
+@test "status: only Failed pods: the ⚠ stands alone, with no ✓ for zero healthy pods, exit 0" {
+  lab_up
+  STUB_PODS=$'app/cron-1-abc Failed False\napp/cron-2-def Failed False' run "${ROOT}/scripts/status.sh"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"⚠ failed pods"* ]]
+  [[ "${output}" != *"every pod is Running and Ready"* ]]
+  [[ "${output}" != *"✗"* ]]
+}
+
 @test "status: a Failed pod and a Pending one after 15 minutes: the ⚠ for the first, the ✗ for the second only" {
   lab_up
   STUB_PODS=$'app/cron-1-abc Failed False\nmonitoring/prometheus-0 Pending ' STUB_NODE_AGE_MIN=45 run "${ROOT}/scripts/status.sh"

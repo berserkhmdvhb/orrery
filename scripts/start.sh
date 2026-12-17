@@ -83,7 +83,7 @@ wait_ready_pods() {
   [[ -z "${ORRERY_START_TIMEOUT_SECONDS:-}" ]] || limit=${ORRERY_START_TIMEOUT_SECONDS}
   use_kubeconfig "${kc}"
   deadline=$((SECONDS + limit))
-  info "waiting up to $((limit / 60)) min for the API server, the nodes and every Pod to be Ready (make status shows them while you wait)"
+  info "waiting up to $(((limit + 59) / 60)) min for the API server, the nodes and every Pod to be Ready (make status shows them while you wait)"
   while :; do
     waiting_on=''
     if ! run_read "${KC[@]}" --request-timeout=10s get --raw /readyz >/dev/null 2>&1; then
@@ -103,7 +103,7 @@ wait_ready_pods() {
       elif [[ -n "${_POST_PODS_BAD}" ]]; then
         waiting_on="pods not Ready: $(paste -sd' ' <<<"${_POST_PODS_BAD}")"
       else
-        ok "the nodes are Ready and every Pod is Running and Ready, or Succeeded (${_POST_PODS_N})"
+        ok "the nodes are Ready and every Pod is Running and Ready, or Succeeded (${_POST_PODS_OK})"
         return 0
       fi
     fi

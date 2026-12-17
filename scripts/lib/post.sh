@@ -207,12 +207,13 @@ post::api_answers() {
 # Returns 1 when the pods cannot be listed or none is listed: a cluster with no pod at all is not a healthy one.
 _post::pods_read() {
   local rows
-  _POST_PODS_N=0 _POST_PODS_BAD='' _POST_PODS_FAILED=''
+  _POST_PODS_N=0 _POST_PODS_OK=0 _POST_PODS_BAD='' _POST_PODS_FAILED=''
   rows=$(retry --attempts 1 --timeout 30 -- run_read "${KC[@]}" get pods -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name} {.status.phase} {range .status.conditions[?(@.type=="Ready")]}{.status}{end}{"\n"}{end}' 2>/dev/null) || return 1
   _POST_PODS_N=$(awk 'NF {n++} END {print n + 0}' <<<"${rows}")
   [[ "${_POST_PODS_N}" -gt 0 ]] || return 1
   _POST_PODS_BAD=$(awk 'NF && $2 != "Succeeded" && $2 != "Failed" && !($2 == "Running" && $3 == "True") {print $1}' <<<"${rows}")
   _POST_PODS_FAILED=$(awk 'NF && $2 == "Failed" {print $1}' <<<"${rows}")
+  _POST_PODS_OK=$((_POST_PODS_N - $(awk 'NF' <<<"${_POST_PODS_FAILED}" | wc -l))) # the pods that are not Failed: what the ✓ counts
 }
 # _post::start_age: sets _POST_AGE to the seconds since the newest node became Ready (its Ready condition's lastTransitionTime, which a stop and start
 # renews and creationTimestamp does not); empty when it cannot be read.
@@ -243,7 +244,7 @@ post::pods_ready() {
     failed_pods=()
   fi
   [[ -n "${_POST_PODS_BAD}" ]] || {
-    _post::good "every pod is Running and Ready, or Succeeded ($((_POST_PODS_N - ${#failed_pods[@]})))"
+    [[ "${_POST_PODS_OK}" -eq 0 ]] || _post::good "every pod is Running and Ready, or Succeeded (${_POST_PODS_OK})"
     return 0
   }
   mapfile -t notready <<<"${_POST_PODS_BAD}"

@@ -261,6 +261,6 @@ lab_kubeconfig() {
   lab_kubeconfig
   STUB_PODS=$'kube-system/coredns-1 Running True\napp/cron-1-abc Failed False' ORRERY_START_TIMEOUT_SECONDS=0 run "${START}"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"✓ the nodes are Ready and every Pod is Running and Ready, or Succeeded (2)"* ]]
+  [[ "${output}" == *"✓ the nodes are Ready and every Pod is Running and Ready, or Succeeded (1)"* ]]
   [[ "${output}" != *"⚠"* ]]
 }
