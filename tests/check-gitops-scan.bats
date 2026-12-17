@@ -6,7 +6,7 @@ load lib/stub-path
 
 # scripts/check/gitops-scan.sh. Each test copies scripts/ into its own directory with its own pins, artifacts and gitops/ files; the stubs
 # are kubescape (appends its argv to $STUB_CALLS, copies $STUB_KS_JSON to the --output file, exits $STUB_RC_KUBESCAPE, 0 when unset) and
-# scripts/addons.sh (render-apps prints one resource unless $STUB_RENDER_FAIL is set). The real kubescape never runs.
+# scripts/addons.sh (render-apps prints a ConfigMap, a ClusterRole and a binding to it, the file $STUB_RENDER_FILE when set, nothing but a failure when $STUB_RENDER_FAIL is set). The real kubescape never runs.
 
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
@@ -606,4 +606,40 @@ EOY
   [ "${status}" -eq 1 ]
   [[ "${stderr}" == *'is past its reviewBy 2026-12-16'* ]]
   [[ "${stderr}" == *'✗ local: User alice is bound to cluster-admin'* ]]
+}
+
+@test "gitops-scan.sh: plain manifests with a ClusterRole and a binding do not stand in for a chart render that holds none" {
+  ks_json 250 0
+  render_only other
+  cat > "${T}/gitops/coredns/rbac.yaml" <<'EOY'
+kind: ClusterRole
+metadata: {name: plain-role}
+---
+kind: ClusterRoleBinding
+metadata: {name: plain-ok}
+roleRef: {kind: ClusterRole, name: plain-role}
+subjects: [{kind: Group, name: g}]
+EOY
+  ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 1 ]
+  grep -qx '✗ local: the chart render holds no ClusterRole or binding' <<<"${stderr}"
+  grep -qx '✗ ovh: the chart render holds no ClusterRole or binding' <<<"${stderr}"
+}
+
+@test "gitops-scan.sh: the items of a kind that ends in List but is not a RBAC list are not read as bindings" {
+  ks_json 250 0
+  render_bindings
+  allow_all
+  cat >> "${STUB_RENDER_FILE}" <<'EOY'
+---
+kind: WidgetList
+items:
+  - kind: ClusterRoleBinding
+    metadata: {name: hidden}
+    roleRef: {kind: ClusterRole, name: cluster-admin}
+    subjects: [{kind: Group, name: hidden}]
+EOY
+  ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 0 ]
+  run ! grep -q 'hidden' <<<"${stderr}"
 }
