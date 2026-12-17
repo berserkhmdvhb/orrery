@@ -960,10 +960,26 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 
 ### The roles that read Secrets were excepted as one block
 - **Before:** C3b recorded C-0015 ("list Kubernetes secrets") as one exception for 20 ServiceAccounts, with "waits for its follow-up PR" and `reviewBy` 2027-01-31.
-- **Review:** the rendered roles grant Secret access on 26 Roles and ClusterRoles (15 bound cluster-wide, 11 in one namespace), all from upstream charts. Each was read for what the component does with Secrets:
-  - **By design** (`reviewBy` 2027-06-16, one entry per component, each with its own reason): Argo CD (cluster and repository credentials), cert-manager (it writes the certificates it issues), CloudNativePG and its Barman Cloud plugin (database and backup credentials), Kyverno (Roles in its own namespace only), Longhorn (backup target and volume Secrets), the Prometheus operator (the generated Prometheus and Alertmanager config) and Velero (it backs up Secrets).
-  - **Reducible** (`reviewBy` 2027-01-31): Grafana's dashboard and datasource sidecars may read Secrets cluster-wide, and kube-state-metrics lists Secrets for its `kube_secret_*` metadata metrics. Both are values changes that Argo CD applies to the lab, so they are proposed to the owner (own PR), as `gitops/values/loki.yaml` already turned off Loki's rules sidecar for the same reason.
-- **After:** nine C-0015 entries in place of one; `make gitops-scan` exits 0 with 23 exceptions, 0 unexcepted high or critical, 0 stale, in both environments.
+- **Review:** 27 roles grant Secret access, all from upstream charts:
+  - 15 ClusterRoles bound cluster-wide: 13 with rules naming `secrets`, plus Argo CD's two wildcard ClusterRoles;
+  - 12 Roles in one namespace: 11 naming `secrets`, plus Velero's wildcard Role.
+
+  Each grant was read for what its component does with Secrets, and each entry's reason now states the grant's real scope and verbs:
+  - **By design** (`reviewBy` 2027-06-16):
+    - Argo CD: the controller is cluster admin, and the server can get, patch and delete any resource;
+    - cert-manager: it reads and writes certificate, issuer and ACME Secrets cluster-wide;
+    - Kyverno: Roles in its own namespace only;
+    - Longhorn: it reads cluster-wide and has every verb in its namespace;
+    - the Prometheus operator: it reads referenced Secrets and writes the generated config, cluster-wide;
+    - Velero: it is bound to `cluster-admin`.
+  - **Reducible** (`reviewBy` 2027-01-31; values changes that Argo CD applies to the lab, so they go to the owner):
+    - Grafana's dashboard and datasource sidecars read Secrets cluster-wide;
+    - kube-state-metrics lists Secrets for its `kube_secret_*` metadata metrics;
+    - the CloudNativePG operator and its Barman Cloud plugin have cluster-wide CRUD on Secrets, where a namespace-scoped operator may do.
+
+    `gitops/values/loki.yaml` already turned off Loki's rules sidecar for the same reason.
+  - **An offline blind spot:** bindings to the built-in `cluster-admin` (Velero's server, and Longhorn's support-bundle ServiceAccount) carry no rendered rules, so an offline scan sees no Secret grant there. A check that names every binding to `cluster-admin` would close it.
+- **After:** nine C-0015 entries in place of one, three with the early date; `make gitops-scan` exits 0 with 23 exceptions, 0 unexcepted high or critical, 0 stale, in both environments.
 - **Record:** PR #136.
 - **Lodestar:** an exception without its own reason is a to-do; the review is what turns it into an acceptance, or into a change.
 

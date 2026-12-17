@@ -444,7 +444,7 @@
         "controlID": "C-0015"
       }
     ],
-    "reason": "Argo CD keeps cluster and repository credentials in Secrets: the controllers read them to deploy, the server reads them for the UI, notifications reads its own Secret, and the Redis init job creates the Redis password",
+    "reason": "Argo CD deploys everything: the application controller is cluster admin (accepted under C-0035), and the server's ClusterRole can get, patch and delete any resource, Secrets included, for the UI's resource actions; in argocd its Roles read and write its own Secrets (cluster and repository credentials, notifications, the Redis password). Narrowing the server's ClusterRole gains little while the controller is cluster admin",
     "reviewBy": "2027-06-16"
   },
   {
@@ -484,7 +484,7 @@
         "controlID": "C-0015"
       }
     ],
-    "reason": "cert-manager writes the certificates it issues into Secrets, the cainjector reads CA Secrets to inject them, and the webhook keeps its own serving certificate",
+    "reason": "cert-manager reads and writes Secrets cluster-wide: the controller stores the certificates it issues and reads issuer, CA and ACME account Secrets; the cainjector reads CA Secrets to inject them; the webhook's Role manages its own CA Secret in cert-manager",
     "reviewBy": "2027-06-16"
   },
   {
@@ -516,8 +516,8 @@
         "controlID": "C-0015"
       }
     ],
-    "reason": "the operator creates and rotates the database credential Secrets, and the Barman Cloud plugin reads the backup store's credentials",
-    "reviewBy": "2027-06-16"
+    "reason": "waits for its follow-up PR: the operator creates, updates and deletes the database credential Secrets cluster-wide, and the Barman Cloud plugin creates, reads and deletes backup Secrets cluster-wide; a namespace-scoped operator is evaluated with the owner (Argo CD applies it to the lab)",
+    "reviewBy": "2027-01-31"
   },
   {
     "name": "C-0015 Kyverno",
@@ -564,7 +564,7 @@
         "controlID": "C-0015"
       }
     ],
-    "reason": "Roles bound in the kyverno namespace only, no cluster-wide Secret access: the admission and cleanup controllers manage their webhook TLS Secrets, the background and reports controllers read Secrets there (the chart's defaults)",
+    "reason": "Roles in the kyverno namespace only, no cluster-wide Secret access: the admission controller has every verb on Secrets there (its webhook certificates), the cleanup controller manages its four TLS Secrets, and the background and reports controllers read Secrets there",
     "reviewBy": "2027-06-16"
   },
   {
@@ -596,7 +596,7 @@
         "controlID": "C-0015"
       }
     ],
-    "reason": "Longhorn reads the backup target's credential Secret, and its CSI driver reads the Secrets a volume names (encryption, backing images)",
+    "reason": "Longhorn reads Secrets cluster-wide (backup target credentials, volume encryption and backing-image Secrets) and has every verb on Secrets in longhorn-system; its CSI driver gets the Secrets a volume names, cluster-wide",
     "reviewBy": "2027-06-16"
   },
   {
@@ -620,7 +620,7 @@
         "controlID": "C-0015"
       }
     ],
-    "reason": "the operator writes the generated Prometheus and Alertmanager configuration into Secrets",
+    "reason": "the operator reads, writes and deletes Secrets cluster-wide: it reads the Secrets that ServiceMonitors, PodMonitors and Alertmanager configs reference, and writes the generated Prometheus and Alertmanager configuration",
     "reviewBy": "2027-06-16"
   },
   {
@@ -644,7 +644,7 @@
         "controlID": "C-0015"
       }
     ],
-    "reason": "Velero backs up every resource, Secrets included: the same acceptance as its C-0035 entry",
+    "reason": "Velero backs up and restores every resource, Secrets included: it is bound to the built-in cluster-admin and has every verb in velero; the same acceptance as its C-0035 entry",
     "reviewBy": "2027-06-16"
   },
   {
