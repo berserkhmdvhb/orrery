@@ -73,7 +73,7 @@ done
 # wait_ready_pods: after the start, poll (15 s apart, 15 min at most) until the API answers, every node is Ready and every Pod is Running and Ready, or
 # Succeeded. A timeout is a ⚠ that names what is not ready, never a failure: the lab runs, the add-ons are late.
 wait_ready_pods() {
-  local kc limit=900 deadline late='' rows n st
+  local kc limit=900 deadline waiting_on='' rows n st
   ! dry || return 0
   kc="$(orrery_state_dir)/kubeconfig"
   if [[ ! -f "${kc}" ]]; then
@@ -85,23 +85,23 @@ wait_ready_pods() {
   deadline=$((SECONDS + limit))
   info "waiting up to 15 min for the API server, the nodes and every Pod to be Ready (make status shows them while you wait)"
   while :; do
-    late=''
+    waiting_on=''
     if ! run_read "${KC[@]}" --request-timeout=10s get --raw /readyz >/dev/null 2>&1; then
-      late="the API server does not answer yet"
+      waiting_on="the API server does not answer yet"
     elif ! rows=$(retry --attempts 1 --timeout 30 -- run_read "${KC[@]}" get nodes -o jsonpath='{range .items[*]}{.metadata.name}{" "}{range .status.conditions[?(@.type=="Ready")]}{.status}{end}{"\n"}{end}' 2>/dev/null); then
-      late="the nodes cannot be listed"
+      waiting_on="the nodes cannot be listed"
     else
       while read -r n st; do
-        [[ -z "${n}" || "${st}" == True ]] || late+="node/${n} "
+        [[ -z "${n}" || "${st}" == True ]] || waiting_on+="node/${n} "
       done <<<"${rows}"
-      [[ -z "${late}" ]] || late="nodes not Ready: ${late% }"
-      [[ -n "${late}" || -n "${rows//[$' \t\n']/}" ]] || late="no node is listed"
+      [[ -z "${waiting_on}" ]] || waiting_on="nodes not Ready: ${waiting_on% }"
+      [[ -n "${waiting_on}" || -n "${rows//[$' \t\n']/}" ]] || waiting_on="no node is listed"
     fi
-    if [[ -z "${late}" ]]; then
+    if [[ -z "${waiting_on}" ]]; then
       if ! _post::pods_read; then
-        late="the pods cannot be listed"
+        waiting_on="the pods cannot be listed"
       elif [[ -n "${_POST_PODS_BAD}" ]]; then
-        late="pods not Ready: $(paste -sd' ' <<<"${_POST_PODS_BAD}")"
+        waiting_on="pods not Ready: $(paste -sd' ' <<<"${_POST_PODS_BAD}")"
       else
         ok "the nodes are Ready and every Pod is Running and Ready, or Succeeded (${_POST_PODS_N})"
         return 0
@@ -110,7 +110,7 @@ wait_ready_pods() {
     [[ "${SECONDS}" -lt "${deadline}" ]] || break
     sleep 15
   done
-  alert "the lab runs, but the add-ons are late: after 15 min ${late}; make status shows them, and they usually come up on their own"
+  alert "the lab runs, but the add-ons are late: after 15 min ${waiting_on}; make status shows them, and they usually come up on their own"
 }
 
 step "preflight for ${todo[*]}"

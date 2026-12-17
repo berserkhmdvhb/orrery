@@ -208,6 +208,7 @@ pod_not_running() {
 # begin_wait NAME: start the bounded wait for the Ready pod behind NAME's Service (kubectl wait on its selector, in the background like the forwards).
 begin_wait() {
   local n=$1 sel
+  # shellcheck disable=SC2016 # a Go template for kubectl, not a shell expansion
   sel=$(run_read "${KC[@]}" -n "${M_NS[${n}]}" get "svc/${M_SVC[${n}]}" -o go-template='{{range $k, $v := .spec.selector}}{{$k}}={{$v}},{{end}}' 2>/dev/null) || sel=''
   sel=${sel%,}
   if [[ -z "${sel}" ]]; then
@@ -217,7 +218,9 @@ begin_wait() {
   fi
   M_SEL[${n}]=${sel}
   printf '%s %s: the pod is still starting; waiting up to %s min\n' "${G_WAIT}" "${n}" "$((UI_WAIT_SECONDS / 60))"
-  "${KCW[@]}" -n "${M_NS[${n}]}" wait --for=condition=Ready pod -l "${sel}" "--timeout=${UI_WAIT_SECONDS}s" >"${tmp}/${n}.wait.log" 2>&1 </dev/null &
+  local -a argv=("${KCW[@]}" -n "${M_NS[${n}]}" wait --for=condition=Ready pod -l "${sel}" "--timeout=${UI_WAIT_SECONDS}s")
+  ! is_on ORRERY_VERBOSE || _print_line "${G_READ}" "${argv[@]}" >&"${_VERBOSE_FD}"
+  "${argv[@]}" >"${tmp}/${n}.wait.log" 2>&1 </dev/null &
   M_PID[${n}]=$!
   M_STATE[${n}]=waiting
 }

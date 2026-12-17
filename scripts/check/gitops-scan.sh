@@ -247,10 +247,11 @@ stale_exceptions() {
   [[ -f "${cache}/applied-local.txt" && -f "${cache}/applied-ovh.txt" ]] || return 0
   names='[]'
   for env in local ovh; do
-    part="$(jq -R . "${cache}/applied-${env}.txt" | jq -s -c .)" && names="$(jq -n -c --argjson a "${names}" --argjson b "${part}" '$a + $b')" || {
+    part="$(jq -R . "${cache}/applied-${env}.txt" | jq -s -c .)" || {
       fail "${env}: could not read the applied resource names (${cache}/applied-${env}.txt), so the stale-exception check did not run"
       return 0
     }
+    names="$(jq -n -c --argjson a "${names}" --argjson b "${part}" '$a + $b')"
   done
   stale="$(jq -r --argjson names "${names}" '.[] | select(.name as $n | $names | index($n) | not)
     | "\(.posturePolicies[0].controlID) \([.resources[].attributes | "\(.kind) \(if .namespace then "\(.namespace)/" else "" end)\(.name)"] | join(", ")) (\(.name | tojson))"' "${exceptions}")" || {

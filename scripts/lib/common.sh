@@ -84,9 +84,11 @@ _ascii_wanted() {
   case "${loc,,}" in *utf-8* | *utf8*) return 1 ;; esac
   return 0
 }
+# shellcheck disable=SC2034 # G_WAIT is read by ui.sh
 G_OK=✓ G_FAIL=✗ G_WARN=⚠ G_RUN=▶ G_READ=▷ G_ELLIPSIS=… G_DOT=· G_ARROW=→ G_DASH=─ G_WAIT=⏳
 G_BOX_TL=╔ G_BOX_TR=╗ G_BOX_BL=╚ G_BOX_BR=╝ G_BOX_H=═ G_BOX_V=║
 if _ascii_wanted; then
+  # shellcheck disable=SC2034 # G_WAIT is read by ui.sh
   G_OK=ok G_FAIL=x G_WARN='!' G_RUN='>' G_READ='<' G_ELLIPSIS=... G_DOT=- G_ARROW='->' G_DASH=- G_WAIT=wait
   G_BOX_TL=+ G_BOX_TR=+ G_BOX_BL=+ G_BOX_BR=+ G_BOX_H=- G_BOX_V='|'
 fi

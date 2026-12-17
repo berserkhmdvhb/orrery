@@ -212,9 +212,9 @@ _post::pods_read() {
   [[ "${_POST_PODS_N}" -gt 0 ]] || return 1
   _POST_PODS_BAD=$(awk 'NF && $2 != "Succeeded" && !($2 == "Running" && $3 == "True") {print $1}' <<<"${rows}")
 }
-# _post::boot_age: sets _POST_AGE to the seconds since the newest node became Ready (its Ready condition's lastTransitionTime, which a stop and start
+# _post::start_age: sets _POST_AGE to the seconds since the newest node became Ready (its Ready condition's lastTransitionTime, which a stop and start
 # renews and creationTimestamp does not); empty when it cannot be read.
-_post::boot_age() {
+_post::start_age() {
   local t epoch
   _POST_AGE=''
   t=$(retry --attempts 1 --timeout 30 -- run_read "${KC[@]}" get nodes -o jsonpath='{range .items[*]}{range .status.conditions[?(@.type=="Ready")]}{.lastTransitionTime}{"\n"}{end}{end}' 2>/dev/null | sort | tail -n 1) || return 0
@@ -226,7 +226,7 @@ _post::boot_age() {
 # take up to about 10 minutes after a start: their volumes attach first), and a ✗ after that or when the age cannot be read.
 post::pods_ready() {
   local shown when
-  local -a bad
+  local -a notready
   if ! _post::pods_read && [[ "${_POST_PODS_N}" -eq 0 ]]; then
     fail "the pods cannot be listed (kubectl get pods -A): wait a minute and run make status again"
     return 1
@@ -235,17 +235,17 @@ post::pods_ready() {
     _post::good "every pod is Running and Ready, or Succeeded (${_POST_PODS_N})"
     return 0
   }
-  mapfile -t bad <<<"${_POST_PODS_BAD}"
-  shown=$(printf '%s ' "${bad[@]:0:10}")
-  [[ ${#bad[@]} -le 10 ]] || shown+="and $((${#bad[@]} - 10)) more "
-  _post::boot_age
+  mapfile -t notready <<<"${_POST_PODS_BAD}"
+  shown=$(printf '%s ' "${notready[@]:0:10}")
+  [[ ${#notready[@]} -le 10 ]] || shown+="and $((${#notready[@]} - 10)) more "
+  _post::start_age
   if [[ -n "${_POST_AGE}" && "${_POST_AGE}" -lt 900 ]]; then
-    alert "${#bad[@]} pod(s) not ready yet: ${shown% }; still starting: the add-ons take up to about 10 minutes after a start; wait a minute and run make status again"
+    alert "${#notready[@]} pod(s) not ready yet: ${shown% }; still starting: the add-ons take up to about 10 minutes after a start; wait a minute and run make status again"
     return 0
   fi
   when=", the node boot time cannot be read"
   [[ -z "${_POST_AGE}" ]] || when=", $((_POST_AGE / 60)) min after the newest node booted"
-  fail "${#bad[@]} pod(s) neither Running and Ready nor Succeeded${when}: ${shown% }; kubectl get pods -A shows why (docs/operations/troubleshooting.md)"
+  fail "${#notready[@]} pod(s) neither Running and Ready nor Succeeded${when}: ${shown% } (kubectl get pods -A shows why; docs/operations/troubleshooting.md)"
   return 1
 }
 
