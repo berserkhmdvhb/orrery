@@ -1070,7 +1070,7 @@ make capacity-check
 
 ## Memory limits: how they were set and how to re-measure
 
-Every container the render flags under kubescape's C-0271 has a memory limit, so one runaway cannot take a node's memory. Two groups still have none because the Longhorn chart (1.13.0) has no value for them: the `pre-pull-share-manager-image` container of `longhorn-manager`, the driver deployer and its init container, the UI, and the post-upgrade and uninstall Jobs; they are listed in `gitops/kubescape-exceptions.json` with the reason.
+Every container the render flags under kubescape's C-0271 has a memory limit, so one runaway cannot take a node's memory. Some have none: the Longhorn chart (1.13.0) has no value for the `pre-pull-share-manager-image` container of `longhorn-manager`, the driver deployer and its init container, the UI, and the post-upgrade and uninstall Jobs, and `longhorn-manager` itself has none by decision (an OOM kill disrupts every volume on its node); they are listed in `gitops/kubescape-exceptions.json` with the reason.
 
 **Rule.** Limit = the peak working set x 1.5, rounded up to a multiple of 64 MiB, at least 64 MiB. The stores and caches that grow with data (Prometheus, Loki, Tempo, the OpenTelemetry collector, Grafana, the Argo CD application controller and repo server) get x 2: their peak depends on how long they have run, so a short history understates it. A limit is never below the container's request. A container with no measured peak (a Job, a test Pod) gets the chart's default limit, else 256 MiB.
 

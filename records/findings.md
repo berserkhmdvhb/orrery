@@ -23,12 +23,12 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 ### No memory limit let one container take a node
 - **Expected:** a container without a memory limit is harmless while the requests fit.
 - **Happened:** kubescape's C-0271 flagged every container without a limit (8 resources per environment); on a 3-node laptop lab one runaway takes its node down, as the Cilium and kube-apiserver stall showed.
-- **Lesson:** limit = the measured peak x 1.5 (x 2 for the stores and caches that grow with data), rounded up to 64 MiB, never below the request. Peaks are `max_over_time(container_memory_working_set_bytes[7d])` over 19 h of history (2026-12-17); re-measure from [operate.md](../docs/operations/operate.md#memory-limits-how-they-were-set-and-how-to-re-measure). The Longhorn chart has no value for five of its containers, so their C-0271 exception stays, narrowed, with the reason.
+- **Lesson:** limit = the measured peak x 1.5 (x 2 for the stores and caches that grow with data), rounded up to 64 MiB, never below the request. Peaks are `max_over_time(container_memory_working_set_bytes[7d])` over 19 h of history (2026-12-17); re-measure from [operate.md](../docs/operations/operate.md#memory-limits-how-they-were-set-and-how-to-re-measure). The C-0271 exception stays, narrowed to five Longhorn resources (longhorn-manager, driver-deployer, ui, post-upgrade, uninstall): the chart has no value for their small containers, and a kustomize post-render or a Kyverno mutate is out of proportion for about 60 MiB (Kyverno is also invisible to the scan); longhorn-manager keeps no limit by decision.
 - **Limits set:**
 
   | Container | Namespace | Peak MiB | Factor | Limit |
   |---|---|---|---|---|
-  | longhorn-manager | longhorn-system | 212 | 1.5 | 320Mi (request 272Mi) |
+  | longhorn-manager | longhorn-system | 212 | none | no limit, by decision (request 272Mi): an OOM kill disrupts every volume on its node, and its history reaches 250Mi |
   | longhorn-global-manager | longhorn-system | 98 | 1.5 | 192Mi (request 48Mi) |
   | secret-init (argocd-redis-secret-init Job) | argocd | none | chart has no default | 256Mi |
   | monitoring-grafana-test (Pod) | monitoring | none | chart has no default | 256Mi |
