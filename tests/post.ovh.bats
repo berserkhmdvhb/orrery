@@ -344,6 +344,20 @@ only_reads() { ! calls | grep -E '^openstack .*(create|delete|set|add|remove) ' 
   no_secrets
 }
 
+@test "status on ovh: an API server that does not answer is one ✗ (env-neutral), and the node, Application and pod reads are skipped" {
+  STUB_API_DOWN=1 run "${ROOT}/scripts/status.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ the Kubernetes API server is not answering yet, though the machines are running"* ]]
+  [[ "${output}" == *"✓ every Talos service runs on 3 nodes"* ]]
+  [[ "$(calls)" != *"get nodes"* && "$(calls)" != *"get pods"* && "$(calls)" != *"get applications"* ]]
+}
+
+@test "status on ovh: the pods are checked after the Applications" {
+  run "${ROOT}/scripts/status.sh"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓ every Argo CD Application is Synced and Healthy"*"✓ every pod is Running and Ready, or Succeeded (3)"* ]]
+}
+
 @test "status on ovh: one member not ONLINE is a ✗ naming it, and the exit is 1" {
   STUB_OS_MEMBERS_50002="$(members 50002 OFFLINE 2)" run "${ROOT}/scripts/status.sh"
   [ "${status}" -eq 1 ]

@@ -1,6 +1,8 @@
 #!/usr/bin/env bats
 # shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
 
+bats_require_minimum_version 1.5.0
+
 # scripts/check/tools.sh: the pinned toolchain. Downloads are checked against the sha256 in the pins file before anything lands.
 
 load lib/stub-path

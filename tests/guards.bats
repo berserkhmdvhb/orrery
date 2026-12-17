@@ -253,6 +253,7 @@ cluster_scan() {
   declare -A exempt=(
     [cluster.sh]="brings the API up: it waits for /readyz itself, with its own timeout"
     [status.sh]="a report: a stopped lab or a missing kubeconfig is an info line, never a refusal"
+    [start.sh]="the wait after the start: the API is down by design until the nodes boot, so it polls /readyz itself and ends in a ⚠ (exit 0), never a refusal"
     [etcd.sh]="its only kubectl call is the wait after recover, where the API is down by design; snapshot talks to Talos only"
     [gitops.sh:cmd_up]="runs right after cluster-up and waits for /readyz itself (TIMEOUT), with its own message"
     [certs.sh:cmd_restart]="guarded in the restart subcommand; rotate calls it after rotate-ca, when the API has just restarted and a refusal would leave the rotation half done (rotate-ca itself needs a live Talos API: it fails first on a stopped lab)"

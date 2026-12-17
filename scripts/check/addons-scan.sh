@@ -205,7 +205,7 @@ elif ((n_renders < FLOOR_RENDERS)); then
 elif ((n_talos < FLOOR_TALOS)); then
   fail "talosctl gave ${n_talos} Talos images, at least ${FLOOR_TALOS} expected; nothing is scanned"
 else
-  pass "${n} third-party images to scan (${cache}/images.txt): from the renders ${n_renders}, from args, env and ConfigMaps ${n_extra}, from gitops/ manifests ${n_gitops}, Talos system ${n_talos} (a ref in two sources counts in each)"
+  pass "${n} third-party images to scan ($(display_path "${cache}")/images.txt): from the renders ${n_renders}, from args, env and ConfigMaps ${n_extra}, from gitops/ manifests ${n_gitops}, Talos system ${n_talos} (a ref in two sources counts in each)"
   pass "skipped ${skipped}: ${skipped_template} built by the template (its own CI scans them), ${skipped_hooks} Helm test hook (Argo CD never runs one)"
   step "vulnerability DB"
   db_rc=0
@@ -213,7 +213,7 @@ else
   if ((db_rc != 0)); then
     fail "the grype vulnerability DB could not be fetched (exit ${db_rc}; network, or the DB listing)"
   else
-    pass "vulnerability DB in ${cache}/db"
+    pass "vulnerability DB in $(display_path "${cache}")/db"
     export GRYPE_DB_AUTO_UPDATE=false
     step "scan"
     : >"${cache}/table.txt"
@@ -225,7 +225,7 @@ else
         sort -k1,1nr -k2,2nr "${cache}/table.txt"
         printf '%8s %5s %s images scanned, %s skipped\n' "${TOTAL_CRIT}" "${TOTAL_HIGH}" "${scanned}" "${skipped}"
       } >&2
-      ((TOTAL_CRIT + TOTAL_HIGH == 0)) || alert "${TOTAL_CRIT} critical and ${TOTAL_HIGH} high findings over ${scanned} images (advisory; reports in ${cache}/report-*.json)"
+      ((TOTAL_CRIT + TOTAL_HIGH == 0)) || alert "${TOTAL_CRIT} critical and ${TOTAL_HIGH} high findings over ${scanned} images (advisory; reports in $(display_path "${cache}")/report-*.json)"
     fi
   fi
 fi

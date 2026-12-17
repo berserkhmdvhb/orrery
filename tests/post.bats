@@ -334,6 +334,100 @@ lab_env() {
   [[ "${output}" == *"✗ the Application root is Synced/Progressing"* ]]
 }
 
+# lab_up: a running lab with its network and pool, as the health tests need it
+lab_up() {
+  export STUB_LIST="${RUNNING3}" STUB_NETS=$' orrery-net   active   yes   yes\n' STUB_POOLS=$' orrery-pool   active   yes\n' STUB_VOLS=''
+}
+
+@test "status: VMs running but the API server not answering says so, with no 'is the cluster up?' and no Kubernetes check" {
+  lab_up
+  STUB_API_DOWN=1 run "${ROOT}/scripts/status.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ the Kubernetes API server is not answering yet, though the machines are running: it needs a few minutes after make start; wait a minute and run make status again"* ]]
+  [[ "${output}" != *"make cluster-up"* ]]
+  [[ "${output}" != *"cannot be listed"* ]]
+  [[ "$(calls)" != *"get nodes"* && "$(calls)" != *"get pods"* ]]
+}
+
+@test "status: every pod Running and Ready, or Succeeded, is a ✓ after the Applications" {
+  lab_up
+  run "${ROOT}/scripts/status.sh"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓ every Argo CD Application is Synced and Healthy"*"✓ every pod is Running and Ready, or Succeeded (3)"* ]]
+}
+
+@test "status: Pending pods under 15 minutes after the node boot are a ⚠ naming them, exit 0" {
+  lab_up
+  STUB_PODS=$'kube-system/coredns-1 Running True\nmonitoring/prometheus-0 Pending \nmonitoring/loki-0 Running False' STUB_NODE_AGE_MIN=5 run "${ROOT}/scripts/status.sh"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"⚠ 2 pod(s) not ready yet: monitoring/prometheus-0 monitoring/loki-0; still starting: the add-ons take up to about 10 minutes after a start; wait a minute and run make status again"* ]]
+  [[ "${output}" != *"✗"* ]]
+}
+
+@test "status: the same pods after 15 minutes are a ✗, exit 1" {
+  lab_up
+  STUB_PODS=$'kube-system/coredns-1 Running True\nmonitoring/prometheus-0 Pending ' STUB_NODE_AGE_MIN=45 run "${ROOT}/scripts/status.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ 1 pod(s) neither Running and Ready nor Succeeded, 45 min after the newest node booted: monitoring/prometheus-0 (kubectl get pods -A shows why"* ]]
+}
+
+@test "status: a node boot time that cannot be read makes a not-ready pod a ✗, never a ⚠" {
+  lab_up
+  STUB_PODS=$'monitoring/prometheus-0 Pending ' STUB_NODE_AGE_MIN=none run "${ROOT}/scripts/status.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ 1 pod(s) neither Running and Ready nor Succeeded, the node boot time cannot be read: monitoring/prometheus-0"* ]]
+}
+
+@test "status: the age comes from the nodes' Ready transition, not their creation time" {
+  lab_up
+  STUB_PODS=$'monitoring/prometheus-0 Pending ' STUB_NODE_AGE_MIN=5 run "${ROOT}/scripts/status.sh"
+  [[ "$(calls)" == *"lastTransitionTime"* ]]
+  [[ "$(calls)" != *"creationTimestamp"* ]]
+}
+
+@test "status: a node clock ahead of this one (a negative age) is unreadable: a ✗, never a ⚠" {
+  lab_up
+  STUB_PODS=$'monitoring/prometheus-0 Pending ' STUB_NODE_AGE_MIN=-10 run "${ROOT}/scripts/status.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ 1 pod(s) neither Running and Ready nor Succeeded, the node boot time cannot be read: monitoring/prometheus-0"* ]]
+}
+
+@test "status: Failed pods are a ⚠ of their own, listed apart, even long after the boot: never a ✗" {
+  lab_up
+  STUB_PODS=$'kube-system/coredns-1 Running True\napp/cron-1-abc Failed False\napp/cron-2-def Failed False' STUB_NODE_AGE_MIN=300 run "${ROOT}/scripts/status.sh"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"⚠ failed pods (kept for their logs; their controllers made new ones): app/cron-1-abc app/cron-2-def;"* ]]
+  [[ "${output}" == *"✓ every pod is Running and Ready, or Succeeded (1)"* ]]
+  [[ "${output}" != *"✗"* ]]
+}
+
+@test "status: only Failed pods: the ⚠ stands alone, with no ✓ for zero healthy pods, exit 0" {
+  lab_up
+  STUB_PODS=$'app/cron-1-abc Failed False\napp/cron-2-def Failed False' run "${ROOT}/scripts/status.sh"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"⚠ failed pods"* ]]
+  [[ "${output}" != *"every pod is Running and Ready"* ]]
+  [[ "${output}" != *"✗"* ]]
+}
+
+@test "status: a Failed pod and a Pending one after 15 minutes: the ⚠ for the first, the ✗ for the second only" {
+  lab_up
+  STUB_PODS=$'app/cron-1-abc Failed False\nmonitoring/prometheus-0 Pending ' STUB_NODE_AGE_MIN=45 run "${ROOT}/scripts/status.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"⚠ failed pods"*"app/cron-1-abc"* ]]
+  [[ "${output}" == *"✗ 1 pod(s) neither Running and Ready nor Succeeded, 45 min after the newest node booted: monitoring/prometheus-0 ("* ]]
+}
+
+@test "status: pods that cannot be listed are a ✗, and so is a cluster that lists none" {
+  lab_up
+  STUB_PODS_FAILS=1 run "${ROOT}/scripts/status.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ the pods cannot be listed (kubectl get pods -A)"* ]]
+  STUB_PODS='' run "${ROOT}/scripts/status.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ the pods cannot be listed"* ]]
+}
+
 @test "status: a missing client file is an info line naming it, and no health check runs" {
   rm "${STATE}/kubeconfig"
   STUB_LIST="${RUNNING3}" STUB_NETS=$' orrery-net   active   yes   yes\n' STUB_POOLS=$' orrery-pool   active   yes\n' STUB_VOLS='' run "${ROOT}/scripts/status.sh"

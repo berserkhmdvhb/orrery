@@ -317,3 +317,33 @@ ks_json() {
   PATH="${BATS_TEST_TMPDIR}/bin:/usr/bin:/bin" run -127 --separate-stderr "${T}/scripts/check/gitops-scan.sh"
   [[ "${stderr}" == *kubescape* ]]
 }
+
+@test "gitops-scan.sh: the ✗ for a namespaced kind says where a cluster-scoped kind is added" {
+  ks_json 250 0
+  printf '[{"name":"a","policyType":"postureExceptionPolicy","resources":[{"designatorType":"Attributes","attributes":{"kind":"Widget","name":"w"}}],"posturePolicies":[{"controlID":"C-1"}],"reason":"r","reviewBy":"2027-06-16"}]\n' > "${T}/gitops/kubescape-exceptions.json"
+  ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *'(kind Widget is namespaced): if Widget is cluster-scoped, add it to cluster_kinds in scripts/check/gitops-scan.sh'* ]]
+}
+
+@test "gitops-scan.sh: ClusterIssuer, ClusterPolicy, GatewayClass, CiliumClusterwideNetworkPolicy and VolumeSnapshotClass are cluster-scoped, so need no namespace" {
+  ks_json 250 0
+  local k res=''
+  for k in ClusterIssuer ClusterPolicy GatewayClass CiliumClusterwideNetworkPolicy VolumeSnapshotClass; do
+    res+='{"designatorType":"Attributes","attributes":{"kind":"'"${k}"'","name":"x"}},'
+  done
+  printf '[{"name":"a","policyType":"postureExceptionPolicy","resources":[%s],"posturePolicies":[{"controlID":"C-1"}],"reason":"r","reviewBy":"2027-06-16"}]\n' "${res%,}" > "${T}/gitops/kubescape-exceptions.json"
+  ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 0 ]
+  run ! grep -q 'needs a namespace' <<<"${stderr}"
+}
+
+@test "gitops-scan.sh: a jq that crashes while reading the applied names is a ✗ naming the environment, not a silent skip" {
+  ks_json 250 0
+  printf '#!/usr/bin/env bash\n[[ "$*" != "-s -c ." ]] || exit 1\nexec "%s" "$@"\n' "$(command -v jq)" > "${BATS_TEST_TMPDIR}/bin/jq"
+  chmod +x "${BATS_TEST_TMPDIR}/bin/jq"
+  printf '[{"name":"C-1 web",'"${EXC}"',"reason":"upstream chart","reviewBy":"2027-06-16"}]\n' > "${T}/gitops/kubescape-exceptions.json"
+  ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"✗ local: could not read the applied resource names ("*"applied-local.txt), so the stale-exception check did not run"* ]]
+}

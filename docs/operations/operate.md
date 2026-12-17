@@ -49,6 +49,12 @@ each node that is off starts (`▶ .../scripts/virt.sh start orrery-cp1`, `Domai
 `✓ every node is running` with no pre-flight. Allow about 10 s before
 `talosctl` answers.
 
+After the nodes start it waits, with one progress line (`waiting up to 15 min for the API server, the nodes and every Pod to be Ready`), until the API server
+answers, every node is `Ready` and every Pod is Running and Ready (or Succeeded). Then `✓ the nodes are Ready and every Pod is Running and Ready, or Succeeded (N)`.
+The add-ons need about 8 to 10 minutes after a start (their Longhorn volumes attach first). If 15 minutes pass first it prints
+`⚠ the lab runs, but the add-ons are late: after 15 min pods not Ready: <namespace>/<name> ...` and still exits 0: `make status` shows them
+([troubleshooting](troubleshooting.md#make-start-ends-with-the-lab-runs-but-the-add-ons-are-late)). With no kubeconfig yet it does not wait.
+
 ## talosctl and kubectl
 
 Needs a cluster from [build.md section 5](build.md#5-from-code-the-talos-cluster). Always pass the two files,
@@ -186,6 +192,10 @@ make ui-open
 opens Grafana, Prometheus, Alertmanager, Argo CD, Hubble and Longhorn in one command (`make ui-list` shows the table, `UI="grafana prometheus"`
 picks some). What each one is for and what to look at first: [uis.md](uis.md). The per-UI port-forward commands in the sections here stay as the
 manual way.
+
+Right after `make start` a UI's Pod may still be Pending. `make ui-open` then prints `⏳ <ui>: the pod is still starting; waiting up to 10 min`, waits for the Pod to be
+Ready (`kubectl wait`, bounded), and forwards. A Pod that is still not Ready after 10 minutes is a `✗` naming it and the `kubectl describe` that shows why. That wait is not
+counted as a restart: the 3 restarts in 60 s limit starts only once the Pod has been Ready.
 
 ## Monitoring: Grafana, Prometheus and Alertmanager
 
@@ -458,7 +468,7 @@ make status
 
 *Expected:* on a defined lab (running or stopped), `✓ the lab is defined: 3 nodes (3 shut off)` and `✓ its network, pool and 7 volumes are present`; an `orrery-` volume no node owns is `⚠ leftover volume: NAME`, and a missing network or pool is a `⚠ the lab's network orrery-net is missing` line. With no domain, `✓ no orrery- domains`, then `✓ no orrery- leftovers` or one `⚠ leftover network|pool|volume: NAME` line per object still in libvirt.
 
-*Is it healthy?* While a node runs and the client files exist, a health section follows the lab report: `✓ every Talos service runs on 3 nodes`, `✓ every node is Ready (3)` and `✓ every Argo CD Application is Synced and Healthy (N)`, or a `✗` that names the node, service or Application. The exit is 1 when one fails. On a stopped lab it says `the lab is stopped: start it with make start to check its health` and calls nothing. Each `✗` is explained in [troubleshooting.md](troubleshooting.md#a-post-check-fails).
+*Is it healthy?* While a node runs and the client files exist, a health section follows the lab report: `✓ every Talos service runs on 3 nodes`, `✓ every node is Ready (3)` and `✓ every Argo CD Application is Synced and Healthy (N)`, `✓ every pod is Running and Ready, or Succeeded (N)`, or a `✗` that names the node, service, Application or pods. The exit is 1 when one fails. Right after `make start` the add-ons are still coming up (about 10 minutes): a pod that is not ready is then a `⚠ N pod(s) not ready yet: <namespace>/<name> ...; still starting` (exit 0) while the newest node's Ready transition is under 15 minutes old, and a `✗` after that. Pods that `Failed` (a CronJob's kept attempts) are a separate `⚠ failed pods ...`, never a `✗` ([how to read and remove them](troubleshooting.md#a-post-check-fails)). While the API server does not answer yet it says `✗ the Kubernetes API server is not answering yet, though the machines are running`: wait a minute and run `make status` again (`make cluster-up` is for a cluster that was never built). On a stopped lab it says `the lab is stopped: start it with make start to check its health` and calls nothing. Each `✗` is explained in [troubleshooting.md](troubleshooting.md#a-post-check-fails).
 
 *On ovh* (`ORRERY_ENV=ovh make status`) the same question reads the OpenStack project: `✓ every server is ACTIVE (3)`, one `✓ pool orrery-api-50001: member ... (port 50000) is ONLINE` per Talos pool member, then the Talos services, the nodes and the Applications as above, and `✓ the image orrery-talos-... has hw_qemu_guest_agent=yes`. A `✗` names the server, the pool and member, or the image. No `orrery-` server is `no lab in the region (make up builds one)`; no ACTIVE server is `the lab is not running`; a missing `talosconfig`, `kubeconfig` or `endpoints.json` is `no health section: ... is missing`. `ORRERY_ENV=ovh scripts/status.sh --check` is the teardown read-back: it names every `orrery-` server, volume, port, load balancer, router and network still in the region and any floating IP tagged `orrery=lab`, and exits 1 when something is left (`make down` runs it).
 

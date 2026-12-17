@@ -239,6 +239,9 @@ If the image or its pin changed since the plan, make a new plan.
 - `✗ <node> is not Ready (<status>)`, `✗ the nodes cannot be listed (kubectl get nodes)`
 - `✗ <node> runs Talos <tag>, older than the pin <pin>`, `✗ <node>: its Talos version cannot be read`
 - `✗ <node>: <service> is not running` or `is running but unhealthy`, `✗ <node>: services cannot be read`
+- `✗ the Kubernetes API server is not answering yet, though the machines are running: it needs a few minutes after make start; wait a minute and run make status again`
+- `⚠ failed pods (kept for their logs; their controllers made new ones): <namespace>/<name> ...`
+- `⚠ N pod(s) not ready yet: <namespace>/<name> ...; still starting: the add-ons take up to about 10 minutes after a start`, `✗ N pod(s) neither Running and Ready nor Succeeded, M min after the newest node booted: <namespace>/<name> ...`, `✗ ... the node boot time cannot be read`, `✗ the pods cannot be listed (kubectl get pods -A)`
 - `✗ the Application <name> is <sync>/<health>, not Synced/Healthy`; `⚠ no Argo CD Application can be read: make gitops-up installs Argo CD`
 - `✗ the root Application synced <sha>, but <revision> of <repo> is <sha>`; `✗ the root Application's synced revision cannot be read`; `⚠ cannot read <revision> of <repo> (git ls-remote), so the synced revision <sha> is not compared`
 - `✗ the node list cannot be read from <nodes file> and <hosts file>`, `✗ <nodes file> lists no node`, `✗ <node> has no address in <hosts file>`, `✗ <nodes file> has no control plane`: `make machines-up` writes both files; check `ORRERY_NODES_FILE` if you set it
@@ -263,6 +266,11 @@ make talos-secrets-check                                 # the bundle against th
 **Cause and fix.**
 - A VM shut off or not defined, or a Talos port that stays silent after about four minutes: a VM that did not boot. `make start` boots a stopped lab; if the port stays silent, read the console (`virt-viewer --connect qemu:///system <node>`, see operate.md "The console") and see [A node has no IP](#a-node-has-no-ip-and-talosctl-gets-no-answer).
 - A node NotReady or a Talos service not running: usually a boot still in progress, so wait a minute and run `make status` again. One that stays is a stuck service (see the OVH entry on `ext-qemu-guest-agent` for the usual cause); `make down` and `make up` rebuild. An older Talos on one node: run the `make talos-upgrade TO_VERSION=<pin>` the line names.
+- The API server not answering yet: the VMs run but Kubernetes is still starting (a start takes a few minutes). Wait a minute and run `make status` again. If it stays, `talosctl --nodes <ip> services` shows whether `kubelet` and the control-plane services run (see [A node has no IP](#a-node-has-no-ip-and-talosctl-gets-no-answer)); the line has no age because libvirt's list does not give the VMs' start time.
+- Pods not ready, `⚠`: still starting; the add-ons (Prometheus, Loki, Tempo) wait for their Longhorn volumes to attach and came up about 8 minutes after a start. The age is that of the newest node's Ready transition (a stop and start renews it). Run `make status` again in a minute.
+- Failed pods, `⚠`: a pod whose phase is `Failed` (a CronJob's or Job's attempt that failed, an evicted pod) never becomes ready, and its controller has already made a new one; Kubernetes keeps it for its logs (a CronJob's `failedJobsHistoryLimit`). So it is always a `⚠`, listed apart, never a `✗`, and `make start` never waits for it. Read-only: `kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n <namespace> get pod <name> -o wide` and `... -n <namespace> logs <name>`. To clear them (the owner runs it; it deletes every Failed pod in every namespace): `kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig delete pods -A --field-selector=status.phase=Failed`.
+- A negative age: a node's clock is ahead of this machine's, so its Ready time is in the future. It is treated as unreadable, a `✗` with `the node boot time cannot be read`.
+- Pods not ready, `✗`: 15 minutes after the boot they should be up. `kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n <namespace> describe pod <name>` says why (a volume that will not attach: see [A Longhorn volume is degraded](#a-longhorn-volume-is-degraded); an image that will not pull; a node down). A pod that cannot be listed or a boot time that cannot be read: the API answered `/readyz` but the call failed, so run `make status` again.
 - An Application OutOfSync or Degraded: Argo CD has not finished, or an add-on is broken. `make gitops-status`, then the Application's events in the Argo CD UI.
 - The root Application's revision differs from the remote's: Argo CD has not synced the newest commit yet (it polls every 60 s), or it follows another revision. Wait and run `make status`; a push after `gitops-up` started also does this. The `⚠` means the laptop could not read the remote (network, or the deploy key is not usable by ssh): the comparison was skipped, nothing is wrong with the lab.
 - The bundle does not match: the cluster was rebuilt and the bundle is an older one. `make talos-secrets-check` shows which; `make talos-secrets-export` writes it again from the running cluster.
@@ -280,6 +288,14 @@ make talos-secrets-check                                 # the bundle against th
 **Cause.** The apply exited 0, but OpenTofu still wants to change the listed resources. Usual causes: a provider that normalizes a value (what it reads back is not what the configuration says), a change made outside OpenTofu between the plan and the second plan, or a resource that changes on every read. A failed second plan is a provider or API error, a lost connection, or a state that cannot be read.
 
 **Fix.** Read the addresses (never a value is printed), then run `scripts/tofu.sh <root> plan <the same arguments>` and read what it would change. A normalized value: fix the configuration to the value the provider returns. An out-of-band change: decide whether the configuration or the resource is right, and apply again. A failed second plan: read its text, fix the cause, and run `scripts/tofu.sh <root> verify <the same arguments>` again. Nothing here is undone: the apply did run.
+
+## `make start` ends with "the lab runs, but the add-ons are late"
+
+**Symptom.** `make start` started the nodes and ended `⚠ the lab runs, but the add-ons are late: after 15 min pods not Ready: <namespace>/<name> ...` (or `the API server does not answer yet`, or `nodes not Ready: node/<name>`). The exit is 0: the VMs run.
+
+**Cause.** After the nodes start, `make start` waits up to 15 minutes (`ORRERY_START_TIMEOUT_SECONDS` replaces the limit in the tests only; the `after N min` in the line is that limit) for the API server, the nodes and every Pod (Running and Ready, or Succeeded). Normally the add-ons are up in about 10 minutes; a Pod that is still not ready after 15 is stuck (a Longhorn volume that will not attach, an image that will not pull, a node that did not boot).
+
+**Fix.** `make status` lists the same Pods (`⚠` while the boot is under 15 minutes old, `✗` after). Then `kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n <namespace> describe pod <name>` (read-only) says why; see [A Longhorn volume is degraded](#a-longhorn-volume-is-degraded) and [A post-check fails](#a-post-check-fails). `make start` itself keeps its own exit codes for real failures (a failing pre-flight or `virsh`).
 
 ## A script says "the lab is stopped (N of N nodes shut off): run make start"
 
@@ -916,6 +932,7 @@ kubectl --kubeconfig "${HOME}/.local/state/orrery/local/kubeconfig" -n argocd lo
 - `✗ <name>: port <p> is in use by <process> (pid <n>)`
 - `⚠ <name>: the port-forward stopped; restarting`, then `✗ <name>: the port-forward keeps stopping (3 restarts in 60 s)`
 - `✗ <name>: never answered within 20 s; last output: ...`
+- `⏳ <name>: the pod is still starting; waiting up to 10 min`, then `✗ <name>: pod/<pod> was not Ready in 10 min: kubectl -n <namespace> describe pod/<pod>`
 - `✗ the kubeconfig is missing (...)`
 
 **Check.**
@@ -936,6 +953,12 @@ shows what holds each port. For a forward that stops or never answers, add `V=1`
   (see [operate.md](operate.md#argo-cd-the-ui-and-the-applications) and [debug.md](debug.md)) and run `make ui-open` again.
 - *Never answers.* The Service has no ready Pod yet (just after `make start` or `make gitops-up`), or the UI is slow: wait, then run again; a slower machine can set
   `ORRERY_UI_READY_SECONDS=60`. The last output line is kubectl's own (for example `unable to forward port because pod is not running`).
+- *The pod is still starting* (`⏳`). Just after `make start` the Pod behind the Service is Pending (its Longhorn volume attaching, about 8 minutes). `make ui-open` waits up to 10 minutes for it (`kubectl wait`), then forwards, and does not count that against the restart limit. The `✗` after 10 minutes names the Pod: run the `kubectl ... describe` it prints (read-only), and see [A post-check fails](#a-post-check-fails) for the Pods check of `make status`.
+- *The wait ends with a `✗` and a few lines of `kubectl wait`'s own output.* Those lines (the last 5 of its log) say what it saw, for example `timed out waiting for the condition`. The wait looks only at Pods that are not Failed or Succeeded; the read-only `describe` line it prints names the Pod to look at.
+- *`✗ <name>: the pod is not running and the Service <svc> has no selector to wait on`.* The Service selects no Pods (it has no `spec.selector`), so there is nothing to wait for; `kubectl -n <namespace> get svc <svc> -o yaml` shows it. A hand-made Service or a chart that changed needs fixing, not waiting.
+- *`✗ <name>: no pod with <selector> was Ready in 10 min`.* No non-failed Pod carries the Service's labels (the chart or Argo CD has not made it: `make gitops-status`), or the wait ended at once because kubectl found none: `kubectl -n <namespace> get pods -l <selector>`.
+- *The forward stops again right after the wait.* The wait ended well but the same failure followed before the UI answered, so it counts as a restart like any other: 3 restarts in 60 s end in `✗ ... keeps stopping`. Look at the Pod (`describe`) rather than running `make ui-open` again.
+- *A Pod that is Running but not Ready.* `kubectl port-forward` accepts a Running Pod, so the forward starts and the UI never answers: `✗ <name>: never answered within 20 s`. There is no `⏳` wait for it, because the forward did not fail. Check the Pod's readiness: `kubectl -n <namespace> get pods` (READY `0/1`) and `describe pod` (a failing readiness probe, a container still starting), then run `make ui-open` again.
 - *No kubeconfig.* The cluster is not built or this is the wrong `ORRERY_ENV`: `make status`, then `make cluster-up`.
 
 ## A Prometheus target is down
@@ -2631,7 +2654,7 @@ env | grep -E '^(ORRERY_|DRY_RUN|NO_COLOR)'
  "reason": "storage needs the node disks", "reviewBy": "2027-06-16"}
 ```
 
-Name the resource (kind, namespace, name; each is a regular expression, so `.*` widens it: do that only with a recorded decision) and one control; the `reviewBy` should be at most six months away (nothing enforces it). Kubescape matches each attribute as a full, case-sensitive regular expression (checked with the pinned kubescape: name `web` covered `web` only, not `web-extra` or `WEB`), so no anchors are needed. The script allows only literal letters, digits, `_`, `-` and `:` (so `system:node` is fine), a dot only written escaped (in the JSON, `"kube-root-ca\\.crt"`), exactly one control per entry, a namespace on every namespaced kind (an empty namespace means "any" to kubescape; cluster-scoped kinds such as `ClusterRole` and `Node` need none: the `cluster_kinds` list in the script), and `.*` only in the C-0270 entry (DECISIONS 2026-12-16).
+Name the resource (kind, namespace, name; each is a regular expression, so `.*` widens it: do that only with a recorded decision) and one control; the `reviewBy` should be at most six months away (nothing enforces it). Kubescape matches each attribute as a full, case-sensitive regular expression (checked with the pinned kubescape: name `web` covered `web` only, not `web-extra` or `WEB`), so no anchors are needed. The script allows only literal letters, digits, `_`, `-` and `:` (so `system:node` is fine), a dot only written escaped (in the JSON, `"kube-root-ca\\.crt"`), exactly one control per entry, a namespace on every namespaced kind (an empty namespace means "any" to kubescape; cluster-scoped kinds such as `ClusterRole`, `Node`, `ClusterIssuer`, `ClusterPolicy`, `GatewayClass`, `CiliumClusterwideNetworkPolicy` and `VolumeSnapshotClass` need none: the `cluster_kinds` list in the script. The `✗ ... (kind X is namespaced): if X is cluster-scoped, add it to cluster_kinds in scripts/check/gitops-scan.sh` line says so when a kind is missing from it, and `✗ <env>: could not read the applied resource names (...), so the stale-exception check did not run` means `jq` failed on that environment's list, so no stale-exception `⚠` could be given: run `make gitops-scan` again, and look at `.tools/cache/kubescape/applied-<env>.txt`), and `.*` only in the C-0270 entry (DECISIONS 2026-12-16).
 
 ## `make gitops-scan`: `<env>: the report has no results ...` or `<env> C-NNNN <control>: failed with no severity ...`
 

@@ -95,6 +95,19 @@ case "$*" in
         customresourcedefinition.apiextensions.k8s.io/clusters.postgresql.cnpg.io customresourcedefinition.apiextensions.k8s.io/objectstores.barmancloud.cnpg.io \
         customresourcedefinition.apiextensions.k8s.io/backupstoragelocations.velero.io
     fi ;;
+  *"get pods -A -o jsonpath"*)
+    # post::pods_ready and start.sh: "<ns>/<name> <phase> <Ready status>" per pod. STUB_PODS (printf %b) replaces the default healthy list;
+    # STUB_PODS_BAD_CALLS=N: the first N calls also list a Pending pod, as a lab still starting does (a counter file in the test's tmp dir).
+    # STUB_PODS_FAILS=1: the call fails.
+    [ -z "${STUB_PODS_FAILS:-}" ] || { echo "stub: the server is unreachable" >&2; exit 1; }
+    printf '%b\n' "${STUB_PODS-kube-system/coredns-1 Running True\nmonitoring/prometheus-0 Running True\nkube-system/job-1 Succeeded False}"
+    if [ -n "${STUB_PODS_BAD_CALLS:-}" ]; then
+      echo x >> "$BATS_TEST_TMPDIR/pods-calls"
+      [ "$(wc -l < "$BATS_TEST_TMPDIR/pods-calls")" -gt "$STUB_PODS_BAD_CALLS" ] || echo "monitoring/loki-0 Pending "
+    fi ;;
+  *"get nodes -o jsonpath"*"lastTransitionTime"*)
+    # _post::start_age: the newest node's Ready transition, STUB_NODE_AGE_MIN minutes ago (default 120); STUB_NODE_AGE_MIN=none: nothing to read.
+    [ "${STUB_NODE_AGE_MIN:-120}" = none ] || date -u -d "${STUB_NODE_AGE_MIN:-120} minutes ago" +%Y-%m-%dT%H:%M:%SZ ;;
   *"get nodes -o jsonpath"*)
     # post::nodes_ready: "<name> <Ready status>" per node of the nodes file (ORRERY_NODES_FILE, else nodes.json), all True;
     # STUB_NODES_STATUS="<name>=<status> ..." overrides a node (a node set to "none" is not registered); STUB_NODES_LIST_FAILS=1: the call fails.
