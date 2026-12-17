@@ -174,6 +174,7 @@ exceptions_ok() {
 # all is ✗ (a read that saw nothing).
 builtin_bindings() {
   local env="$1" render="${cache}/render-$1.yaml" out="${cache}/builtin-$1.json" files=() p f listed
+  local lists='^(List|ClusterRoleList|ClusterRoleBindingList|RoleBindingList)$'
   shift
   rm -f "${out}"
   files=("${render}")
@@ -188,8 +189,8 @@ builtin_bindings() {
       files+=("${p}")
     fi # a path that is not there is kubescape's to report
   done
-  if ! yq -o=json -I0 'select(.kind == "ClusterRole" or .kind == "ClusterRoleBinding" or .kind == "RoleBinding" or ((.kind // "") | test("List$")))' "${files[@]}" | jq -s -c '
-    [.[] | if (.kind | endswith("List")) then (.items // [])[] else . end] as $all
+  if ! yq -o=json -I0 'select(.kind == "ClusterRole" or .kind == "ClusterRoleBinding" or .kind == "RoleBinding" or ((.kind // "") | test("'"${lists}"'")))' "${files[@]}" | jq -s -c --arg lists "${lists}" '
+    [.[] | if (.kind | test($lists)) then (.items // [])[] else . end] as $all
     | [$all[] | select(.kind == "ClusterRole") | .metadata.name] as $def
     | [$all[] | select(.kind == "ClusterRoleBinding" or .kind == "RoleBinding")] as $bind
     | {roles: ($def | length), bindings: ($bind | length), found: [$bind[] | select(.roleRef.kind == "ClusterRole" and ((.roleRef.name | IN($def[])) | not))
@@ -198,6 +199,10 @@ builtin_bindings() {
     rm -f "${out}"
   elif ! jq -e '.roles > 0 and .bindings > 0' "${out}" >/dev/null; then
     fail "${env}: no ClusterRole or binding found in the scanned objects"
+    rm -f "${out}"
+  elif ! yq -o=json -I0 'select(.kind == "ClusterRole" or .kind == "ClusterRoleBinding" or .kind == "RoleBinding" or ((.kind // "") | test("'"${lists}"'")))' "${render}" |
+    jq -s -e --arg lists "${lists}" '[.[] | if (.kind | test($lists)) then (.items // [])[] else . end] | (any(.kind == "ClusterRole")) and (any(.kind == "ClusterRoleBinding" or .kind == "RoleBinding"))' >/dev/null; then
+    fail "${env}: the chart render holds no ClusterRole or binding"
     rm -f "${out}"
   fi
 }
