@@ -13,9 +13,10 @@ setup() {
   T="${BATS_TEST_TMPDIR}/repo"
   mkdir -p "${T}/tools" "${T}/gitops/coredns" "${T}/gitops/cilium-config" "${T}/gitops/gateway/ovh" "${BATS_TEST_TMPDIR}/bin"
   cp -r "${ROOT}/scripts" "${T}/scripts"
-  printf '#!/usr/bin/env bash\n[[ -z "${STUB_RENDER_FAIL:-}" ]] || exit 1\nprintf "kind: ConfigMap\\n"\n' > "${T}/scripts/addons.sh"
+  printf '#!/usr/bin/env bash\n[[ -z "${STUB_RENDER_FAIL:-}" ]] || exit 1\n[[ -z "${STUB_RENDER_FILE:-}" ]] || { cat "${STUB_RENDER_FILE}"; exit 0; }\nprintf "kind: ConfigMap\\n"\n' > "${T}/scripts/addons.sh"
   chmod +x "${T}/scripts/addons.sh"
   printf '[]\n' > "${T}/gitops/kubescape-exceptions.json"
+  printf '[]\n' > "${T}/gitops/builtin-role-bindings.json"
   # the body of a valid exception entry (kubescape's postureExceptionPolicy): one control, one literal resource
   EXC='"policyType":"postureExceptionPolicy","actions":["alertOnly"],"resources":[{"designatorType":"Attributes","attributes":{"kind":"Deployment","namespace":"app","name":"web"}}],"posturePolicies":[{"controlID":"C-1"}]'
   : > "${T}/tools/pins.tsv"
@@ -31,7 +32,7 @@ setup() {
   stub_path "${BATS_TEST_TMPDIR}/bin"
   export STUB_CALLS="${BATS_TEST_TMPDIR}/calls"
   : > "${STUB_CALLS}"
-  unset CI GITHUB_ACTIONS DRY_RUN STUB_RC_KUBESCAPE STUB_KS_JSON STUB_RENDER_FAIL
+  unset CI GITHUB_ACTIONS DRY_RUN STUB_RC_KUBESCAPE STUB_KS_JSON STUB_RENDER_FAIL STUB_RENDER_FILE
   export NO_COLOR=1 TMPDIR="${BATS_TEST_TMPDIR}" ORRERY_TOOLS_DIR="${T}/.tools"
 }
 
@@ -346,4 +347,120 @@ ks_json() {
   ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
   [ "${status}" -eq 1 ]
   [[ "${stderr}" == *"✗ local: could not read the applied resource names ("*"applied-local.txt), so the stale-exception check did not run"* ]]
+}
+
+# render_bindings: the stub's render (STUB_RENDER_FILE): a ClusterRole the render defines (mine) and bindings to it and to built-in roles, every subject kind.
+render_bindings() {
+  STUB_RENDER_FILE="${BATS_TEST_TMPDIR}/render.yaml"
+  export STUB_RENDER_FILE
+  cat > "${STUB_RENDER_FILE}" <<'EOY'
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: mine}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: crb-sa}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-admin}
+subjects:
+  - {kind: ServiceAccount, namespace: ns1, name: sa1}
+  - {kind: User, name: alice}
+  - {kind: Group, name: ops}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: rb-sa, namespace: ns2}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: edit}
+subjects:
+  - {kind: ServiceAccount, namespace: ns2, name: sa2}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: crb-mine}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: mine}
+subjects:
+  - {kind: ServiceAccount, namespace: ns3, name: sa3}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: rb-role, namespace: ns4}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: cluster-admin}
+subjects:
+  - {kind: ServiceAccount, namespace: ns4, name: sa4}
+EOY
+}
+
+# allow_all: gitops/builtin-role-bindings.json with the four pairs render_bindings binds to a built-in role.
+allow_all() {
+  jq -n '[{role: "cluster-admin", kind: "ServiceAccount", namespace: "ns1", name: "sa1"}, {role: "cluster-admin", kind: "User", name: "alice"},
+    {role: "cluster-admin", kind: "Group", name: "ops"}, {role: "edit", kind: "ServiceAccount", namespace: "ns2", name: "sa2"}]
+    | map(. + {reason: "r", reviewBy: "2027-06-16"})' > "${T}/gitops/builtin-role-bindings.json"
+}
+
+@test "gitops-scan.sh: every binding to a role the render does not define is in the file: User, Group, ServiceAccount and a RoleBinding count, and a render-defined role or a Role is ignored" {
+  ks_json 250 0
+  render_bindings
+  allow_all
+  ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 0 ]
+  grep -qx "✓ gitops/builtin-role-bindings.json: 4 bindings to roles the render doesn't define, each named with a reason" <<<"${stderr}"
+  run ! grep -q '⚠ gitops/builtin-role-bindings.json' <<<"${stderr}"
+}
+
+@test "gitops-scan.sh: a pair missing from the file is ✗ naming the role, the subject and the binding, in each environment" {
+  ks_json 250 0
+  render_bindings
+  allow_all
+  jq 'map(select(.name != "alice" and .name != "sa2"))' "${T}/gitops/builtin-role-bindings.json" > "${T}/x" && mv "${T}/x" "${T}/gitops/builtin-role-bindings.json"
+  ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *'✗ local: User alice is bound to cluster-admin, a role the render does not define, by ClusterRoleBinding crb-sa, and is not in gitops/builtin-role-bindings.json'* ]]
+  [[ "${stderr}" == *'✗ ovh: ServiceAccount ns2/sa2 is bound to edit, a role the render does not define, by RoleBinding ns2/rb-sa, and is not in'* ]]
+  run ! grep -q 'sa3\|sa4\|ops is bound' <<<"${stderr}"
+  run ! grep -q '✓ gitops/builtin-role-bindings.json' <<<"${stderr}"
+}
+
+@test "gitops-scan.sh: an entry that no render binds is a ⚠ (stale), not ✗" {
+  ks_json 250 0
+  render_bindings
+  allow_all
+  jq '. + [{role: "view", kind: "Group", name: "gone", reason: "r", reviewBy: "2027-06-16"}]' "${T}/gitops/builtin-role-bindings.json" > "${T}/x" && mv "${T}/x" "${T}/gitops/builtin-role-bindings.json"
+  ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 0 ]
+  grep -qx '⚠ gitops/builtin-role-bindings.json: view Group gone matches no binding in either environment (stale)' <<<"${stderr}"
+}
+
+@test "gitops-scan.sh: a malformed built-in binding entry is ✗" {
+  ks_json 250 0
+  local bad
+  for bad in \
+    '{"role":"view","kind":"Group","name":"g","reviewBy":"2027-06-16"}|"g" must have exactly the keys' \
+    '{"role":"view","kind":"Group","name":"g","reason":"r","reviewBy":"2027-06-16","extra":"x"}|"g" must have exactly the keys' \
+    '{"role":"view","kind":"ServiceAccount","name":"g","reason":"r","reviewBy":"2027-06-16"}|"g" must have exactly the keys' \
+    '{"role":"view","kind":"User","namespace":"n","name":"g","reason":"r","reviewBy":"2027-06-16"}|"g" must have exactly the keys' \
+    '{"role":"view","kind":"Group","name":"g","reason":"","reviewBy":"2027-06-16"}|"g" has an empty or non-string reason' \
+    '{"role":"view","kind":"Pod","name":"g","reason":"r","reviewBy":"2027-06-16"}|"g" has a kind that is not ServiceAccount, User or Group' \
+    '{"role":"view","kind":"Group","name":"g","reason":"r","reviewBy":"soon"}|"g" needs a reviewBy date (YYYY-MM-DD)' \
+    '{"role":"view","kind":"Group","name":"g","reason":"r","reviewBy":"2027-13-45"}|"g" has reviewBy 2027-13-45, which is not a date'; do
+    printf '[%s]\n' "${bad%%|*}" > "${T}/gitops/builtin-role-bindings.json"
+    ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+    [ "${status}" -eq 1 ]
+    [[ "${stderr}" == *"✗ gitops/builtin-role-bindings.json: ${bad#*|}"* ]]
+  done
+  printf '{}\n' > "${T}/gitops/builtin-role-bindings.json"
+  ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *'✗ gitops/builtin-role-bindings.json: must be a JSON array'* ]]
+}
+
+@test "gitops-scan.sh: a built-in binding entry past its reviewBy is ✗, one within 30 days is a ⚠" {
+  ks_json 250 0
+  printf '[{"role":"view","kind":"Group","name":"g","reason":"r","reviewBy":"2026-12-16"}]\n' > "${T}/gitops/builtin-role-bindings.json"
+  ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *'✗ gitops/builtin-role-bindings.json: "g" is past its reviewBy 2026-12-16 (today 2026-12-17)'* ]]
+  printf '[{"role":"view","kind":"Group","name":"g","reason":"r","reviewBy":"2027-01-16"}]\n' > "${T}/gitops/builtin-role-bindings.json"
+  ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" == *'⚠ gitops/builtin-role-bindings.json: "g" is due for review by 2027-01-16 (within 30 days)'* ]]
 }
