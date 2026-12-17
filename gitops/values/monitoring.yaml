@@ -69,6 +69,11 @@ grafana:
     existingSecret: grafana-admin
     userKey: admin-user
     passwordKey: admin-password
+  # The chart's `helm test` Pod (C-0271): no peak measured, the chart has no default, so 256 MiB.
+  testFramework:
+    resources:
+      limits:
+        memory: 256Mi
   # The chart's own ClusterRole (grafana 14.7.0, templates/clusterrole.yaml:14-17) hardcodes `secrets` next to `configmaps` whenever a sidecar is
   # enabled, and no value drops it. So the chart skips its ClusterRole and its binding points at ours (extraManifests below): ConfigMaps only.
   # Ours has the chart's own name: a binding's roleRef is immutable, so a new name would make the sync fail on the existing binding.

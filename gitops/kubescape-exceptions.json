@@ -312,7 +312,7 @@
     "reviewBy": "2027-06-16"
   },
   {
-    "name": "C-0271 workloads without memory limits",
+    "name": "C-0271 longhorn containers without a chart knob",
     "policyType": "postureExceptionPolicy",
     "actions": [
       "alertOnly"
@@ -339,23 +339,7 @@
         "attributes": {
           "kind": "Deployment",
           "namespace": "longhorn-system",
-          "name": "longhorn-global-manager"
-        }
-      },
-      {
-        "designatorType": "Attributes",
-        "attributes": {
-          "kind": "Deployment",
-          "namespace": "longhorn-system",
           "name": "longhorn-ui"
-        }
-      },
-      {
-        "designatorType": "Attributes",
-        "attributes": {
-          "kind": "Job",
-          "namespace": "argocd",
-          "name": "argocd-redis-secret-init"
         }
       },
       {
@@ -373,14 +357,6 @@
           "namespace": "longhorn-system",
           "name": "longhorn-uninstall"
         }
-      },
-      {
-        "designatorType": "Attributes",
-        "attributes": {
-          "kind": "Pod",
-          "namespace": "monitoring",
-          "name": "monitoring-grafana-test"
-        }
       }
     ],
     "posturePolicies": [
@@ -388,7 +364,7 @@
         "controlID": "C-0271"
       }
     ],
-    "reason": "waits for its follow-up PR: memory limits from measured use (make capacity-check)",
+    "reason": "the Longhorn chart 1.13.0 has no resources value for the pre-pull-share-manager-image container of longhorn-manager, the driver deployer and its init container, the UI, or the post-upgrade and uninstall hook Jobs; every other container has a memory limit from measured peaks (records/findings.md)",
     "reviewBy": "2027-01-31"
   },
   {
