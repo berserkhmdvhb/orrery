@@ -229,21 +229,21 @@ _post::start_age() {
 # take up to about 10 minutes after a start: their volumes attach first), and a ✗ after that or when the age cannot be read.
 post::pods_ready() {
   local shown when list
-  local -a notready failed
+  local -a notready failed_pods
   if ! _post::pods_read && [[ "${_POST_PODS_N}" -eq 0 ]]; then
     fail "the pods cannot be listed (kubectl get pods -A): wait a minute and run make status again"
     return 1
   fi
   # Failed pods never become ready and are kept for their logs (a CronJob's failedJobsHistoryLimit): a ⚠ of their own, never a ✗, never waited for
   if [[ -n "${_POST_PODS_FAILED}" ]]; then
-    mapfile -t failed <<<"${_POST_PODS_FAILED}"
-    list=$(_post::pods_shown "${failed[@]}")
+    mapfile -t failed_pods <<<"${_POST_PODS_FAILED}"
+    list=$(_post::pods_shown "${failed_pods[@]}")
     alert "failed pods (kept for their logs; their controllers made new ones): ${list}; see docs/operations/troubleshooting.md for how to read and remove them"
   else
-    failed=()
+    failed_pods=()
   fi
   [[ -n "${_POST_PODS_BAD}" ]] || {
-    _post::good "every pod is Running and Ready, or Succeeded ($((_POST_PODS_N - ${#failed[@]})))"
+    _post::good "every pod is Running and Ready, or Succeeded ($((_POST_PODS_N - ${#failed_pods[@]})))"
     return 0
   }
   mapfile -t notready <<<"${_POST_PODS_BAD}"
