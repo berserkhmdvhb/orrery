@@ -2616,6 +2616,39 @@ env | grep -E '^(ORRERY_|DRY_RUN|NO_COLOR)'
 
 **Fix.** Restore the file (an empty array is valid), or give every entry a `reason` saying why the finding is accepted and a `reviewBy` date.
 
+## `make gitops-scan`: `<env> C-NNNN <control> (High): <kind> <namespace>/<name> has no exception`
+
+**Symptom.** `✗` lines, one per environment, control and resource, and exit 1. The control is of high or critical severity (the `severity` field of `.tools/cache/kubescape/report-<env>.json`) and no exception covers the resource. `✗ <env>: the report could not be read for high and critical findings` is the same check failing to read the report.
+
+**Cause.** A new manifest or chart version fails a control, or an exception names a resource that was renamed.
+
+**Fix.** Fix the manifest or the Helm value. When the finding is accepted, add an entry to `gitops/kubescape-exceptions.json`, then run `make gitops-scan` again and check that the line is gone:
+
+```json
+{"name": "C-0057 longhorn-manager", "policyType": "postureExceptionPolicy", "actions": ["alertOnly"],
+ "resources": [{"designatorType": "Attributes", "attributes": {"kind": "DaemonSet", "namespace": "longhorn-system", "name": "longhorn-manager"}}],
+ "posturePolicies": [{"controlID": "C-0057"}],
+ "reason": "storage needs the node disks", "reviewBy": "2027-06-16"}
+```
+
+Name the resource (kind, namespace, name; each is a regular expression, so `.*` widens it: do that only with a recorded decision) and one control; the `reviewBy` is at most six months away.
+
+## `make gitops-scan`: `"<name>" is past its reviewBy <date>`, `has reviewBy <date>, which is not a date`, or `"<name>" is due for review by <date> (within 30 days)`
+
+**Symptom.** A `✗` (past, or not a date) or a `⚠` (due within 30 days) line naming the exceptions entry.
+
+**Cause.** The `reviewBy` of the entry has come near or gone by.
+
+**Fix.** Look at the finding again. If it can be fixed now, fix it and delete the entry. If it still stands, move `reviewBy` at most six months on and say in the `reason` what was reviewed. The date comes from `date -u +%F`.
+
+## `make gitops-scan`: `ORRERY_TODAY is a test seam and is refused outside the tests`
+
+**Symptom.** Exit 2 before any scan.
+
+**Cause.** `ORRERY_TODAY` is set in your shell.
+
+**Fix.** `unset ORRERY_TODAY`. Only bats may set it.
+
 ## `make gitops-scan`: `<env>: the result has no NSA framework`, `... no MITRE framework` or `<env>: NSA evaluated no resource`
 
 **Symptom.** A `✗` line after kubescape exited 0 with a JSON result.
