@@ -106,7 +106,7 @@ case "$*" in
       [ "$(wc -l < "$BATS_TEST_TMPDIR/pods-calls")" -gt "$STUB_PODS_BAD_CALLS" ] || echo "monitoring/loki-0 Pending "
     fi ;;
   *"get nodes -o jsonpath"*"lastTransitionTime"*)
-    # _post::boot_age: the newest node's Ready transition, STUB_NODE_AGE_MIN minutes ago (default 120); STUB_NODE_AGE_MIN=none: nothing to read.
+    # _post::start_age: the newest node's Ready transition, STUB_NODE_AGE_MIN minutes ago (default 120); STUB_NODE_AGE_MIN=none: nothing to read.
     [ "${STUB_NODE_AGE_MIN:-120}" = none ] || date -u -d "${STUB_NODE_AGE_MIN:-120} minutes ago" +%Y-%m-%dT%H:%M:%SZ ;;
   *"get nodes -o jsonpath"*)
     # post::nodes_ready: "<name> <Ready status>" per node of the nodes file (ORRERY_NODES_FILE, else nodes.json), all True;

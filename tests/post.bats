@@ -368,7 +368,7 @@ lab_up() {
   lab_up
   STUB_PODS=$'kube-system/coredns-1 Running True\nmonitoring/prometheus-0 Pending ' STUB_NODE_AGE_MIN=45 run "${ROOT}/scripts/status.sh"
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"✗ 1 pod(s) neither Running and Ready nor Succeeded, 45 min after the newest node booted: monitoring/prometheus-0; kubectl get pods -A shows why"* ]]
+  [[ "${output}" == *"✗ 1 pod(s) neither Running and Ready nor Succeeded, 45 min after the newest node booted: monitoring/prometheus-0 (kubectl get pods -A shows why"* ]]
 }
 
 @test "status: a node boot time that cannot be read makes a not-ready pod a ✗, never a ⚠" {
