@@ -564,7 +564,7 @@
         "controlID": "C-0015"
       }
     ],
-    "reason": "Roles in the kyverno namespace only, no cluster-wide Secret access: the admission controller has every verb on Secrets there (its webhook certificates), the cleanup controller manages its four TLS Secrets, and the background and reports controllers read Secrets there",
+    "reason": "Roles in the kyverno namespace only, no cluster-wide Secret access: the admission controller can get, list, watch, create, update, patch and delete Secrets there (its webhook certificates), the cleanup controller manages its four TLS Secrets, and the background and reports controllers read Secrets there",
     "reviewBy": "2027-06-16"
   },
   {
