@@ -25,7 +25,10 @@ setup() {
 #!/bin/bash
 case "$*" in *"get --raw /readyz"*) exit 0 ;; esac
 # the wait for a pod that is not running yet: wait ends at once with STUB_WAIT_RC (default 0); the Service's selector and its pod are read
-case "$*" in *" wait "*) printf '%s\n' "$*" >> "${BATS_TEST_TMPDIR}/wait.calls"; exit "${STUB_WAIT_RC:-0}" ;; esac
+case "$*" in *" wait "*)
+  printf '%s\n' "$*" >> "${BATS_TEST_TMPDIR}/wait.calls"
+  [ "${STUB_WAIT_RC:-0}" -eq 0 ] || echo "error: timed out waiting for the condition on pods/ui-0" >&2
+  exit "${STUB_WAIT_RC:-0}" ;; esac
 case "$*" in *" get svc/"*) echo "app=ui,"; exit 0 ;; *" get pods "*) echo "pod/ui-0"; exit 0 ;; esac
 printf '%s\n' "$*" >> "${BATS_TEST_TMPDIR}/kubectl.calls"
 printf '%s\n' "$$ $*" >> "${BATS_TEST_TMPDIR}/stub.pids"
@@ -334,24 +337,26 @@ stub_pids_of() { grep -F "$1" "${T}/stub.pids" | awk '{print $1}'; }
   STUB_EXIT_PORT=3000 STUB_EXITS=1 STUB_EXIT_MSG='error: unable to forward port because pod is not running. Current status=Pending' start_ui open grafana
   wait_for '^⏳ grafana: the pod is still starting; waiting up to 10 min$'
   wait_for '^✓ grafana'
-  grep -q -- '-n monitoring wait --for=condition=Ready pod -l app=ui --timeout=600s' "${T}/wait.calls"
+  grep -q -- '-n monitoring wait --for=condition=Ready pod -l app=ui --field-selector=status.phase!=Failed,status.phase!=Succeeded --timeout=600s' "${T}/wait.calls"
   [ "$(grep -c '⏳ grafana' "${OUT}")" -eq 1 ]
   run ! grep -q 'port-forward stopped; restarting' "${OUT}"
   stop_ui TERM
 }
 
-@test "a pod that is not running does not use up the restart limit: it is waited for each time, and only later stops count" {
-  STUB_EXIT_PORT=3000 STUB_EXITS=5 STUB_EXIT_MSG='error: unable to forward port because pod is not running. Current status=Pending' start_ui open grafana
-  wait_for '^⏳ grafana' 5
-  for _ in $(seq 100); do [ "$(wc -l <"${T}/kubectl.calls")" -ge 6 ] && break; sleep 0.1; done
-  [ "$(grep -c '⏳ grafana' "${OUT}")" -eq 5 ]
-  run ! grep -q 'keeps stopping' "${OUT}"
-  stop_ui TERM
+@test "a wait that ends well but is followed by the same failure counts as a restart: the cycle ends in ✗, exit 1" {
+  STUB_EXIT_PORT=3000 STUB_EXITS=99 STUB_EXIT_MSG='error: unable to forward port because pod is not running. Current status=Pending' start_ui open grafana
+  wait_for '^✗ grafana: the port-forward keeps stopping (3 restarts in 60 s)'
+  ui_rc=0
+  wait "${UI_PID}" || ui_rc=$?
+  [ "${ui_rc}" -eq 1 ]
+  [ "$(grep -c '⏳ grafana' "${OUT}")" -eq 1 ]
+  [ "$(wc -l <"${T}/wait.calls")" -eq 1 ]
 }
 
 @test "a pod still not Ready when the wait ends is a ✗ naming the pod and the read-only command; the other UIs stay" {
   STUB_WAIT_RC=1 STUB_EXIT_PORT=3000 STUB_EXITS=1 STUB_EXIT_MSG='error: unable to forward port because pod is not running. Current status=Pending' start_ui open grafana prometheus
   wait_for '^✗ grafana: pod/ui-0 was not Ready in 10 min: kubectl -n monitoring describe pod/ui-0$'
+  wait_for '^    error: timed out waiting for the condition on pods/ui-0$'
   wait_for '^✓ prometheus'
   stop_ui TERM
 }

@@ -191,9 +191,9 @@ lab_kubeconfig() {
 @test "start: after starting it waits until every pod is Ready, then prints the ✓, exit 0" {
   nodes_are "shut off"
   lab_kubeconfig
-  STUB_PODS_BAD_CALLS=2 ORRERY_START_WAIT_SECONDS=600 run "${START}"
+  STUB_PODS_BAD_CALLS=2 ORRERY_START_TIMEOUT_SECONDS=600 run "${START}"
   [ "${status}" -eq 0 ]
-  [ "$(grep -c 'waiting up to 15 min' <<<"${output}")" -eq 1 ]
+  [ "$(grep -c 'waiting up to 10 min' <<<"${output}")" -eq 1 ]
   [[ "${output}" == *"✓ the nodes are Ready and every Pod is Running and Ready, or Succeeded (3)"* ]]
   [[ "${output}" != *"⚠"* ]]
   [ "$(calls | grep -c 'get pods -A')" -eq 3 ]
@@ -202,9 +202,9 @@ lab_kubeconfig() {
 @test "start: a timeout names the pods that are not ready, says make status shows them, and still exits 0" {
   nodes_are "shut off"
   lab_kubeconfig
-  STUB_PODS_BAD_CALLS=99 ORRERY_START_WAIT_SECONDS=0 run "${START}"
+  STUB_PODS_BAD_CALLS=99 ORRERY_START_TIMEOUT_SECONDS=0 run "${START}"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"⚠ the lab runs, but the add-ons are late: after 15 min pods not Ready: monitoring/loki-0; make status shows them"* ]]
+  [[ "${output}" == *"⚠ the lab runs, but the add-ons are late: after 0 min pods not Ready: monitoring/loki-0; make status shows them"* ]]
   [[ "${output}" != *"✓ the nodes are Ready"* ]]
   [[ "${output}" == *"started 3 node(s)"* ]]
 }
@@ -212,17 +212,17 @@ lab_kubeconfig() {
 @test "start: an API server that never answers is the same ⚠, exit 0" {
   nodes_are "shut off"
   lab_kubeconfig
-  STUB_API_DOWN=1 ORRERY_START_WAIT_SECONDS=0 run "${START}"
+  STUB_API_DOWN=1 ORRERY_START_TIMEOUT_SECONDS=0 run "${START}"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"⚠ the lab runs, but the add-ons are late: after 15 min the API server does not answer yet"* ]]
+  [[ "${output}" == *"⚠ the lab runs, but the add-ons are late: after 0 min the API server does not answer yet"* ]]
 }
 
 @test "start: a node that is not Ready is named in the ⚠" {
   nodes_are "shut off"
   lab_kubeconfig
-  STUB_NODES_STATUS="orrery-w2=False" ORRERY_START_WAIT_SECONDS=0 run "${START}"
+  STUB_NODES_STATUS="orrery-w2=False" ORRERY_START_TIMEOUT_SECONDS=0 run "${START}"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"⚠ the lab runs, but the add-ons are late: after 15 min nodes not Ready: node/orrery-w2"* ]]
+  [[ "${output}" == *"⚠ the lab runs, but the add-ons are late: after 0 min nodes not Ready: node/orrery-w2"* ]]
 }
 
 @test "start: no kubeconfig means no wait and no kubectl call" {
@@ -241,10 +241,26 @@ lab_kubeconfig() {
   [[ "$(calls)" != *kubectl* ]]
 }
 
-@test "start: ORRERY_START_WAIT_SECONDS is refused outside bats, before any node is started" {
+@test "start: ORRERY_START_TIMEOUT_SECONDS is refused outside bats, before any node is started" {
   nodes_are "shut off"
-  run env -u BATS_TEST_FILENAME ORRERY_START_WAIT_SECONDS=1 "${START}"
+  run env -u BATS_TEST_FILENAME ORRERY_START_TIMEOUT_SECONDS=1 "${START}"
   [ "${status}" -eq 2 ]
   [[ "${output}" == *"test seam"* ]]
   [[ "$(calls)" != *" start "* ]]
+}
+
+@test "start: the minutes in the ⚠ come from the limit that ran out" {
+  nodes_are "shut off"
+  lab_kubeconfig
+  STUB_PODS_BAD_CALLS=99 ORRERY_START_TIMEOUT_SECONDS=0 run "${START}"
+  [[ "${output}" == *"after 0 min pods not Ready"* ]]
+}
+
+@test "start: a Failed pod is never waited for: the wait ends with the ✓ on the first read" {
+  nodes_are "shut off"
+  lab_kubeconfig
+  STUB_PODS=$'kube-system/coredns-1 Running True\napp/cron-1-abc Failed False' ORRERY_START_TIMEOUT_SECONDS=0 run "${START}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓ the nodes are Ready and every Pod is Running and Ready, or Succeeded (2)"* ]]
+  [[ "${output}" != *"⚠"* ]]
 }

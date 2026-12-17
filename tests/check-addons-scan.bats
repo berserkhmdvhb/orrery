@@ -89,7 +89,7 @@ EOS
   grep -qxF "✓ 49 third-party images to scan (.tools/cache/grype/images.txt): from the renders 34, from args, env and ConfigMaps 6, from gitops/ manifests 1, Talos system 8 (a ref in two sources counts in each)" <<<"${stderr}"
   grep -qx '✓ skipped 2: 1 built by the template (its own CI scans them), 1 Helm test hook (Argo CD never runs one)' <<<"${stderr}"
   grep -qx '⚠ registry.example/vendor/img1:v1: 1 critical, 0 high (0 medium, 1 low or unknown)' <<<"${stderr}"
-  grep -qxF '⚠ 49 critical and 0 high findings over 49 images (advisory; reports in '"${T}"'/.tools/cache/grype/report-*.json)' <<<"${stderr}"
+  grep -qxF '⚠ 49 critical and 0 high findings over 49 images (advisory; reports in .tools/cache/grype/report-*.json)' <<<"${stderr}"
   grep -q 'CRITICAL  HIGH IMAGE DIGEST' <<<"${stderr}"
   grep -q 'factory.talos.dev/installer/abc123:v9.9.9 sha256:dddd' <<<"${stderr}"
   [ "$(grep -c '^registry:' "${STUB_CALLS}")" -eq 49 ]
