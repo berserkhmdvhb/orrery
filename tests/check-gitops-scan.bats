@@ -13,7 +13,8 @@ setup() {
   T="${BATS_TEST_TMPDIR}/repo"
   mkdir -p "${T}/tools" "${T}/gitops/coredns" "${T}/gitops/cilium-config" "${T}/gitops/gateway/ovh" "${BATS_TEST_TMPDIR}/bin"
   cp -r "${ROOT}/scripts" "${T}/scripts"
-  printf '#!/usr/bin/env bash\n[[ -z "${STUB_RENDER_FAIL:-}" ]] || exit 1\n[[ -z "${STUB_RENDER_FILE:-}" ]] || { cat "${STUB_RENDER_FILE}"; exit 0; }\nprintf "kind: ConfigMap\\n"\n' > "${T}/scripts/addons.sh"
+  # the stub renderer and the empty allowlist keep the older tests independent of the built-in role bindings check: the default render holds one ClusterRole and one binding to it
+  printf '#!/usr/bin/env bash\n[[ -z "${STUB_RENDER_FAIL:-}" ]] || exit 1\n[[ -z "${STUB_RENDER_FILE:-}" ]] || { cat "${STUB_RENDER_FILE}"; exit 0; }\nprintf "kind: ConfigMap\\n---\\nkind: ClusterRole\\nmetadata: {name: x}\\n---\\nkind: RoleBinding\\nmetadata: {name: y, namespace: z}\\nroleRef: {kind: ClusterRole, name: x}\\nsubjects: []\\n"\n' > "${T}/scripts/addons.sh"
   chmod +x "${T}/scripts/addons.sh"
   printf '[]\n' > "${T}/gitops/kubescape-exceptions.json"
   printf '[]\n' > "${T}/gitops/builtin-role-bindings.json"
@@ -403,7 +404,7 @@ allow_all() {
   allow_all
   ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
   [ "${status}" -eq 0 ]
-  grep -qx "✓ gitops/builtin-role-bindings.json: 4 bindings to roles the render doesn't define, each named with a reason" <<<"${stderr}"
+  grep -qx "✓ gitops/builtin-role-bindings.json: 4 bindings to roles the scanned objects don't define, each named with a reason (local 4, ovh 4)" <<<"${stderr}"
   run ! grep -q '⚠ gitops/builtin-role-bindings.json' <<<"${stderr}"
 }
 
@@ -492,7 +493,7 @@ subjects:
 EOY
   ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
   [ "${status}" -eq 0 ]
-  grep -qx "✓ gitops/builtin-role-bindings.json: 4 bindings to roles the render doesn't define, each named with a reason" <<<"${stderr}"
+  grep -qx "✓ gitops/builtin-role-bindings.json: 4 bindings to roles the scanned objects don't define, each named with a reason (local 4, ovh 4)" <<<"${stderr}"
   cat >> "${T}/gitops/coredns/rbac.yaml" <<'EOY'
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -507,4 +508,102 @@ EOY
   [[ "${stderr}" == *'✗ local: ServiceAccount ns7/sa7 is bound to cluster-admin, a role the render does not define, by ClusterRoleBinding plain-bad, and is not in'* ]]
   [[ "${stderr}" == *'✗ ovh: ServiceAccount ns7/sa7 is bound to cluster-admin'* ]]
   run ! grep -q 'sa5\|sa6' <<<"${stderr}"
+}
+
+# render_only KIND...: the stub render holds only the named kind(s): "role" a ClusterRole, "binding" a RoleBinding to a built-in role.
+render_only() {
+  STUB_RENDER_FILE="${BATS_TEST_TMPDIR}/render.yaml"
+  export STUB_RENDER_FILE
+  : > "${STUB_RENDER_FILE}"
+  local k
+  for k in "$@"; do
+    case "${k}" in
+      role) printf 'kind: ClusterRole\nmetadata: {name: mine}\n---\n' >> "${STUB_RENDER_FILE}" ;;
+      binding) printf 'kind: RoleBinding\nmetadata: {name: b, namespace: n}\nroleRef: {kind: ClusterRole, name: view}\nsubjects: [{kind: User, name: u}]\n---\n' >> "${STUB_RENDER_FILE}" ;;
+      *) printf 'kind: ConfigMap\n---\n' >> "${STUB_RENDER_FILE}" ;;
+    esac
+  done
+}
+
+@test "gitops-scan.sh: objects with no ClusterRole, or no binding, are ✗ in each environment: a read that saw nothing never passes" {
+  ks_json 250 0
+  local what
+  for what in "role" "binding" "other"; do
+    render_only "${what}"
+    ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+    [ "${status}" -eq 1 ]
+    grep -qx '✗ local: no ClusterRole or binding found in the scanned objects' <<<"${stderr}"
+    grep -qx '✗ ovh: no ClusterRole or binding found in the scanned objects' <<<"${stderr}"
+    run ! grep -q '✓ gitops/builtin-role-bindings.json' <<<"${stderr}"
+  done
+}
+
+@test "gitops-scan.sh: a yq that fails, or a malformed render document, is ✗ naming the environment" {
+  ks_json 250 0
+  mkdir -p "${BATS_TEST_TMPDIR}/yqbin"
+  printf '#!/usr/bin/env bash\nexit 1\n' > "${BATS_TEST_TMPDIR}/yqbin/yq"
+  chmod +x "${BATS_TEST_TMPDIR}/yqbin/yq"
+  (
+    stub_path "${BATS_TEST_TMPDIR}/yqbin"
+    ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+    [ "${status}" -eq 1 ]
+    [[ "${stderr}" == *'✗ local: the bindings to built-in roles could not be read'* ]]
+    [[ "${stderr}" == *'✗ ovh: the bindings to built-in roles could not be read'* ]]
+  )
+  STUB_RENDER_FILE="${BATS_TEST_TMPDIR}/render.yaml"
+  export STUB_RENDER_FILE
+  printf 'kind: [unclosed\n' > "${STUB_RENDER_FILE}"
+  ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *'✗ local: the bindings to built-in roles could not be read'* ]]
+}
+
+@test "gitops-scan.sh: a missing gitops/builtin-role-bindings.json is ✗, named" {
+  ks_json 250 0
+  rm "${T}/gitops/builtin-role-bindings.json"
+  ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 1 ]
+  grep -qx '✗ gitops/builtin-role-bindings.json is missing' <<<"${stderr}"
+}
+
+@test "gitops-scan.sh: a binding and a ClusterRole inside a List document count" {
+  ks_json 250 0
+  STUB_RENDER_FILE="${BATS_TEST_TMPDIR}/render.yaml"
+  export STUB_RENDER_FILE
+  cat > "${STUB_RENDER_FILE}" <<'EOY'
+apiVersion: v1
+kind: List
+items:
+  - {apiVersion: rbac.authorization.k8s.io/v1, kind: ClusterRole, metadata: {name: mine}}
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRoleBinding
+    metadata: {name: in-list}
+    roleRef: {kind: ClusterRole, name: edit}
+    subjects: [{kind: Group, name: listed}]
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRoleBinding
+    metadata: {name: in-list-mine}
+    roleRef: {kind: ClusterRole, name: mine}
+    subjects: [{kind: Group, name: other}]
+EOY
+  ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *'✗ local: Group listed is bound to edit, a role the render does not define, by ClusterRoleBinding in-list'* ]]
+  run ! grep -q 'Group other' <<<"${stderr}"
+}
+
+@test "gitops-scan.sh: a duplicate entry is ✗, named; a bad date does not hide a missing pair" {
+  ks_json 250 0
+  render_bindings
+  allow_all
+  jq '. + [.[0]]' "${T}/gitops/builtin-role-bindings.json" > "${T}/x" && mv "${T}/x" "${T}/gitops/builtin-role-bindings.json"
+  ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 1 ]
+  grep -qx '✗ gitops/builtin-role-bindings.json: cluster-admin ServiceAccount ns1/sa1 is listed more than once' <<<"${stderr}"
+  allow_all
+  jq 'map(select(.name != "alice")) | .[0].reviewBy = "2026-12-16"' "${T}/gitops/builtin-role-bindings.json" > "${T}/x" && mv "${T}/x" "${T}/gitops/builtin-role-bindings.json"
+  ORRERY_TODAY=2026-12-17 run --separate-stderr "${T}/scripts/check/gitops-scan.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *'is past its reviewBy 2026-12-16'* ]]
+  [[ "${stderr}" == *'✗ local: User alice is bound to cluster-admin'* ]]
 }
