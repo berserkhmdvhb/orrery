@@ -165,16 +165,26 @@ exceptions_ok() {
   [[ "${ok}" == 0 ]] || pass "${exceptions}: ${n} exceptions, each with a reason, a reviewBy and a narrow, literal resource"
 }
 
-# builtin_bindings ENV: the bindings in ENV's render to a ClusterRole the render does not define (a built-in one, with no rules for kubescape to read),
-# one JSON object per (role, subject) into ${cache}/builtin-ENV.json. yq reads the render (it takes the !!value tag in a CRD that PyYAML refuses).
+# builtin_bindings ENV PATH...: the bindings in ENV's render and in PATH... (the very arguments kubescape gets) to a ClusterRole that none of them defines
+# (a built-in one, with no rules for kubescape to read), one JSON object per (role, subject) into ${cache}/builtin-ENV.json. yq reads the files (it takes
+# the !!value tag in a CRD that PyYAML refuses).
 builtin_bindings() {
-  local env="$1" render="${cache}/render-$1.yaml" out="${cache}/builtin-$1.json"
+  local env="$1" render="${cache}/render-$1.yaml" out="${cache}/builtin-$1.json" files=() p f
+  shift
   rm -f "${out}"
-  if ! yq -o=json -I0 'select(.kind == "ClusterRole" or .kind == "ClusterRoleBinding" or .kind == "RoleBinding")' "${render}" | jq -s -c '
+  files=("${render}")
+  for p in "$@"; do
+    if [[ -d "${p}" ]]; then
+      while IFS= read -r -d '' f; do files+=("${f}"); done < <(find "${p}" -type f \( -name '*.yaml' -o -name '*.yml' \) -print0 | sort -z)
+    elif [[ -f "${p}" ]]; then
+      files+=("${p}")
+    fi # a path that is not there is kubescape's to report
+  done
+  if ! yq -o=json -I0 'select(.kind == "ClusterRole" or .kind == "ClusterRoleBinding" or .kind == "RoleBinding")' "${files[@]}" | jq -s -c '
     [.[] | select(.kind == "ClusterRole") | .metadata.name] as $def
     | [.[] | select((.kind == "ClusterRoleBinding" or .kind == "RoleBinding") and .roleRef.kind == "ClusterRole" and ((.roleRef.name | IN($def[])) | not))
       | . as $b | .subjects[]? | {role: $b.roleRef.name, kind: .kind, namespace: (.namespace // ""), name: .name, binding: "\($b.kind) \(if $b.metadata.namespace then "\($b.metadata.namespace)/" else "" end)\($b.metadata.name)"}]' >"${out}"; then
-    fail "${env}: the bindings to built-in roles could not be read from the render"
+    fail "${env}: the bindings to built-in roles could not be read from the render and the plain manifests"
     rm -f "${out}"
   fi
 }
@@ -236,7 +246,7 @@ scan() {
     fail "${env}: the chart render failed or is empty (see above)"
     return 0
   fi
-  builtin_bindings "${env}"
+  builtin_bindings "${env}" "$@"
   rm -f "${report}"
   # Offline: kubescape v4 has no update-check or analytics switch (none in --help or its strings). --keep-local keeps results from the backend and
   # --use-artifacts-from reads the controls from disk. The strace in records/findings.md ("The rendered manifests had no security scan") is the proof
