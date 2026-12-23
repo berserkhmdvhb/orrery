@@ -1450,7 +1450,7 @@ Billing is per hour of each resource; the servers, volumes, floating IP and load
 make openbao-trial
 ```
 
-`scripts/openbao-trial.sh` makes a kind cluster `openbao-trial`, starts three OpenBao replicas (chart 0.30.9) with made-up values, runs the checks and deletes the cluster, also after a failure or Ctrl-C. It needs docker and the network, and about 4 minutes. It does not touch the lab, `~/.kube/config` or the current context. If a kind cluster named `openbao-trial` or `openbao-trial-restore` exists already, it stops with exit 2 and touches nothing.
+`scripts/openbao-trial.sh` makes a kind cluster `openbao-trial`, starts three OpenBao replicas (chart 0.30.9) with made-up values, runs the checks and deletes the cluster, also after a failure or Ctrl-C. For `node-loss` the cluster has three workers, one replica on each. It needs docker and the network, and about 6 minutes. It does not touch the lab, `~/.kube/config` or the current context. If a kind cluster named `openbao-trial` or `openbao-trial-restore` exists already, it stops with exit 2 and touches nothing.
 
 One check, or a few (`first-start` always runs, the others need it):
 
@@ -1458,17 +1458,18 @@ One check, or a few (`first-start` always runs, the others need it):
 scripts/openbao-trial.sh config-job external-secrets
 ```
 
-*Expected:* one `✓ <check>` line each, then `✓ 8 checks passed`. A `✗ <check>: <reason>` line names the step that failed, followed by the last lines of that check's output. `-v` also prints each read command.
+*Expected:* one `✓ <check>` line each, then `✓ 9 checks passed`. A `✗ <check>: <reason>` line names the step that failed, followed by the last lines of that check's output. `-v` also prints each read command.
 
 | Line | What a `✓` means |
 |---|---|
-| `first-start` | three replicas set themselves up, unsealed, with one cluster ID; no token or key in their logs or in a Secret |
+| `first-start` | three replicas set themselves up, unsealed, with one cluster ID, and each has a vote (a new replica gets it some 10 s after it joins; its Pod is Ready before that); no token or key in their logs or in a Secret |
 | `recovery-keys` | the admin asks once and gets one recovery key (it goes to a private file, removed at once) |
 | `restart-all` | all three Pods deleted: they come back and the value is still there |
 | `snapshot` | a snapshot restores into a new cluster with the same key, and is refused with another key |
 | `config-job` | the narrow role writes `app-` policies and roles for External Secrets, and is refused everything else it tries |
 | `external-secrets` | two namespaces read their own value; the role or path of the other gives no Secret |
 | `port-forward` | the network policy blocks a Pod in `default`, admits External Secrets' namespace, and a port-forward answers |
+| `node-loss` | the active replica's node is stopped while a Pod on another node writes a value every second: a new replica takes over, at most 60 s pass between two acknowledged writes, every acknowledged one reads back, and the node comes back to the same cluster. The line says how long no write was acknowledged |
 | `audit-blocked` | a full audit file fails requests and a blocked standard output hangs them, while `bao status` says unsealed |
 
 **Clean up by hand** (only if the script was killed with `SIGKILL`, or said a cluster was not deleted):
@@ -1480,3 +1481,47 @@ kind delete cluster --name openbao-trial-restore
 ```
 
 Use `.tools/bin/kind` if `kind` is not on your `PATH`.
+
+## Try OpenBao on the lab
+
+The same trial on the environment's cluster, with `first-start`, `restart-all` and `node-loss` only. It works in one namespace, `openbao-trial`, with made-up values and a 1Gi volume of the default storage class for each replica. It needs three Ready nodes that accept Pods, and the network (the chart and the image). The script never stops or starts a machine: you do.
+
+**1. Run it** and answer `yes` to the question:
+
+```
+make openbao-trial-lab
+```
+
+*Expected:* what it will create and delete, the question, `✓ first-start`, `✓ restart-all`, then a line that names a machine. If the namespace `openbao-trial` exists, it stops with exit 2 and touches nothing.
+
+**2. When it says `stop the machine <node> now`,** cut that machine's power in another terminal (the local lab):
+
+```
+scripts/virt.sh destroy <node>
+```
+
+It waits up to 10 minutes for the node to be NotReady (about a minute after the power cut). The writes run inside a Pod on another machine all the while, so the time without an acknowledged write counts from the power cut, also when the Kubernetes API is away for a moment.
+
+**3. When it says `start the machine <node> again now`:**
+
+```
+scripts/virt.sh start <node>
+```
+
+It waits up to 10 minutes for Ready, then up to 5 minutes for three unsealed replicas. *Expected:* `✓ node-loss (<N> s without an acknowledged write)`, `✓ 3 checks passed`. At the end it uninstalls the release, deletes the namespace and waits for its volumes to go.
+
+On ovh (`ORRERY_ENV=ovh make openbao-trial-lab`) there is no `virt.sh`: stop and start that server in the OVHcloud control panel.
+
+**If it breaks off.** A failure or Ctrl-C deletes the namespace too. Start a machine you stopped first: while its node is down, the namespace cannot finish deleting. If the script was killed with `SIGKILL`, or said something was left, look and remove it by hand, in the environment of that run (`ENVIRONMENT=ovh` after a run on ovh):
+
+```
+ENVIRONMENT=local
+K="$HOME/.local/state/orrery/$ENVIRONMENT/kubeconfig"
+kubectl --kubeconfig "$K" get all,pvc -n openbao-trial
+.tools/bin/helm --kubeconfig "$K" uninstall openbao -n openbao-trial
+kubectl --kubeconfig "$K" delete namespace openbao-trial
+kubectl --kubeconfig "$K" get pv | grep openbao-trial/
+kubectl --kubeconfig "$K" get clusterrolebinding openbao-server-binding
+```
+
+*Expected* after the clean-up: the last two print nothing and `NotFound`.
