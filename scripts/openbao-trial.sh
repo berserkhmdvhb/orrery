@@ -559,24 +559,29 @@ node_is_not_ready() {
   status=$(node_ready "$1") || return 1
   [[ "${status}" == False || "${status}" == Unknown ]]
 }
-# write_loop POD TOKEN_FILE: one numbered made-up value a second, through POD, while the file writing is there; each
-# acknowledged number goes to the file acked with the time.
-write_loop() {
-  local n=0
-  while [[ -e "${work}/writing" ]]; do
-    n=$((n + 1))
-    if run timeout 10 "${KCW[@]}" -n "${ns}" exec -i "$1" -- sh -c 'read -r BAO_TOKEN; export BAO_TOKEN; exec bao "$@"' sh \
-      kv put "apps/loss/n${n}" "value=${n}" <"$2" >/dev/null 2>&1; then
-      printf '%s %s\n' "${n}" "${EPOCHSECONDS}" >>"${work}/acked"
-    fi
-    sleep 1
-  done
+# start_writes POD TOKEN_FILE: a loop inside POD writes one numbered made-up value a second and notes each acknowledged number with
+# the time in /tmp/acked. It runs in the Pod so that a Kubernetes API that is away for a while does not count as the store being away.
+start_writes() {
+  # shellcheck disable=SC2016 # it expands in the Pod's shell
+  kcw -n "${ns}" exec -i "$1" -- sh -c 'read -r BAO_TOKEN; export BAO_TOKEN; : >/tmp/acked
+end=$(($(date +%s) + 3000)) n=0
+while [ "$(date +%s)" -lt "$end" ]; do
+  n=$((n + 1))
+  timeout 5 bao kv put "apps/loss/n$n" "value=$n" && echo "$n $(date +%s)" >>/tmp/acked
+  sleep 1
+done >/dev/null 2>&1 </dev/null &' <"$2"
 }
-acked_count() { wc -l <"${work}/acked"; }
-acked_at_least() { [[ "$(acked_count)" -ge "$1" ]]; }
+# acked POD: the acknowledged numbers so far, each with its time.
+acked() { kcw -n "${ns}" exec "$1" -- cat /tmp/acked; }
+# acked_at_least POD COUNT
+acked_at_least() {
+  local out
+  out=$(acked "$1" 2>/dev/null) || return 1
+  [[ "$(grep -c . <<<"${out}")" -ge "$2" ]]
+}
 
 check_node_loss() {
-  local active old node via='' i writer since count numbers lost='' out n
+  local active old node via='' i count gap numbers lost='' out n
   at "find the active replica and its node"
   until_ok 30 find_active || wrong "no replica says it is active"
   old=${active}
@@ -589,16 +594,11 @@ check_node_loss() {
   [[ -n "${via}" ]] || wrong "no replica runs on another node than ${node}"
   # only a worker of the trial's own kind cluster is ever stopped
   [[ -n "${lab}" || "${node}" =~ ^${CLUSTER}-worker[0-9]*$ ]] || wrong "the node ${node} is not a worker of the cluster ${CLUSTER}; it was not stopped"
-  printf '%s\n' "${via}" >"${work}/via"
   BAO_POD=${via} login "${ns}" bao-admin bao-admin "${work}/admin.loss"
 
   at "five writes are acknowledged through ${via}"
-  : >"${work}/acked"
-  : >"${work}/writing"
-  write_loop "${via}" "${work}/admin.loss" &
-  writer=$!
-  printf '%s\n' "${writer}" >"${work}/writer.pid"
-  until_ok 30 acked_at_least 5
+  start_writes "${via}" "${work}/admin.loss"
+  until_ok 30 acked_at_least "${via}" 5
 
   printf '%s\n' "${node}" >"${work}/lost-node"
   if [[ -n "${lab}" ]]; then
@@ -610,16 +610,17 @@ check_node_loss() {
     run docker stop "${node}"
   fi
 
-  at "a new active replica within 60 s"
-  since=${SECONDS}
-  until_ok 30 find_active "${old}"
-  ((SECONDS - since <= 60)) || wrong "a new active replica took $((SECONDS - since)) s, want 60 at most"
+  # the Kubernetes API can be away for a minute too when a control-plane node is lost, so these wait longer than the 60 s below
+  at "a new active replica"
+  until_ok 90 find_active "${old}"
   at "writes are acknowledged again"
-  count=$(acked_count)
-  until_ok 30 acked_at_least $((count + 1))
-  rm -f "${work}/writing"
-  wait "${writer}"
-  rm -f "${work}/writer.pid"
+  until_ok 60 acked_at_least "${via}" 1
+  count=$(acked "${via}" | grep -c .)
+  until_ok 60 acked_at_least "${via}" $((count + 1))
+  acked "${via}" >"${work}/acked"
+  # the longest time between two acknowledged writes: from the last one before the loss to the first one after it
+  gap=$(awk 'NR > 1 && $2 - last > gap { gap = $2 - last } { last = $2 } END { print gap + 0 }' "${work}/acked")
+  ((gap <= 60)) || wrong "no write was acknowledged for ${gap} s, want 60 at most"
 
   at "every acknowledged number reads back"
   mapfile -t numbers < <(cut -d' ' -f1 "${work}/acked")
@@ -630,16 +631,13 @@ for n in "$@"; do printf "%s %s\n" "$n" "$(bao kv get -field=value "apps/loss/n$
     grep -qx "${n} ${n}" <<<"${out}" || lost+=" ${n}"
   done
   [[ -z "${lost}" ]] || wrong "acknowledged writes are lost: number${lost}"
-  # the longest time between two acknowledged writes
-  printf ' (%s s without an acknowledged write)' "$(awk 'NR > 1 && $2 - last > gap { gap = $2 - last } { last = $2 } END { print gap + 0 }' "${work}/acked")" \
-    >"${work}/node-loss.note"
+  printf ' (%s s without an acknowledged write)' "${gap}" >"${work}/node-loss.note"
 }
 
 # node_back RC: the node of node-loss comes back, also after a failure (RC). With RC 0 the three replicas must be one cluster again.
 # It runs in the main shell, so it checks each step itself.
 node_back() {
   local rc=$1 node
-  rm -f "${work}/writing"
   [[ -s "${work}/lost-node" ]] || return 0
   node=$(<"${work}/lost-node")
   if [[ -n "${lab}" ]]; then
@@ -699,8 +697,16 @@ left_over() {
 }
 # remove_namespace: delete the namespace only when its label says this run made it: the release first (the chart has cluster-wide objects).
 remove_namespace() {
-  local owner volumes
-  if ! owner=$(kc get namespace "${ns}" --ignore-not-found -o 'jsonpath={.metadata.labels.orrery-run}'); then
+  local owner volumes i since=${SECONDS} read_it='' bound
+  # the API can be away for a minute when the lost machine held its address: ask again for two minutes
+  for ((i = 0; i < 60 && SECONDS - since < 120; i++)); do
+    if owner=$(kc get namespace "${ns}" --ignore-not-found -o 'jsonpath={.metadata.labels.orrery-run}'); then
+      read_it=1
+      break
+    fi
+    sleep 2
+  done
+  if [[ -z "${read_it}" ]]; then
     left_over "cannot read the namespace ${ns}; it may be left, with its Helm release openbao"
     return 0
   fi
@@ -708,6 +714,9 @@ remove_namespace() {
   run helm --kubeconfig "${kubeconfig}" uninstall openbao --namespace "${ns}" --ignore-not-found --wait --timeout 120s ||
     left_over "the Helm release openbao in ${ns} was not uninstalled; cluster-wide objects of it may be left"
   if run "${KCW[@]}" delete namespace "${ns}" --wait=true --timeout=300s; then
+    # a helm that was stopped in its install can have made this one after the uninstall
+    bound=$(kc get clusterrolebinding openbao-server-binding --ignore-not-found -o 'jsonpath={.subjects[*].namespace}') || bound=${ns}
+    [[ " ${bound} " != *" ${ns} "* ]] || left_over "the ClusterRoleBinding openbao-server-binding may be left"
     until_ok 150 volumes_gone && return 0
     volumes=$(volumes_left) || volumes="(could not be listed)"
     left_over "the namespace ${ns} is deleted, but these volumes are left: ${volumes//$'\n'/ }"
@@ -716,14 +725,32 @@ remove_namespace() {
   fi
 }
 
+# stop_tree PID: end a background job of this script and everything it started, and wait until all are gone (a helm that lives on would
+# make objects after the cleanup).
+stop_tree() {
+  local pid i tree=("$1") next=("$1") found
+  while ((${#next[@]})); do
+    mapfile -t found < <(for pid in "${next[@]}"; do pgrep -P "${pid}" || true; done)
+    next=(${found[@]+"${found[@]}"})
+    tree+=(${found[@]+"${found[@]}"})
+  done
+  for pid in "${tree[@]}"; do kill "${pid}" 2>/dev/null || true; done
+  wait "$1" 2>/dev/null || true
+  for pid in "${tree[@]:1}"; do
+    for ((i = 0; i < 100; i++)); do
+      kill -0 "${pid}" 2>/dev/null || break
+      sleep 0.2
+    done
+    kill -KILL "${pid}" 2>/dev/null || true
+  done
+}
+
 # The exit hook: stop what runs in the background, then delete what this run made: the clusters (a marker file each), or the namespace.
 stop_trial() {
   local pid cluster
-  rm -f "${work}/writing"
-  for pid in ${pids[@]+"${pids[@]}"} ${restore_pid:-} $(cat "${work}/port-forward.pid" "${work}/writer.pid" 2>/dev/null); do
+  for pid in ${pids[@]+"${pids[@]}"} ${restore_pid:-} $(cat "${work}/port-forward.pid" 2>/dev/null); do
     [[ "${pid}" =~ ^[0-9]+$ && "${pid}" -gt 1 ]] || continue
-    kill "${pid}" 2>/dev/null || true
-    wait "${pid}" 2>/dev/null || true
+    stop_tree "${pid}"
   done
   if [[ -n "${lab}" ]]; then
     [[ ! -s "${work}/lost-node" ]] || alert "the machine $(<"${work}/lost-node") may still be stopped: start it"
@@ -800,9 +827,9 @@ kind_start() {
 
 refuse_root
 if [[ -n "${lab}" ]]; then
-  need_cmd kubectl helm jq
+  need_cmd kubectl helm jq pgrep
 else
-  need_cmd kind kubectl helm jq curl
+  need_cmd kind kubectl helm jq curl pgrep
   [[ -z "${wanted["node-loss"]:-}" ]] || need_cmd docker
 fi
 run_banner "openbao-trial"

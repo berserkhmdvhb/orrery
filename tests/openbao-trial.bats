@@ -26,7 +26,8 @@ setup() {
 # docker: stop and start of a node; a stopped node moves the active replica from openbao-0 to openbao-1. With --lab the first look at a
 # node finds it NotReady (the operator stopped it), the next ones Ready. STUB_LOSE: the value of this number is gone at the read back.
 # STUB_PREFIX: the nodes' names; STUB_READY: how many Ready nodes; STUB_NS: the namespace is there before the run.
-# STUB_VOTERS: how many replicas have a vote.
+# STUB_VOTERS: how many replicas have a vote. STUB_GAP: the seconds without an acknowledged write. STUB_BINDING: the namespace the
+# ClusterRoleBinding points at after the cleanup. STUB_HELM: helm install runs on for this many seconds.
 # STUB_CUT: the copy of the snapshot in this namespace is another file.
 # STUB_FAIL: a kubectl call that holds this text fails. STUB_PAUSE: a kubectl call that holds this text makes the marker and takes 1 s.
 stubs() {
@@ -44,6 +45,11 @@ for a in "$@"; do
   [[ "${prev}" != --values ]] || cp "$a" "${BATS_TEST_TMPDIR}/${a##*/}"
   prev=$a
 done
+if [[ -n "${STUB_HELM:-}" && " $* " == *" install "* ]]; then
+  : >"${BATS_TEST_TMPDIR}/marker"
+  /usr/bin/sleep "${STUB_HELM}"
+  echo "helm made its last object" >>"${BATS_TEST_TMPDIR}/calls"
+fi
 EOS
   printf '#!/bin/bash\nprintf "curl %%s\\n" "$*" >>"${BATS_TEST_TMPDIR}/calls"\nprintf 200\n' >"${BATS_TEST_TMPDIR}/bin/curl"
   cat >"${BATS_TEST_TMPDIR}/bin/docker" <<'EOS'
@@ -52,7 +58,7 @@ printf 'docker %s\n' "$*" >>"${BATS_TEST_TMPDIR}/calls"
 [[ "$1" != stop ]] || : >"${STUB_STORE}/down"
 [[ "$1" != start ]] || rm -f "${STUB_STORE}/down"
 EOS
-  # a short real pause: the write loop must not spin, and it gets its writes in while the script waits
+  # a short real pause: a loop that waits must not spin
   printf '#!/bin/bash\nexec /usr/bin/sleep 0.05\n' >"${BATS_TEST_TMPDIR}/bin/sleep"
   cat >"${BATS_TEST_TMPDIR}/bin/kubectl" <<'EOS'
 #!/bin/bash
@@ -93,6 +99,12 @@ case "${all}" in
     printf '%s-worker%s' "${STUB_PREFIX:-openbao-trial}" "${i/#0/}" ;;
   *"get node "*)
     if [[ -e "${STUB_STORE}/seen-down" ]]; then printf True; else : >"${STUB_STORE}/seen-down"; : >"${STUB_STORE}/down"; printf Unknown; fi ;;
+  *": >/tmp/acked"*) cat >/dev/null; echo 0 >"${STUB_STORE}/acks" ;;
+  *"-- cat /tmp/acked"*)
+    # five more numbers at each look, a second apart; STUB_GAP: so many seconds between the 7th and the 8th
+    acks=$(($(<"${STUB_STORE}/acks") + 5)); echo "${acks}" >"${STUB_STORE}/acks"
+    for ((i = 1; i <= acks; i++)); do echo "$i $((1000 + i + (i > 7 ? ${STUB_GAP:-1} - 1 : 0)))"; done ;;
+  *"get clusterrolebinding openbao-server-binding"*) printf '%s' "${STUB_BINDING:-}" ;;
   *"apps/loss/n\$n"*)
     cat >/dev/null
     while [[ "$1" != sh || "$2" != -c ]]; do shift; done
@@ -115,7 +127,6 @@ case "${all}" in
       exit 0
     fi
     case "${b}" in
-      "kv put apps/loss/"*) cat >/dev/null ;;
       "kv put "*) cat >"${STUB_STORE}/${3//\//_}" ;;
       "kv get "*) cat "${STUB_STORE}/${4//\//_}" ;;
       *"sys/rotate/recovery/init"*) echo '{"data":{"keys":["STUBRECOVERYKEY"]}}' ;;
@@ -283,7 +294,8 @@ created() { grep -c "^kind create cluster --name $1 " "${CALLS}" || true; }
   grep -q "^kind create cluster --name openbao-trial .* --config ${XDG_RUNTIME_DIR}/" "${CALLS}"
   [ "$(grep '^docker ' "${CALLS}")" = "$(printf 'docker stop openbao-trial-worker\ndocker start openbao-trial-worker')" ]
   # written through a replica on another node, and read back there
-  grep -q 'exec -i openbao-1 -- sh -c .* kv put apps/loss/n5 value=5' "${CALLS}"
+  grep -q 'exec -i openbao-1 -- sh -c .* bao kv put "apps/loss/n$n"' "${CALLS}"
+  grep -q 'exec openbao-1 -- cat /tmp/acked' "${CALLS}"
   [[ "${stderr}" == *"✓ node-loss ("*" s without an acknowledged write)"* ]]
 }
 
@@ -435,4 +447,46 @@ only_reads() { [ -z "$(grep -vE ' get (--raw /readyz|nodes|namespace) ?' "${CALL
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"snapshot: the snapshot was cut short on its way into other"* ]]
   run ! grep -q 'raft snapshot restore' "${CALLS}"
+}
+
+@test "node-loss: more than 60 s without an acknowledged write fails, however soon a new replica is active" {
+  STUB_GAP=61 run --separate-stderr "${S}" node-loss
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"✗ node-loss: no write was acknowledged for 61 s, want 60 at most"* ]] || { echo "${stderr}"; false; }
+  STUB_GAP=60 run --separate-stderr "${S}" node-loss
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" == *"✓ node-loss (60 s without an acknowledged write)"* ]]
+}
+
+@test "--lab: a cluster-wide binding that is left is named" {
+  lab_env
+  STUB_BINDING=openbao-trial ORRERY_YES=1 run "${S}" --lab first-start
+  [[ "${output}" == *"the ClusterRoleBinding openbao-server-binding may be left"* ]]
+  STUB_BINDING=openbao ORRERY_YES=1 run "${S}" --lab first-start
+  [[ "${output}" != *"may be left"* ]]
+}
+
+@test "--lab: an API that does not answer at the cleanup is asked again, and what may be left is named" {
+  lab_env
+  STUB_FAIL="ignore-not-found -o jsonpath={.metadata" ORRERY_YES=1 run "${S}" --lab first-start
+  [ "$(grep -c 'get namespace openbao-trial --ignore-not-found -o jsonpath' "${CALLS}")" -gt 5 ]
+  [[ "${output}" == *"cannot read the namespace openbao-trial"* ]]
+  run ! grep -q ' delete namespace ' "${CALLS}"
+}
+
+@test "--lab: TERM during the install ends helm before the cleanup" {
+  lab_env
+  ORRERY_YES=1 STUB_HELM=3 "${S}" --lab first-start >"${BATS_TEST_TMPDIR}/out" 2>"${BATS_TEST_TMPDIR}/err" &
+  local pid=$! i rc=0
+  for ((i = 0; i < 100; i++)); do
+    [[ -e "${M}" ]] && break
+    /usr/bin/sleep 0.1
+  done
+  [ -e "${M}" ]
+  kill -TERM "${pid}"
+  wait "${pid}" || rc=$?
+  [ "${rc}" -eq 143 ]
+  grep -q ' delete namespace openbao-trial ' "${CALLS}"
+  /usr/bin/sleep 3
+  run ! grep -q 'helm made its last object' "${CALLS}"
 }

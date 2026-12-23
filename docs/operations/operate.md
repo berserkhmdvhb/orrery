@@ -1469,7 +1469,7 @@ scripts/openbao-trial.sh config-job external-secrets
 | `config-job` | the narrow role writes `app-` policies and roles for External Secrets, and is refused everything else it tries |
 | `external-secrets` | two namespaces read their own value; the role or path of the other gives no Secret |
 | `port-forward` | the network policy blocks a Pod in `default`, admits External Secrets' namespace, and a port-forward answers |
-| `node-loss` | the active replica's node is stopped while a value is written every second: a new replica is active within 60 s, writes go on, every acknowledged one reads back, and the node comes back to the same cluster. The line says how long no write was acknowledged |
+| `node-loss` | the active replica's node is stopped while a Pod on another node writes a value every second: a new replica takes over, at most 60 s pass between two acknowledged writes, every acknowledged one reads back, and the node comes back to the same cluster. The line says how long no write was acknowledged |
 | `audit-blocked` | a full audit file fails requests and a blocked standard output hangs them, while `bao status` says unsealed |
 
 **Clean up by hand** (only if the script was killed with `SIGKILL`, or said a cluster was not deleted):
@@ -1500,7 +1500,7 @@ make openbao-trial-lab
 scripts/virt.sh destroy <node>
 ```
 
-It waits up to 10 minutes for the node to be NotReady, and writes all the while.
+It waits up to 10 minutes for the node to be NotReady (about a minute after the power cut). The writes run inside a Pod on another machine all the while, so the time without an acknowledged write counts from the power cut, also when the Kubernetes API is away for a moment.
 
 **3. When it says `start the machine <node> again now`:**
 
@@ -1512,10 +1512,11 @@ It waits up to 10 minutes for Ready, then up to 5 minutes for three unsealed rep
 
 On ovh (`ORRERY_ENV=ovh make openbao-trial-lab`) there is no `virt.sh`: stop and start that server in the OVHcloud control panel.
 
-**If it breaks off.** A failure or Ctrl-C deletes the namespace too. Start a machine you stopped first: while its node is down, the namespace cannot finish deleting. If the script was killed with `SIGKILL`, or said something was left, look and remove it by hand:
+**If it breaks off.** A failure or Ctrl-C deletes the namespace too. Start a machine you stopped first: while its node is down, the namespace cannot finish deleting. If the script was killed with `SIGKILL`, or said something was left, look and remove it by hand, in the environment of that run (`ENVIRONMENT=ovh` after a run on ovh):
 
 ```
-K="$HOME/.local/state/orrery/local/kubeconfig"
+ENVIRONMENT=local
+K="$HOME/.local/state/orrery/$ENVIRONMENT/kubeconfig"
 kubectl --kubeconfig "$K" get all,pvc -n openbao-trial
 .tools/bin/helm --kubeconfig "$K" uninstall openbao -n openbao-trial
 kubectl --kubeconfig "$K" delete namespace openbao-trial
