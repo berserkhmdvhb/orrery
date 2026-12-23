@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# A trial of OpenBao on a throwaway kind cluster with made-up values: one line per check, and the cluster is deleted at the end,
-# also after a failure or Ctrl-C. It never touches the lab, ~/.kube/config or the current context (docs/operations/operate.md, "Try OpenBao").
-# Usage: scripts/openbao-trial.sh [-q] [-v] [-n] [CHECK...]
-# Environment: none of its own (DRY_RUN and NO_COLOR are shared)
+# A trial of OpenBao with made-up values: one line per check, and what the run made is deleted at the end, also after a failure or Ctrl-C.
+# It makes a throwaway kind cluster; with --lab it uses one namespace of the environment's cluster instead. It never touches ~/.kube/config
+# or the current context (docs/operations/operate.md, "Try OpenBao").
+# Usage: scripts/openbao-trial.sh [-q] [-v] [-n] [-y] [--lab] [CHECK...]
+# Environment: ORRERY_ENV (with --lab: whose cluster; DRY_RUN, ORRERY_YES and NO_COLOR are shared)
 # Exit codes: 0 done, 1 a check failed, 2 misuse or a guard refused, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
@@ -15,7 +16,12 @@ The cluster openbao-trial (and openbao-trial-restore, for snapshot) is made for 
 exists already, nothing is touched (exit 2). Its kubeconfig is in a private directory; yours is not read or written.
 
 Usage: scripts/openbao-trial.sh [-q] [-v] [-n] [CHECK...]
+       scripts/openbao-trial.sh --lab [-y] [first-start] [restart-all] [node-loss]
        scripts/openbao-trial.sh -h
+
+With --lab there is no kind cluster: the trial runs in the namespace openbao-trial of the environment's cluster (ORRERY_ENV), with
+1Gi volumes of the default storage class. It asks first, stops if the namespace exists, and deletes the namespace at the end.
+It never stops or starts a machine: for node-loss it asks you to.
 
 Checks (none named means all; first-start always runs, the others need it):
   first-start       three replicas start and set themselves up; no token or key in a log or a Secret
@@ -25,20 +31,25 @@ Checks (none named means all; first-start always runs, the others need it):
   config-job        the narrow role writes app- policies and roles, and nothing else
   external-secrets  two namespaces read their own value and not each other's
   port-forward      the network policy blocks a Pod in default, admits External Secrets, and a port-forward answers
+  node-loss         the active replica's node goes away: a new one takes over, and no acknowledged write is lost
   audit-blocked     a full audit file fails requests, a blocked standard output hangs them; status still says unsealed
 Examples:
   make openbao-trial
   scripts/openbao-trial.sh config-job
+  make openbao-trial-lab
 EOS
   help_common
 }
+lab=''
+script_opt() { [[ "$1" == --lab ]] && lab=1; }
 parse_args "$@"
 
-CHECKS=(first-start recovery-keys restart-all snapshot config-job external-secrets port-forward audit-blocked)
+CHECKS=(first-start recovery-keys restart-all snapshot config-job external-secrets port-forward node-loss audit-blocked)
+[[ -z "${lab}" ]] || CHECKS=(first-start restart-all node-loss)
 declare -A wanted=() pids=()
 [[ ${#args[@]} -gt 0 ]] || args=("${CHECKS[@]}")
 for name in "${args[@]}"; do
-  [[ " ${CHECKS[*]} " == *" ${name} "* ]] || usage_error "unknown check: ${name} (the checks: ${CHECKS[*]})"
+  [[ " ${CHECKS[*]} " == *" ${name} "* ]] || usage_error "unknown check: ${name} (the checks${lab:+ with --lab}: ${CHECKS[*]})"
   wanted["${name}"]=1
 done
 wanted["first-start"]=1
@@ -47,17 +58,21 @@ CLUSTER=openbao-trial
 RESTORE_CLUSTER=openbao-trial-restore
 OPENBAO_CHART_VERSION=0.30.9
 ESO_CHART_VERSION=2.15.0
-readonly CHECKS CLUSTER RESTORE_CLUSTER OPENBAO_CHART_VERSION ESO_CHART_VERSION
+# the namespace of the store the checks use; spread: one replica per node, for the losing of a node
+ns=openbao spread=''
+[[ -z "${lab}" ]] || ns=openbao-trial
+[[ -z "${lab}" && -z "${wanted["node-loss"]:-}" ]] || spread=1
+readonly CHECKS CLUSTER RESTORE_CLUSTER OPENBAO_CHART_VERSION ESO_CHART_VERSION ns spread
 
 # --- the cluster calls: KC and KCW hold the trial's own kubeconfig; a check in the second cluster calls use_kubeconfig again ----------
 kc() { run_read "${KC[@]}" "$@"; }
 kc_write() { run "${KC[@]}" "$@"; }
 kcw() { run_read "${KCW[@]}" "$@"; }
-# bao_run NAMESPACE TOKEN_FILE ARGS...: bao in openbao-0; the token goes in on stdin, never in argv.
+# bao_run NAMESPACE TOKEN_FILE ARGS...: bao in openbao-0 (BAO_POD names another replica); the token goes in on stdin, never in argv.
 bao_run() {
   local namespace=$1 token_file=$2
   shift 2
-  kcw -n "${namespace}" exec -i openbao-0 -- sh -c 'read -r BAO_TOKEN; export BAO_TOKEN; exec bao "$@"' sh "$@" <"${token_file}"
+  kcw -n "${namespace}" exec -i "${BAO_POD:-openbao-0}" -- sh -c 'read -r BAO_TOKEN; export BAO_TOKEN; exec bao "$@"' sh "$@" <"${token_file}"
 }
 # bao_in NAMESPACE TOKEN_FILE ARGS...: the same, and our stdin follows the token (for an argument "-" or "value=-").
 bao_in() {
@@ -72,7 +87,7 @@ bao_in() {
 login() {
   # shellcheck disable=SC2016 # \$1 and \$j are the shell's inside the Pod
   kc -n "$1" create token "$2" --audience=openbao --duration=10m |
-    kcw -n "$1" exec -i openbao-0 -- sh -c 'read -r j; bao write -field=token auth/kubernetes/login role="$1" jwt="$j"' sh "$3" >"$4" || return 1
+    kcw -n "$1" exec -i "${BAO_POD:-openbao-0}" -- sh -c 'read -r j; bao write -field=token auth/kubernetes/login role="$1" jwt="$j"' sh "$3" >"$4" || return 1
   echo >>"$4"
 }
 # until_ok TRIES CMD...: CMD every 2 s until it succeeds.
@@ -93,14 +108,14 @@ is_active() {
 }
 all_ready() {
   local out
-  out=$(kc -n openbao get pods -l component=server --no-headers) || return 1
+  out=$(kc -n "${ns}" get pods -l component=server --no-headers) || return 1
   [[ "$(grep -c ' 1/1 ' <<<"${out}")" == 3 ]]
 }
 # one_cluster: all three replicas are initialized and unsealed, with one cluster ID.
 one_cluster() {
   local i out id first=''
   for i in 0 1 2; do
-    out=$(kcw -n openbao exec "openbao-${i}" -- bao status -format=json 2>/dev/null) || return 1
+    out=$(kcw -n "${ns}" exec "openbao-${i}" -- bao status -format=json 2>/dev/null) || return 1
     id=$(jq -r 'select(.initialized and (.sealed | not)) | .cluster_id // empty' <<<"${out}") || return 1
     [[ -n "${id}" && (-z "${first}" || "${id}" == "${first}") ]] || return 1
     first=${id}
@@ -119,10 +134,19 @@ values_file() {
       join+="          retry_join { leader_api_addr = \"http://openbao-${i}.openbao-internal:8200\" }"$'\n'
     done
   fi
+  local affinity='  affinity: ""'
+  if [[ "${replicas}" -gt 1 && -n "${spread}" ]]; then
+    affinity='  affinity: |
+    podAntiAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        - topologyKey: kubernetes.io/hostname
+          labelSelector:
+            matchLabels: {app.kubernetes.io/name: openbao, app.kubernetes.io/instance: openbao, component: server}'
+  fi
   cat <<EOS
 injector: {enabled: false}
 server:
-  affinity: ""
+${affinity}
   networkPolicy: {enabled: false}
   dataStorage: {size: 1Gi}
   extraVolumes: [{type: secret, name: openbao-unseal, path: /openbao/userconfig}]
@@ -189,7 +213,8 @@ EOS
 install_store() {
   local namespace=$1
   values_file "${namespace}" "$2" >"${work}/values-${namespace}.yaml"
-  kc_write create namespace "${namespace}"
+  # with --lab the namespace is made before the checks, with this run's label
+  [[ -n "${lab}" ]] || kc_write create namespace "${namespace}"
   kc_write -n "${namespace}" create secret generic openbao-unseal "--from-file=key=$3"
   kc_write -n "${namespace}" create serviceaccount bao-admin
   run helm --kubeconfig "${kubeconfig}" install openbao openbao --repo https://openbao.github.io/openbao-helm \
@@ -206,25 +231,25 @@ wrong() {
 check_first_start() {
   local i out names
   at "install the chart"
-  install_store openbao 3 "${work}/key"
-  kc_write create namespace eso
+  install_store "${ns}" 3 "${work}/key"
+  [[ -n "${lab}" ]] || kc_write create namespace eso
   at "three replicas, unsealed, one cluster ID"
   until_ok 90 one_cluster
   until_ok 60 all_ready
   at "an active node"
-  until_ok 60 is_active openbao
+  until_ok 60 is_active "${ns}"
   at "no token or key in a replica's log"
   for i in 0 1 2; do
-    out=$(kcw -n openbao logs "openbao-${i}")
+    out=$(kcw -n "${ns}" logs "openbao-${i}")
     ! grep -qE '"[a-z_]*token":"s\.|Root Token|Recovery Key [0-9]' <<<"${out}" || wrong "openbao-${i} logged a token or a key"
   done
   at "no token or key in a Secret"
-  names=$(kc -n openbao get secrets -o name)
+  names=$(kc -n "${ns}" get secrets -o name)
   ! grep -vE '^secret/(openbao-unseal|sh\.helm\.release\..*)$' <<<"${names}" | grep -q . || wrong "a Secret the trial did not make: ${names//$'\n'/ }"
   at "write the made-up values"
-  login openbao bao-admin bao-admin "${work}/admin.first"
-  printf '%s' "${shop_value}" | bao_in openbao "${work}/admin.first" kv put apps/shop/dev/db-password value=- >/dev/null
-  printf '%s' "${pay_value}" | bao_in openbao "${work}/admin.first" kv put apps/pay/dev/db-password value=- >/dev/null
+  login "${ns}" bao-admin bao-admin "${work}/admin.first"
+  printf '%s' "${shop_value}" | bao_in "${ns}" "${work}/admin.first" kv put apps/shop/dev/db-password value=- >/dev/null
+  printf '%s' "${pay_value}" | bao_in "${ns}" "${work}/admin.first" kv put apps/pay/dev/db-password value=- >/dev/null
 }
 
 check_recovery_keys() {
@@ -238,14 +263,14 @@ check_recovery_keys() {
 
 check_restart_all() {
   at "delete all three Pods"
-  run "${KCW[@]}" -n openbao delete pod -l component=server --wait=true
+  run "${KCW[@]}" -n "${ns}" delete pod -l component=server --wait=true
   at "three Pods ready again"
   until_ok 90 all_ready
   at "an active node"
-  until_ok 60 is_active openbao
+  until_ok 60 is_active "${ns}"
   at "the value is still there"
-  login openbao bao-admin bao-admin "${work}/admin.restart"
-  value_is openbao "${work}/admin.restart" apps/shop/dev/db-password "${shop_value}" || wrong "the value is not the one written before the restart"
+  login "${ns}" bao-admin bao-admin "${work}/admin.restart"
+  value_is "${ns}" "${work}/admin.restart" apps/shop/dev/db-password "${shop_value}" || wrong "the value is not the one written before the restart"
 }
 
 check_snapshot() {
@@ -488,6 +513,131 @@ timeout 6 bao status 2>/dev/null | grep -qE "Sealed +false" && echo sealed=false
   done
 }
 
+# --- node-loss ----------------------------------------------------------------------------------------------------------------------
+# to_operator TEXT: a line for the operator, on the script's own stderr (a check's output goes to its log).
+to_operator() { printf '%s\n' "$*" >&"${operator_fd}"; }
+# active_pod [SKIP]: the replica whose bao status says it is active; SKIP is not asked.
+active_pod() {
+  local i out
+  for i in 0 1 2; do
+    [[ "openbao-${i}" != "${1:-}" ]] || continue
+    out=$(run_read timeout 10 "${KCW[@]}" -n "${ns}" exec "openbao-${i}" -- bao status 2>/dev/null) || true
+    if grep -qE 'HA Mode +active' <<<"${out}"; then
+      printf 'openbao-%s\n' "${i}"
+      return 0
+    fi
+  done
+  return 1
+}
+find_active() { active=$(active_pod "${1:-}"); }
+pod_node() { kc -n "${ns}" get pod "$1" -o 'jsonpath={.spec.nodeName}'; }
+node_ready() { kc get node "$1" -o 'jsonpath={.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null; }
+node_is_ready() { [[ "$(node_ready "$1")" == True ]]; }
+node_is_not_ready() {
+  local status
+  status=$(node_ready "$1") || return 1
+  [[ "${status}" == False || "${status}" == Unknown ]]
+}
+# write_loop POD TOKEN_FILE: one numbered made-up value a second, through POD, while the file writing is there; each
+# acknowledged number goes to the file acked with the time.
+write_loop() {
+  local n=0
+  while [[ -e "${work}/writing" ]]; do
+    n=$((n + 1))
+    if run timeout 10 "${KCW[@]}" -n "${ns}" exec -i "$1" -- sh -c 'read -r BAO_TOKEN; export BAO_TOKEN; exec bao "$@"' sh \
+      kv put "apps/loss/n${n}" "value=${n}" <"$2" >/dev/null 2>&1; then
+      printf '%s %s\n' "${n}" "${EPOCHSECONDS}" >>"${work}/acked"
+    fi
+    sleep 1
+  done
+}
+acked_count() { wc -l <"${work}/acked"; }
+acked_at_least() { [[ "$(acked_count)" -ge "$1" ]]; }
+
+check_node_loss() {
+  local active old node via='' i writer since count numbers lost='' out n
+  at "find the active replica and its node"
+  until_ok 30 find_active || wrong "no replica says it is active"
+  old=${active}
+  node=$(pod_node "${old}")
+  for i in 0 1 2; do
+    [[ "openbao-${i}" != "${old}" && "$(pod_node "openbao-${i}")" != "${node}" ]] || continue
+    via="openbao-${i}"
+    break
+  done
+  [[ -n "${via}" ]] || wrong "no replica runs on another node than ${node}"
+  # only a worker of the trial's own kind cluster is ever stopped
+  [[ -n "${lab}" || "${node}" =~ ^${CLUSTER}-worker[0-9]*$ ]] || wrong "the node ${node} is not a worker of the cluster ${CLUSTER}; it was not stopped"
+  printf '%s\n' "${via}" >"${work}/via"
+  BAO_POD=${via} login "${ns}" bao-admin bao-admin "${work}/admin.loss"
+
+  at "five writes are acknowledged through ${via}"
+  : >"${work}/acked"
+  : >"${work}/writing"
+  write_loop "${via}" "${work}/admin.loss" &
+  writer=$!
+  printf '%s\n' "${writer}" >"${work}/writer.pid"
+  until_ok 30 acked_at_least 5
+
+  printf '%s\n' "${node}" >"${work}/lost-node"
+  if [[ -n "${lab}" ]]; then
+    to_operator "node-loss: stop the machine ${node} now (docs/operations/operate.md, \"Try OpenBao on the lab\"). Waiting up to 10 minutes for NotReady."
+    at "the node ${node} is NotReady within 10 minutes"
+    until_ok 300 node_is_not_ready "${node}"
+  else
+    at "stop the node ${node}"
+    run docker stop "${node}"
+  fi
+
+  at "a new active replica within 60 s"
+  since=${SECONDS}
+  until_ok 30 find_active "${old}"
+  ((SECONDS - since <= 60)) || wrong "a new active replica took $((SECONDS - since)) s, want 60 at most"
+  at "writes are acknowledged again"
+  count=$(acked_count)
+  until_ok 30 acked_at_least $((count + 1))
+  rm -f "${work}/writing"
+  wait "${writer}"
+  rm -f "${work}/writer.pid"
+
+  at "every acknowledged number reads back"
+  mapfile -t numbers < <(cut -d' ' -f1 "${work}/acked")
+  # shellcheck disable=SC2016 # it expands in the Pod's shell
+  out=$(kcw -n "${ns}" exec -i "${via}" -- sh -c 'read -r BAO_TOKEN; export BAO_TOKEN
+for n in "$@"; do printf "%s %s\n" "$n" "$(bao kv get -field=value "apps/loss/n$n")"; done' sh "${numbers[@]}" <"${work}/admin.loss")
+  for n in "${numbers[@]}"; do
+    grep -qx "${n} ${n}" <<<"${out}" || lost+=" ${n}"
+  done
+  [[ -z "${lost}" ]] || wrong "acknowledged writes are lost: number${lost}"
+  # the longest time between two acknowledged writes
+  printf ' (%s s without an acknowledged write)' "$(awk 'NR > 1 && $2 - last > gap { gap = $2 - last } { last = $2 } END { print gap + 0 }' "${work}/acked")" \
+    >"${work}/node-loss.note"
+}
+
+# node_back RC: the node of node-loss comes back, also after a failure (RC). With RC 0 the three replicas must be one cluster again.
+# It runs in the main shell, so it checks each step itself.
+node_back() {
+  local rc=$1 node
+  rm -f "${work}/writing"
+  [[ -s "${work}/lost-node" ]] || return 0
+  node=$(<"${work}/lost-node")
+  if [[ -n "${lab}" ]]; then
+    to_operator "node-loss: start the machine ${node} again now. Waiting up to 10 minutes for Ready."
+    if ! until_ok 300 node_is_ready "${node}"; then
+      [[ "${rc}" != 0 ]] || at "the node ${node} was not Ready within 10 minutes"
+      return 1
+    fi
+  elif ! run docker start "${node}"; then
+    [[ "${rc}" != 0 ]] || at "start the node ${node}"
+    return 1
+  fi
+  rm -f "${work}/lost-node"
+  [[ "${rc}" == 0 ]] || return 0
+  until_ok 150 one_cluster && return 0
+  at "three replicas, unsealed, one cluster ID within 5 minutes of the node's return"
+  return 1
+}
+
 # --- the run -----------------------------------------------------------------------------------------------------------------------
 start_check() {
   current=$1
@@ -499,8 +649,9 @@ finish_check() {
   local rc=0
   wait "${pids["$1"]}" || rc=$?
   unset "pids[$1]"
+  [[ "$1" != node-loss ]] || node_back "${rc}" || rc=1
   if [[ "${rc}" == 0 ]]; then
-    pass "$1"
+    pass "$1$(cat "${work}/$1.note" 2>/dev/null || true)"
   else
     fail "$1: $(<"${work}/$1.why")"
     tail -n 4 "${work}/$1.log" | redaction::stream | sed 's/^/    /' >&2
@@ -508,14 +659,55 @@ finish_check() {
   return "${rc}"
 }
 
-# The exit hook: stop what runs in the background, then delete the clusters this run made (a marker file each).
+volumes_left() {
+  local out
+  out=$(kc get pv -o json) || return 1
+  jq -r --arg ns "${ns}" '.items[] | select(.spec.claimRef.namespace == $ns) | .metadata.name' <<<"${out}"
+}
+volumes_gone() {
+  local left
+  left=$(volumes_left) && [[ -z "${left}" ]]
+}
+# left_over WHAT: what the cleanup could not delete, and how to look at it.
+left_over() {
+  local k
+  k="kubectl --kubeconfig $(display_path "${kubeconfig}")"
+  alert "$1"
+  alert "look with: ${k} get all,pvc -n ${ns}; ${k} get namespace ${ns} -o yaml; ${k} get pv | grep ${ns}/; ${k} get clusterrolebinding openbao-server-binding"
+}
+# remove_namespace: delete the namespace only when its label says this run made it: the release first (the chart has cluster-wide objects).
+remove_namespace() {
+  local owner volumes
+  if ! owner=$(kc get namespace "${ns}" --ignore-not-found -o 'jsonpath={.metadata.labels.orrery-run}'); then
+    left_over "cannot read the namespace ${ns}; it may be left, with its Helm release openbao"
+    return 0
+  fi
+  [[ "${owner}" == "${ORRERY_RUN_ID}" ]] || return 0
+  run helm --kubeconfig "${kubeconfig}" uninstall openbao --namespace "${ns}" --ignore-not-found --wait --timeout 120s ||
+    left_over "the Helm release openbao in ${ns} was not uninstalled; cluster-wide objects of it may be left"
+  if run "${KCW[@]}" delete namespace "${ns}" --wait=true --timeout=300s; then
+    until_ok 150 volumes_gone && return 0
+    volumes=$(volumes_left) || volumes="(could not be listed)"
+    left_over "the namespace ${ns} is deleted, but these volumes are left: ${volumes//$'\n'/ }"
+  else
+    left_over "the namespace ${ns} was not deleted, and its volumes may be left"
+  fi
+}
+
+# The exit hook: stop what runs in the background, then delete what this run made: the clusters (a marker file each), or the namespace.
 stop_trial() {
   local pid cluster
-  for pid in ${pids[@]+"${pids[@]}"} ${restore_pid:-} $(cat "${work}/port-forward.pid" 2>/dev/null); do
+  rm -f "${work}/writing"
+  for pid in ${pids[@]+"${pids[@]}"} ${restore_pid:-} $(cat "${work}/port-forward.pid" "${work}/writer.pid" 2>/dev/null); do
     [[ "${pid}" =~ ^[0-9]+$ && "${pid}" -gt 1 ]] || continue
     kill "${pid}" 2>/dev/null || true
     wait "${pid}" 2>/dev/null || true
   done
+  if [[ -n "${lab}" ]]; then
+    [[ ! -s "${work}/lost-node" ]] || alert "the machine $(<"${work}/lost-node") may still be stopped: start it"
+    remove_namespace
+    return 0
+  fi
   for cluster in "${CLUSTER}" "${RESTORE_CLUSTER}"; do
     [[ -e "${work}/made-${cluster}" ]] || continue
     run kind delete cluster --name "${cluster}" --kubeconfig "${work}/kubeconfig-delete" ||
@@ -523,33 +715,79 @@ stop_trial() {
   done
 }
 
+# lab_start: the guards of --lab, the question, and the namespace of the run. Nothing is made before the answer.
+lab_start() {
+  local nodes found
+  kubeconfig="$(orrery_state_dir)/kubeconfig"
+  need_cluster "${kubeconfig}"
+  use_kubeconfig "${kubeconfig}"
+  nodes=$(kc get nodes -o json)
+  nodes=$(jq '[.items[] | select(.spec.unschedulable != true)
+    | select(any(.spec.taints[]?; .effect == "NoSchedule" or .effect == "NoExecute") | not)
+    | select(any(.status.conditions[]?; .type == "Ready" and .status == "True"))] | length' <<<"${nodes}")
+  [[ "${nodes}" -ge 3 ]] ||
+    die "${G_FAIL} the trial needs three Ready nodes that accept Pods, found ${nodes}; nothing was touched" 2
+  found=$(kc get namespace "${ns}" --ignore-not-found -o name)
+  [[ -z "${found}" ]] ||
+    die "${G_FAIL} the namespace ${ns} exists already; nothing was touched (look: kubectl --kubeconfig $(display_path "${kubeconfig}") get all,pvc -n ${ns})" 2
+  info "it creates the namespace ${ns} on the ${ORRERY_ENV} cluster, with the Helm release openbao (3 replicas, 1Gi volume each, one ClusterRoleBinding) and made-up values"
+  info "at the end it deletes that release, the namespace and its volumes"
+  [[ -z "${wanted["node-loss"]:-}" ]] || info "node-loss asks you to stop one machine and to start it again; the script stops none"
+  if dry; then
+    summary "dry-run: nothing was made and no check ran"
+    exit 0
+  fi
+  confirm "Run the OpenBao trial on the ${ORRERY_ENV} cluster?"
+  work=$(make_private_dir)
+  cleanup_add "${work}"
+  exit_hook_add stop_trial
+  printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: %s\n  labels: {orrery-run: "%s"}\n' "${ns}" "${ORRERY_RUN_ID}" |
+    kc_write create -f -
+}
+
+# kind_start: the trial's own cluster; node-loss needs three workers.
+kind_start() {
+  local cluster existing create
+  existing=$(run_read kind get clusters) || die "kind could not list its clusters (is docker running?)"
+  for cluster in "${CLUSTER}" "${RESTORE_CLUSTER}"; do
+    ! grep -qxF "${cluster}" <<<"${existing}" ||
+      die "${G_FAIL} a kind cluster named ${cluster} exists already; nothing was touched (delete it with: kind delete cluster --name ${cluster})" 2
+  done
+
+  work=$(make_private_dir)
+  cleanup_add "${work}"
+  kubeconfig="${work}/kubeconfig"
+  restore_create=(kind create cluster --name "${RESTORE_CLUSTER}" --kubeconfig "${work}/kubeconfig-restore" --wait 60s)
+  create=(kind create cluster --name "${CLUSTER}" --kubeconfig "${kubeconfig}" --wait 60s)
+  if [[ -n "${wanted["node-loss"]:-}" ]]; then
+    printf 'kind: Cluster\napiVersion: kind.x-k8s.io/v1alpha4\nnodes: [{role: control-plane}, {role: worker}, {role: worker}, {role: worker}]\n' >"${work}/kind.yaml"
+    create+=(--config "${work}/kind.yaml")
+  fi
+  if dry; then
+    run "${create[@]}"
+    [[ -z "${wanted["snapshot"]:-}" ]] || run "${restore_create[@]}"
+    summary "dry-run: no cluster was made and no check ran"
+    exit 0
+  fi
+  exit_hook_add stop_trial
+  : >"${work}/made-${CLUSTER}"
+  run "${create[@]}"
+  use_kubeconfig "${kubeconfig}"
+  need_cluster "${kubeconfig}"
+}
+
 refuse_root
-need_cmd kind kubectl helm jq curl
+if [[ -n "${lab}" ]]; then
+  need_cmd kubectl helm jq
+else
+  need_cmd kind kubectl helm jq curl
+  [[ -z "${wanted["node-loss"]:-}" ]] || need_cmd docker
+fi
 run_banner "openbao-trial"
 env_lock openbao-trial
-existing=$(run_read kind get clusters) || die "kind could not list its clusters (is docker running?)"
-for cluster in "${CLUSTER}" "${RESTORE_CLUSTER}"; do
-  ! grep -qxF "${cluster}" <<<"${existing}" ||
-    die "${G_FAIL} a kind cluster named ${cluster} exists already; nothing was touched (delete it with: kind delete cluster --name ${cluster})" 2
-done
-
-work=$(make_private_dir)
-cleanup_add "${work}"
-kubeconfig="${work}/kubeconfig"
-restore_create=(kind create cluster --name "${RESTORE_CLUSTER}" --kubeconfig "${work}/kubeconfig-restore" --wait 60s)
-create=(kind create cluster --name "${CLUSTER}" --kubeconfig "${kubeconfig}" --wait 60s)
-if dry; then
-  run "${create[@]}"
-  [[ -z "${wanted["snapshot"]:-}" ]] || run "${restore_create[@]}"
-  summary "dry-run: no cluster was made and no check ran"
-  exit 0
-fi
+exec {operator_fd}>&2
 restore_pid=''
-exit_hook_add stop_trial
-: >"${work}/made-${CLUSTER}"
-run "${create[@]}"
-use_kubeconfig "${kubeconfig}"
-need_cluster "${kubeconfig}"
+if [[ -n "${lab}" ]]; then lab_start; else kind_start; fi
 
 head -c 32 /dev/urandom >"${work}/key"
 shop_value=$(random_value)
@@ -563,7 +801,8 @@ if ! finish_check first-start; then
   done
   summary
 fi
-[[ -z "${wanted["audit-blocked"]:-}" ]] || start_check audit-blocked
+# node-loss takes a node away, so it runs alone, and audit-blocked (which else starts early: it takes long) after it
+[[ -z "${wanted["audit-blocked"]:-}" || -n "${wanted["node-loss"]:-}" ]] || start_check audit-blocked
 if [[ -n "${wanted["snapshot"]:-}" ]]; then
   : >"${work}/made-${RESTORE_CLUSTER}"
   _print_cmd "${restore_create[@]}"
@@ -591,7 +830,13 @@ if [[ -n "${wanted["snapshot"]:-}" ]]; then
     tail -n 4 "${work}/restore-cluster.log" >&2
   fi
 fi
-for name in snapshot config-job external-secrets port-forward audit-blocked; do
+for name in snapshot config-job external-secrets port-forward; do
   [[ -z "${pids["${name}"]:-}" ]] || finish_check "${name}" || true
 done
+if [[ -n "${wanted["node-loss"]:-}" ]]; then
+  start_check node-loss
+  finish_check node-loss || true
+  [[ -z "${wanted["audit-blocked"]:-}" ]] || start_check audit-blocked
+fi
+[[ -z "${pids["audit-blocked"]:-}" ]] || finish_check audit-blocked || true
 summary

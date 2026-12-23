@@ -23,6 +23,9 @@ setup() {
 }
 
 # stubs: kind, kubectl (a store that answers like a healthy one), helm and curl. STUB_CLUSTERS: what `kind get clusters` lists.
+# docker: stop and start of a node; a stopped node moves the active replica from openbao-0 to openbao-1. With --lab the first look at a
+# node finds it NotReady (the operator stopped it), the next ones Ready. STUB_LOSE: the value of this number is gone at the read back.
+# STUB_PREFIX: the nodes' names; STUB_READY: how many Ready nodes; STUB_NS: the namespace is there before the run.
 # STUB_FAIL: a kubectl call that holds this text fails. STUB_PAUSE: a kubectl call that holds this text makes the marker and takes 1 s.
 stubs() {
   cat >"${BATS_TEST_TMPDIR}/bin/kind" <<'EOS'
@@ -30,8 +33,25 @@ stubs() {
 printf 'kind %s\n' "$*" >>"${BATS_TEST_TMPDIR}/calls"
 [[ "$*" != "get clusters" ]] || printf '%s\n' ${STUB_CLUSTERS:-}
 EOS
-  printf '#!/bin/bash\nprintf "helm %%s\\n" "$*" >>"${BATS_TEST_TMPDIR}/calls"\n' >"${BATS_TEST_TMPDIR}/bin/helm"
+  cat >"${BATS_TEST_TMPDIR}/bin/helm" <<'EOS'
+#!/bin/bash
+printf 'helm %s\n' "$*" >>"${BATS_TEST_TMPDIR}/calls"
+# the chart values of each install, kept: the script's own copy goes with its private directory
+prev=''
+for a in "$@"; do
+  [[ "${prev}" != --values ]] || cp "$a" "${BATS_TEST_TMPDIR}/${a##*/}"
+  prev=$a
+done
+EOS
   printf '#!/bin/bash\nprintf "curl %%s\\n" "$*" >>"${BATS_TEST_TMPDIR}/calls"\nprintf 200\n' >"${BATS_TEST_TMPDIR}/bin/curl"
+  cat >"${BATS_TEST_TMPDIR}/bin/docker" <<'EOS'
+#!/bin/bash
+printf 'docker %s\n' "$*" >>"${BATS_TEST_TMPDIR}/calls"
+[[ "$1" != stop ]] || : >"${STUB_STORE}/down"
+[[ "$1" != start ]] || rm -f "${STUB_STORE}/down"
+EOS
+  # a short real pause: the write loop must not spin, and it gets its writes in while the script waits
+  printf '#!/bin/bash\nexec /usr/bin/sleep 0.05\n' >"${BATS_TEST_TMPDIR}/bin/sleep"
   cat >"${BATS_TEST_TMPDIR}/bin/kubectl" <<'EOS'
 #!/bin/bash
 all="$*"
@@ -48,7 +68,34 @@ ns=default prev=''
 for a in "$@"; do [[ "${prev}" != -n ]] || ns=$a; prev=$a; done
 refused() { echo "Code: 403. permission denied" >&2; exit 2; }
 value() { cat "${STUB_STORE}/apps_$1_dev_db-password"; }
+active=openbao-0
+[[ ! -e "${STUB_STORE}/down" ]] || active=openbao-1
 case "${all}" in
+  *"get nodes -o json"*)
+    node='{"spec":{},"status":{"conditions":[{"type":"Ready","status":"True"}]}}'
+    tainted='{"spec":{"taints":[{"effect":"NoSchedule"}]},"status":{"conditions":[{"type":"Ready","status":"True"}]}}'
+    list=$tainted
+    for ((i = 0; i < ${STUB_READY:-3}; i++)); do list+=",$node"; done
+    printf '{"items":[%s]}' "$list" ;;
+  *"get namespace openbao-trial"*"-o name"*) [[ -z "${STUB_NS:-}" ]] || echo namespace/openbao-trial ;;
+  *"get namespace openbao-trial"*jsonpath*) cat "${STUB_STORE}/label" 2>/dev/null || true ;;
+  *"create -f -"*) sed -n 's/.*orrery-run: "\([^"]*\)".*/\1/p' | tr -d '\n' >"${STUB_STORE}/label" ;;
+  *"get pv -o json"*)
+    if [[ -n "${STUB_PV_LEFT:-}" ]]; then
+      echo '{"items":[{"metadata":{"name":"pv-stub"},"spec":{"claimRef":{"namespace":"openbao-trial"}}}]}'
+    else
+      echo '{"items":[]}'
+    fi ;;
+  *"get pod openbao-"*nodeName*)
+    i=${all#*get pod openbao-}; i=${i%% *}
+    printf '%s-worker%s' "${STUB_PREFIX:-openbao-trial}" "${i/#0/}" ;;
+  *"get node "*)
+    if [[ -e "${STUB_STORE}/seen-down" ]]; then printf True; else : >"${STUB_STORE}/seen-down"; : >"${STUB_STORE}/down"; printf Unknown; fi ;;
+  *"apps/loss/n\$n"*)
+    cat >/dev/null
+    while [[ "$1" != sh || "$2" != -c ]]; do shift; done
+    shift 4
+    for n in "$@"; do [[ "$n" == "${STUB_LOSE:-}" ]] || printf '%s %s\n' "$n" "$n"; done ;;
   *"exec audit-full"*) printf 'blocked=%s\nsealed=false\n' error ;;
   *"exec audit-pipe"*) printf 'blocked=%s\nsealed=false\n' "${STUB_PIPE:-hang}" ;;
   *"create token"*) echo s.STUBTOKEN ;;
@@ -66,6 +113,7 @@ case "${all}" in
       exit 0
     fi
     case "${b}" in
+      "kv put apps/loss/"*) cat >/dev/null ;;
       "kv put "*) cat >"${STUB_STORE}/${3//\//_}" ;;
       "kv get "*) cat "${STUB_STORE}/${4//\//_}" ;;
       *"sys/rotate/recovery/init"*) echo '{"data":{"keys":["STUBRECOVERYKEY"]}}' ;;
@@ -74,7 +122,8 @@ case "${all}" in
     esac
     ;;
   *"bao status -format=json"*) echo '{"initialized":true,"sealed":false,"cluster_id":"c1"}' ;;
-  *"bao status"*) echo "HA Mode    active" ;;
+  *"exec ${active} -- bao status"*) echo "HA Mode    active" ;;
+  *"bao status"*) echo "HA Mode    standby" ;;
   *"get pods -l component=server"*) printf 'openbao-%s   1/1   Running\n' 0 1 2 ;;
   *"logs openbao-"*) echo '{"type":"response"}'; [[ -z "${STUB_LEAK_LOG:-}" ]] || echo "Root Token: s.STUBLEAK" ;;
   *"get secrets -o name"*) printf 'secret/openbao-unseal\nsecret/sh.helm.release.v1.openbao.v1\n' ;;
@@ -98,7 +147,7 @@ created() { grep -c "^kind create cluster --name $1 " "${CALLS}" || true; }
 @test "-h exits 0 and names every check" {
   run "${S}" -h
   [ "${status}" -eq 0 ]
-  for c in first-start recovery-keys restart-all snapshot config-job external-secrets port-forward audit-blocked; do
+  for c in first-start recovery-keys restart-all snapshot config-job external-secrets port-forward node-loss audit-blocked; do
     [[ "${output}" == *"  ${c} "* ]] || { echo "no ${c}"; false; }
   done
 }
@@ -127,6 +176,7 @@ created() { grep -c "^kind create cluster --name $1 " "${CALLS}" || true; }
   for c in first-start recovery-keys restart-all snapshot config-job external-secrets port-forward audit-blocked; do
     [ "$(grep -cx "✓ ${c}" <<<"${stderr}")" -eq 1 ] || { echo "no line for ${c}: ${stderr}"; false; }
   done
+  [ "$(grep -cxE '✓ node-loss \([0-9]+ s without an acknowledged write\)' <<<"${stderr}")" -eq 1 ] || { echo "${stderr}"; false; }
   for c in openbao-trial openbao-trial-restore; do
     [ "$(created "${c}")" -eq 1 ]
     [ "$(deleted "${c}")" -eq 1 ]
@@ -149,7 +199,7 @@ created() { grep -c "^kind create cluster --name $1 " "${CALLS}" || true; }
   STUB_PIPE=never run --separate-stderr "${S}"
   [ "${status}" -eq 1 ]
   [[ "${stderr}" == *"✗ audit-blocked: pipe: blocked=never sealed=false, want blocked=hang sealed=false"* ]]
-  [[ "${stderr}" == *"✓ snapshot"* && "${stderr}" == *"1 of 8 checks failed"* ]]
+  [[ "${stderr}" == *"✓ snapshot"* && "${stderr}" == *"1 of 9 checks failed"* ]]
   [ "$(deleted openbao-trial)" -eq 1 ]
   [ "$(deleted openbao-trial-restore)" -eq 1 ]
 }
@@ -215,4 +265,150 @@ created() { grep -c "^kind create cluster --name $1 " "${CALLS}" || true; }
 @test "kind is pinned with its version, url and sha256" {
   run awk -F'\t' '$1=="kind" && $2=="v0.33.0" && $3=="linux-amd64" && $4=="https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64" && $5=="aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d" {n++} END {exit n==1 ? 0 : 1}' "${ROOT}/tools/pins.tsv"
   [ "${status}" -eq 0 ]
+}
+
+# --- node-loss -----------------------------------------------------------------------------------------------------------------------
+
+@test "node-loss: a cluster with three workers, one replica per node, the active replica's node stopped and started again" {
+  run --separate-stderr "${S}" node-loss
+  [ "${status}" -eq 0 ] || { echo "${stderr}"; false; }
+  grep -q "^kind create cluster --name openbao-trial .* --config ${XDG_RUNTIME_DIR}/" "${CALLS}"
+  [ "$(grep '^docker ' "${CALLS}")" = "$(printf 'docker stop openbao-trial-worker\ndocker start openbao-trial-worker')" ]
+  # written through a replica on another node, and read back there
+  grep -q 'exec -i openbao-1 -- sh -c .* kv put apps/loss/n5 value=5' "${CALLS}"
+  [[ "${stderr}" == *"✓ node-loss ("*" s without an acknowledged write)"* ]]
+}
+
+@test "node-loss: without it the cluster has one node" {
+  run --separate-stderr "${S}" config-job
+  [ "${status}" -eq 0 ] || { echo "${stderr}"; false; }
+  [ "$(grep -c -- '--config' "${CALLS}" || true)" -eq 0 ]
+  [ "$(grep -c '^docker ' "${CALLS}" || true)" -eq 0 ]
+}
+
+@test "node-loss: the replicas are kept apart, one per node, only when it is wanted" {
+  run "${S}" node-loss
+  [ "${status}" -eq 0 ] || { echo "${output}"; false; }
+  grep -q 'requiredDuringSchedulingIgnoredDuringExecution' "${BATS_TEST_TMPDIR}/values-openbao.yaml"
+  grep -q 'topologyKey: kubernetes.io/hostname' "${BATS_TEST_TMPDIR}/values-openbao.yaml"
+  rm -f "${BATS_TEST_TMPDIR}/values-openbao.yaml"
+  run "${S}" config-job
+  [ "${status}" -eq 0 ] || { echo "${output}"; false; }
+  grep -qx '  affinity: ""' "${BATS_TEST_TMPDIR}/values-openbao.yaml"
+}
+
+@test "node-loss: an acknowledged value that is gone fails the check, and the node is started again" {
+  STUB_LOSE=2 run --separate-stderr "${S}" node-loss
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"✗ node-loss: acknowledged writes are lost: number 2"* ]] || { echo "${stderr}"; false; }
+  grep -qx 'docker start openbao-trial-worker' "${CALLS}"
+}
+
+@test "node-loss: a node outside the trial's cluster is never stopped" {
+  STUB_PREFIX=lab run --separate-stderr "${S}" node-loss
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"✗ node-loss: the node lab-worker is not a worker of the cluster openbao-trial; it was not stopped"* ]] || { echo "${stderr}"; false; }
+  [ "$(grep -c '^docker ' "${CALLS}" || true)" -eq 0 ]
+}
+
+# --- --lab ---------------------------------------------------------------------------------------------------------------------------
+
+# lab_env: the environment's kubeconfig, under the test's HOME.
+lab_env() {
+  mkdir -p "${HOME}/.local/state/orrery/local"
+  : >"${HOME}/.local/state/orrery/local/kubeconfig"
+}
+# only_reads: nothing was made or deleted.
+only_reads() { [ -z "$(grep -vE ' get (--raw /readyz|nodes|namespace) ?' "${CALLS}" || true)" ]; }
+
+@test "--lab with another check is a usage error, exit 2, and nothing is called" {
+  run --separate-stderr "${S}" --lab snapshot
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"unknown check: snapshot (the checks with --lab: first-start restart-all node-loss)"* ]]
+  [ ! -s "${CALLS}" ]
+}
+
+@test "--lab: a namespace that exists is exit 2 and nothing is touched" {
+  lab_env
+  STUB_NS=1 ORRERY_YES=1 run --separate-stderr "${S}" --lab
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"the namespace openbao-trial exists already; nothing was touched"* ]] || { echo "${stderr}"; false; }
+  only_reads
+}
+
+@test "--lab: two Ready nodes that accept Pods are exit 2 and nothing is touched" {
+  lab_env
+  STUB_READY=2 ORRERY_YES=1 run --separate-stderr "${S}" --lab
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"needs three Ready nodes that accept Pods, found 2; nothing was touched"* ]] || { echo "${stderr}"; false; }
+  only_reads
+}
+
+@test "--lab: not confirmed (no terminal, no ORRERY_YES) makes and deletes nothing" {
+  lab_env
+  run --separate-stderr "${S}" --lab
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"it creates the namespace openbao-trial"* && "${stderr}" == *"Refusing without a terminal"* ]] || { echo "${stderr}"; false; }
+  only_reads
+}
+
+@test "--lab: DRY_RUN makes nothing" {
+  lab_env
+  DRY_RUN=1 run --separate-stderr "${S}" --lab
+  [ "${status}" -eq 0 ] || { echo "${stderr}"; false; }
+  only_reads
+}
+
+@test "--lab: the three checks in one namespace of the environment's cluster, no kind and no docker, then release, namespace and volumes deleted" {
+  lab_env
+  ORRERY_YES=1 run --separate-stderr "${S}" --lab
+  [ "${status}" -eq 0 ] || { echo "${stderr}"; false; }
+  [[ "${stderr}" == *"✓ first-start"* && "${stderr}" == *"✓ restart-all"* && "${stderr}" == *"✓ node-loss ("* && "${stderr}" == *"3 checks passed"* ]]
+  [[ "${stderr}" == *"stop the machine openbao-trial-worker now"* && "${stderr}" == *"start the machine openbao-trial-worker again now"* ]]
+  [ "$(grep -cE '^(kind|docker) ' "${CALLS}" || true)" -eq 0 ]
+  [ -z "$(grep -E '^(kubectl|helm) ' "${CALLS}" | grep -v -- "--kubeconfig ${HOME}/.local/state/orrery/local/kubeconfig " || true)" ]
+  [ "$(grep -c -- 'create namespace' "${CALLS}" || true)" -eq 0 ]
+  [ -z "$(grep -E -- ' -n (openbao|eso) ' "${CALLS}" || true)" ]
+  local uninstall delete
+  uninstall=$(grep -n '^helm .* uninstall openbao --namespace openbao-trial ' "${CALLS}" | cut -d: -f1)
+  delete=$(grep -n ' delete namespace openbao-trial ' "${CALLS}" | cut -d: -f1)
+  [ "${uninstall}" -lt "${delete}" ]
+  grep -q ' get pv -o json' "${CALLS}"
+}
+
+@test "--lab: a namespace this run did not make is not deleted" {
+  lab_env
+  STUB_FAIL="create -f -" ORRERY_YES=1 run --separate-stderr "${S}" --lab
+  [ "${status}" -ne 0 ]
+  [ "$(grep -cE 'uninstall| delete ' "${CALLS}" || true)" -eq 0 ]
+}
+
+@test "--lab: a failed check still deletes what the run made" {
+  lab_env
+  STUB_FAIL="delete pod -l component=server" ORRERY_YES=1 run --separate-stderr "${S}" --lab restart-all
+  [ "${status}" -eq 1 ]
+  grep -q ' delete namespace openbao-trial ' "${CALLS}"
+}
+
+@test "--lab: volumes that stay are named, with the way to look" {
+  lab_env
+  STUB_PV_LEFT=1 ORRERY_YES=1 run --separate-stderr "${S}" --lab first-start
+  [ "${status}" -eq 0 ] || { echo "${stderr}"; false; }
+  [[ "${stderr}" == *"these volumes are left: pv-stub"* && "${stderr}" == *"look with: kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig"* ]] || { echo "${stderr}"; false; }
+}
+
+@test "--lab: INT while the namespace is in use deletes it" {
+  env --default-signal=INT true 2>/dev/null || skip "env --default-signal is missing"
+  lab_env
+  ORRERY_YES=1 STUB_PAUSE="create serviceaccount bao-admin" env --default-signal=INT "${S}" --lab >"${BATS_TEST_TMPDIR}/out" 2>"${BATS_TEST_TMPDIR}/err" &
+  local pid=$! i rc=0
+  for ((i = 0; i < 100; i++)); do
+    [[ -e "${M}" ]] && break
+    /usr/bin/sleep 0.1
+  done
+  [ -e "${M}" ]
+  kill -INT "${pid}"
+  wait "${pid}" || rc=$?
+  [ "${rc}" -eq 130 ]
+  grep -q ' delete namespace openbao-trial ' "${CALLS}"
 }
