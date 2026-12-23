@@ -128,6 +128,12 @@ three_voters() {
   out=$(bao_run "${ns}" "$1" operator raft list-peers -format=json 2>/dev/null) || return 1
   [[ "$(jq '[.data.config.servers[] | select(.voter)] | length' <<<"${out}")" == 3 ]]
 }
+# same_file NAMESPACE FILE POD_FILE: the copy in openbao-0 is the file here (a stream through kubectl exec can end early without an error).
+same_file() {
+  local there
+  there=$(kcw -n "$1" exec openbao-0 -- sha256sum "$3") || return 1
+  [[ "${there%% *}" == "$(sha256sum <"$2" | cut -d' ' -f1)" ]]
+}
 random_value() { od -An -N12 -tx1 /dev/urandom | tr -d ' \n'; }
 value_is() { # NAMESPACE TOKEN_FILE PATH WANT
   [[ "$(bao_run "$1" "$2" kv get -field=value "$3")" == "$4" ]]
@@ -290,6 +296,7 @@ check_snapshot() {
   bao_run openbao "${work}/admin.snapshot" operator raft snapshot save /tmp/trial.snap >/dev/null
   kcw -n openbao exec openbao-0 -- cat /tmp/trial.snap >"${work}/trial.snap"
   [[ -s "${work}/trial.snap" ]] || wrong "the snapshot is empty"
+  same_file openbao "${work}/trial.snap" /tmp/trial.snap || wrong "the snapshot was cut short on its way out of the Pod"
   kubeconfig="${work}/kubeconfig-restore"
   use_kubeconfig "${kubeconfig}"
   # the namespace openbao has the same key (a login role is bound to a namespace, so the name must match), other has another key
@@ -301,6 +308,7 @@ check_snapshot() {
     until_ok 90 is_active "${namespace}" || wrong "no active node in ${namespace} of the second cluster"
     login "${namespace}" bao-admin bao-admin "${work}/admin.${namespace}"
     kcw -n "${namespace}" exec -i openbao-0 -- sh -c 'cat > /tmp/trial.snap' <"${work}/trial.snap"
+    same_file "${namespace}" "${work}/trial.snap" /tmp/trial.snap || wrong "the snapshot was cut short on its way into ${namespace}"
   done
   at "restore with the same key"
   bao_run openbao "${work}/admin.openbao" operator raft snapshot restore /tmp/trial.snap
@@ -387,8 +395,9 @@ synced_value() { kc -n "$1" get secret own -o 'jsonpath={.data.v}' | base64 -d; 
 check_external_secrets() {
   local app x
   at "install External Secrets"
+  # some 90 s without any fault: its webhook waits until the kubelet shows it the new certificate, which takes up to a minute or so
   run helm --kubeconfig "${kubeconfig}" install eso external-secrets --repo https://charts.external-secrets.io \
-    --version "${ESO_CHART_VERSION}" --namespace eso --wait --timeout 120s
+    --version "${ESO_CHART_VERSION}" --namespace eso --wait --timeout 300s
   at "a policy and a role for each namespace"
   login openbao bao-admin bao-admin "${work}/admin.eso"
   for app in shop pay; do
@@ -664,7 +673,8 @@ finish_check() {
     pass "$1$(cat "${work}/$1.note" 2>/dev/null || true)"
   else
     fail "$1: $(<"${work}/$1.why")"
-    tail -n 4 "${work}/$1.log" | redaction::stream | sed 's/^/    /' >&2
+    # without the empty lines: a server's answer has some, and its reason comes after them
+    grep -v '^[[:space:]]*$' "${work}/$1.log" | tail -n 8 | redaction::stream | sed 's/^/    /' >&2
   fi
   return "${rc}"
 }

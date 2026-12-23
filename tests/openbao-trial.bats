@@ -27,6 +27,7 @@ setup() {
 # node finds it NotReady (the operator stopped it), the next ones Ready. STUB_LOSE: the value of this number is gone at the read back.
 # STUB_PREFIX: the nodes' names; STUB_READY: how many Ready nodes; STUB_NS: the namespace is there before the run.
 # STUB_VOTERS: how many replicas have a vote.
+# STUB_CUT: the copy of the snapshot in this namespace is another file.
 # STUB_FAIL: a kubectl call that holds this text fails. STUB_PAUSE: a kubectl call that holds this text makes the marker and takes 1 s.
 stubs() {
   cat >"${BATS_TEST_TMPDIR}/bin/kind" <<'EOS'
@@ -133,6 +134,8 @@ case "${all}" in
   *"logs openbao-"*) echo '{"type":"response"}'; [[ -z "${STUB_LEAK_LOG:-}" ]] || echo "Root Token: s.STUBLEAK" ;;
   *"get secrets -o name"*) printf 'secret/openbao-unseal\nsecret/sh.helm.release.v1.openbao.v1\n' ;;
   *"-- cat /tmp/trial.snap"*) echo snapshot-bytes ;;
+  *"-- sha256sum /tmp/trial.snap"*)
+    if [[ -n "${STUB_CUT:-}" && "${all}" == *"-n ${STUB_CUT} "* ]]; then echo cut; else echo snapshot-bytes; fi | sha256sum ;;
   *"get pod openbao-0"*) echo quay.io/openbao/openbao:stub ;;
   *"get pod probe"*) echo Succeeded ;;
   *"logs probe"*) if [[ "${ns}" == eso ]]; then echo reached; else echo blocked; fi ;;
@@ -425,4 +428,11 @@ only_reads() { [ -z "$(grep -vE ' get (--raw /readyz|nodes|namespace) ?' "${CALL
   [[ "${output}" == *"node-loss: not run, first-start failed"* ]]
   grep -q 'get events --field-selector=type=Warning' "${CALLS}"
   run ! grep -q '^docker stop' "${CALLS}"
+}
+
+@test "a snapshot cut short on its way is named, and is not restored" {
+  STUB_CUT=other run "${S}" snapshot
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"snapshot: the snapshot was cut short on its way into other"* ]]
+  run ! grep -q 'raft snapshot restore' "${CALLS}"
 }
