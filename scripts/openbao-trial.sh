@@ -341,11 +341,11 @@ EOS
 }
 # reason NAMESPACE NAME: the ExternalSecret's condition reason, empty before the first sync.
 reason() { kc -n "$1" get externalsecret "$2" -o 'jsonpath={.status.conditions[0].reason}'; }
-all_reported() {
-  local x
-  for x in shop-dev/own pay-dev/own pay-dev/foreign-role pay-dev/foreign-path; do
-    [[ -n "$(reason "${x%/*}" "${x#*/}")" ]] || return 1
-  done
+# settled: both own secrets are synced and both foreign ones are in error. The first report can be an error of a store that is not
+# connected yet, so one report alone says nothing.
+settled() {
+  [[ "$(reason shop-dev own)" == SecretSynced && "$(reason pay-dev own)" == SecretSynced ]] &&
+    [[ "$(reason pay-dev foreign-role)" == SecretSyncedError && "$(reason pay-dev foreign-path)" == SecretSyncedError ]]
 }
 synced_value() { kc -n "$1" get secret own -o 'jsonpath={.data.v}' | base64 -d; }
 
@@ -368,8 +368,8 @@ check_external_secrets() {
   external_secret pay-dev own app-pay-dev pay/dev/db-password
   external_secret pay-dev foreign-role app-shop-dev shop/dev/db-password
   external_secret pay-dev foreign-path app-pay-dev shop/dev/db-password
-  at "each ExternalSecret reports"
-  until_ok 45 all_reported
+  # the checks below say which one is not as it should be
+  until_ok 60 settled || true
   at "each namespace reads its own value"
   [[ "$(reason shop-dev own)" == SecretSynced && "$(synced_value shop-dev)" == "${shop_value}" ]] || wrong "shop-dev did not get its own value"
   [[ "$(reason pay-dev own)" == SecretSynced && "$(synced_value pay-dev)" == "${pay_value}" ]] || wrong "pay-dev did not get its own value"
