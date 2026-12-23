@@ -424,5 +424,5 @@ only_reads() { [ -z "$(grep -vE ' get (--raw /readyz|nodes|namespace) ?' "${CALL
   [[ "${output}" == *"first-start: each of the three replicas has a vote"* ]]
   [[ "${output}" == *"node-loss: not run, first-start failed"* ]]
   grep -q 'get events --field-selector=type=Warning' "${CALLS}"
-  ! grep -q '^docker stop' "${CALLS}"
+  run ! grep -q '^docker stop' "${CALLS}"
 }
