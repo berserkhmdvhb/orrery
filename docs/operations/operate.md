@@ -1443,3 +1443,40 @@ ORRERY_ENV=ovh make ovh-firewall
 ## OVHcloud: reading the cost
 
 Billing is per hour of each resource; the servers, volumes, floating IP and load balancer are the cost, the networks, rules and security groups are free. To read it: OVHcloud control panel, the `orrery` project, **Cost center**, **Estimate of my next invoice** (the running total and the per-resource lines, a day or so behind), and **Consumption history** for past months. The EUR 20 on-demand alert from [the setup](setup.md#7-ovhcloud-the-account-the-project-and-the-two-files-owner-once-step-7) emails you when the estimate passes it. A cost that keeps growing after a teardown means something remains: run `ORRERY_ENV=ovh make ovh-check` ([teardown.md](teardown.md#ovhcloud-teardown-and-the-empty-check)).
+
+## Try OpenBao on a throwaway cluster
+
+```
+make openbao-trial
+```
+
+`scripts/openbao-trial.sh` makes a kind cluster `openbao-trial`, starts three OpenBao replicas (chart 0.30.9) with made-up values, runs the checks and deletes the cluster, also after a failure or Ctrl-C. It needs docker and the network, and about 4 minutes. It does not touch the lab, `~/.kube/config` or the current context. If a kind cluster named `openbao-trial` or `openbao-trial-restore` exists already, it stops with exit 2 and touches nothing.
+
+One check, or a few (`first-start` always runs, the others need it):
+
+```
+scripts/openbao-trial.sh config-job external-secrets
+```
+
+*Expected:* one `✓ <check>` line each, then `✓ 8 checks passed`. A `✗ <check>: <reason>` line names the step that failed, followed by the last lines of that check's output. `-v` also prints each read command.
+
+| Line | What a `✓` means |
+|---|---|
+| `first-start` | three replicas set themselves up, unsealed, with one cluster ID; no token or key in their logs or in a Secret |
+| `recovery-keys` | the admin asks once and gets one recovery key (it goes to a private file, removed at once) |
+| `restart-all` | all three Pods deleted: they come back and the value is still there |
+| `snapshot` | a snapshot restores into a new cluster with the same key, and is refused with another key |
+| `config-job` | the narrow role writes `app-` policies and roles for External Secrets, and is refused everything else it tries |
+| `external-secrets` | two namespaces read their own value; the role or path of the other gives no Secret |
+| `port-forward` | the network policy blocks a Pod in `default`, admits External Secrets' namespace, and a port-forward answers |
+| `audit-blocked` | a full audit file fails requests and a blocked standard output hangs them, while `bao status` says unsealed |
+
+**Clean up by hand** (only if the script was killed with `SIGKILL`, or said a cluster was not deleted):
+
+```
+kind get clusters
+kind delete cluster --name openbao-trial
+kind delete cluster --name openbao-trial-restore
+```
+
+Use `.tools/bin/kind` if `kind` is not on your `PATH`.
