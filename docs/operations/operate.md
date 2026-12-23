@@ -1450,7 +1450,7 @@ Billing is per hour of each resource; the servers, volumes, floating IP and load
 make openbao-trial
 ```
 
-`scripts/openbao-trial.sh` makes a kind cluster `openbao-trial`, starts three OpenBao replicas (chart 0.30.9) with made-up values, runs the checks and deletes the cluster, also after a failure or Ctrl-C. It needs docker and the network, and about 5 minutes. It does not touch the lab, `~/.kube/config` or the current context. If a kind cluster named `openbao-trial` or `openbao-trial-restore` exists already, it stops with exit 2 and touches nothing.
+`scripts/openbao-trial.sh` makes a kind cluster `openbao-trial`, starts three OpenBao replicas (chart 0.30.9) with made-up values, runs the checks and deletes the cluster, also after a failure or Ctrl-C. It needs docker and the network, and about 4 minutes. It does not touch the lab, `~/.kube/config` or the current context. If a kind cluster named `openbao-trial` or `openbao-trial-restore` exists already, it stops with exit 2 and touches nothing.
 
 One check, or a few (`first-start` always runs, the others need it):
 
