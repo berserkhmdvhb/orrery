@@ -509,13 +509,15 @@ check_audit_blocked() {
   at "start the two servers"
   audit_pod full /audit/a.log 'exec bao server -config=/c/c.hcl'
   audit_pod pipe stdout 'bao server -config=/c/c.hcl 2>/tmp/err | sleep 3600'
-  # requests with a made-up token are refused (403) and audited; the first other answer is the blocked audit device
+  # requests with a made-up token are refused (403) and audited; the first other answer is the blocked audit device.
+  # One request without an answer can be a stall of the computer, so only a second one in a row counts as a hang.
   # shellcheck disable=SC2016 # it expands in the Pod's shell
   probe='export BAO_ADDR=http://127.0.0.1:8200 BAO_TOKEN=x BAO_MAX_RETRIES=0
-i=0
+i=0 late=0
 while [ $i -lt 400 ]; do
   o=$(timeout 6 bao read sys/mounts 2>&1); r=$?
-  case "$o" in *"permission denied"*|*"invalid token"*) i=$((i+1)) ;; *) break ;; esac
+  case "$o" in *"permission denied"*|*"invalid token"*) i=$((i+1)) late=0; continue ;; esac
+  case "$r$late" in 1240|1430) late=1 ;; *) break ;; esac
 done
 if [ $i = 400 ]; then echo blocked=never
 elif [ $r = 124 ] || [ $r = 143 ]; then echo blocked=hang
