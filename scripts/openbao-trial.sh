@@ -121,6 +121,13 @@ one_cluster() {
     first=${id}
   done
 }
+# three_voters TOKEN_FILE: each replica has a vote. A new one joins without a vote and gets it after some 10 s, while its Pod is Ready
+# already; a node lost before that can leave too few votes for a leader.
+three_voters() {
+  local out
+  out=$(bao_run "${ns}" "$1" operator raft list-peers -format=json 2>/dev/null) || return 1
+  [[ "$(jq '[.data.config.servers[] | select(.voter)] | length' <<<"${out}")" == 3 ]]
+}
 random_value() { od -An -N12 -tx1 /dev/urandom | tr -d ' \n'; }
 value_is() { # NAMESPACE TOKEN_FILE PATH WANT
   [[ "$(bao_run "$1" "$2" kv get -field=value "$3")" == "$4" ]]
@@ -246,8 +253,11 @@ check_first_start() {
   at "no token or key in a Secret"
   names=$(kc -n "${ns}" get secrets -o name)
   ! grep -vE '^secret/(openbao-unseal|sh\.helm\.release\..*)$' <<<"${names}" | grep -q . || wrong "a Secret the trial did not make: ${names//$'\n'/ }"
-  at "write the made-up values"
+  at "log in as the admin"
   login "${ns}" bao-admin bao-admin "${work}/admin.first"
+  at "each of the three replicas has a vote"
+  until_ok 60 three_voters "${work}/admin.first"
+  at "write the made-up values"
   printf '%s' "${shop_value}" | bao_in "${ns}" "${work}/admin.first" kv put apps/shop/dev/db-password value=- >/dev/null
   printf '%s' "${pay_value}" | bao_in "${ns}" "${work}/admin.first" kv put apps/pay/dev/db-password value=- >/dev/null
 }
@@ -796,6 +806,11 @@ redaction::add "${shop_value}" "${pay_value}"
 
 start_check first-start
 if ! finish_check first-start; then
+  # the cleanup takes the Pods away, so their state is shown now
+  {
+    kc -n "${ns}" get pods -o wide || true
+    kc -n "${ns}" get events --field-selector=type=Warning --sort-by=.lastTimestamp | tail -n 6 || true
+  } 2>&1 | redaction::stream | sed 's/^/    /' >&2
   for name in "${CHECKS[@]:1}"; do
     [[ -z "${wanted["${name}"]:-}" ]] || alert "${name}: not run, first-start failed"
   done

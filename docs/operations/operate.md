@@ -1462,7 +1462,7 @@ scripts/openbao-trial.sh config-job external-secrets
 
 | Line | What a `✓` means |
 |---|---|
-| `first-start` | three replicas set themselves up, unsealed, with one cluster ID; no token or key in their logs or in a Secret |
+| `first-start` | three replicas set themselves up, unsealed, with one cluster ID, and each has a vote (a new replica gets it some 10 s after it joins; its Pod is Ready before that); no token or key in their logs or in a Secret |
 | `recovery-keys` | the admin asks once and gets one recovery key (it goes to a private file, removed at once) |
 | `restart-all` | all three Pods deleted: they come back and the value is still there |
 | `snapshot` | a snapshot restores into a new cluster with the same key, and is refused with another key |

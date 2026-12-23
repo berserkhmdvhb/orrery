@@ -26,6 +26,7 @@ setup() {
 # docker: stop and start of a node; a stopped node moves the active replica from openbao-0 to openbao-1. With --lab the first look at a
 # node finds it NotReady (the operator stopped it), the next ones Ready. STUB_LOSE: the value of this number is gone at the read back.
 # STUB_PREFIX: the nodes' names; STUB_READY: how many Ready nodes; STUB_NS: the namespace is there before the run.
+# STUB_VOTERS: how many replicas have a vote.
 # STUB_FAIL: a kubectl call that holds this text fails. STUB_PAUSE: a kubectl call that holds this text makes the marker and takes 1 s.
 stubs() {
   cat >"${BATS_TEST_TMPDIR}/bin/kind" <<'EOS'
@@ -117,6 +118,10 @@ case "${all}" in
       "kv put "*) cat >"${STUB_STORE}/${3//\//_}" ;;
       "kv get "*) cat "${STUB_STORE}/${4//\//_}" ;;
       *"sys/rotate/recovery/init"*) echo '{"data":{"keys":["STUBRECOVERYKEY"]}}' ;;
+      "operator raft list-peers"*)
+        voters=''
+        for i in 0 1 2; do voters+="${voters:+,}{\"node_id\":\"openbao-$i\",\"voter\":$([[ $i -lt ${STUB_VOTERS:-3} ]] && echo true || echo false)}"; done
+        printf '{"data":{"config":{"servers":[%s]}}}' "$voters" ;;
       "operator raft snapshot restore"*) [[ "${ns}" != other ]] || refused ;;
       "policy write "*) cat >/dev/null ;;
     esac
@@ -411,4 +416,13 @@ only_reads() { [ -z "$(grep -vE ' get (--raw /readyz|nodes|namespace) ?' "${CALL
   wait "${pid}" || rc=$?
   [ "${rc}" -eq 130 ]
   grep -q ' delete namespace openbao-trial ' "${CALLS}"
+}
+
+@test "a replica without a vote fails first-start, and the Pods' state is shown before the cleanup" {
+  STUB_VOTERS=2 run "${S}" node-loss
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"first-start: each of the three replicas has a vote"* ]]
+  [[ "${output}" == *"node-loss: not run, first-start failed"* ]]
+  grep -q 'get events --field-selector=type=Warning' "${CALLS}"
+  ! grep -q '^docker stop' "${CALLS}"
 }
