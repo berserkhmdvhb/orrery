@@ -2778,3 +2778,23 @@ Name the resource (kind, namespace, name; each is a regular expression, so `.*` 
 **Cause.** Every reference found was skipped: the repositories under `images:` in `gitops/values/app.yaml` matched all of them (a registry or repository written as a prefix of every image), or the sources named no image at all.
 
 **Fix.** Check `.tools/cache/grype/template-repos.txt` (the skipped repositories) and `src-*.txt` (what each source gave); correct `gitops/values/app.yaml`.
+
+## `a kind cluster named openbao-trial exists already`, or `kind could not list its clusters`
+
+**Symptom.** `make openbao-trial` stops at once: `✗ a kind cluster named openbao-trial exists already; nothing was touched` (or `openbao-trial-restore`), exit 2, or `kind could not list its clusters (is docker running?)`.
+
+**Check.** `kind get clusters` and `docker ps`.
+
+**Cause.** A run that was killed with `SIGKILL` left its cluster, another run is still going, or docker does not answer.
+
+**Fix.** When no run is going, `kind delete cluster --name openbao-trial` (and `openbao-trial-restore`), then rerun. `the cluster openbao-trial was not deleted` at the end of a run asks for the same command.
+
+## `openbao-trial.sh` prints `✗ <check>: <reason>`
+
+**Symptom.** A check of the OpenBao trial fails; the reason names the step or the wrong answer. `✗ snapshot: the second cluster was not made` is kind failing on the second cluster. `<check>: not run, first-start failed` follows a failed `first-start`.
+
+**Check.** The lines under the `✗` are the end of that check's output. Run the one check again, with `-v`: `scripts/openbao-trial.sh -v <check>`.
+
+**Cause.** A step: an image or chart that could not be pulled, too little memory for two kind clusters, or a behaviour that differs from the trial's. A wrong answer (`allowed, want refused`): OpenBao or the chart behaves differently from the version tried.
+
+**Fix.** For a pull or memory problem, fix it and rerun. A wrong answer is a finding: write it down before changing the check ([operate.md](operate.md#try-openbao-on-a-throwaway-cluster)).

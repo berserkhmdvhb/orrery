@@ -17,3 +17,4 @@ N4.1 scripts/upgrade.sh  # one rolling-upgrade engine for two areas; the targets
 N5.5 scripts/lib/common.sh:KC  # the short-call kubectl array; the ruled name, paired with KCW (the waiting verbs), used in every script and test
 N1 tests/setup_suite.bash  # upstream name: bats loads exactly this file (and its setup_suite function) next to the test files; it cannot be renamed
 N3.4 scripts/check/addons-scan.sh:GRYPE_*  # upstream names: grype's own settings (GRYPE_DB_CACHE_DIR, GRYPE_DB_AUTO_UPDATE, GRYPE_CHECK_FOR_APP_UPDATE), which the script sets for the grype it runs; they are not knobs of ours
+N3.4 scripts/openbao-trial.sh:BAO_TOKEN  # upstream name: OpenBao's own variable, set inside the Pod where bao runs; it is not a knob of ours

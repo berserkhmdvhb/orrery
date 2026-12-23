@@ -1049,3 +1049,16 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **After:** `tests/tools.bats` covers exit 35 then 0, 52 then 0, 56 three times, 22 once (one call) and the same arguments on every try, with the curl stub's opt-in `STUB_CURL_EXITS` and the `nosleep` stub. No live call.
 - **Record:** PR #139.
 - **Lodestar:** a client's built-in retry list is not "transient errors": check which exits it skips (a reset) and which it must not retry (a 404), and bound the extra loop.
+
+## Secrets
+
+### OpenBao behaves differently from what its status says
+- **Expected:** ready Pods can be logged in to, an allow-list takes a plain list, a restore keeps the new cluster's logins, and a blocked audit log shows in the health probes.
+- **Happened**, on a throwaway kind cluster (OpenBao 2.7.4, chart 0.30.9):
+  - "Ready" does not mean "has a leader": after a restart the Pods are ready before a leader is chosen, and a login then fails with 500.
+  - The limit on account names in a policy is a list in a list, `"bound_service_account_names" = [["external-secrets"]]` with `"*" = []`. The plain list refuses the good role too.
+  - A snapshot replaces the logins too: after a restore the Kubernetes login is the old store's, so a role bound to a namespace needs that same namespace.
+  - A blocked audit log does not fail the health probes: a full file answers 500 and a blocked standard output hangs requests, while `bao status` says unsealed.
+- **Lesson:** wait for the active node, not for Pod readiness. Give every refusal test a passing case beside it. Test a restore in a new cluster under the same namespace name. Alert on a request of its own, not on the health probes.
+- **Record:** `make openbao-trial` ([operate.md](../docs/operations/operate.md#try-openbao-on-a-throwaway-cluster)).
+- **Lodestar:** open, for the OpenBao plan: its scripts, restore test and alerts take these four over.

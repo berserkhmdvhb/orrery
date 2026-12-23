@@ -10,7 +10,7 @@ The shared part is copied word for word from lodestar-platform/.github (`make na
 - **Environments:** `local` (the default) and `ovh`, chosen by `ORRERY_ENV`. `laptop` is accepted as `local` until 2027-01-15.
 - **Area words:** the only first segments of make targets, `scripts/*.sh` and `scripts/check/*.sh` names, and Conventional Commits scopes. The whole-system verbs of N4.1 stand alone.
 
-Area words: actions, addons, backup, ca, capacity, certs, cilium, cluster, drill, etcd, gateway, gitops, host, image, k8s, machines, names, naming, nodes, ovh, preflight, probe, render, requests, rules, scripts, secrets, state, talos, talosconfig, tofu, tools, ui, versions, virt, writer
+Area words: actions, addons, backup, ca, capacity, certs, cilium, cluster, drill, etcd, gateway, gitops, host, image, k8s, machines, names, naming, nodes, openbao, ovh, preflight, probe, render, requests, rules, scripts, secrets, state, talos, talosconfig, tofu, tools, ui, versions, virt, writer
 
 - **`ui`:** one place to reach the lab's web UIs (`make ui-open`, `make ui-list`, `scripts/ui.sh`).
 - **System label values:** `part-of=orrery`, and the label prefix `lodestar-platform.github.io/`.
