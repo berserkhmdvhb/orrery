@@ -95,10 +95,23 @@ otherwise. It touches nothing else.
 
 ## The weekly comparison
 
-The CronJob `openbao-config-check` (Mondays) compares the live `app-` policies and roles with the files and changes nothing. A
-difference fails its Job (the alert `KubeJobFailed`). *Read it:* `kubectl -n openbao logs job/<the failed job>`, one line per
-difference. Find out who changed it (the audit log: `kubectl -n openbao logs openbao-0 -c openbao`), then sync the Application
-`openbao`: the job puts the files back. By hand: `kubectl -n openbao create job --from=cronjob/openbao-config-check check-now`.
+The CronJob `openbao-config-check` (Mondays) compares the live `app-` policies and roles with the files and changes nothing: it logs
+in as `bao-config-check`, which can only list, and read what starts with `app-`. A difference fails its Job and raises the alert
+`KubeJobFailed` (after 15 minutes). Argo CD shows the CronJob as Healthy either way, so the repair is not blocked.
+
+1. *Read it:* `kubectl -n openbao get jobs`, then `kubectl -n openbao logs job/<the failed job>`, one line per difference.
+2. Find out who changed it, in the audit log of all three replicas (each logs the requests it served itself):
+
+   ```
+   for i in 0 1 2; do kubectl -n openbao logs openbao-$i -c openbao; done | grep -E '"(sys/policies/acl|auth/kubernetes/role)/app-'
+   ```
+
+3. Repair: sync the Application `openbao` (the UI's **Sync**, or
+   `kubectl -n argocd patch application openbao --type merge -p '{"operation":{"sync":{}}}'`). The job puts the files back.
+4. Check again: `kubectl -n openbao create job --from=cronjob/openbao-config-check check-now`, and read its log (nothing).
+5. Delete the failed Job and the check, or the alert stays: `kubectl -n openbao delete job <the failed job> check-now`.
+
+A difference you cannot explain is an incident: do steps 1 and 2 before step 3, which overwrites what was changed.
 
 ## What bao-config can do
 
@@ -113,8 +126,8 @@ a role). These limits stop mistakes, not someone who holds the login.
 
 ## A store made before the config job
 
-The first start makes the policy and role `bao-config`. A store that was made before has neither, and the job's login fails. Add
-them once, [logged in as the administrator](#log-in-as-the-administrator):
+The first start makes the policies and roles `bao-config` and `bao-config-check`. A store that was made before has none of them,
+and the jobs' logins fail. Add them once, [logged in as the administrator](#log-in-as-the-administrator):
 
 ```
 bao policy write bao-config - <<'POLICY'
@@ -134,6 +147,13 @@ path "auth/kubernetes/role/app-*" {
 }
 POLICY
 bao write auth/kubernetes/role/bao-config bound_service_account_names=bao-config bound_service_account_namespaces=openbao audience=openbao token_policies=bao-config token_ttl=10m token_max_ttl=10m
+bao policy write bao-config-check - <<'POLICY'
+path "sys/policies/acl" { capabilities = ["list"] }
+path "sys/policies/acl/app-*" { capabilities = ["read"] }
+path "auth/kubernetes/role" { capabilities = ["list"] }
+path "auth/kubernetes/role/app-*" { capabilities = ["read"] }
+POLICY
+bao write auth/kubernetes/role/bao-config-check bound_service_account_names=bao-config-check bound_service_account_namespaces=openbao audience=openbao token_policies=bao-config-check token_ttl=10m token_max_ttl=10m
 ```
 
 ## The certificate

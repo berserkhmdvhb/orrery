@@ -23,7 +23,8 @@ Usage: scripts/check/render.sh [-q] [FILE]
   1. Every OpenTelemetry Collector workload has its config validated with `otelcol-contrib validate` or `otelcol-k8s validate`,
      the release binary of the same version as the image (tools/pins.tsv).
   2. Every StatefulSet with volumeClaimTemplates has persistentVolumeClaimRetentionPolicy.whenDeleted: Delete.
-  3. When the render has Argo CD's argocd-cm, it has the health check of the Application kind (without it root's sync waves do not wait for Healthy).
+  3. When the render has Argo CD's argocd-cm, it has the health check of the Application kind (without it root's sync waves do not wait for Healthy)
+     and the one of CronJob (without it a failed run blocks the syncs of its Application).
 One ✓ or ✗ line per workload checked, then the result line. Exit 1 naming every failure.
 
 Examples:
@@ -65,6 +66,11 @@ for f in "${WORK}"/d/*.yml; do
       pass "argocd-cm has the Application health check (root's sync waves wait for Healthy)"
     else
       fail "argocd-cm has no resource.customizations.health.argoproj.io_Application returning obj.status.health.status: root's sync waves would order creation only, not readiness"
+    fi
+    if [[ "$(yq '.data["resource.customizations.health.batch_CronJob"]' "${f}")" == *'hs.status = "Healthy"'* ]]; then
+      pass "argocd-cm calls a CronJob Healthy (a failed run does not block a sync)"
+    else
+      fail "argocd-cm has no resource.customizations.health.batch_CronJob that says Healthy: a failed run of a CronJob would block its Application's syncs"
     fi
   fi
   if [[ "${kind}" == StatefulSet && "$(yq '.spec.volumeClaimTemplates | length' "${f}")" -gt 0 &&

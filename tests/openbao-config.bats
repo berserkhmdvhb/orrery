@@ -20,8 +20,8 @@ setup() {
   export STUB_BAO_DIR="${BATS_TEST_TMPDIR}/bao" STUB_BAO_TOKEN=s.stub-secret-token
   mkdir -p "${HOME}" "${TMPDIR}" "${STUB_BAO_DIR}/policies" "${STUB_BAO_DIR}/roles"
   # what a first start leaves
-  for n in bao-admin bao-config default root; do echo "# ${n}" >"${STUB_BAO_DIR}/policies/${n}"; done
-  for n in bao-admin bao-config; do echo '{}' >"${STUB_BAO_DIR}/roles/${n}"; done
+  for n in bao-admin bao-config bao-config-check default root; do echo "# ${n}" >"${STUB_BAO_DIR}/policies/${n}"; done
+  for n in bao-admin bao-config bao-config-check; do echo '{}' >"${STUB_BAO_DIR}/roles/${n}"; done
   echo stub-jwt >"${BATS_TEST_TMPDIR}/jwt"
   : >"${BATS_TEST_TMPDIR}/calls"
 }
@@ -45,7 +45,12 @@ projects() {
   P="${BATS_TEST_TMPDIR}/projects.yaml"
   printf '%s\n' "$@" >"${P}"
 }
-apply() { run --separate-stderr sh "${A}" "$@" "${F}" "${BATS_TEST_TMPDIR}/jwt"; }
+# apply [--check]: as the Job does it; --check as the CronJob does it, with the role that only reads.
+apply() {
+  local role=bao-config
+  [[ "${1:-}" != --check ]] || role=bao-config-check
+  run --separate-stderr sh "${A}" "$@" "${F}" "${BATS_TEST_TMPDIR}/jwt" "${role}"
+}
 state() { (cd "${STUB_BAO_DIR}" && find . -type f | LC_ALL=C sort | xargs sha256sum); }
 changes() { grep -E '^(policy (write|delete)|write auth/kubernetes/role|delete )' "${BATS_TEST_TMPDIR}/calls" || true; }
 
@@ -169,14 +174,14 @@ changes() { grep -E '^(policy (write|delete)|write auth/kubernetes/role|delete )
   files "${P}"
   apply
   [ "${status}" -eq 0 ] || { echo "${output} ${stderr}"; false; }
-  [ "$(names "${STUB_BAO_DIR}/policies")" = "app-shop-dev app-shop-dev-db app-shop-prod app-shop-prod-db apple bao-admin bao-config default other root " ]
-  [ "$(names "${STUB_BAO_DIR}/roles")" = "app-shop-dev app-shop-dev-db app-shop-prod app-shop-prod-db bao-admin bao-config other " ]
+  [ "$(names "${STUB_BAO_DIR}/policies")" = "app-shop-dev app-shop-dev-db app-shop-prod app-shop-prod-db apple bao-admin bao-config bao-config-check default other root " ]
+  [ "$(names "${STUB_BAO_DIR}/roles")" = "app-shop-dev app-shop-dev-db app-shop-prod app-shop-prod-db bao-admin bao-config bao-config-check other " ]
   [ "$(cat "${STUB_BAO_DIR}/policies/other")" = '# hand made' ]
   projects 'services: []'
   files "${P}"
   apply
   [ "${status}" -eq 0 ]
-  [ "$(names "${STUB_BAO_DIR}/policies")" = "apple bao-admin bao-config default other root " ]
+  [ "$(names "${STUB_BAO_DIR}/policies")" = "apple bao-admin bao-config bao-config-check default other root " ]
 }
 
 @test "it never deletes a value" {
@@ -270,14 +275,45 @@ role app-stray: has no file" ]
 
 @test "no token in any output, also with the shell's trace on failure" {
   two
-  local fail
+  local fail want
   for fail in '' 'policy write' 'list -format=json sys' 'write auth/kubernetes/role/' 'token revoke'; do
-    STUB_BAO_FAIL="${fail}" run sh -x "${A}" "${F}" "${BATS_TEST_TMPDIR}/jwt"
+    case "${fail}" in '') want=0 ;; 'token revoke') want=0 ;; 'policy write') want=1 ;; list*) want=2 ;; *) want=1 ;; esac
+    rm "${STUB_BAO_DIR}"/policies/app-* "${STUB_BAO_DIR}"/roles/app-* 2>/dev/null || true
+    : >"${BATS_TEST_TMPDIR}/calls"
+    STUB_BAO_FAIL="${fail}" run sh -x "${A}" "${F}" "${BATS_TEST_TMPDIR}/jwt" bao-config
+    [ "${status}" -eq "${want}" ] || { echo "${fail}: ${status} ${output}"; false; }
     [[ "${output}" != *stub-secret-token* && "${output}" != *stub-jwt* ]] || { echo "${fail}: ${output}"; false; }
+    grep -q '^write -field=token auth/kubernetes/login role=bao-config jwt=@' "${BATS_TEST_TMPDIR}/calls"
+    grep -qx 'token revoke -self' "${BATS_TEST_TMPDIR}/calls" || { echo "${fail}: no revoke"; false; }
   done
   run grep -E 'stub-secret-token|stub-jwt' "${BATS_TEST_TMPDIR}/calls"
   [ "${status}" -eq 1 ]
   [ -z "$(ls "${TMPDIR}")" ]
+}
+
+@test "a written role that reads back differently stops the job before the next role" {
+  two
+  STUB_BAO_EXTRA_FIELD=1 apply
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"the role app-pay-api-dev reads back differently: update expect_role in scripts/openbao-render.sh"* ]]
+  [ "$(grep -c '^write auth/kubernetes/role/' "${BATS_TEST_TMPDIR}/calls")" -eq 1 ]
+}
+
+@test "the script logs in with the role it is given" {
+  two
+  apply
+  : >"${BATS_TEST_TMPDIR}/calls"
+  apply --check
+  [ "${status}" -eq 0 ] || { echo "${output} ${stderr}"; false; }
+  grep -q '^write -field=token auth/kubernetes/login role=bao-config-check ' "${BATS_TEST_TMPDIR}/calls"
+}
+
+@test "Argo CD always calls a CronJob Healthy, so a failed comparison never blocks the sync that repairs it" {
+  local lua
+  lua="$(yq '.configs.cm["resource.customizations.health.batch_CronJob"]' "${ROOT}/gitops/values/argocd.yaml")"
+  [[ "${lua}" == *'hs.status = "Healthy"'* && "${lua}" == *'return hs'* ]]
+  [ "$(grep -c 'hs.status' <<<"${lua}")" -eq 1 ]
+  grep -q 'KubeJobFailed' "${ROOT}/gitops/values/argocd.yaml"
 }
 
 # job QUERY: from each of the two Pod specs of config-job.yaml (the Job's and the CronJob's).
@@ -286,14 +322,15 @@ pods() { yq -N "(select(.kind == \"Job\") | .spec.template, select(.kind == \"Cr
 @test "the job runs after each sync and the comparison weekly, with --check" {
   [ "$(yq -N 'select(.kind == "Job") | .metadata.annotations["argocd.argoproj.io/hook"] + " " + .metadata.annotations["argocd.argoproj.io/hook-delete-policy"]' "${J}")" = "PostSync BeforeHookCreation" ]
   [[ "$(yq -N 'select(.kind == "CronJob") | .spec.schedule' "${J}")" =~ ^[0-9]+\ [0-9]+\ \*\ \*\ [0-6]$ ]]
-  [ "$(yq -N 'select(.kind == "Job") | .spec.template.spec.containers[0].command | join(" ")' "${J}")" = "sh /script/openbao-apply.sh /files /var/run/secrets/openbao/token" ]
-  [ "$(yq -N 'select(.kind == "CronJob") | .spec.jobTemplate.spec.template.spec.containers[0].command | join(" ")' "${J}")" = "sh /script/openbao-apply.sh --check /files /var/run/secrets/openbao/token" ]
+  [ "$(yq -N 'select(.kind == "Job") | .spec.template.spec.containers[0].command | join(" ")' "${J}")" = "sh /script/openbao-apply.sh /files /var/run/secrets/openbao/token bao-config" ]
+  [ "$(yq -N 'select(.kind == "CronJob") | .spec.jobTemplate.spec.template.spec.containers[0].command | join(" ")' "${J}")" = "sh /script/openbao-apply.sh --check /files /var/run/secrets/openbao/token bao-config-check" ]
 }
 
-@test "both Pods: bao-config with a 10-minute token of audience openbao, the CA only, restricted, the pinned image, no CPU limit" {
+@test "both Pods: their own ServiceAccount, a 10-minute token of audience openbao, the CA only, restricted, the pinned image, no CPU limit" {
   local image q
   image="ghcr.io/openbao/openbao:$(yq '.server.image.tag' "${ROOT}/gitops/values/openbao.yaml")"
-  for q in '.metadata.labels["app.kubernetes.io/name"] == "bao-config"' '.spec.serviceAccountName == "bao-config"' \
+  [ "$(pods '.spec.serviceAccountName' | tr '\n' ' ')" = "bao-config bao-config-check " ]
+  for q in '.metadata.labels["app.kubernetes.io/name"] == "bao-config"' '.spec.serviceAccountName | test("^bao-config(-check)?$")' \
     '.spec.automountServiceAccountToken == false' '.spec.securityContext.runAsNonRoot == true' \
     '.spec.securityContext.seccompProfile.type == "RuntimeDefault"' '.spec.containers[0].securityContext.allowPrivilegeEscalation == false' \
     '.spec.containers[0].securityContext.readOnlyRootFilesystem == true' '.spec.containers[0].securityContext.capabilities.drop[0] == "ALL"' \
@@ -311,7 +348,7 @@ pods() { yq -N "(select(.kind == \"Job\") | .spec.template, select(.kind == \"Cr
   [ "$(yq -N "${p} | .spec.podSelector.matchLabels[\"app.kubernetes.io/name\"]" "${J}")" = bao-config ]
   [ "$(yq -N "${p} | .spec.policyTypes | join(\",\")" "${J}")" = "Ingress,Egress" ]
   [ "$(yq -N "${p} | .spec.ingress // \"none\"" "${J}")" = none ]
-  [ "$(yq -N "${p} | [.spec.egress[].ports[].port] | join(\",\")" "${J}" | grep .)" = "53,53,8200" ]
+  [ "$(yq -o=json -I=0 "${p} | .spec.egress" "${J}" | grep .)" = '[{"to":[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"kube-system"}},"podSelector":{"matchLabels":{"k8s-app":"kube-dns"}}}],"ports":[{"protocol":"UDP","port":53},{"protocol":"TCP","port":53}]},{"to":[{"podSelector":{"matchLabels":{"app.kubernetes.io/name":"openbao"}}}],"ports":[{"protocol":"TCP","port":8200}]}]' ]
 }
 
 @test "the Application applies gitops/openbao and generated/, and not projects.yaml" {
@@ -325,17 +362,44 @@ init() {
     awk -v n="$1" '$1 == "request" { on = ($2 == "\"" n "\"") } on'
 }
 
-@test "the first start makes bao-config's role for that account only, and its policy names app- paths only" {
-  local r policy
-  r="$(init config-role)"
-  grep -q 'path = "auth/kubernetes/role/bao-config"' <<<"${r}"
-  for l in 'bound_service_account_names = ["bao-config"]' 'bound_service_account_namespaces = ["openbao"]' 'audience = "openbao"' \
-    'token_policies = ["bao-config"]' 'token_ttl = "10m"' 'token_max_ttl = "10m"'; do
-    grep -qF "${l}" <<<"${r}" || { echo "${l}"; false; }
+# policy_of REQUEST: the policy text of the first-start request.
+policy_of() { printf '%b' "$(init "$1" | sed -n 's/^ *data = { policy = "\(.*\)" }$/\1/p' | sed 's/\\"/"/g')"; }
+# paths_of POLICY: each path with its capabilities, one per line.
+paths_of() { awk '/^path /{ p = $2 } /capabilities/ { match($0, /\[[^]]*\]/); print p, substr($0, RSTART, RLENGTH) }' <<<"$1" | tr -d '"'; }
+# runbook NAME: the policy NAME as the runbook writes it for an older store.
+runbook() { sed -n "/^bao policy write $1 - <<'POLICY'$/,/^POLICY$/p" "${ROOT}/docs/operations/openbao.md" | sed '1d;$d'; }
+
+@test "the first start makes bao-config and bao-config-check, each for its own account only" {
+  local r n
+  for n in config check; do
+    r="$(init "${n}-role")"
+    local name=bao-config
+    [[ "${n}" == config ]] || name=bao-config-check
+    grep -q "path = \"auth/kubernetes/role/${name}\"" <<<"${r}"
+    for l in "bound_service_account_names = [\"${name}\"]" 'bound_service_account_namespaces = ["openbao"]' 'audience = "openbao"' \
+      "token_policies = [\"${name}\"]" 'token_ttl = "10m"' 'token_max_ttl = "10m"'; do
+      grep -qF "${l}" <<<"${r}" || { echo "${name}: ${l}"; false; }
+    done
   done
-  policy="$(printf '%b' "$(init config-policy | sed -n 's/^ *data = { policy = "\(.*\)" }$/\1/p' | sed 's/\\"/"/g')")"
-  [ "$(grep -oE '^path "[^"]+"' <<<"${policy}" | cut -d'"' -f2 | tr '\n' ' ')" = "sys/policies/acl sys/policies/acl/app-* auth/kubernetes/role auth/kubernetes/role/app-* " ]
-  [[ "${policy}" != *sudo* ]]
-  # the runbook's block for an older store is the same policy
-  [ "$(sed -n '/^bao policy write bao-config - <<.POLICY.$/,/^POLICY$/p' "${ROOT}/docs/operations/openbao.md" | sed '1d;$d')" = "${policy}" ]
+}
+
+@test "bao-config's policy names app- paths only, and bao-config-check's can only read and list them" {
+  [ "$(paths_of "$(policy_of config-policy)")" = 'sys/policies/acl [list]
+sys/policies/acl/app-* [create,read,update,delete]
+auth/kubernetes/role [list]
+auth/kubernetes/role/app-* [create,read,update,delete]' ]
+  [ "$(paths_of "$(policy_of check-policy)")" = 'sys/policies/acl [list]
+sys/policies/acl/app-* [read]
+auth/kubernetes/role [list]
+auth/kubernetes/role/app-* [read]' ]
+  [[ "$(policy_of config-policy)$(policy_of check-policy)" != *sudo* ]]
+  # the runbook's blocks for an older store are the same policies
+  [ "$(runbook bao-config)" = "$(policy_of config-policy)" ]
+  [ "$(runbook bao-config-check)" = "$(policy_of check-policy)" ]
+}
+
+@test "the runbook reads the audit log of all three replicas, and removes a failed comparison after the repair" {
+  local d="${ROOT}/docs/operations/openbao.md"
+  grep -q 'for i in 0 1 2; do kubectl -n openbao logs openbao-$i -c openbao' "${d}"
+  grep -q 'kubectl -n openbao delete job' "${d}"
 }

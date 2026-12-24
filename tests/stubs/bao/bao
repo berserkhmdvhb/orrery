@@ -20,7 +20,7 @@ case "$*" in
   "policy write "*" -") cat >"${d}/policies/$3" ;;
   "policy delete "*) rm -f "${d}/policies/$3" ;;
   "read -format=json auth/kubernetes/role/"*)
-    jq -S '{request_id: "stub", data: ., warnings: null}' "${d}/roles/${3##*/}"
+    jq -S --arg extra "${STUB_BAO_EXTRA_FIELD:-}" '{request_id: "stub", data: (if $extra == "" then . else . + {new_field: 1} end), warnings: null}' "${d}/roles/${3##*/}"
     ;;
   "write auth/kubernetes/role/"*" -")
     f="${d}/roles/${2##*/}"

@@ -8,7 +8,7 @@ data:
   openbao-apply.sh: |
     #!/bin/sh
     # Makes OpenBao's app- policies and Kubernetes roles equal the generated files, or with --check says where they differ.
-    # Usage: openbao-apply.sh [--check] FILES_DIR TOKEN_FILE
+    # Usage: openbao-apply.sh [--check] FILES_DIR TOKEN_FILE ROLE
     # Environment: BAO_ADDR, BAO_CACERT
     # Exit codes: 0 done, 1 a difference (--check) or a change failed, 2 misuse, or something could not be read and nothing was changed
     # standard S01: it runs in the Pod of the config job, on the OpenBao image, which has a POSIX sh and no bash
@@ -21,13 +21,15 @@ data:
       cat <<'EOS'
     openbao-apply.sh: what the config job of gitops/openbao/config-job.yaml runs in the cluster.
 
-    Usage: openbao-apply.sh [--check] FILES_DIR TOKEN_FILE
+    Usage: openbao-apply.sh [--check] FILES_DIR TOKEN_FILE ROLE
            openbao-apply.sh -h
 
-    It logs in as the role bao-config with the ServiceAccount token in TOKEN_FILE and makes the policies and Kubernetes roles named
+    It logs in as ROLE with the ServiceAccount token in TOKEN_FILE (the Job: bao-config; the CronJob: bao-config-check, which can only
+    read) and makes the policies and Kubernetes roles named
     app-* equal the files in FILES_DIR (scripts/openbao-render.sh): it writes what is missing or differs, and removes the app- policies
     and roles that have no file. It touches no other policy or role, and no value under apps/ or platform/. A role that differs is
-    deleted and written again, so no field of the old one stays.
+    deleted and written again, so no field of the old one stays. Each written role is read back: one that does not read as expected
+    (a field this OpenBao has and the files do not know) stops it with exit 1 before the next role.
 
     All files are read first: a missing folder or index, a count that differs or a file that cannot be read stops it with no change.
     An index with count 0 removes every app- policy and role.
@@ -56,18 +58,19 @@ data:
       -*)
         {
           echo "openbao-apply: unknown option: $1"
-          echo "Usage: openbao-apply.sh [--check] FILES_DIR TOKEN_FILE"
+          echo "Usage: openbao-apply.sh [--check] FILES_DIR TOKEN_FILE ROLE"
           echo "Run $0 -h for the full help."
         } >&2
         exit 2
         ;;
     esac
-    if [ $# -ne 2 ]; then
+    if [ $# -ne 3 ]; then
       usage >&2
       exit 2
     fi
     files=$1
     jwt=$2
+    role=$3
 
     work=$(mktemp -d)
     logged_in=0
@@ -117,20 +120,28 @@ data:
 
     # --- OpenBao ---
     [ -r "${jwt}" ] || stop "cannot read ${jwt}"
-    BAO_TOKEN=$(bao write -field=token auth/kubernetes/login role=bao-config jwt=@"${jwt}" </dev/null) || stop "the login as bao-config failed"
+    BAO_TOKEN=$(bao write -field=token auth/kubernetes/login role="${role}" jwt=@"${jwt}" </dev/null) || stop "the login as ${role} failed"
     export BAO_TOKEN
     logged_in=1
 
-    # list PATH FILE: the names under PATH into FILE. bao-config's own name must be among them: that shows the answer was read right.
+    # list PATH FILE: the names under PATH into FILE. The role's own name (its policy has the same) must be among them: that shows the answer was read right.
     list() {
       bao list -format=json "$1" </dev/null >"${work}/json" || stop "cannot list $1"
       sed -n 's/^ *"\(.*\)",\{0,1\}$/\1/p' "${work}/json" >"$2"
-      grep -qx bao-config "$2" || stop "the list of $1 does not show bao-config"
+      grep -qxF -- "${role}" "$2" || stop "the list of $1 does not show ${role}"
     }
     # listed NAME FILE
     listed() { grep -qxF -- "$1" "$2"; }
     list sys/policies/acl "${work}/live.policies"
     list auth/kubernetes/role "${work}/live.roles"
+
+    # role_read NAME: the role's whole data object into live, without spaces and newlines: any field that is not the expected one differs.
+    role_read() {
+      bao read -format=json "auth/kubernetes/role/$1" </dev/null >"${work}/json" || return 1
+      live=$(sed -n '/^  "data": {$/,/^  },\{0,1\}$/p' "${work}/json" | sed '1s/.*/{/; $s/.*/}/' | tr -d ' \n')
+    }
+    # role_expected NAME: the same from the files.
+    role_expected() { tr -d ' \n' <"${work}/$1.expect"; }
 
     # --- compare: everything is read before the first change ---
     : >"${work}/write.policies"
@@ -151,10 +162,8 @@ data:
         echo "${name}" >>"${work}/write.roles"
         echo "role ${name}: missing" >>"${work}/differences"
       else
-        bao read -format=json "auth/kubernetes/role/${name}" </dev/null >"${work}/json" || stop "cannot read the role ${name}"
-        # the whole data object without spaces and newlines: any field that is not the expected one differs
-        live=$(sed -n '/^  "data": {$/,/^  },\{0,1\}$/p' "${work}/json" | sed '1s/.*/{/; $s/.*/}/' | tr -d ' \n')
-        if [ "${live}" != "$(tr -d ' \n' <"${work}/${name}.expect")" ]; then
+        role_read "${name}" || stop "cannot read the role ${name}"
+        if [ "${live}" != "$(role_expected "${name}")" ]; then
           echo "${name}" >>"${work}/write.roles"
           echo "role ${name}: differs" >>"${work}/differences"
         fi
@@ -194,6 +203,11 @@ data:
         bao delete "auth/kubernetes/role/${name}" </dev/null >/dev/null || failed "deleting the role ${name}"
       fi
       bao write "auth/kubernetes/role/${name}" - <"${work}/${name}.role.json" >/dev/null || failed "writing the role ${name}"
+      role_read "${name}" || failed "reading back the role ${name}"
+      if [ "${live}" != "$(role_expected "${name}")" ]; then
+        echo "openbao-apply: the role ${name} reads back differently: update expect_role in scripts/openbao-render.sh" >&2
+        exit 1
+      fi
       echo "role ${name}: written"
     done 3<"${work}/write.roles"
     while read -r name <&3; do

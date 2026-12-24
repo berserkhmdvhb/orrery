@@ -2834,9 +2834,10 @@ does not answer, so it cannot know whether a store exists. *Fix:* bring that rep
 
 | Message | Cause and fix |
 |---|---|
-| `the login as bao-config failed` | the store was made before the role existed: add it ([openbao.md](openbao.md#a-store-made-before-the-config-job)). Or no leader yet: sync the Application again |
+| `the login as bao-config failed` (the CronJob: `bao-config-check`) | the store was made before the role existed: add it ([openbao.md](openbao.md#a-store-made-before-the-config-job)). Or no leader yet: sync the Application again |
 | `... index says N names and lists another number`, `cannot read /files/...` | the ConfigMap `openbao-config-files` is not what `scripts/openbao-render.sh` wrote: render, commit, sync |
 | `writing the role app-... failed` with `permission denied` | the policy `bao-config` is narrower than the files: compare it with `gitops/openbao/initialize.yaml` |
+| `the role app-... reads back differently` | this OpenBao has a field, or a default, that `expect_role` in `scripts/openbao-render.sh` does not have: compare `bao read -format=json auth/kubernetes/role/app-...` with the `.expect` file, change the function, render, commit |
 | `writing ... failed` otherwise | run it again (sync the Application): the job writes only what still differs |
 
 Nothing was changed when the message says so. After `... failed; run it again`, a role can be missing until the next run: its app

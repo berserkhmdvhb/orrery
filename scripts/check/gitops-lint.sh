@@ -56,13 +56,13 @@ conform() {
 # To update after a deliberate change, read the real counts from the ✓ lines of `make gitops-lint` (22, 44 and 460 on 2026-12-12, after Velero came in; the 460 holds the 94 CRDs kubeconform skips)
 # and set the floors to them.
 FLOOR_APPS=22
-FLOOR_DIRS=44
+FLOOR_DIRS=57
 FLOOR_RENDER=460
 FLOOR_POLICY_TESTS=10
 # ovh's own floors: the same apps (cilium-config's Application stays, pointing at a directory with no manifest), the directories without gitops/cilium-config (2 resources),
 # and the same chart-backed renders (nothing differs on ovh yet).
 FLOOR_OVH_APPS=22
-FLOOR_OVH_DIRS=42
+FLOOR_OVH_DIRS=55
 FLOOR_OVH_RENDER=460
 
 # step_check LABEL FLOOR CMD...: the output shows only when the step fails; the last line is kubeconform's summary, and the count in it

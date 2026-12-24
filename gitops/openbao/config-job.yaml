@@ -1,6 +1,7 @@
 # The config job: it makes OpenBao's app- policies and roles equal gitops/openbao/generated/ (scripts/openbao-apply.sh) after each sync,
-# and compares them once a week without changing anything; a difference fails that Job (alert KubeJobFailed). It logs in as the role
-# bao-config, which is made at the first start (initialize.yaml). bao-config is as powerful as the administrator: whoever may create a
+# and compares them once a week without changing anything; a difference fails that Job (alert KubeJobFailed; Argo CD calls every
+# CronJob Healthy, gitops/values/argocd.yaml, so the failed run does not block the sync that repairs it). The Job logs in as the role
+# bao-config, the CronJob as bao-config-check, which can only read; both are made at the first start (initialize.yaml). bao-config is as powerful as the administrator: whoever may create a
 # Pod in the namespace openbao can use it. Runbook: docs/operations/openbao.md.
 apiVersion: batch/v1
 kind: Job
@@ -30,7 +31,7 @@ spec:
       containers:
         - name: config
           image: ghcr.io/openbao/openbao:2.7.4@sha256:6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908
-          command: [sh, /script/openbao-apply.sh, /files, /var/run/secrets/openbao/token]
+          command: [sh, /script/openbao-apply.sh, /files, /var/run/secrets/openbao/token, bao-config]
           env:
             - name: BAO_ADDR
               value: https://openbao-active.openbao.svc:8200
@@ -86,7 +87,7 @@ spec:
           labels:
             app.kubernetes.io/name: bao-config
         spec:
-          serviceAccountName: bao-config
+          serviceAccountName: bao-config-check
           automountServiceAccountToken: false
           restartPolicy: Never
           securityContext:
@@ -98,7 +99,7 @@ spec:
           containers:
             - name: config
               image: ghcr.io/openbao/openbao:2.7.4@sha256:6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908
-              command: [sh, /script/openbao-apply.sh, --check, /files, /var/run/secrets/openbao/token]
+              command: [sh, /script/openbao-apply.sh, --check, /files, /var/run/secrets/openbao/token, bao-config-check]
               env:
                 - name: BAO_ADDR
                   value: https://openbao-active.openbao.svc:8200

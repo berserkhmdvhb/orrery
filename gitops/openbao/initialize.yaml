@@ -1,5 +1,6 @@
-# The first start of an empty store (OpenBao's self-initialization): the two engines, the Kubernetes login, and the admin's policy
-# and role. It makes no root token and no recovery key, and the role of the config job. Only openbao-0 reads it, through the init container first-start
+# The first start of an empty store (OpenBao's self-initialization). This file makes: the engines apps/ and platform/, the Kubernetes
+# login, the administrator's policy and role (bao-admin), the config job's (bao-config) and the weekly comparison's (bao-config-check).
+# It makes no root token and no recovery key. Only openbao-0 reads it, through the init container first-start
 # (gitops/values/openbao.yaml); once a store exists, a change here does nothing.
 apiVersion: v1
 kind: ConfigMap
@@ -63,6 +64,24 @@ data:
           bound_service_account_namespaces = ["openbao"]
           audience = "openbao"
           token_policies = ["bao-config"]
+          token_ttl = "10m"
+          token_max_ttl = "10m"
+        }
+      }
+      # The weekly comparison: it lists, and reads what starts with app-. It can change nothing.
+      request "check-policy" {
+        operation = "update"
+        path = "sys/policies/acl/bao-config-check"
+        data = { policy = "path \"sys/policies/acl\" { capabilities = [\"list\"] }\npath \"sys/policies/acl/app-*\" { capabilities = [\"read\"] }\npath \"auth/kubernetes/role\" { capabilities = [\"list\"] }\npath \"auth/kubernetes/role/app-*\" { capabilities = [\"read\"] }" }
+      }
+      request "check-role" {
+        operation = "update"
+        path = "auth/kubernetes/role/bao-config-check"
+        data = {
+          bound_service_account_names = ["bao-config-check"]
+          bound_service_account_namespaces = ["openbao"]
+          audience = "openbao"
+          token_policies = ["bao-config-check"]
           token_ttl = "10m"
           token_max_ttl = "10m"
         }

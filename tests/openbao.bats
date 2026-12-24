@@ -73,17 +73,18 @@ setup() {
 
 @test "the first start sets up two engines, the Kubernetes login and only the admin's and the config job's policy and role" {
   for p in sys/mounts/apps sys/mounts/platform sys/auth/kubernetes sys/policies/acl/bao-admin auth/kubernetes/role/bao-admin \
-    sys/policies/acl/bao-config auth/kubernetes/role/bao-config; do
+    sys/policies/acl/bao-config auth/kubernetes/role/bao-config \
+    sys/policies/acl/bao-config-check auth/kubernetes/role/bao-config-check; do
     grep -q "path = \"${p}\"" <<<"${I}" || {
       echo "${p}"
       false
     }
   done
-  [ "$(grep -c 'path = "auth/kubernetes/role/' <<<"${I}")" = 2 ]
-  [ "$(grep -c 'path = "sys/policies/' <<<"${I}")" = 2 ]
+  [ "$(grep -c 'path = "auth/kubernetes/role/' <<<"${I}")" = 3 ]
+  [ "$(grep -c 'path = "sys/policies/' <<<"${I}")" = 3 ]
   grep -q 'token_ttl *= "1h"' <<<"${I}"
   grep -q 'audience *= "openbao"' <<<"${I}"
-  [ "$(yq 'select(.kind == "ServiceAccount") | .metadata.name' "${ROOT}/gitops/openbao/serviceaccounts.yaml" | grep -v '^---$' | tr '\n' ' ')" = "bao-admin bao-config bao-snapshot " ]
+  [ "$(yq 'select(.kind == "ServiceAccount") | .metadata.name' "${ROOT}/gitops/openbao/serviceaccounts.yaml" | grep -v '^---$' | tr '\n' ' ')" = "bao-admin bao-config bao-config-check bao-snapshot " ]
 }
 
 # first_start HOSTNAME: the init container's script with a stub bao, sleep and hostname. A peer's answer in round N is the file
