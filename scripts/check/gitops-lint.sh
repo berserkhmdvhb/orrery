@@ -27,6 +27,7 @@ Usage: scripts/check/gitops-lint.sh [-q]
   6. the same for ORRERY_ENV=ovh, each with its own floors (steps 1 to 3), then ovh_checks: no L2 announcement policy or pool, a Gateway with
      no static address, and Cilium's ovh render without L2 and with the Gateway on the host network
   7. render_checks: replicas and PodDisruptionBudgets in the rendered Kyverno and CloudNativePG charts (and the coredns PDB)
+Then scripts/openbao-render.sh --check: gitops/openbao/generated is what gitops/openbao/projects.yaml gives.
 One ✓ or ✗ line per step, then the result line.
 
 Examples:
@@ -48,20 +49,20 @@ kube_version="${kube_version#v}"
 mkdir -p .tools/kubeconform-cache
 conform() {
   kubeconform -strict -summary -cache .tools/kubeconform-cache -kubernetes-version "${kube_version}" -schema-location default \
-    -schema-location "https://raw.githubusercontent.com/datreeio/CRDs-catalog/${CRDS_CATALOG_SHA}/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" "$@"
+    -ignore-filename-pattern '/projects\.yaml$' -schema-location "https://raw.githubusercontent.com/datreeio/CRDs-catalog/${CRDS_CATALOG_SHA}/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" "$@"
 }
 # The floors: the fewest resources kubeconform must find in each step. A render that silently shrinks (or a file kubeconform ignores:
 # it reads only *.yaml, *.yml and *.json, and says "0 resource found in 0 file") then fails instead of passing on nothing.
 # To update after a deliberate change, read the real counts from the ✓ lines of `make gitops-lint` (22, 44 and 460 on 2026-12-12, after Velero came in; the 460 holds the 94 CRDs kubeconform skips)
 # and set the floors to them.
 FLOOR_APPS=22
-FLOOR_DIRS=44
+FLOOR_DIRS=57
 FLOOR_RENDER=460
 FLOOR_POLICY_TESTS=10
 # ovh's own floors: the same apps (cilium-config's Application stays, pointing at a directory with no manifest), the directories without gitops/cilium-config (2 resources),
 # and the same chart-backed renders (nothing differs on ovh yet).
 FLOOR_OVH_APPS=22
-FLOOR_OVH_DIRS=42
+FLOOR_OVH_DIRS=55
 FLOOR_OVH_RENDER=460
 
 # step_check LABEL FLOOR CMD...: the output shows only when the step fails; the last line is kubeconform's summary, and the count in it
@@ -94,7 +95,7 @@ a="$(mktemp --suffix=.yaml)"
 cleanup_add "${a}"
 apps_chart() { run_read helm template apps gitops/apps --set repoURL=https://example.invalid/repo.git >"${a}" && conform "${a}"; }
 step_check "gitops/apps (rendered)" "${FLOOR_APPS}" apps_chart
-step_check "gitops/cilium-config, gitops/coredns, gitops/gateway, gitops/policies, gitops/app-db, gitops/app-extra, gitops/cnpg-extra, gitops/barman-cloud-extra, gitops/monitors, gitops/root.yaml" "${FLOOR_DIRS}" conform gitops/cilium-config gitops/coredns gitops/gateway/*.yaml gitops/policies/*.yaml gitops/app-db gitops/app-extra gitops/cnpg-extra gitops/barman-cloud-extra gitops/monitors gitops/root.yaml
+step_check "gitops/cilium-config, gitops/coredns, gitops/gateway, gitops/policies, gitops/app-db, gitops/app-extra, gitops/cnpg-extra, gitops/barman-cloud-extra, gitops/openbao, gitops/monitors, gitops/root.yaml" "${FLOOR_DIRS}" conform gitops/cilium-config gitops/coredns gitops/gateway/*.yaml gitops/policies/*.yaml gitops/app-db gitops/app-extra gitops/cnpg-extra gitops/barman-cloud-extra gitops/openbao gitops/monitors gitops/root.yaml
 
 t="$(mktemp --suffix=.yaml)"
 cleanup_add "${t}"
@@ -251,6 +252,47 @@ velero_checks() {
     for v in "${bad[@]}"; do fail "velero: ${v}"; done
   fi
 }
+# openbao_checks FILE...: what the rendered OpenBao chart and gitops/openbao must hold. Each wrong thing is named.
+openbao_checks() {
+  local bad=() v img n=0
+  local files=("$@")
+  q() { yq "$1" "${files[@]}" 2>/dev/null | grep -v '^---$' || true; }
+  local sts='select(.kind == "StatefulSet" and .metadata.name == "openbao")'
+  local pod="${sts} | .spec.template.spec"
+  [[ "$(q "${sts} | .spec.podManagementPolicy")" == Parallel ]] || bad+=("podManagementPolicy is not Parallel")
+  v="$(q "${pod} | .initContainers[]? | select(.name == \"first-start\") | .volumeMounts[] | select(.name == \"data\") | .readOnly")"
+  [[ "${v}" == true ]] || bad+=("no init container first-start that mounts data read-only")
+  [[ "$(q "${sts} | .spec.replicas")" == 3 ]] || bad+=("three replicas: the StatefulSet does not have 3")
+  [[ "$(q "${pod} | .affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution[0].topologyKey")" == kubernetes.io/hostname ]] ||
+    bad+=("one per node: no required anti-affinity by node")
+  [[ "$(q 'select(.kind == "PodDisruptionBudget" and .metadata.name == "openbao") | .spec.maxUnavailable')" == 1 ]] ||
+    bad+=("a disruption budget of 1 is missing")
+  v="$(q 'select(.kind == "Ingress" or .kind == "HTTPRoute" or .kind == "TLSRoute" or .kind == "Route" or .kind == "MutatingWebhookConfiguration") | select(.metadata.namespace == "openbao" or (.metadata.name | test("openbao"))) | .kind')"
+  [[ -z "${v}" ]] || bad+=("no Ingress, route or injector: found ${v//$'\n'/ }")
+  while IFS= read -r img; do
+    [[ -n "${img}" ]] || continue
+    n=$((n + 1))
+    [[ "${img}" =~ @sha256:[0-9a-f]{64}$ ]] || bad+=("the image ${img} is not pinned by digest")
+  done < <(q "${pod} | (.initContainers[]?.image, .containers[].image)")
+  [[ "${n}" -gt 0 ]] || bad+=("no image by digest: no container found")
+  [[ "$(q "${pod} | .securityContext.runAsNonRoot")" == true && "$(q "${pod} | .securityContext.seccompProfile.type")" == RuntimeDefault ]] ||
+    bad+=("restricted: the Pod does not set runAsNonRoot and the RuntimeDefault seccomp profile")
+  v="$(q "${pod} | (.initContainers[]?, .containers[]) | select(.securityContext.allowPrivilegeEscalation != false or .securityContext.capabilities.drop[0] != \"ALL\") | .name")"
+  [[ -z "${v}" ]] || bad+=("restricted: privilege escalation or capabilities in ${v//$'\n'/ }")
+  [[ -z "$(q "${pod} | select(.hostNetwork == true or .hostPID == true) | .hostNetwork")" ]] || bad+=("restricted: the Pod uses the host's namespaces")
+  v="$(q 'select(.kind == "ConfigMap" and .metadata.name == "openbao-config") | .data["extraconfig-from-values.hcl"]')"
+  [[ "$(grep -c '^ *audit ' <<<"${v}")" == 1 && "${v}" == *'file_path = "stdout"'* ]] || bad+=("one audit device to standard output is missing")
+  [[ "${v}" == *tls_cert_file* && "${v}" != *tls_disable* ]] || bad+=("tls: a listener without a certificate, or tls_disable")
+  [[ "${v}" == *'ui = false'* ]] || bad+=("ui = false is missing")
+  [[ -z "$(q "${pod} | .containers[].args[] | select(test(\"server -dev\"))")" ]] || bad+=("a development server")
+  [[ "$(q 'select(.kind == "ConfigMap" and .metadata.name == "openbao-config") | .data["extraconfig-from-values.hcl"]')" != *'initialize "'* ]] ||
+    bad+=("initialize: every replica would read the block and could make a store of its own")
+  if [[ "${#bad[@]}" -eq 0 ]]; then
+    pass "openbao: 3 replicas, one per node, budget 1, no Ingress or route, images by digest, restricted, TLS, one audit device to stdout"
+  else
+    for v in "${bad[@]}"; do fail "openbao: ${v}"; done
+  fi
+}
 # policy_tests DIR FLOOR: kyverno test over DIR; every case must pass, and at least FLOOR of them must have run.
 policy_tests() {
   local dir="$1" floor="$2" out n
@@ -273,7 +315,7 @@ policy_tests() {
 # static address are not read on ovh (gitops/cilium-config/ovh holds no manifest, gitops/gateway/ovh/gateway.yaml has no spec.addresses).
 ovh_apps_chart() { run_read helm template apps gitops/apps --set repoURL=https://example.invalid/repo.git --set env=ovh >"${a}" && conform "${a}"; }
 step_check "ovh: gitops/apps (rendered)" "${FLOOR_OVH_APPS}" ovh_apps_chart
-step_check "ovh: gitops/coredns, gitops/gateway/ovh, gitops/policies, gitops/app-db, gitops/app-extra, gitops/cnpg-extra, gitops/barman-cloud-extra, gitops/monitors, gitops/root.yaml" "${FLOOR_OVH_DIRS}" conform gitops/coredns gitops/gateway/ovh gitops/policies/*.yaml gitops/app-db gitops/app-extra gitops/cnpg-extra gitops/barman-cloud-extra gitops/monitors gitops/root.yaml
+step_check "ovh: gitops/coredns, gitops/gateway/ovh, gitops/policies, gitops/app-db, gitops/app-extra, gitops/cnpg-extra, gitops/barman-cloud-extra, gitops/openbao, gitops/monitors, gitops/root.yaml" "${FLOOR_OVH_DIRS}" conform gitops/coredns gitops/gateway/ovh gitops/policies/*.yaml gitops/app-db gitops/app-extra gitops/cnpg-extra gitops/barman-cloud-extra gitops/openbao gitops/monitors gitops/root.yaml
 o="$(mktemp --suffix=.yaml)"
 cleanup_add "${o}"
 cleanup_add "${o}.ok"
@@ -312,7 +354,12 @@ ovh_checks() {
 ovh_checks "${o}.ok" "${o}" gitops/gateway/ovh/gateway.yaml talos/manifests/cilium.ovh.yaml
 
 policy_tests gitops/policies/tests "${FLOOR_POLICY_TESTS}"
+openbao_files_check() {
+  if "${here}/../openbao-render.sh" --check -q; then pass "openbao: gitops/openbao/generated is what projects.yaml gives"; else fail "openbao: the generated files are not up to date (see above)"; fi
+}
+openbao_files_check
 when_rendered "${t}.ok" velero velero_checks "${t}"
+when_rendered "${t}.ok" openbao openbao_checks "${t}" gitops/openbao/*.yaml
 when_rendered "${t}.ok" "rendered charts" render_checks "${t}" gitops/cilium-config/*.yaml gitops/coredns/*.yaml gitops/cnpg-extra/*.yaml gitops/barman-cloud-extra/*.yaml
 # Every container of every shipped workload has a memory request or is on the allowlist (capacity/no-memory-request.tsv); the allowlist may not
 # hold a line that matches nothing.

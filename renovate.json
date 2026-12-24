@@ -8,6 +8,12 @@
   "argocd": {
     "managerFilePatterns": ["/^gitops/apps/templates/[^/]+\\.yaml$/"]
   },
+  "helm-values": {
+    "managerFilePatterns": ["/^gitops/values/openbao\\.yaml$/"]
+  },
+  "kubernetes": {
+    "managerFilePatterns": ["/^gitops/openbao/config-job\\.yaml$/"]
+  },
   "customManagers": [
     {
       "description": "tools/pins.tsv rows on GitHub releases (name, version, platform, url, sha256). Renovate bumps the version; the sha256 must be updated by hand in the same PR.",

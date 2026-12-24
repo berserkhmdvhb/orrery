@@ -1,0 +1,37 @@
+#!/bin/bash
+# bao stub: OpenBao's policies and Kubernetes roles as files in STUB_BAO_DIR (policies/<name>, roles/<name>: the role's data as JSON).
+# argv goes to calls. STUB_BAO_FAIL: a pattern of the argv that fails like the server does (opt-in, off by default).
+set -eu
+: "${BATS_TEST_TMPDIR:?}" "${STUB_BAO_DIR:?}" "${STUB_BAO_TOKEN:?}"
+printf '%s\n' "$*" >>"${BATS_TEST_TMPDIR}/calls"
+d=${STUB_BAO_DIR}
+if [[ -n "${STUB_BAO_FAIL:-}" && "$*" == *${STUB_BAO_FAIL}* ]]; then
+  echo "stub: Code: 403. permission denied" >&2
+  exit 2
+fi
+list() { find "$1" -mindepth 1 -printf '%f\n' | LC_ALL=C sort | jq -R . | jq -s .; }
+defaults='{"alias_name_source":"serviceaccount_uid","audience":"","bound_service_account_names":[],"bound_service_account_namespace_selector":"","bound_service_account_namespaces":[],"token_bound_cidrs":[],"token_explicit_max_ttl":0,"token_max_ttl":0,"token_no_default_policy":false,"token_num_uses":0,"token_period":0,"token_policies":[],"token_strictly_bind_ip":false,"token_ttl":0,"token_type":"default"}'
+case "$*" in
+  "write -field=token auth/kubernetes/login "*) printf '%s' "${STUB_BAO_TOKEN}" ;;
+  "token revoke -self") ;;
+  "list -format=json sys/policies/acl") list "${d}/policies" ;;
+  "list -format=json auth/kubernetes/role") list "${d}/roles" ;;
+  "policy read "*) cat "${d}/policies/$3" ;;
+  "policy write "*" -") cat >"${d}/policies/$3" ;;
+  "policy delete "*) rm -f "${d}/policies/$3" ;;
+  "read -format=json auth/kubernetes/role/"*)
+    jq -S --arg extra "${STUB_BAO_EXTRA_FIELD:-}" '{request_id: "stub", data: (if $extra == "" then . else . + {new_field: 1} end), warnings: null}' "${d}/roles/${3##*/}"
+    ;;
+  "write auth/kubernetes/role/"*" -")
+    f="${d}/roles/${2##*/}"
+    [[ -e "${f}" ]] || printf '%s' "${defaults}" >"${f}"
+    body="$(jq 'if .token_ttl == "10m" then .token_ttl = 600 else . end | if .token_max_ttl == "10m" then .token_max_ttl = 600 else . end')"
+    jq -S --argjson b "${body}" '. + $b' "${f}" >"${f}.new"
+    mv "${f}.new" "${f}"
+    ;;
+  "delete auth/kubernetes/role/"*) rm -f "${d}/roles/${2##*/}" ;;
+  *)
+    echo "bao stub: unexpected: $*" >&2
+    exit 1
+    ;;
+esac

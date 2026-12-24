@@ -112,7 +112,7 @@ apps() { helm template apps "${ROOT}/gitops/apps" --set repoURL=https://example.
   grep -q 'ORRERY_ENV=ovh' "${f}"
   grep -q 'CiliumL2AnnouncementPolicy' "${f}"
   grep -q 'CiliumLoadBalancerIPPool' "${f}"
-  grep -q 'FLOOR_DIRS=44' "${f}"
+  grep -q 'FLOOR_DIRS=57' "${f}"
   grep -q 'FLOOR_RENDER=460' "${f}"
   grep -q 'FLOOR_APPS=22' "${f}"
 }

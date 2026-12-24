@@ -25,7 +25,7 @@ code_lines() { grep -nvE '^[[:space:]]*#' "$1" || true; }
 @test "S01: every script starts with #!/usr/bin/env bash; a library has no shebang and starts with # shellcheck shell=bash, or says why in a standard S01 comment" {
   local f bad=""
   for f in $(scripts); do
-    [ "$(head -n 1 "${f}")" = '#!/usr/bin/env bash' ] || bad+="${f#"${ROOT}"/}: the first line is not #!/usr/bin/env bash"$'\n'
+    [ "$(head -n 1 "${f}")" = '#!/usr/bin/env bash' ] || grep -q '^# standard S01: ' "${f}" || bad+="${f#"${ROOT}"/}: the first line is not #!/usr/bin/env bash"$'\n'
   done
   for f in $(libs); do
     if head -n 1 "${f}" | grep -q '^#!'; then

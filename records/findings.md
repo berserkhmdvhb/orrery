@@ -1052,6 +1052,15 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 
 ## Secrets
 
+### A replica of OpenBao made a second store of its own
+- **Expected:** three replicas with `retry_join` and one `initialize` block form one cluster, as in the trial.
+- **Happened**, on a throwaway kind cluster (OpenBao 2.7.4): `openbao-2`'s join did not finish within about ten seconds, so it initialized itself. All Pods were Ready and unsealed, with two cluster IDs.
+- **Why:** self-initialization and the join race on every replica with an empty volume.
+- **Fix:** only `openbao-0` reads the block, and only while no other replica holds a store (`gitops/values/openbao.yaml`, the init container `first-start`).
+- **Lesson:** "three Pods Ready" is not "one cluster": compare the cluster IDs and count the voters. `scripts/openbao-trial.sh` still gives the block to every replica.
+- **Record:** the pull request that installs OpenBao ([openbao.md](../docs/operations/openbao.md)).
+- **Review found more:** a peer that does not answer counted as "no store", so a lost volume of `openbao-0` with silent peers still made an empty one. Now only two explicit "not initialized" answers do. Silence is never "no".
+
 ### OpenBao behaves differently from what its status says
 - **Expected:** ready Pods can be logged in to, an allow-list takes a plain list, a restore keeps the new cluster's logins, and a blocked audit log shows in the health probes.
 - **Happened**, on a throwaway kind cluster (OpenBao 2.7.4, chart 0.30.9):
@@ -1062,3 +1071,25 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Lesson:** wait for the active node, not for Pod readiness. Give every refusal test a passing case beside it. Test a restore in a new cluster under the same namespace name. Alert on a request of its own, not on the health probes.
 - **Record:** `make openbao-trial` ([operate.md](../docs/operations/operate.md#try-openbao-on-a-throwaway-cluster)).
 - **Lodestar:** open, for the OpenBao plan: its scripts, restore test and alerts take these four over.
+
+### bao-config can give itself everything
+- **Expected:** `allowed_parameters` on `auth/kubernetes/role/app-*` could keep the config job's roles to `app-` policies, so a taken-over job gets no more than app secrets.
+- **Happened**, on a throwaway kind cluster (OpenBao 2.7.4), logged in as `bao-config`:
+  - Refused: a role for `default`, for `external-secrets` and `default`, for `*`; another or an empty audience; `token_ttl` or `token_max_ttl` over 600; `token_period`, `token_num_uses`, a namespace selector and every other field not listed; its own policy and role, `bao-admin`'s, and reads under `apps/` and `platform/`.
+  - **Allowed:** a role `app-evil` with `token_policies = ["bao-admin"]`, and a policy `app-evil` with `path "*"`, then a role naming it, for the namespace `openbao`.
+  - `required_parameters` also refuses **reading** a role, so the job's second run failed on its first real run. Without it a role that leaves out the audience or the lifetimes is accepted.
+  - A glob does not work inside a list: `"token_policies" = [["app-*"]]` and `["app-*"]` refused the good role too. Only exact lists match, and the job's own policy is made once, before any service is known.
+  - A time limit must be written in seconds (`[600]`): `["10m"]` refused the good role.
+- **Why:** OpenBao compares the converted value of a list as a whole; and whoever writes policies can write one for himself in any case.
+- **Fix:** no limit in the policy closes it. The limits that work stay (they stop mistakes); the runbook and the comments say that `bao-config` is as powerful as the administrator: guard who may create Pods in `openbao`.
+- **OpenBao namespaces do bound it** (tried on kind, nothing changed in the layout): in a child namespace with its own Kubernetes login, `apps/` and `bao-config`, that `bao-config` wrote a `path "*"` policy and a role naming it and `bao-admin`. The token held both and could work inside the child, but got 403 on root's `platform/data/x`, `sys/policies/acl/bao-admin` (read and write), `sys/mounts`, `auth/kubernetes/role/bao-admin` and on a new namespace; `bao-admin` in it is the child's, not root's. Using it would move the app secrets into the child: a design decision, not taken here.
+- **Lesson:** test a limit with the attack it is meant to stop, not only with a bad value of the field it names. Run every operation the job does, reads too, under its own policy.
+- **Record:** the pull request that adds the config job ([openbao.md](../docs/operations/openbao.md#what-bao-config-can-do)).
+
+### A failed comparison would have blocked its own repair
+- **Expected:** the weekly comparison fails on a difference, and a sync of `openbao` runs the job that repairs it.
+- **Happened**, on a throwaway kind cluster with the pinned Argo CD: the CronJob was Degraded after the failed run, the sync ended `Failed` (`one or more synchronization tasks completed unsuccessfully`), its PostSync job did not run, and the hand-changed policy stayed.
+- **Why:** Argo CD calls a CronJob whose last run did not succeed Degraded, and a Degraded resource fails the sync before PostSync.
+- **Fix:** `resource.customizations.health.batch_CronJob` in `gitops/values/argocd.yaml` says Healthy, for every CronJob of the cluster; `KubeJobFailed` is the signal.
+- **Lesson:** a job that reports by failing must not be a health input of what repairs it. Run the failure path with the real GitOps controller, not with `kubectl apply`.
+- **Record:** the pull request that adds the config job ([openbao.md](../docs/operations/openbao.md#the-weekly-comparison)).

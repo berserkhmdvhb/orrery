@@ -139,6 +139,7 @@ value_is() { # NAMESPACE TOKEN_FILE PATH WANT
   [[ "$(bao_run "$1" "$2" kv get -field=value "$3")" == "$4" ]]
 }
 
+# This shape gives every replica the initialize block and can make a second cluster: see gitops/values/openbao.yaml.
 # values_file NAMESPACE REPLICAS: the chart values: a static seal from a Secret, and a self-initialization of the store.
 values_file() {
   local namespace=$1 replicas=$2 i join=''

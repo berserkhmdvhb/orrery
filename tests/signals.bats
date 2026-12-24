@@ -246,7 +246,7 @@ trap_hits() {
 @test "no script sets an EXIT, INT, TERM or HUP trap except the allow-list" {
   cd "${ROOT}"
   run grep -rn 'trap' scripts --include='*.sh'
-  # allow-list: lib/common.sh (the library's own), and one line each of host.sh (a loop-local INT TERM that puts the library's back) and writer.sh (inside the drill script that runs in the pod)
-  found="$(trap_hits <<<"${output}" | grep -vE "^scripts/lib/common\.sh:|^scripts/(host\.sh:[0-9]+:  trap 'stop=1' INT TERM|writer\.sh:[0-9]+:trap 'stop=1' TERM INT)\$" || true)"
+  # allow-list: lib/common.sh (the library's own), openbao-apply.sh (POSIX sh in a Pod, no library), and one line each of host.sh (a loop-local INT TERM that puts the library's back) and writer.sh (inside the drill script that runs in the pod)
+  found="$(trap_hits <<<"${output}" | grep -vE "^scripts/(lib/common|openbao-apply)\.sh:|^scripts/(host\.sh:[0-9]+:  trap 'stop=1' INT TERM|writer\.sh:[0-9]+:trap 'stop=1' TERM INT)\$" || true)"
   [ -z "${found}" ] || { echo "${found}"; false; }
 }

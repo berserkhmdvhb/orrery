@@ -28,6 +28,14 @@ configs:
         end
       end
       return hs
+    # A CronJob is always Healthy. Argo CD calls one whose last run failed Degraded, and a Degraded resource fails the sync before its
+    # PostSync hooks: the weekly comparison of OpenBao (gitops/openbao/config-job.yaml) would block the sync that repairs what it found.
+    # The signal of a failed run is the alert KubeJobFailed. This holds for EVERY CronJob in the cluster.
+    resource.customizations.health.batch_CronJob: |
+      hs = {}
+      hs.status = "Healthy"
+      hs.message = "a failed run shows as the alert KubeJobFailed, not here"
+      return hs
 
 # No SSO is configured, so Dex would only use memory.
 dex:

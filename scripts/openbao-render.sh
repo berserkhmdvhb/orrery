@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# The OpenBao policies and login roles of the services in gitops/openbao/projects.yaml, written out as the ConfigMaps of the config job.
+# Usage: scripts/openbao-render.sh [-q] [--check] [PROJECTS_FILE OUT_DIR]
+# Environment: none of its own (DRY_RUN and NO_COLOR are shared)
+# Exit codes: 0 done, 1 the generated files are not up to date, 2 misuse or the input is refused, 127 a tool is missing
+set -Eeuo pipefail
+# shellcheck source=lib/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+
+usage() {
+  cat <<'EOS'
+openbao-render.sh: the OpenBao policies and login roles of the services, as files. It reads no cluster.
+
+Usage: scripts/openbao-render.sh [-q] [--check] [PROJECTS_FILE OUT_DIR]
+       scripts/openbao-render.sh -h
+
+Reads gitops/openbao/projects.yaml and writes gitops/openbao/generated/:
+  config-files.yaml   the ConfigMap openbao-config-files: an index with the number of names, and for each name its policy
+                      (NAME.hcl), its role (NAME.role.json) and the role as OpenBao reads it back (NAME.expect)
+  config-script.yaml  the ConfigMap openbao-config-script: scripts/openbao-apply.sh, which the config job runs
+Per service and environment: app-<service>-<env> for the namespace <service>-<env>, reading apps/data/<service>/<env>/*; with a
+database also app-<service>-<env>-db for the namespace <service>-<env>-db, reading apps/data/<service>/<env>/db-password only.
+
+--check  write nothing; exit 1 when the files in OUT_DIR differ from what the input gives (CI: make gitops-lint).
+
+Refused with the entry named: a service or environment name outside ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ or over 40 characters, an
+unknown or missing key, a namespace over 63 characters, and two entries that give the same name.
+
+Environment:
+  none of its own (the shared DRY_RUN and NO_COLOR apply)
+Exit codes:
+  0    done, or the files are up to date
+  1    --check: the files are not up to date
+  2    misuse, or the input is refused (nothing is written)
+EOS
+  help_common
+}
+check=0
+script_opt() {
+  [[ "$1" == --check ]] || return 1
+  check=1
+}
+parse_args "$@"
+set -- "${args[@]}"
+case $# in
+  0) projects="${REPO_ROOT}/gitops/openbao/projects.yaml" out="${REPO_ROOT}/gitops/openbao/generated" ;;
+  2) projects=$1 out=$2 ;;
+  *) usage_error "takes no argument, or PROJECTS_FILE and OUT_DIR" ;;
+esac
+need_cmd yq
+
+# bad_input MESSAGE: the input is wrong; nothing was written.
+bad_input() { die "${projects##*/}: $1" 2; }
+# ask QUERY: yq over the input.
+ask() { yq "$1" "${projects}" || bad_input "cannot be read as YAML"; }
+# name_of WHERE QUERY: sets name to the string at QUERY, checked as a service or environment name.
+name_of() {
+  local v re='^"([a-z0-9]([a-z0-9-]*[a-z0-9])?)"$'
+  v="$(ask "$2 | @json")"
+  [[ "${v}" =~ ${re} ]] || bad_input "$1: the name ${v} is refused (lowercase letters, digits and inner hyphens)"
+  name="${BASH_REMATCH[1]}"
+  [[ ${#name} -le 40 ]] || bad_input "$1: the name ${name} is longer than 40 characters"
+}
+
+[[ -f "${projects}" ]] || bad_input "no such file"
+[[ "$(ask tag)" == '!!map' && "$(ask 'keys | join(",")')" == services && "$(ask '.services | tag')" == '!!seq' ]] ||
+  bad_input "want one key, services, with a list (an empty one is services: [])"
+
+declare -A policy_path=() namespace_of=() entry_of=()
+# add NAME NAMESPACE PATH ENTRY
+add() {
+  [[ -z "${entry_of[$1]:-}" ]] || bad_input "$4 and ${entry_of[$1]} give the same name $1"
+  [[ ${#2} -le 63 ]] || bad_input "$4: the namespace $2 is longer than 63 characters"
+  entry_of[$1]=$4 namespace_of[$1]=$2 policy_path[$1]=$3
+}
+count="$(ask '.services | length')"
+for ((i = 0; i < count; i++)); do
+  q=".services[${i}]"
+  [[ "$(ask "${q} | tag")" == '!!map' && "$(ask "${q} | keys | sort | join(\",\")")" == database,environments,name ]] ||
+    bad_input "entry $((i + 1)): want exactly the keys name, environments and database"
+  name_of "entry $((i + 1))" "${q}.name"
+  service="${name}"
+  database="$(ask "${q}.database | tag + \" \" + (. | tostring)")"
+  [[ "${database}" == '!!bool true' || "${database}" == '!!bool false' ]] || bad_input "service ${service}: database is true or false"
+  envs="$(ask "${q}.environments | length")"
+  [[ "$(ask "${q}.environments | tag")" == '!!seq' && "${envs}" -gt 0 ]] || bad_input "service ${service}: environments is a list of at least one"
+  for ((j = 0; j < envs; j++)); do
+    name_of "service ${service}" "${q}.environments[${j}]"
+    ns="${service}-${name}" entry="service ${service}, environment ${name}"
+    add "app-${ns}" "${ns}" "apps/data/${service}/${name}/*" "${entry}"
+    [[ "${database}" != '!!bool true' ]] || add "app-${ns}-db" "${ns}-db" "apps/data/${service}/${name}/db-password" "${entry} (database)"
+  done
+done
+names=()
+[[ ${#entry_of[@]} -eq 0 ]] || mapfile -t names < <(printf '%s\n' "${!entry_of[@]}" | LC_ALL=C sort)
+
+# config_map NAME: the head of a ConfigMap.
+config_map() {
+  printf '# Generated by scripts/openbao-render.sh from gitops/openbao/projects.yaml. Do not edit: change the input and render again.\n'
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: %s\n  namespace: openbao\ndata:\n' "$1"
+}
+# block KEY: stdin as a literal block under data.
+block() {
+  printf '  %s: |\n' "$1"
+  sed 's/^\(.\)/    \1/'
+}
+# expect_role NAME NAMESPACE: every field of the role as `bao read -format=json` gives it, without spaces and newlines. A role with
+# anything else (a second namespace, a namespace selector, a period, another policy) differs from it.
+expect_role() {
+  printf '{"alias_name_source":"serviceaccount_uid","audience":"openbao","bound_service_account_names":["external-secrets"],'
+  printf '"bound_service_account_namespace_selector":"","bound_service_account_namespaces":["%s"],"token_bound_cidrs":[],' "$2"
+  printf '"token_explicit_max_ttl":0,"token_max_ttl":600,"token_no_default_policy":false,"token_num_uses":0,"token_period":0,'
+  printf '"token_policies":["%s"],"token_strictly_bind_ip":false,"token_ttl":600,"token_type":"default"}\n' "$1"
+}
+files_map() {
+  local n
+  config_map openbao-config-files
+  {
+    printf 'count %s\n' "${#names[@]}"
+    [[ ${#names[@]} -eq 0 ]] || printf '%s\n' "${names[@]}"
+  } | block index
+  for n in "${names[@]}"; do
+    printf 'path "%s" { capabilities = ["read"] }\n' "${policy_path[${n}]}" | block "${n}.hcl"
+    printf '{"bound_service_account_names":["external-secrets"],"bound_service_account_namespaces":["%s"],"audience":"openbao","token_policies":["%s"],"token_ttl":"10m","token_max_ttl":"10m"}\n' \
+      "${namespace_of[${n}]}" "${n}" | block "${n}.role.json"
+    expect_role "${n}" "${namespace_of[${n}]}" | block "${n}.expect"
+  done
+}
+script_map() {
+  config_map openbao-config-script
+  block openbao-apply.sh <"${REPO_ROOT}/scripts/openbao-apply.sh"
+}
+
+tmp="$(mktemp -d)"
+cleanup_add "${tmp}"
+files_map >"${tmp}/config-files.yaml"
+script_map >"${tmp}/config-script.yaml"
+if [[ "${check}" == 1 ]]; then
+  stale="$(diff -r "${tmp}" "${out}" 2>&1)" || {
+    printf '%s\n' "${stale}" >&2
+    die "the generated files are not up to date: run scripts/openbao-render.sh and commit the result"
+  }
+  pass "the generated OpenBao files are up to date (${#names[@]} policies and roles)"
+elif dry; then
+  summary "DRY_RUN: would write ${#names[@]} policies and roles to $(display_path "${out}")"
+  exit 0
+else
+  mkdir -p "${out}"
+  cp "${tmp}/config-files.yaml" "${tmp}/config-script.yaml" "${out}/"
+  pass "wrote ${#names[@]} policies and roles to $(display_path "${out}")"
+fi
+summary

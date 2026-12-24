@@ -136,10 +136,31 @@ data:
       end
     end
     return hs
+  resource.customizations.health.batch_CronJob: |
+    hs = {}
+    hs.status = "Healthy"
+    return hs
 EOS
   run "${ROOT}/scripts/check/render.sh" "${R}"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"✓ argocd-cm"* ]]
+}
+
+@test "check-render requires the CronJob health check in argocd-cm: a failed run must not block a sync" {
+  cat > "${R}" <<'EOS'
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-cm
+data:
+  resource.customizations.health.argoproj.io_Application: |
+    hs = {}
+    hs.status = obj.status.health.status
+    return hs
+EOS
+  run "${ROOT}/scripts/check/render.sh" "${R}"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *batch_CronJob* ]]
 }
 
 @test "gitops-lint's kubeconform call is pinned to the cluster's Kubernetes version and caches the schemas" {

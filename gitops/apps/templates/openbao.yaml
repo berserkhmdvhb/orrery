@@ -1,0 +1,57 @@
+# OpenBao, the cluster's secret store (values in gitops/values/openbao.yaml, plain manifests in gitops/openbao: certificate,
+# NetworkPolicy, ServiceAccounts). It needs the Secret openbao/openbao-unseal, which is not in git: `make openbao-keygen`
+# once, `make openbao-key-restore` after a rebuild (docs/operations/openbao.md). Make the key before this Application reaches a cluster:
+# without it the Pods wait, and node maintenance and `make status` stop at openbao.
+# ServerSideApply, as for the other add-ons. The namespace is restricted.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: openbao
+  namespace: argocd
+  annotations:
+    # Sync wave 4, the last: it needs cert-manager (wave 0), the orrery-ca issuer (wave 1) and the class longhorn-single (wave 2),
+    # and nothing needs it yet, so no other add-on waits for it in a sync.
+    argocd.argoproj.io/sync-wave: "4"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  sources:
+    - repoURL: https://openbao.github.io/openbao-helm
+      chart: openbao
+      targetRevision: 0.30.9
+      helm:
+        releaseName: openbao
+        valueFiles:
+          - $values/gitops/values/openbao.yaml
+          - "$values/gitops/values/{{ .Values.env }}/openbao.yaml"
+        ignoreMissingValueFiles: true
+    - repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
+      targetRevision: "{{ .Values.targetRevision }}"
+      ref: values
+    - repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
+      targetRevision: "{{ .Values.targetRevision }}"
+      path: gitops/openbao
+      # generated/ holds the ConfigMaps of the config job; projects.yaml is its input, not a manifest
+      directory:
+        recurse: true
+        exclude: projects.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: openbao
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/enforce: restricted
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

@@ -1,0 +1,33 @@
+# The listener's certificate, from the lab CA (gitops/gateway/ca.yaml). Clients use openbao.openbao.svc; the replicas join each other by
+# their headless names; `bao` inside a Pod and a port-forward use 127.0.0.1. cert-manager renews it, and the container
+# reload-certificate (gitops/values/openbao.yaml) makes OpenBao read the new one. The Secret also holds ca.crt.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: openbao-tls
+  namespace: openbao
+spec:
+  secretName: openbao-tls
+  duration: 2160h
+  renewBefore: 720h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  usages: [server auth]
+  dnsNames:
+    - openbao.openbao.svc
+    - openbao.openbao.svc.cluster.local
+    - openbao-active.openbao.svc
+    - openbao-0.openbao-internal
+    - openbao-1.openbao-internal
+    - openbao-2.openbao-internal
+    - openbao-0.openbao-internal.openbao.svc
+    - openbao-1.openbao-internal.openbao.svc
+    - openbao-2.openbao-internal.openbao.svc
+  ipAddresses:
+    - 127.0.0.1
+  issuerRef:
+    name: orrery-ca
+    kind: ClusterIssuer
+    group: cert-manager.io

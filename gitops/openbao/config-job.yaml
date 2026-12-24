@@ -1,0 +1,165 @@
+# The config job: it makes OpenBao's app- policies and roles equal gitops/openbao/generated/ (scripts/openbao-apply.sh) after each sync,
+# and compares them once a week without changing anything; a difference fails that Job (alert KubeJobFailed; Argo CD calls every
+# CronJob Healthy, gitops/values/argocd.yaml, so the failed run does not block the sync that repairs it). The Job logs in as the role
+# bao-config, the CronJob as bao-config-check, which can only read; both are made at the first start (initialize.yaml). bao-config is as powerful as the administrator: whoever may create a
+# Pod in the namespace openbao can use it. Runbook: docs/operations/openbao.md.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: openbao-config
+  namespace: openbao
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 4
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: bao-config
+    spec:
+      serviceAccountName: bao-config
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: config
+          image: ghcr.io/openbao/openbao:2.7.4@sha256:6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908
+          command: [sh, /script/openbao-apply.sh, /files, /var/run/secrets/openbao/token, bao-config]
+          env:
+            - name: BAO_ADDR
+              value: https://openbao-active.openbao.svc:8200
+            - name: BAO_CACERT
+              value: /ca/ca.crt
+            - name: HOME
+              value: /tmp
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: files, mountPath: /files, readOnly: true}
+            - {name: script, mountPath: /script, readOnly: true}
+            - {name: ca, mountPath: /ca, readOnly: true}
+            - {name: token, mountPath: /var/run/secrets/openbao, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: files
+          configMap: {name: openbao-config-files}
+        - name: script
+          configMap: {name: openbao-config-script}
+        # the certificate only, never the key
+        - name: ca
+          secret: {secretName: openbao-tls, items: [{key: ca.crt, path: ca.crt}]}
+        - name: token
+          projected:
+            sources:
+              - serviceAccountToken: {audience: openbao, expirationSeconds: 600, path: token}
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: openbao-config-check
+  namespace: openbao
+spec:
+  schedule: "17 6 * * 1"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: bao-config
+        spec:
+          serviceAccountName: bao-config-check
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 100
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: config
+              image: ghcr.io/openbao/openbao:2.7.4@sha256:6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908
+              command: [sh, /script/openbao-apply.sh, --check, /files, /var/run/secrets/openbao/token, bao-config-check]
+              env:
+                - name: BAO_ADDR
+                  value: https://openbao-active.openbao.svc:8200
+                - name: BAO_CACERT
+                  value: /ca/ca.crt
+                - name: HOME
+                  value: /tmp
+              resources:
+                requests: {cpu: 10m, memory: 32Mi}
+                limits: {memory: 128Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              volumeMounts:
+                - {name: files, mountPath: /files, readOnly: true}
+                - {name: script, mountPath: /script, readOnly: true}
+                - {name: ca, mountPath: /ca, readOnly: true}
+                - {name: token, mountPath: /var/run/secrets/openbao, readOnly: true}
+                - {name: tmp, mountPath: /tmp}
+          volumes:
+            - name: files
+              configMap: {name: openbao-config-files}
+            - name: script
+              configMap: {name: openbao-config-script}
+            # the certificate only, never the key
+            - name: ca
+              secret: {secretName: openbao-tls, items: [{key: ca.crt, path: ca.crt}]}
+            - name: token
+              projected:
+                sources:
+                  - serviceAccountToken: {audience: openbao, expirationSeconds: 600, path: token}
+            - name: tmp
+              emptyDir: {}
+---
+# The job's Pods send to DNS and to OpenBao, and receive nothing. OpenBao's side admits them by their label (network-policy.yaml).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: openbao-config
+  namespace: openbao
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: bao-config
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: openbao
+      ports:
+        - {protocol: TCP, port: 8200}

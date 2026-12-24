@@ -13,3 +13,4 @@ Deployment	longhorn-system/longhorn-ui	longhorn-ui	LONG-RUNNING and BestEffort: 
 Job	longhorn-system/longhorn-post-upgrade	longhorn-post-upgrade	hook Job that runs for seconds
 Job	longhorn-system/longhorn-uninstall	longhorn-uninstall	hook Job, runs only at uninstall
 Pod	monitoring/monitoring-grafana-test	monitoring-test	the chart's helm test Pod, runs only on request
+Pod	openbao/openbao-server-test	openbao-server-test	the chart's helm test Pod; Argo CD does not apply test hooks
