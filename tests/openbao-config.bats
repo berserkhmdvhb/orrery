@@ -407,3 +407,52 @@ auth/kubernetes/role/bao-snapshot [read]' ]
   grep -q 'for i in 0 1 2; do kubectl -n openbao logs openbao-$i -c openbao' "${d}"
   grep -q 'kubectl -n openbao delete job' "${d}"
 }
+
+@test "an add-on gets one role, for its ServiceAccount and namespace, that reads only its own path under platform/" {
+  projects 'services:' '  - {name: app, environments: [local], database: false, namespace: app}' 'addons:' \
+    '  - {name: monitoring, namespace: monitoring, serviceAccount: external-secrets}' \
+    '  - {name: velero, namespace: velero, serviceAccount: external-secrets}'
+  files "${P}"
+  [ "$(cat "${F}/index")" = "count 3"$'\n'"app-app-local"$'\n'"app-monitoring"$'\n'"app-velero" ]
+  for n in monitoring velero; do
+    [ "$(cat "${F}/app-${n}.hcl")" = "path \"platform/data/${n}/*\" { capabilities = [\"read\"] }" ]
+    [ "$(jq -cS . "${F}/app-${n}.role.json")" = "{\"audience\":\"openbao\",\"bound_service_account_names\":[\"external-secrets\"],\"bound_service_account_namespaces\":[\"${n}\"],\"token_max_ttl\":\"10m\",\"token_policies\":[\"app-${n}\"],\"token_ttl\":\"10m\"}" ]
+  done
+  [ "$(cat "${F}/app-app-local.hcl")" = 'path "apps/data/app/local/*" { capabilities = ["read"] }' ]
+  [ "$(jq -r '.bound_service_account_namespaces | join(",")' "${F}/app-app-local.role.json")" = app ]
+}
+
+@test "the repository's readers are the app and the add-ons monitoring and velero" {
+  "${R}" -q "${ROOT}/gitops/openbao/projects.yaml" "${BATS_TEST_TMPDIR}/gen"
+  [ "$(yq '.data.index' "${BATS_TEST_TMPDIR}/gen/config-files.yaml")" = "count 3"$'\n'"app-app-local"$'\n'"app-monitoring"$'\n'"app-velero" ]
+}
+
+@test "an add-on entry is refused: wildcard, another ServiceAccount, unknown or missing key, a name or a namespace used twice" {
+  local bad a='{name: m, namespace: m, serviceAccount: external-secrets}'
+  for bad in '{name: "m*", namespace: m, serviceAccount: external-secrets}' '{name: m, namespace: "*", serviceAccount: external-secrets}' \
+    '{name: m, namespace: m, serviceAccount: "*"}' '{name: m, namespace: m, serviceAccount: default}' '{name: m, namespace: m}' \
+    '{name: m, namespace: m, serviceAccount: external-secrets, extra: 1}' \
+    "${a}, ${a}" "${a}, {name: m, namespace: n, serviceAccount: external-secrets}" "${a}, {name: n, namespace: m, serviceAccount: external-secrets}"; do
+    projects 'services: []' "addons: [${bad}]"
+    run "${R}" "${P}" "${BATS_TEST_TMPDIR}/gen"
+    [ "${status}" -eq 2 ] || { echo "${bad}: ${status} ${output}"; false; }
+  done
+  projects 'services: []' 'addons: {}'
+  run "${R}" "${P}" "${BATS_TEST_TMPDIR}/gen"
+  [ "${status}" -eq 2 ]
+  [ ! -e "${BATS_TEST_TMPDIR}/gen" ]
+}
+
+@test "a service with an add-on's name in the same namespace is refused, and so is a namespace given to two environments" {
+  local bad
+  projects 'services: [{name: m, environments: [local], database: false, namespace: m}]' 'addons: [{name: m, namespace: m, serviceAccount: external-secrets}]'
+  run "${R}" "${P}" "${BATS_TEST_TMPDIR}/gen"
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"service m"* && "${output}" == *"add-on m"* ]]
+  for bad in '{name: a, environments: [b, c], database: false, namespace: a}' '{name: a, environments: [b], database: true, namespace: a}' \
+    '{name: a, environments: [b], database: false, namespace: "*"}'; do
+    projects "services: [${bad}]"
+    run "${R}" "${P}" "${BATS_TEST_TMPDIR}/gen"
+    [ "${status}" -eq 2 ] || { echo "${bad}: ${status} ${output}"; false; }
+  done
+}

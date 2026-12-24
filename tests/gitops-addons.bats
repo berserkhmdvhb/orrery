@@ -170,7 +170,7 @@ load lib/gitops-fixture
 @test "down ends with a check that no CRD of the owned groups remains" {
   run "${GITOPS}" down
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"✓ no CRD of longhorn.io, monitoring.coreos.com, cert-manager.io, acme.cert-manager.io, kyverno.io, policies.kyverno.io, reports.kyverno.io, wgpolicyk8s.io, postgresql.cnpg.io, barmancloud.cnpg.io, velero.io or argoproj.io remains"* ]]
+  [[ "${output}" == *"✓ no CRD of longhorn.io, monitoring.coreos.com, cert-manager.io, acme.cert-manager.io, kyverno.io, policies.kyverno.io, reports.kyverno.io, wgpolicyk8s.io, postgresql.cnpg.io, barmancloud.cnpg.io, velero.io, external-secrets.io, generators.external-secrets.io or argoproj.io remains"* ]]
 }
 
 @test "down fails, naming what is left, when a CRD of an owned group remains" {
@@ -190,7 +190,7 @@ load lib/gitops-fixture
 @test "the final check names every group it checked, Argo CD's own included" {
   run "${GITOPS}" down
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"✓ no CRD of longhorn.io, monitoring.coreos.com, cert-manager.io, acme.cert-manager.io, kyverno.io, policies.kyverno.io, reports.kyverno.io, wgpolicyk8s.io, postgresql.cnpg.io, barmancloud.cnpg.io, velero.io or argoproj.io remains"* ]]
+  [[ "${output}" == *"✓ no CRD of longhorn.io, monitoring.coreos.com, cert-manager.io, acme.cert-manager.io, kyverno.io, policies.kyverno.io, reports.kyverno.io, wgpolicyk8s.io, postgresql.cnpg.io, barmancloud.cnpg.io, velero.io, external-secrets.io, generators.external-secrets.io or argoproj.io remains"* ]]
   STUB_CRD_REMAIN=1 run "${GITOPS}" down
   [ "${status}" -eq 1 ]
   [[ "${output}" == *applications.argoproj.io* ]]
@@ -203,7 +203,7 @@ load lib/gitops-fixture
 }
 
 @test "every Application has an explicit sync wave, and each is the wave its dependencies need" {
-  declare -A want=([longhorn]=-1 [argocd]=0 [cilium-config]=0 [coredns]=-2 [monitoring]=0 [loki]=0 [tempo]=0 [otel-agent]=0 [otel-cluster]=0 [monitors]=1 [cert-manager]=0 [gateway]=1 [kyverno]=0 [policies]=1 [cnpg]=0 [barman-cloud]=1 [app-db]=2 [velero]=1 [app]=3 [openbao]=4)
+  declare -A want=([longhorn]=-1 [argocd]=0 [cilium-config]=0 [coredns]=-2 [monitoring]=0 [external-secrets]=0 [loki]=0 [tempo]=0 [otel-agent]=0 [otel-cluster]=0 [monitors]=1 [cert-manager]=0 [gateway]=1 [kyverno]=0 [policies]=1 [cnpg]=0 [barman-cloud]=1 [app-db]=2 [velero]=1 [app]=3 [openbao]=4)
   n=0
   for f in "${ROOT}"/gitops/apps/templates/*.yaml; do
     [ "$(yq '.kind' "${f}" | head -1)" = Application ] || continue
@@ -618,7 +618,7 @@ load lib/gitops-fixture
 @test "down ends with a check that no cert-manager webhook configuration remains, from one listing of each kind" {
   run "${GITOPS}" down
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"✓ no webhook configuration matching cert-manager|longhorn-webhook|kyverno|cnpg remains"* ]]
+  [[ "${output}" == *"✓ no webhook configuration matching cert-manager|longhorn-webhook|kyverno|cnpg|externalsecret-validate|secretstore-validate remains"* ]]
   [ "$(calls | grep -c 'get validatingwebhookconfigurations -o name')" -eq 1 ]
   [ "$(calls | grep -c 'get mutatingwebhookconfigurations -o name')" -eq 1 ]
 }
@@ -634,7 +634,7 @@ load lib/gitops-fixture
   STUB_WEBHOOK_REMAIN=longhorn-webhook-validator run "${GITOPS}" down
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"✗"*longhorn-webhook-validator* ]]
-  grep -q "^WEBHOOK_RE='cert-manager|longhorn-webhook|kyverno|cnpg'$" "${ROOT}/scripts/gitops.sh"
+  grep -q "^WEBHOOK_RE='cert-manager|longhorn-webhook|kyverno|cnpg|externalsecret-validate|secretstore-validate'$" "${ROOT}/scripts/gitops.sh"
 }
 
 @test "down never says no webhook configuration remains when the listing fails" {
@@ -671,4 +671,13 @@ load lib/gitops-fixture
   DRY_RUN=1 STUB_WH_ROWS='kyverno-ttl-validating-webhook-cfg\t2026-12-08T09:50:00Z\tkyverno ' run "${GITOPS}" down
   [[ "${output}" == *"⚠ DRY_RUN: would delete the orphaned validatingwebhookconfiguration kyverno-ttl-validating-webhook-cfg"* ]]
   [ "$(calls | grep -c 'delete validatingwebhookconfiguration')" -eq 0 ]
+}
+
+@test "down removes the namespace external-secrets and sweeps its CRDs, and its webhook configurations count" {
+  run "${GITOPS}" down
+  [ "${status}" -eq 0 ]
+  calls | grep -q 'delete namespace external-secrets '
+  line="$(calls | grep 'delete customresourcedefinition')"
+  [[ "${line}" == *externalsecrets.external-secrets.io* && "${line}" == *passwords.generators.external-secrets.io* ]]
+  [[ "${output}" == *"external-secrets.io, generators.external-secrets.io"* ]]
 }

@@ -9,7 +9,7 @@
     "managerFilePatterns": ["/^gitops/apps/templates/[^/]+\\.yaml$/"]
   },
   "helm-values": {
-    "managerFilePatterns": ["/^gitops/values/openbao\\.yaml$/"]
+    "managerFilePatterns": ["/^gitops/values/(openbao|external-secrets)\\.yaml$/"]
   },
   "kubernetes": {
     "managerFilePatterns": ["/^gitops/openbao/(config-job|snapshot)\\.yaml$/"]

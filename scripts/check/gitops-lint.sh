@@ -95,7 +95,7 @@ a="$(mktemp --suffix=.yaml)"
 cleanup_add "${a}"
 apps_chart() { run_read helm template apps gitops/apps --set repoURL=https://example.invalid/repo.git >"${a}" && conform "${a}"; }
 step_check "gitops/apps (rendered)" "${FLOOR_APPS}" apps_chart
-step_check "gitops/cilium-config, gitops/coredns, gitops/gateway, gitops/policies, gitops/app-db, gitops/app-extra, gitops/cnpg-extra, gitops/barman-cloud-extra, gitops/openbao, gitops/monitors, gitops/root.yaml" "${FLOOR_DIRS}" conform gitops/cilium-config gitops/coredns gitops/gateway/*.yaml gitops/policies/*.yaml gitops/app-db gitops/app-extra gitops/cnpg-extra gitops/barman-cloud-extra gitops/openbao gitops/monitors gitops/root.yaml
+step_check "gitops/cilium-config, gitops/coredns, gitops/gateway, gitops/policies, gitops/app-db, gitops/app-extra, gitops/cnpg-extra, gitops/barman-cloud-extra, gitops/openbao, gitops/external-secrets, gitops/monitors, gitops/root.yaml" "${FLOOR_DIRS}" conform gitops/cilium-config gitops/coredns gitops/gateway/*.yaml gitops/policies/*.yaml gitops/app-db gitops/app-extra gitops/cnpg-extra gitops/barman-cloud-extra gitops/openbao gitops/external-secrets gitops/monitors gitops/root.yaml
 
 t="$(mktemp --suffix=.yaml)"
 cleanup_add "${t}"
@@ -293,6 +293,54 @@ openbao_checks() {
     for v in "${bad[@]}"; do fail "openbao: ${v}"; done
   fi
 }
+# external_secrets_checks FILE...: what the rendered External Secrets chart must hold. Each wrong thing is named.
+external_secrets_checks() {
+  local bad=() v img k
+  local files=("$@")
+  q() { yq "$1" "${files[@]}" 2>/dev/null | grep -v '^---$' || true; }
+  # FILE... is the render of every add-on: only the operator's own objects are read
+  local crd='select(.kind == "CustomResourceDefinition") | select(.metadata.name | test("external-secrets\\.io$"))'
+  local role='select(.kind == "ClusterRole") | select(.metadata.name | test("^external-secrets"))'
+  local dep='select(.kind == "Deployment" and .metadata.namespace == "external-secrets")'
+  local pod="${dep} | .spec.template.spec"
+  [[ "$(q "${dep} | .metadata.name" | grep -c .)" -eq 3 ]] || bad+=("three Deployments (controller, webhook, cert-controller) are not there")
+  [[ -z "$(q "${dep} | select(.spec.replicas != 1) | .metadata.name")" ]] || bad+=("replicas: a Deployment does not have 1")
+  while IFS= read -r img; do
+    [[ -z "${img}" || "${img}" =~ :v2\.15\.0@sha256:[0-9a-f]{64}$ ]] || bad+=("the image ${img} is not v2.15.0 pinned by digest")
+  done < <(q "${pod} | (.initContainers[]?.image, .containers[].image)")
+  v="$(q "${pod} | (.initContainers[]?, .containers[]) | select(.securityContext.runAsNonRoot != true or .securityContext.seccompProfile.type != \"RuntimeDefault\" or .securityContext.allowPrivilegeEscalation != false or .securityContext.capabilities.drop[0] != \"ALL\") | .name")"
+  [[ -z "${v}" ]] || bad+=("restricted: ${v//$'\n'/ }")
+  v="$(q "${pod} | (.initContainers[]?, .containers[]) | select(.securityContext.readOnlyRootFilesystem != true) | .name")"
+  [[ -z "${v}" ]] || bad+=("no read-only root filesystem: ${v//$'\n'/ }")
+  v="$(q "select(.kind == \"Deployment\" and .metadata.name == \"external-secrets\") | .spec.template.spec.containers[0].args[]")"
+  for k in cluster-store cluster-external-secret cluster-push-secret push-secret; do
+    grep -qxF -- "--enable-${k}-reconciler=false" <<<"${v}" || bad+=("the ${k} reconciler is not switched off")
+  done
+  v="$(q "${crd} | .metadata.name")"
+  for k in clustersecretstores clusterexternalsecrets clusterpushsecrets pushsecrets; do
+    ! grep -qxF "${k}.external-secrets.io" <<<"${v}" || bad+=("the CRD ${k}.external-secrets.io is installed")
+  done
+  ! grep -qxF clustergenerators.generators.external-secrets.io <<<"${v}" || bad+=("the CRD clustergenerators.generators.external-secrets.io is installed")
+  grep -qxF externalsecrets.external-secrets.io <<<"${v}" || bad+=("the CRD externalsecrets.external-secrets.io is missing")
+  [[ -z "$(q "${crd} | select(.metadata.annotations[\"helm.sh/resource-policy\"] != \"keep\") | .metadata.name")" ]] ||
+    bad+=("a CRD without helm.sh/resource-policy keep would go with the Application")
+  v="$(q "${role} | select([.rules[] | select(.resources[] == \"secrets\")] | length > 0) | .metadata.name" | sort -u | tr '\n' ' ')"
+  [[ "${v}" == "external-secrets-cert-controller external-secrets-controller " ]] ||
+    bad+=("who may read Secrets cluster-wide: expected the controller and the cert-controller, found ${v:-nothing}")
+  [[ -z "$(q "${role} | .rules[].resources[] | select(. == \"serviceaccounts/token\")")" ]] ||
+    bad+=("a ClusterRole may make a token for every ServiceAccount")
+  v="$(q "${role}"' | .rules[].resources[] | select(. == "clustersecretstores*" or . == "clusterexternalsecrets*" or . == "clusterpushsecrets*" or . == "pushsecrets*" or . == "clustergenerators")' | sort -u)"
+  [[ -z "${v}" ]] || bad+=("rights on cluster-wide kinds or push: ${v//$'\n'/ }")
+  [[ -z "$(q "${role}"' | select(.metadata.labels["rbac.authorization.k8s.io/aggregate-to-view"] == "true" or .metadata.labels["rbac.authorization.k8s.io/aggregate-to-edit"] == "true" or .metadata.labels["rbac.authorization.k8s.io/aggregate-to-admin"] == "true") | .metadata.name')" ]] ||
+    bad+=("a ClusterRole aggregates into view, edit or admin")
+  [[ -z "$(q 'select(.kind == "PodDisruptionBudget" and .metadata.namespace == "external-secrets") | .metadata.name')" ]] ||
+    bad+=("a disruption budget with one replica blocks a drain")
+  if [[ "${#bad[@]}" -eq 0 ]]; then
+    pass "external-secrets: 3 Deployments of 1, images by digest, restricted, read-only, no cluster-wide kind or push, CRDs kept, Secrets read by the controller and the cert-controller only"
+  else
+    for v in "${bad[@]}"; do fail "external-secrets: ${v}"; done
+  fi
+}
 # policy_tests DIR FLOOR: kyverno test over DIR; every case must pass, and at least FLOOR of them must have run.
 policy_tests() {
   local dir="$1" floor="$2" out n
@@ -315,7 +363,7 @@ policy_tests() {
 # static address are not read on ovh (gitops/cilium-config/ovh holds no manifest, gitops/gateway/ovh/gateway.yaml has no spec.addresses).
 ovh_apps_chart() { run_read helm template apps gitops/apps --set repoURL=https://example.invalid/repo.git --set env=ovh >"${a}" && conform "${a}"; }
 step_check "ovh: gitops/apps (rendered)" "${FLOOR_OVH_APPS}" ovh_apps_chart
-step_check "ovh: gitops/coredns, gitops/gateway/ovh, gitops/policies, gitops/app-db, gitops/app-extra, gitops/cnpg-extra, gitops/barman-cloud-extra, gitops/openbao, gitops/monitors, gitops/root.yaml" "${FLOOR_OVH_DIRS}" conform gitops/coredns gitops/gateway/ovh gitops/policies/*.yaml gitops/app-db gitops/app-extra gitops/cnpg-extra gitops/barman-cloud-extra gitops/openbao gitops/monitors gitops/root.yaml
+step_check "ovh: gitops/coredns, gitops/gateway/ovh, gitops/policies, gitops/app-db, gitops/app-extra, gitops/cnpg-extra, gitops/barman-cloud-extra, gitops/openbao, gitops/external-secrets, gitops/monitors, gitops/root.yaml" "${FLOOR_OVH_DIRS}" conform gitops/coredns gitops/gateway/ovh gitops/policies/*.yaml gitops/app-db gitops/app-extra gitops/cnpg-extra gitops/barman-cloud-extra gitops/openbao gitops/external-secrets gitops/monitors gitops/root.yaml
 o="$(mktemp --suffix=.yaml)"
 cleanup_add "${o}"
 cleanup_add "${o}.ok"
@@ -360,6 +408,7 @@ openbao_files_check() {
 openbao_files_check
 when_rendered "${t}.ok" velero velero_checks "${t}"
 when_rendered "${t}.ok" openbao openbao_checks "${t}" gitops/openbao/*.yaml
+when_rendered "${t}.ok" external-secrets external_secrets_checks "${t}"
 when_rendered "${t}.ok" "rendered charts" render_checks "${t}" gitops/cilium-config/*.yaml gitops/coredns/*.yaml gitops/cnpg-extra/*.yaml gitops/barman-cloud-extra/*.yaml
 # Every container of every shipped workload has a memory request or is on the allowlist (capacity/no-memory-request.tsv); the allowlist may not
 # hold a line that matches nothing.

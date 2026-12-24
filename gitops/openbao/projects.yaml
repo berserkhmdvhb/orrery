@@ -1,8 +1,17 @@
-# The services that get a namespace's login to OpenBao. The one input of scripts/openbao-render.sh, which writes
+# The services and add-ons that get a namespace's login to OpenBao. The one input of scripts/openbao-render.sh, which writes
 # gitops/openbao/generated/ (commit both). Runbook: docs/operations/openbao.md, "Add a service".
 #
 # services:
 #   - name: shop                # ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$, at most 40 characters
 #     environments: [dev, prod] # the same rule
 #     database: true            # also the role for the database's namespace <name>-<env>-db (it reads db-password only)
-services: []
+#     # namespace: shop         # instead of <name>-<env>: only with one environment and database: false
+# addons:                       # each reads platform/<name>/* only
+#   - {name: monitoring, namespace: monitoring, serviceAccount: external-secrets}
+# Every ServiceAccount is external-secrets; the namespace's manifests make it.
+services:
+  # the lab's template app, in its namespace app: apps/app/local/*
+  - {name: app, environments: [local], database: false, namespace: app}
+addons:
+  - {name: monitoring, namespace: monitoring, serviceAccount: external-secrets}
+  - {name: velero, namespace: velero, serviceAccount: external-secrets}

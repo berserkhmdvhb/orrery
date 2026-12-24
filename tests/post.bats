@@ -118,7 +118,7 @@ calls() { cat "${BATS_TEST_TMPDIR}/calls"; }
 
 @test "post::apps_synced: every Application Synced and Healthy passes" {
   run post post::apps_synced
-  [[ "${output}" == *"every Argo CD Application is Synced and Healthy (20)"* ]]
+  [[ "${output}" == *"every Argo CD Application is Synced and Healthy (21)"* ]]
   [[ "${output}" == *"rc=0" ]]
 }
 
