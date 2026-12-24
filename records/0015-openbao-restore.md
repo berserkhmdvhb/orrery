@@ -125,7 +125,14 @@ rounds.
 
 ## From R2
 
-To be filled by the owner at the first restore from R2: the date, what was restored, the time of each step, what differed.
+On 2026-12-24, with the lab's own store and keys:
+
+| Step | Result |
+|---|---|
+| first upload by the CronJob's job | `20261224T115611Z.snap.age`, 34452 bytes |
+| `make openbao-restore-fetch` | the download, the decryption and the check passed in 1 s: 32793 bytes, Raft index 321 |
+
+To be filled by the owner after the first `make openbao-rehearsal` with the lab's snapshot: its last line and the time of each step.
 
 | Date | Build id | Steps and times | What differed |
 |---|---|---|---|

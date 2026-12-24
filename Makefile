@@ -160,8 +160,8 @@ help:
 	  openbao-restore-fetch "Runs scripts/openbao-restore.sh fetch [--build-id ID] [--snapshot-name NAME] (BUILD_ID=, SNAPSHOT_NAME=): download, decrypt and check an off-site snapshot of OpenBao; nothing is kept or changed" \
 	  openbao-restore "Runs scripts/openbao-restore.sh restore --kubeconfig-file KUBECONFIG_FILE [--replace REPLACE] (also BUILD_ID=, SNAPSHOT_NAME=): put a snapshot into that cluster's OpenBao, after a question" \
 	  openbao-canary "Runs scripts/openbao-rehearsal.sh canary: write a new random value to platform/rehearsal/canary of OpenBao and keep only its SHA-256; asks before it replaces one" \
-  openbao-rehearsal "Runs scripts/openbao-rehearsal.sh run [--build-id ID] [--snapshot-name NAME] (BUILD_ID=, SNAPSHOT_NAME=): restore an off-site snapshot into a throwaway kind cluster, compare the canary, delete the cluster" \
-  openbao-recover "Break-glass confirm (ORRERY_BREAK_GLASS=openbao-recover), then a shell with a root token made from the recovery key, revoked when the shell ends" \
+	  openbao-rehearsal "Runs scripts/openbao-rehearsal.sh run [--build-id ID] [--snapshot-name NAME] (BUILD_ID=, SNAPSHOT_NAME=): restore an off-site snapshot into a throwaway kind cluster, compare the canary, delete the cluster" \
+	  openbao-recover "Break-glass confirm (ORRERY_BREAK_GLASS=openbao-recover), then a shell with a root token made from the recovery key, revoked when the shell ends" \
 	  gitops-keygen "Write the read-only Argo CD deploy key pair to ~/.config/orrery (never overwrites)" \
 	  gitops-up "Install Argo CD, create the repository Secret, apply the root Application, wait for Synced and Healthy (REVISION=<git revision> for another branch, default main)" \
 	  gitops-down "Ask to confirm, then delete the root Application, then Argo CD and its namespace" \

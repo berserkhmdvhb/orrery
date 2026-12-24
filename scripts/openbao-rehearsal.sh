@@ -131,7 +131,7 @@ if [[ "${cmd}" == canary ]]; then
   # shellcheck disable=SC2329 # write_private calls it
   hash_of() { printf '%s' "${value}" | sha256sum | cut -d ' ' -f 1; }
   printf '%s' "${value}" | "${here}/openbao.sh" "${yes[@]}" put "${CANARY}" ||
-    die "the canary was not written (above); the kept SHA-256 is unchanged: run make openbao-canary again"
+    die "writing the canary failed (above): the store may or may not hold the new value, and the kept SHA-256 is the old one; run make openbao-canary again"
   (umask 077 && mkdir -p "$(dirname "${hash_file}")")
   write_private "${hash_file}" hash_of || die "cannot write $(display_path "${hash_file}"): run make openbao-canary again"
   value=''
@@ -153,9 +153,19 @@ if dry; then
   exit 0
 fi
 env_lock openbao-rehearsal
-existing=$(run_read kind get clusters) || die "kind could not list its clusters (is docker running?)"
-! grep -qxF "${CLUSTER}" <<<"${existing}" ||
-  die "${G_FAIL} a kind cluster named ${CLUSTER} exists already; nothing was touched (delete it with: kind delete cluster --name ${CLUSTER})" 2
+# the cluster's name is the same for every environment, and the lock above is not: this one is shared by all of them
+name_lock="$(dirname "$(orrery_state_dir)")/openbao-rehearsal.lock"
+(umask 077 && : >>"${name_lock}") || die "cannot write $(display_path "${name_lock}")" 2
+exec {name_fd}>>"${name_lock}"
+flock -n "${name_fd}" || die "${G_FAIL} another rehearsal is running (it holds $(display_path "${name_lock}")); nothing was touched" 2
+# no_cluster: stop when a cluster of that name exists: this run deletes only what it made.
+no_cluster() {
+  local existing
+  existing=$(run_read kind get clusters) || die "kind could not list its clusters (is docker running?)"
+  ! grep -qxF "${CLUSTER}" <<<"${existing}" ||
+    die "${G_FAIL} a kind cluster named ${CLUSTER} exists already; nothing was touched (delete it with: kind delete cluster --name ${CLUSTER})" 2
+}
+no_cluster
 available=$(free -b | awk '/^Mem:/ { print $7 }')
 [[ "${available}" -ge $((NEEDED_GIB << 30)) ]] ||
   die "${G_FAIL} the rehearsal needs ${NEEDED_GIB} GiB of available memory, there are $((available >> 20)) MiB; nothing was made" 2
@@ -175,22 +185,26 @@ work=$(make_private_dir)
 kubeconfig="${work}/kubeconfig"
 export KUBECONFIG="${kubeconfig}" ORRERY_KUBECONFIG_FILE="${kubeconfig}"
 made=''
-# remove_cluster: what this run made, once; --keep says how to do it instead.
+# remove_cluster: what this run made; --keep says how to do it instead. 1 when the cluster is still there: made stays set until it is
+# gone, so the exit hook tries again after a failure or a Ctrl-C during the deletion.
 remove_cluster() {
   [[ -n "${made}" ]] || return 0
-  made=''
   if [[ -n "${keep_cluster}" ]]; then
-    alert "kept the cluster ${CLUSTER}; its kubeconfig: ${kubeconfig}. It holds the restored values. Delete it with: kind delete cluster --name ${CLUSTER} && rm -rf ${work}"
+    made=''
+    alert "kept the cluster ${CLUSTER}; its kubeconfig: ${kubeconfig}. It holds the unseal key and the restored values. Delete it with: kind delete cluster --name ${CLUSTER} && rm -rf ${work}"
   elif run kind delete cluster --name "${CLUSTER}" --kubeconfig "${kubeconfig}"; then
+    made=''
     rm -rf "${work}"
     info "deleted the cluster ${CLUSTER} and its private directory"
   else
-    alert "the cluster ${CLUSTER} was not deleted; run: kind delete cluster --name ${CLUSTER}"
+    alert "the cluster ${CLUSTER} was not deleted, and it holds the unseal key and the restored values; run: kind delete cluster --name ${CLUSTER}"
+    return 1
   fi
 }
 exit_hook_add remove_cluster
 
 step "new kind cluster ${CLUSTER}"
+no_cluster # again: the question above may have waited for a long time
 made=1
 run kind create cluster --name "${CLUSTER}" --kubeconfig "${kubeconfig}" --wait 90s
 need_cluster "${kubeconfig}"
@@ -265,6 +279,8 @@ step "compare the canary"
 "${here}/openbao.sh" login -- "${here}/openbao-rehearsal.sh" __compare "${hash_file}" || die "the rehearsal failed: the canary (above)"
 pass "rehearsed ${build}/${name}"
 step "delete the throwaway cluster"
-remove_cluster
+left=''
+remove_cluster || left=1
 printf 'openbao rehearsal %s: snapshot %s/%s restored, canary equal, %s s\n' "$(date -u +%F)" "${build}" "${name}" "$((SECONDS - _T0))"
+[[ -z "${left}" ]] || die "the restore is proven, but the throwaway cluster was not deleted at the first try (above)"
 summary

@@ -57,12 +57,21 @@ files() {
 }
 
 # STUB_CLUSTERS: what `kind get clusters` lists. STUB_AVAILABLE: free's available bytes. STUB_FAIL_KUBECTL / STUB_FAIL_HELM: the call
-# holding this text fails. STUB_PAUSE_HELM: helm makes the marker and takes this many seconds.
+# holding this text fails. STUB_CLUSTERS_LATER: listed from the second call on. STUB_FAIL_DELETES: so many first deletions fail.
+# STUB_PAUSE_DELETE: the first deletion makes the marker, takes this many seconds and fails. STUB_PAUSE_HELM: helm makes the marker and takes this many seconds.
 stubs() {
   cat >"${BIN}/kind" <<'EOS'
 #!/bin/bash
 printf 'kind %s\n' "$*" >>"${STUB_ARGS}"
-[[ "$*" != "get clusters" ]] || printf '%s\n' ${STUB_CLUSTERS:-}
+if [[ "$*" == "get clusters" ]]; then
+  printf '%s\n' ${STUB_CLUSTERS:-}
+  [[ "$(grep -c '^kind get clusters' "${STUB_ARGS}")" -lt 2 ]] || printf '%s\n' ${STUB_CLUSTERS_LATER:-}
+fi
+if [[ "$1 $2" == "delete cluster" ]]; then
+  n=$(grep -c '^kind delete cluster' "${STUB_ARGS}")
+  if [[ -n "${STUB_PAUSE_DELETE:-}" && "${n}" -eq 1 ]]; then : >"${STUB_DIR}/marker"; /usr/bin/sleep "${STUB_PAUSE_DELETE}"; exit 1; fi
+  [[ "${n}" -gt "${STUB_FAIL_DELETES:-0}" ]] || { echo "stub: not deleted" >&2; exit 1; }
+fi
 [[ "$1 $2" != "create cluster" ]] || : >"$6"
 EOS
   cat >"${BIN}/docker" <<'EOS'
@@ -245,6 +254,40 @@ no_secret() {
     [ "${rc}" -eq "${pair#*:}" ] || { echo "${pair}: ${rc}"; cat "${BATS_TEST_TMPDIR}/out"; false; }
     deleted && nothing_left || { echo "${pair}"; cat "${BATS_TEST_TMPDIR}/out"; false; }
   done
+}
+
+@test "INT during the last deletion: the cluster is deleted by the second try" {
+  local pid i rc=0
+  STUB_PAUSE_DELETE=2 setsid env --default-signal=INT "${S}" -y run >"${BATS_TEST_TMPDIR}/out" 2>&1 &
+  pid=$!
+  for ((i = 0; i < 300; i++)); do [[ -e "${BATS_TEST_TMPDIR}/marker" ]] && break; sleep 0.1; done
+  [[ -e "${BATS_TEST_TMPDIR}/marker" && "${pid}" -gt 1 ]] || { cat "${BATS_TEST_TMPDIR}/out"; false; }
+  kill -INT -- "-${pid}"
+  wait "${pid}" || rc=$?
+  [ "${rc}" -eq 130 ] || { echo "${rc}"; cat "${BATS_TEST_TMPDIR}/out"; false; }
+  [ "$(grep -c '^kind delete cluster' "${ARGS}")" -eq 2 ]
+  grep -q "deleted the cluster openbao-rehearsal" "${BATS_TEST_TMPDIR}/out"
+  nothing_left
+}
+
+@test "a cluster that cannot be deleted is named and fails the run, after the line for the record" {
+  STUB_FAIL_DELETES=9 run rehearse
+  [ "${status}" -eq 1 ] || { echo "${status} ${output}"; false; }
+  [[ "${output}" == *"canary equal"* && "${output}" == *"was not deleted"*"kind delete cluster --name openbao-rehearsal"* ]]
+  [[ "${output}" != *"deleted the cluster openbao-rehearsal and"* ]]
+}
+
+@test "a cluster of that name that another run made is never deleted" {
+  # made while the question waited
+  STUB_CLUSTERS_LATER=openbao-rehearsal run rehearse
+  [ "${status}" -eq 2 ] || { echo "${status} ${output}"; false; }
+  [[ "${output}" == *"exists already"* ]]
+  # a rehearsal of another environment holds the shared lock
+  : >"${ARGS}"
+  run flock "${HOME}/.local/state/orrery/openbao-rehearsal.lock" "${S}" -y run
+  [ "${status}" -eq 2 ] || { echo "${status} ${output}"; false; }
+  [[ "${output}" == *"another rehearsal is running"* ]]
+  run ! grep -qE '^kind (create|delete)' "${ARGS}"
 }
 
 @test "--keep leaves the cluster and its kubeconfig and says how to delete it" {

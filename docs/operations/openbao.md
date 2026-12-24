@@ -394,6 +394,12 @@ write: 403 AccessDenied
 | `403 SignatureDoesNotMatch` | the ID and the secret are not of the same token, or one is cut off: copy both again, or create a new token |
 | `000` | the endpoint does not answer: check `S3_ENDPOINT` |
 
+### Change a key
+
+**Roll** in the token's menu gives the same token a new secret, and the old one stops working at once; a new token beside the old one
+works too, and then you delete the old one last. Either way: put the new values into the file and the password manager, run
+[the test](#test-the-two-keys), and for the upload key also `make gitops-up`, because the cluster has its own copy.
+
 ### Turn the snapshots on in a running cluster
 
 In this order, the first time the change reaches a cluster that already runs OpenBao:
@@ -615,7 +621,7 @@ steps:
 [records/0015](../../records/0015-openbao-restore.md#from-r2).
 
 The cluster is deleted also after a failure or Ctrl-C. To look at a failure, keep it: `scripts/openbao-rehearsal.sh run --keep`; it
-prints the kubeconfig and the command that deletes it. A kept cluster holds the restored values: delete it soon. Its snapshot job is
+prints the kubeconfig and the command that deletes it. A kept cluster holds the unseal key and the restored values: delete it soon. Its snapshot job is
 suspended and has no upload key, so nothing leaves it.
 
 ## Secrets outside OpenBao
