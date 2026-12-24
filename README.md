@@ -51,6 +51,7 @@ Keep a copy somewhere safe: without it the encrypted state cannot be read.
 | `make cilium-render`, `make cilium-check` | Re-render `talos/manifests/cilium.yaml`; fail when it is stale (network) |
 | `make gitops-lint` | `kubeconform -strict` over the rendered charts and manifests, the collector configs and the StatefulSet retention (network) |
 | `make gitops-keygen` | Writes the read-only Argo CD deploy key pair to `~/.config/orrery` (never overwrites) |
+| `make openbao-keygen` | Makes OpenBao's unseal key in the cluster and an encrypted copy in `~/.config/orrery` (never overwrites); once, before the first `gitops-up` ([openbao.md](docs/operations/openbao.md)) |
 | `make gitops-up` | Creates the database credentials once, installs Argo CD and the root Application, then waits until every Application is Synced and Healthy (`ORRERY_GITOPS_TIMEOUT_SECONDS`, default 1200 s; a fresh cluster needs about 13 minutes) |
 | `make gitops-status` | Lists the Argo CD Applications |
 | `make gitops-down` | Asks you to confirm, then removes the Applications, Argo CD, their namespaces, CRDs and webhook configurations |
@@ -79,7 +80,7 @@ the newest minor that both Talos v1.14 and Cilium 1.20 list as supported (see `d
 The template app now runs on the lab: its chart (4.5.2) is the Application `app`, behind a Gateway at `https://app.orrery.test`, with its
 database in CloudNativePG (`app-db`, two instances), cert-manager for the lab CA, and Kyverno allowing only signed or allowlisted images in
 `app`. `make gitops-up` makes the database credentials once; `make probe-run` measures the app, and a worker drain proves it
-([records/app-disruption.md](records/app-disruption.md)). `make gitops-up` installs 19 Applications.
+([records/app-disruption.md](records/app-disruption.md)). `make gitops-up` installs 21 Applications.
 
 ## Status
 
