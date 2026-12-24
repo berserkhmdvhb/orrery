@@ -19,3 +19,5 @@ N1 tests/setup_suite.bash  # upstream name: bats loads exactly this file (and it
 N3.4 scripts/check/addons-scan.sh:GRYPE_*  # upstream names: grype's own settings (GRYPE_DB_CACHE_DIR, GRYPE_DB_AUTO_UPDATE, GRYPE_CHECK_FOR_APP_UPDATE), which the script sets for the grype it runs; they are not knobs of ours
 N3.4 scripts/openbao-trial.sh:BAO_TOKEN  # upstream name: OpenBao's own variable, set inside the Pod where bao runs; it is not a knob of ours
 N3.4 scripts/openbao-apply.sh:BAO_TOKEN  # upstream name: OpenBao's own variable, set for bao in the Pod of the config job; it is not a knob of ours
+N3.4 scripts/openbao.sh:BAO_*  # upstream names: OpenBao's own variables, set for the command that openbao.sh login and recover run
+N3.3 scripts/openbao.sh:CLOUDSDK_CORE_DISABLE_FILE_LOGGING  # upstream name: gcloud's property core/disable_file_logging, set for the one gcloud that reads a secret

@@ -1025,6 +1025,8 @@ orrery_state_root() { printf '%s\n' "${HOME}/.local/state/orrery"; }
 orrery_config_dir() { printf '%s\n' "${HOME}/.config/orrery"; }
 # The kept, age-encrypted copy of OpenBao's unseal key (scripts/openbao-key.sh), one for each environment.
 orrery_openbao_key_file() { printf '%s/%s/openbao-unseal.key.age\n' "$(orrery_config_dir)" "${ORRERY_ENV}"; }
+# The kept, age-encrypted copy of OpenBao's recovery key (scripts/openbao.sh recovery-keygen), beside it.
+orrery_openbao_recovery_file() { printf '%s/%s/openbao-recovery.key.age\n' "$(orrery_config_dir)" "${ORRERY_ENV}"; }
 orrery_bundle_in() { printf '%s/%s/talos-secrets.yaml.age\n' "$(orrery_config_dir)" "$1"; }
 orrery_legacy_bundle() { if [[ "$1" == local ]]; then printf '%s\n' "${HOME}/.config/orrery/talos-secrets.yaml.age"; else printf '%s\n' "${HOME}/.config/orrery/talos-secrets-$1.yaml.age"; fi; }
 # _layout_check: the per-environment layout, or the old place when the files are still there, with one ⚠ per run (a function that prints cannot
