@@ -4,7 +4,7 @@
 
 Prove that a lost cluster gets its secrets back: a snapshot of OpenBao leaves the cluster encrypted, the cluster is deleted, and an
 empty one takes the values back with the kept unseal key and age key. Tried on a throwaway kind cluster with made-up values and an
-S3 server in a container in place of R2. **It has not been tried from R2 itself:** the last section waits for that.
+S3 server in a container in place of R2. Since 2026-12-24 also from R2, with the lab's own snapshot and keys: the last section.
 
 ## Commands
 
@@ -132,8 +132,15 @@ On 2026-12-24, with the lab's own store and keys:
 | first upload by the CronJob's job | `20261224T115611Z.snap.age`, 34452 bytes |
 | `make openbao-restore-fetch` | the download, the decryption and the check passed in 1 s: 32793 bytes, Raft index 321 |
 
-To be filled by the owner after the first `make openbao-rehearsal` with the lab's snapshot: its last line and the time of each step.
+The first `make openbao-rehearsal` with the lab's snapshot, taken after the canary was written (35476 bytes, 33817 decrypted, Raft
+index 360):
+
+```
+openbao rehearsal 2026-12-24: snapshot bda65c57/20261224T125720Z.snap.age restored, canary equal, 153 s
+```
+
+The policies and roles equalled the files, no root token was left, and the throwaway cluster was deleted. Each rehearsal adds a row:
 
 | Date | Build id | Steps and times | What differed |
 |---|---|---|---|
-| | | | |
+| 2026-12-24 | `bda65c57` | fetch and check 17 s (with the wait for the `yes`; the download about 1 s), new kind cluster 28 s, install 3 s, three replicas 63 s, restore 40 s, compare 0 s, delete 2 s; 153 s in all | nothing: the first one |
