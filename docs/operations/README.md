@@ -37,6 +37,7 @@ cd ~/Documents/projects/k8s/repo/orrery
 | Debug | [debug.md](debug.md) | gather evidence first (Argo CD logs and conditions, Events, `talosctl` logs, the timed watchers), a sync stuck on an old revision, a node's missing logs, traces that do not arrive |
 | Operate, OpenBao | [openbao.md](openbao.md) | the secret store: set up, the voters, log in, write and rotate a value, break glass, the certificate, add and remove a service, the weekly comparison, unseal problems, remove |
 | Debug, OpenBao alerts | [openbao.md](openbao.md#alerts) | what each OpenBao alert means, first look and fix; [cause each once](openbao.md#cause-each-alert-once) |
+| Restore, OpenBao | [openbao.md](openbao.md#snapshots) | [set up the bucket](openbao.md#set-up-the-bucket), [snapshot now](openbao.md#snapshot-now), [restore](openbao.md#restore), [the quarterly rehearsal](openbao.md#the-quarterly-rehearsal), [secrets outside OpenBao](openbao.md#secrets-outside-openbao) |
 | Operate, OpenBao values | [openbao.md](openbao.md#write-a-secret) | [write a secret](openbao.md#write-a-secret), [rotate a secret](openbao.md#rotate-a-secret), [break glass](openbao.md#break-glass) |
 | Operate, OpenBao trial | [operate.md](operate.md#try-openbao-on-a-throwaway-cluster) | `make openbao-trial`: repeat the OpenBao trial on a throwaway kind cluster |
 | Operate, OpenBao on the lab | [operate.md](operate.md#try-openbao-on-the-lab) | `make openbao-trial-lab`: three of the checks in one namespace of the lab; you stop and start a machine |

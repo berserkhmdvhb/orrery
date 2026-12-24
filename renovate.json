@@ -12,7 +12,7 @@
     "managerFilePatterns": ["/^gitops/values/openbao\\.yaml$/"]
   },
   "kubernetes": {
-    "managerFilePatterns": ["/^gitops/openbao/config-job\\.yaml$/"]
+    "managerFilePatterns": ["/^gitops/openbao/(config-job|snapshot)\\.yaml$/"]
   },
   "customManagers": [
     {

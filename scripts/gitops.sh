@@ -106,6 +106,8 @@ WEBHOOK_RE='cert-manager|longhorn-webhook|kyverno|cnpg'
 
 openbao_copy="$(orrery_openbao_key_file)"
 readonly openbao_copy
+backup_identity="$(orrery_config_dir)/backup-age.key"
+readonly backup_identity
 use_kubeconfig "${KUBECONFIG_FILE}"
 # k: a read. kc: a call that changes something: printed (▶) and run; under DRY_RUN a piped manifest is drained and nothing runs.
 # kcw: the same for a verb that waits (wait, rollout status, delete, which waits for the object to go): no request timeout, the verb has its own --timeout.
@@ -384,6 +386,34 @@ openbao_key() {
   ORRERY_ENV="${ORRERY_ENV}" ORRERY_KUBECONFIG_FILE="${KUBECONFIG_FILE}" "${here}/openbao-key.sh" restore || die "the unseal key was not put back"
 }
 
+# openbao_snapshot_secret: the Secret openbao/openbao-snapshot-s3 for the CronJob openbao-snapshot, from the owner's file (read as
+# NAME=value, never sourced) with the build id and the public recipient of backup-age.key. The private key never leaves this computer.
+openbao_snapshot_secret() {
+  local file identity="${backup_identity}" recipient
+  file="$(orrery_openbao_snapshot_s3_file)"
+  if [[ ! -e "${file}" ]]; then
+    info "${G_WARN} $(display_path "${file}") does not exist: no Secret openbao-snapshot-s3 is made, so no snapshot of OpenBao leaves the cluster and the alert OpenBaoSnapshotMissing fires (docs/operations/openbao.md, \"Snapshots\")"
+    return 0
+  fi
+  need_secret_file "${file}" "the R2 credentials for OpenBao's snapshots"
+  need_secret_file "${identity}" "make backup-keygen, or your copy from the password manager"
+  need_cmd age-keygen
+  backup_read "${file}"
+  recipient="$(age-keygen -y "${identity}")" || die "cannot read the recipient of $(display_path "${identity}")"
+  build_id="$(k get namespace kube-system -o jsonpath='{.metadata.uid}')" || die "could not read the kube-system namespace UID, the source of the build id in the snapshot path"
+  build_id="${build_id:0:8}"
+  [[ -n "${build_id}" ]] || die "the kube-system namespace UID is empty, so there is no build id for the snapshot path"
+  printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: openbao\n  labels:\n    pod-security.kubernetes.io/enforce: restricted\n' | apply_ssa
+  S3_ENDPOINT="${BK[S3_ENDPOINT]}" S3_BUCKET="${BK[S3_BUCKET]}" S3_ACCESS_KEY_ID="${BK[S3_ACCESS_KEY_ID]}" S3_SECRET_ACCESS_KEY="${BK[S3_SECRET_ACCESS_KEY]}" \
+    BUILD_ID="${build_id}" AGE_RECIPIENT="${recipient}" yq -n '
+    .apiVersion = "v1" | .kind = "Secret" | .metadata.name = "openbao-snapshot-s3" | .metadata.namespace = "openbao" | .type = "Opaque" |
+    .metadata.labels["velero.io/exclude-from-backup"] = "true" |
+    .stringData.S3_ENDPOINT = strenv(S3_ENDPOINT) | .stringData.S3_BUCKET = strenv(S3_BUCKET) |
+    .stringData.S3_ACCESS_KEY_ID = strenv(S3_ACCESS_KEY_ID) | .stringData.S3_SECRET_ACCESS_KEY = strenv(S3_SECRET_ACCESS_KEY) |
+    .stringData.BUILD_ID = strenv(BUILD_ID) | .stringData.AGE_RECIPIENT = strenv(AGE_RECIPIENT)' | apply_masked
+  ok "made the Secret openbao/openbao-snapshot-s3 (not printed): snapshots go to <bucket>/openbao/${build_id}/"
+}
+
 # openbao_ca: the lab CA's public certificate for OpenBao's clients, as the ConfigMap openbao/openbao-ca (key ca.crt). A rebuild makes a
 # new CA, so it cannot be in git. Only the ca.crt field of the certificate's Secret is read.
 openbao_ca() {
@@ -529,6 +559,7 @@ cmd_up() {
     .spec.source.helm.parameters = [{"name": "repoURL", "value": strenv(U)}, {"name": "targetRevision", "value": strenv(R)}, {"name": "env", "value": strenv(E)}]' "${GITOPS_DIR}/gitops/root.yaml")"
   apply_ssa <<<"${root}"
   backup_objectstore
+  openbao_snapshot_secret
   local deadline=$((SECONDS + TIMEOUT)) bad
   if dry; then
     summary "DRY_RUN: nothing was applied, so nothing to wait for"

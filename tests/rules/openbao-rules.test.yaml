@@ -531,3 +531,70 @@ tests:
             exp_annotations:
               summary: 'Loki does not evaluate OpenBao''s log alerts'
               description: 'The ruler has not evaluated the rules for 10 minutes, or evaluations fail: a login, a root token or a failed unseal would go unseen. See docs/operations/openbao.md, ''Alert: OpenBaoLogAlertsNotEvaluated''.'
+  - name: 'OpenBaoSnapshotMissing: quiet while the last success is under 8 hours old'
+    interval: 1m
+    input_series:
+      - series: 'kube_cronjob_status_last_successful_time{namespace="openbao",cronjob="openbao-snapshot"}'
+        values: '0x600'
+    alert_rule_test:
+      - eval_time: 7h59m
+        alertname: OpenBaoSnapshotMissing
+        exp_alerts: []
+  - name: 'OpenBaoSnapshotMissing: fires 8 hours after the last success'
+    interval: 1m
+    input_series:
+      - series: 'kube_cronjob_status_last_successful_time{namespace="openbao",cronjob="openbao-snapshot"}'
+        values: '0x600'
+    alert_rule_test:
+      - eval_time: 8h40m
+        alertname: OpenBaoSnapshotMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: 'OpenBao has no snapshot off site for 8 hours'
+              description: 'The CronJob openbao-snapshot has not succeeded for over 8 hours, or never did: a lost cluster would lose what was written since. See docs/operations/openbao.md, ''Alert: OpenBaoSnapshotMissing''.'
+  - name: 'OpenBaoSnapshotMissing: quiet at a start after days off, when the missed run succeeds within half an hour'
+    interval: 1m
+    input_series:
+      - series: 'kube_cronjob_status_last_successful_time{namespace="openbao",cronjob="openbao-snapshot"}'
+        values: '-259200x20 1260x60'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: OpenBaoSnapshotMissing
+        exp_alerts: []
+  - name: 'OpenBaoSnapshotMissing: fires after a start when the missed run does not succeed'
+    interval: 1m
+    input_series:
+      - series: 'kube_cronjob_status_last_successful_time{namespace="openbao",cronjob="openbao-snapshot"}'
+        values: '-259200x60'
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: OpenBaoSnapshotMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: 'OpenBao has no snapshot off site for 8 hours'
+              description: 'The CronJob openbao-snapshot has not succeeded for over 8 hours, or never did: a lost cluster would lose what was written since. See docs/operations/openbao.md, ''Alert: OpenBaoSnapshotMissing''.'
+  - name: 'OpenBaoSnapshotMissing: quiet for the first 30 minutes without any success'
+    interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: OpenBaoSnapshotMissing
+        exp_alerts: []
+  - name: 'OpenBaoSnapshotMissing: fires when there never was a success'
+    interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 31m
+        alertname: OpenBaoSnapshotMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openbao
+              cronjob: openbao-snapshot
+            exp_annotations:
+              summary: 'OpenBao has no snapshot off site for 8 hours'
+              description: 'The CronJob openbao-snapshot has not succeeded for over 8 hours, or never did: a lost cluster would lose what was written since. See docs/operations/openbao.md, ''Alert: OpenBaoSnapshotMissing''.'

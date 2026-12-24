@@ -174,14 +174,14 @@ changes() { grep -E '^(policy (write|delete)|write auth/kubernetes/role|delete )
   files "${P}"
   apply
   [ "${status}" -eq 0 ] || { echo "${output} ${stderr}"; false; }
-  [ "$(names "${STUB_BAO_DIR}/policies")" = "app-shop-dev app-shop-dev-db app-shop-prod app-shop-prod-db apple bao-admin bao-config bao-config-check default other root " ]
-  [ "$(names "${STUB_BAO_DIR}/roles")" = "app-shop-dev app-shop-dev-db app-shop-prod app-shop-prod-db bao-admin bao-config bao-config-check other " ]
+  [ "$(names "${STUB_BAO_DIR}/policies")" = "app-shop-dev app-shop-dev-db app-shop-prod app-shop-prod-db apple bao-admin bao-config bao-config-check bao-snapshot default other root " ]
+  [ "$(names "${STUB_BAO_DIR}/roles")" = "app-shop-dev app-shop-dev-db app-shop-prod app-shop-prod-db bao-admin bao-config bao-config-check bao-snapshot other " ]
   [ "$(cat "${STUB_BAO_DIR}/policies/other")" = '# hand made' ]
   projects 'services: []'
   files "${P}"
   apply
   [ "${status}" -eq 0 ]
-  [ "$(names "${STUB_BAO_DIR}/policies")" = "apple bao-admin bao-config bao-config-check default other root " ]
+  [ "$(names "${STUB_BAO_DIR}/policies")" = "apple bao-admin bao-config bao-config-check bao-snapshot default other root " ]
 }
 
 @test "it never deletes a value" {
@@ -387,11 +387,15 @@ runbook() { sed -n "/^bao policy write $1 - <<'POLICY'$/,/^POLICY$/p" "${ROOT}/d
   [ "$(paths_of "$(policy_of config-policy)")" = 'sys/policies/acl [list]
 sys/policies/acl/app-* [create,read,update,delete]
 auth/kubernetes/role [list]
-auth/kubernetes/role/app-* [create,read,update,delete]' ]
+auth/kubernetes/role/app-* [create,read,update,delete]
+sys/policies/acl/bao-snapshot [create,read,update,delete]
+auth/kubernetes/role/bao-snapshot [create,read,update,delete]' ]
   [ "$(paths_of "$(policy_of check-policy)")" = 'sys/policies/acl [list]
 sys/policies/acl/app-* [read]
 auth/kubernetes/role [list]
-auth/kubernetes/role/app-* [read]' ]
+auth/kubernetes/role/app-* [read]
+sys/policies/acl/bao-snapshot [read]
+auth/kubernetes/role/bao-snapshot [read]' ]
   [[ "$(policy_of config-policy)$(policy_of check-policy)" != *sudo* ]]
   # the runbook's blocks for an older store are the same policies
   [ "$(runbook bao-config)" = "$(policy_of config-policy)" ]

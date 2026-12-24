@@ -108,7 +108,7 @@ ifneq ($(call is_on,V),)
 export ORRERY_VERBOSE := 1
 endif
 
-.PHONY: help tools secrets-check actions-check scripts-check scripts-fmt rules-check tofu-check check addons-verify addons-lock addons-scan cilium-render cilium-check gitops-lint gitops-scan openbao-trial openbao-trial-lab openbao-keygen openbao-key-restore openbao-login openbao-recovery-keygen openbao-recover gitops-keygen gitops-up gitops-down gitops-status backup-keygen etcd-snapshot etcd-offsite-backup etcd-offsite-fetch etcd-recover certs-check talos-secrets-export talos-secrets-check talos-secrets-import certs-rotate certs-restart talosconfig-regain ca-export probe-run writer-run writer-check drill-check-images talos-upgrade k8s-upgrade nodes-reboot capacity-check host-watch host-report image-fetch ovh-image ovh-firewall ovh-allowlist-check ovh-check machines-up machines-down cluster-up cluster-down up down stop start status naming-sync state-move ui-open ui-list
+.PHONY: help tools secrets-check actions-check scripts-check scripts-fmt rules-check tofu-check check addons-verify addons-lock addons-scan cilium-render cilium-check gitops-lint gitops-scan openbao-trial openbao-trial-lab openbao-keygen openbao-key-restore openbao-login openbao-recovery-keygen openbao-recover openbao-restore-fetch openbao-restore gitops-keygen gitops-up gitops-down gitops-status backup-keygen etcd-snapshot etcd-offsite-backup etcd-offsite-fetch etcd-recover certs-check talos-secrets-export talos-secrets-check talos-secrets-import certs-rotate certs-restart talosconfig-regain ca-export probe-run writer-run writer-check drill-check-images talos-upgrade k8s-upgrade nodes-reboot capacity-check host-watch host-report image-fetch ovh-image ovh-firewall ovh-allowlist-check ovh-check machines-up machines-down cluster-up cluster-down up down stop start status naming-sync state-move ui-open ui-list
 
 # The names a person typed before task 10c3: each prints the warning and runs the new target.
 $(eval $(call renamed_target,secrets,secrets-check))
@@ -157,6 +157,8 @@ help:
 	  openbao-key-restore "Runs scripts/openbao-key.sh restore: the kept unseal key back into the Secret openbao/openbao-unseal, after a rebuild" \
 	  openbao-login "Runs scripts/openbao.sh login: a shell with the OpenBao administrator's short token in its environment, revoked when the shell ends" \
 	  openbao-recovery-keygen "Runs scripts/openbao.sh recovery-keygen: once, make OpenBao's recovery key and keep it age-encrypted in ~/.config/orrery/<env> (never printed, never made twice)" \
+	  openbao-restore-fetch "Runs scripts/openbao-restore.sh fetch [--build-id ID] [--snapshot-name NAME] (BUILD_ID=, SNAPSHOT_NAME=): download, decrypt and check an off-site snapshot of OpenBao; nothing is kept or changed" \
+	  openbao-restore "Runs scripts/openbao-restore.sh restore --kubeconfig-file KUBECONFIG_FILE [--replace REPLACE] (also BUILD_ID=, SNAPSHOT_NAME=): put a snapshot into that cluster's OpenBao, after a question" \
 	  openbao-recover "Break-glass confirm (ORRERY_BREAK_GLASS=openbao-recover), then a shell with a root token made from the recovery key, revoked when the shell ends" \
 	  gitops-keygen "Write the read-only Argo CD deploy key pair to ~/.config/orrery (never overwrites)" \
 	  gitops-up "Install Argo CD, create the repository Secret, apply the root Application, wait for Synced and Healthy (REVISION=<git revision> for another branch, default main)" \
@@ -271,6 +273,12 @@ openbao-recovery-keygen:
 
 openbao-recover:
 	@scripts/openbao.sh recover
+
+openbao-restore-fetch:
+	@scripts/openbao-restore.sh fetch$(if $(BUILD_ID), --build-id '$(BUILD_ID)')$(if $(SNAPSHOT_NAME), --snapshot-name '$(SNAPSHOT_NAME)')
+
+openbao-restore:
+	@scripts/openbao-restore.sh restore --kubeconfig-file '$(KUBECONFIG_FILE)'$(if $(BUILD_ID), --build-id '$(BUILD_ID)')$(if $(SNAPSHOT_NAME), --snapshot-name '$(SNAPSHOT_NAME)')$(if $(REPLACE), --replace '$(REPLACE)')
 
 gitops-keygen:
 	@scripts/gitops.sh keygen

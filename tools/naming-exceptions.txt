@@ -21,3 +21,5 @@ N3.4 scripts/openbao-trial.sh:BAO_TOKEN  # upstream name: OpenBao's own variable
 N3.4 scripts/openbao-apply.sh:BAO_TOKEN  # upstream name: OpenBao's own variable, set for bao in the Pod of the config job; it is not a knob of ours
 N3.4 scripts/openbao.sh:BAO_*  # upstream names: OpenBao's own variables, set for the command that openbao.sh login and recover run
 N3.3 scripts/openbao.sh:CLOUDSDK_CORE_DISABLE_FILE_LOGGING  # upstream name: gcloud's property core/disable_file_logging, set for the one gcloud that reads a secret
+N3.4 scripts/openbao-snapshot.sh:BAO_TOKEN  # upstream name: OpenBao's own variable, set for bao in the Pod of the snapshot job; it is not a knob of ours
+N3.4 scripts/openbao-restore.sh:BAO_*  # upstream names: OpenBao's own variables, which openbao.sh login sets for the halves of the restore

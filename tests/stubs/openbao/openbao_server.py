@@ -6,6 +6,8 @@ Opt-in knobs, each "METHOD path-part": STUB_PAUSE (do it, touch `paused`, wait S
 STUB_FAIL_STATUS, nothing done, with the request body as the server's error text), STUB_DROP (do it, then close without an answer),
 STUB_BUMP (after the answer the path gets one more version). STUB_ROOT_ENABLED=1 opens
 sys/generate-root. STUB_MANGLE=1 stores a value one byte longer than it was sent.
+For scripts/openbao-restore.sh (tests/openbao-snapshot.bats): a snapshot sent to sys/storage/raft/snapshot is written to `restored`;
+STUB_SEAL_MISMATCH=1 refuses it as a store with another unseal key does; STUB_ROOT_ACCESSOR=1 lists one accessor of a root token.
 """
 
 import base64
@@ -123,6 +125,22 @@ def generate_root(method: str, path: str, body: dict[str, Any]) -> Answer:
     return 200, {"started": True, "nonce": "stub-nonce", "otp": OTP}
 
 
+def operator(method: str, path: str, body: dict[str, Any]) -> Answer:
+    if path == "sys/mounts":
+        kinds = {"apps/": "kv", "platform/": "kv", "sys/": "system", "identity/": "identity", "cubbyhole/": "cubbyhole"}
+        return 200, {"data": {name: {"type": kind, "options": {"version": "2"} if kind == "kv" else None} for name, kind in kinds.items()}}
+    if path == "sys/storage/raft/configuration":
+        servers = [{"node_id": f"openbao-{i}", "voter": True} for i in range(3)]
+        return 200, {"data": {"config": {"servers": servers}}}
+    root = bool(os.environ.get("STUB_ROOT_ACCESSOR")) and not (DIR / "root-revoked").exists()
+    if path == "auth/token/accessors":
+        return 200, {"data": {"keys": ["stub-accessor-admin"] + (["stub-accessor-root"] if root else [])}}
+    if path == "auth/token/lookup-accessor":
+        return 200, {"data": {"policies": ["root"] if body["accessor"] == "stub-accessor-root" else ["bao-admin", "default"]}}
+    (DIR / "root-revoked").touch()
+    return 204, None
+
+
 def route(method: str, path: str, query: str, token: str, body: dict[str, Any]) -> Answer:
     if path == "auth/kubernetes/login":
         if body.get("jwt") != "stub.service-account.jwt" or body.get("role") != "bao-admin":
@@ -139,6 +157,8 @@ def route(method: str, path: str, query: str, token: str, body: dict[str, Any]) 
         return 200, {"data": {}}
     if path.startswith("sys/rotate/recovery/"):
         return recovery(method, path, body)
+    if path in ("sys/mounts", "sys/storage/raft/configuration") or path.startswith("auth/token/"):
+        return operator(method, path, body)
     return kv(method, path, query, body)
 
 
@@ -151,7 +171,10 @@ class Handler(BaseHTTPRequestHandler):
         with (DIR / "requests").open("a") as log:
             log.write(f"{method} {path}\n")
         answer: Answer
-        if knob("STUB_FAIL", method, path):
+        if path == "sys/storage/raft/snapshot":
+            answer = self.snapshot(raw)
+            raw = b""
+        elif knob("STUB_FAIL", method, path):
             answer = int(os.environ.get("STUB_FAIL_STATUS", "500")), {"errors": ["stub failure: " + raw.decode()]}
         else:
             answer = route(method, path, query, self.headers.get("X-Vault-Token") or "", json.loads(raw) if raw else {})
@@ -173,6 +196,14 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
         except OSError:
             pass  # the client was stopped by the test
+
+    def snapshot(self, raw: bytes) -> Answer:
+        if (self.headers.get("X-Vault-Token") or "") not in lines("tokens"):
+            return 403, {"errors": ["permission denied"]}
+        if os.environ.get("STUB_SEAL_MISMATCH"):
+            return 400, {"errors": ["could not verify hash file, possibly the snapshot is using a different autoseal key"]}
+        (DIR / "restored").write_bytes(raw)
+        return 204, None
 
     do_GET = handle_any
     do_POST = handle_any

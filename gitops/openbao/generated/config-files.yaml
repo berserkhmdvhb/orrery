@@ -7,3 +7,9 @@ metadata:
 data:
   index: |
     count 0
+  bao-snapshot.policy: |
+    path "sys/storage/raft/snapshot" { capabilities = ["read"] }
+  bao-snapshot.role: |
+    {"bound_service_account_names":["bao-snapshot"],"bound_service_account_namespaces":["openbao"],"audience":"openbao","token_policies":["bao-snapshot"],"token_ttl":"10m","token_max_ttl":"10m"}
+  bao-snapshot.readback: |
+    {"alias_name_source":"serviceaccount_uid","audience":"openbao","bound_service_account_names":["bao-snapshot"],"bound_service_account_namespace_selector":"","bound_service_account_namespaces":["openbao"],"token_bound_cidrs":[],"token_explicit_max_ttl":0,"token_max_ttl":600,"token_no_default_policy":false,"token_num_uses":0,"token_period":0,"token_policies":["bao-snapshot"],"token_strictly_bind_ip":false,"token_ttl":600,"token_type":"default"}

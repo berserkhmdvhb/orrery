@@ -20,7 +20,7 @@ Usage: kubectl ... 2>&1 | scripts/redact.sh
        scripts/redact.sh -h
 
 It reads, as data, what the current environment's scripts read: the R2 file (ORRERY_BACKUP_S3_FILE, default
-~/.config/orrery/backup-s3.env) and, with ORRERY_ENV=ovh, the credentials file (ORRERY_OVH_OPENSTACK_ENV_FILE), the owner file
+~/.config/orrery/backup-s3.env), OpenBao's two bucket files (openbao-snapshot-s3.env and openbao-restore-s3.env, when they exist) and, with ORRERY_ENV=ovh, the credentials file (ORRERY_OVH_OPENSTACK_ENV_FILE), the owner file
 (ORRERY_OVH_ENV_FILE) and the API address in endpoints.json. A file that is missing is named on stderr ("not loaded") and its values
 are not masked: check that line before you paste anything. Nothing it prints holds a value.
 EOS
@@ -37,6 +37,10 @@ load() {
 backup_s3_file="$(orrery_backup_s3_file)"
 readonly backup_s3_file
 if [[ -f "${backup_s3_file}" ]]; then backup_read; else warn "not loaded: $(display_path "${backup_s3_file}") is missing, so its values are not masked"; fi
+# OpenBao's snapshot files, when they exist (without a word when they do not: most machines have none)
+for f in "$(orrery_openbao_snapshot_s3_file)" "$(orrery_openbao_restore_s3_file)"; do
+  [[ ! -f "${f}" ]] || backup_read "${f}"
+done
 if [[ "${ORRERY_ENV}" == ovh ]]; then
   load "$(orrery_ovh_openstack_env_file)" ovh_env::load
   load "$(orrery_ovh_owner_file)" ovh_env::load_owner_cidrs

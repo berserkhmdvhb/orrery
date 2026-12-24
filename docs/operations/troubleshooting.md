@@ -2927,3 +2927,47 @@ step 1). `refused the kept recovery key`: the file belongs to another store, one
 `exists: no second recovery key is made`: it was made before; nothing to do. `has a recovery key and ... is missing`: put your copy of
 the file back; a new key needs the old one. `holds a key this OpenBao does not use`: the file is from an earlier store or a stopped
 run; move it away and run it again.
+
+## OpenBao: the Job `openbao-snapshot` fails
+
+**Symptom.** `OpenBaoSnapshotMissing` or `KubeJobFailed`; `kubectl -n openbao logs job/<name> -c take` (or `-c upload`) ends with a
+line that starts `openbao-snapshot:`.
+
+| Line | Cause and fix |
+|---|---|
+| `without the Secret openbao-snapshot-s3 ...` | no upload file when `gitops-up` ran: make `~/.config/orrery/openbao-snapshot-s3.env`, run `make gitops-up` |
+| `the login as bao-snapshot failed` | OpenBao sealed or without a leader (the job retries for about 10 minutes); or the role is missing: sync `openbao`, and on a store made before the snapshots [update bao-config](openbao.md#a-store-made-before-the-config-job) |
+| `OpenBao gave no whole snapshot`, `the snapshot is cut off or unreadable` | the leader changed or went away during the copy; nothing was uploaded. The next try takes a new one |
+| `could not download age`, `does not have the pinned SHA-256` | the Pod cannot reach github.com, or the pin and the release differ: check the NetworkPolicy `openbao-snapshot`; never change the SHA-256 without checking the release |
+| `the upload of ... was refused: HTTP 403` | the key is wrong, or is not for this bucket |
+| `... HTTP 000` | the endpoint does not answer: DNS, the NetworkPolicy, or a wrong `S3_ENDPOINT` |
+| `... exists already: an object is never overwritten` | two runs in the same second: nothing to do |
+| `has the size ... in the store` | the upload was cut: the next run uploads a new object |
+| `No space left on device` | the snapshot outgrew the memory volume: raise `sizeLimit` of `work` and the memory limits in `gitops/openbao/snapshot.yaml` |
+
+## OpenBao: a replica does not join after a restore (`tls: unrecognized name`)
+
+**Symptom.** After a restore one replica stays `HA Mode standby` with `HA Cluster n/a`, its Pod Ready; the leader's log says
+`failed to heartbeat to ... error="remote error: tls: unrecognized name"`.
+
+**Cause.** The replica that took the snapshot keeps the new store's Raft keys in memory and the restored, old ones on disk. It was
+restarted alone before all three had restarted together (the restore script does that; this happens when it stopped before).
+
+**Fix.** Restart all three together (the store is away for about half a minute):
+`kubectl -n openbao delete pod -l app.kubernetes.io/name=openbao,component=server`.
+*Check:* [the voters](openbao.md#check-the-voters).
+
+## `openbao-restore.sh` stops
+
+| Message | Cause and fix |
+|---|---|
+| `copies of N clusters: name one with --build-id` | pick the lost cluster's id; a new cluster's copies hold its empty store |
+| `no snapshot under <bucket>/openbao/` | the wrong bucket or id; the job never ran |
+| `the listing failed`, `the download failed` | the restore file's endpoint, bucket or key |
+| `age could not decrypt` | another `backup-age.key` than the one the copy was encrypted to |
+| `the store holds values and a restore replaces all of them` | meant: `--replace NAME` ([restore over](openbao.md#restore-over-an-existing-store)) |
+| `this store has another unseal key` | [a different unseal key](openbao.md#a-different-unseal-key) |
+| `no answer from OpenBao: the store may or may not be replaced` | log in and look at the values before anything else; then run the restore again |
+| `a replica is sealed or does not answer`, `a replica is behind` | [Unseal problems](openbao.md#unseal-problems). Do not restart one replica alone; restart all three together |
+| `the data is restored, but the checks after it failed` | log in and check [the voters](openbao.md#check-the-voters) and the tokens; the data is there |
+
