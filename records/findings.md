@@ -1059,6 +1059,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** only `openbao-0` reads the block, and only while no other replica holds a store (`gitops/values/openbao.yaml`, the init container `first-start`).
 - **Lesson:** "three Pods Ready" is not "one cluster": compare the cluster IDs and count the voters. `scripts/openbao-trial.sh` still gives the block to every replica.
 - **Record:** the pull request that installs OpenBao ([openbao.md](../docs/operations/openbao.md)).
+- **Review found more:** a peer that does not answer counted as "no store", so a lost volume of `openbao-0` with silent peers still made an empty one. Now only two explicit "not initialized" answers do. Silence is never "no".
 
 ### OpenBao behaves differently from what its status says
 - **Expected:** ready Pods can be logged in to, an allow-list takes a plain list, a restore keeps the new cluster's logins, and a blocked audit log shows in the health probes.

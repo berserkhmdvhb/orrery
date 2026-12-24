@@ -9,6 +9,9 @@ replica has a vote, and a node lost in that window can leave the store with no l
 
 ## Set up
 
+**Make the key first,** before this Application reaches the cluster (before the pull request that adds it is merged): without it
+openbao's Pods wait, and node maintenance and `make status` stop at them.
+
 **1. The age key** (once, if `~/.config/orrery/backup-age.key` does not exist): `make backup-keygen`.
 
 **2. The unseal key** (once for each environment; the cluster must answer):
@@ -19,6 +22,9 @@ make openbao-keygen
 
 *Expected:* `✓ made the Secret openbao/openbao-unseal and kept ~/.config/orrery/local/openbao-unseal.key.age`. Copy that file and
 `backup-age.key` off this computer: without them the store, and every snapshot of it, cannot be opened. It refuses a second time.
+
+The key is in no Velero backup (the Secret has the label `velero.io/exclude-from-backup`): a backup would hold it beside the data
+it opens. The kept copy is the only way back.
 
 **3. Install:**
 
@@ -72,12 +78,16 @@ change there does nothing to an existing one.
 | Pods `ContainerCreating`, Event `secret "openbao-unseal" not found` | no key in the cluster: `make openbao-key-restore` (or `make openbao-keygen` for a first install) |
 | logs: `error fetching stored unseal keys` or `cipher: message authentication failed` | the Secret holds another key than the store was made with: delete the Secret, `make openbao-key-restore`, delete the Pods |
 | Pods `ContainerCreating`, Event about `openbao-tls` | the certificate is not issued: `kubectl -n openbao describe certificate openbao-tls` |
+| `openbao-0` stays in `Init`, log `waiting for openbao-N to answer` | that peer is not running or not reachable: fix that replica |
 | `openbao-0` alone has another `Cluster ID` | see [troubleshooting](troubleshooting.md#openbao-one-replica-has-another-cluster-id) |
 
 **A lost volume of one replica:** delete that PVC and its Pod, one replica at a time, with the other two running:
 `kubectl -n openbao delete pvc data-openbao-0 --wait=false && kubectl -n openbao delete pod openbao-0`. It joins the others again.
-If the volume of `openbao-0` is gone while **no** other replica runs, `openbao-0` makes a new, empty store: start `openbao-1` and
-`openbao-2` first, or restore from a snapshot.
+
+All three Pods start together. `openbao-0` makes a new store only when both peers answer that they hold none. With an empty volume
+and a silent peer its init container waits, without an end: `kubectl -n openbao logs openbao-0 -c first-start` names the silent
+peer. Bring that replica back and `openbao-0` goes on. If both other volumes are really lost, restore from a snapshot; to start a
+new, empty store instead, give them new volumes so that they answer.
 
 ## Remove
 

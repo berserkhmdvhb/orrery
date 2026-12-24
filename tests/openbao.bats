@@ -85,27 +85,96 @@ setup() {
   [ "$(yq 'select(.kind == "ServiceAccount") | .metadata.name' "${ROOT}/gitops/openbao/serviceaccounts.yaml" | grep -v '^---$' | tr '\n' ' ')" = "bao-admin bao-config bao-snapshot " ]
 }
 
-# first_start HOSTNAME PEER_ANSWER: the init container's script with a stub bao; prints what OpenBao will read.
+# first_start HOSTNAME: the init container's script with a stub bao, sleep and hostname. A peer's answer in round N is the file
+# answer-<peer>-N, else answer-<peer>, else silence. The stub sleep ends the script after 3 rounds (ROUNDS), so a wait is bounded.
 first_start() {
-  mkdir -p "${BATS_TEST_TMPDIR}/bin" "${BATS_TEST_TMPDIR}/tmp" "${BATS_TEST_TMPDIR}/initialize"
-  printf '%s\n' "$2" >"${BATS_TEST_TMPDIR}/answer"
-  printf '#!/bin/sh\ncat "%s"\n' "${BATS_TEST_TMPDIR}/answer" >"${BATS_TEST_TMPDIR}/bin/bao"
-  printf '#!/bin/sh\necho %s\n' "$1" >"${BATS_TEST_TMPDIR}/bin/hostname"
-  chmod +x "${BATS_TEST_TMPDIR}/bin/"*
-  echo 'initialize "setup" {}' >"${BATS_TEST_TMPDIR}/initialize/initialize.hcl"
+  W="${BATS_TEST_TMPDIR}"
+  mkdir -p "${W}/bin" "${W}/tmp" "${W}/initialize" "${W}/data"
+  : >"${W}/rounds"
+  cat >"${W}/bin/bao" <<EOS
+#!/bin/sh
+peer=\${BAO_ADDR#https://}
+peer=\${peer%%.*}
+n=\$(( \$(wc -l <"${W}/rounds") + 1 ))
+for f in "${W}/answer-\$peer-\$n" "${W}/answer-\$peer"; do
+  [ -f "\$f" ] && { cat "\$f"; exit 2; }
+done
+exit 1
+EOS
+  printf '#!/bin/sh\necho "$1" >>"%s/rounds"\n[ "$(wc -l <"%s/rounds")" -lt "${ROUNDS:-3}" ]\n' "${W}" "${W}" >"${W}/bin/sleep"
+  printf '#!/bin/sh\necho %s\n' "$1" >"${W}/bin/hostname"
+  chmod +x "${W}/bin/"*
+  echo 'initialize "setup" {}' >"${W}/initialize/initialize.hcl"
   yq '.server.extraInitContainers[] | select(.name == "first-start") | .args[0]' "${V}" |
-    sed -e "s|/tmp/|${BATS_TEST_TMPDIR}/tmp/|g" -e "s|/openbao/userconfig/openbao-initialize/|${BATS_TEST_TMPDIR}/initialize/|g" >"${BATS_TEST_TMPDIR}/first.sh"
-  PATH="${BATS_TEST_TMPDIR}/bin:${PATH}" sh -eu "${BATS_TEST_TMPDIR}/first.sh" >/dev/null
-  cat "${BATS_TEST_TMPDIR}/tmp/initialize.hcl"
+    sed -e "s|/tmp/|${W}/tmp/|g" -e "s|/openbao/userconfig/openbao-initialize/|${W}/initialize/|g" >"${W}/first.sh"
+  run env PATH="${W}/bin:${PATH}" FIRST_START_DATA="${W}/data" timeout 60 sh -eu "${W}/first.sh"
 }
+# block: did the script give OpenBao the initialize block?
+block() { grep -q '^initialize ' "${BATS_TEST_TMPDIR}/tmp/initialize.hcl"; }
+says() { printf '{\n  "type": "static",\n  "initialized": %s,\n  "sealed": true\n}\n' "$2" >"${BATS_TEST_TMPDIR}/answer-$1"; }
 
-@test "only openbao-0 may initialize a store, and not while a peer holds one" {
+@test "the initialize block is not in the configuration every replica reads" {
   run ! grep -q '^initialize ' <<<"${C}"
   [ "$(yq '.server.extraArgs' "${V}")" = -config=/tmp/initialize.hcl ]
-  [[ "$(first_start openbao-0 '')" == 'initialize "setup"'* ]]
-  [[ "$(first_start openbao-1 '')" != *'initialize "setup"'* ]]
-  [[ "$(first_start openbao-2 '')" != *'initialize "setup"'* ]]
-  [[ "$(first_start openbao-0 '{"initialized": true}')" != *'initialize "setup"'* ]]
+  [ "$(yq '.server.extraInitContainers[] | select(.name == "first-start") | .volumeMounts[] | select(.name == "data") | .mountPath + " " + (.readOnly | tostring)' "${V}")" = "/openbao/data true" ]
+}
+
+@test "first start: both peers say they hold no store, so openbao-0 gets the block" {
+  says openbao-1 false
+  says openbao-2 false
+  first_start openbao-0
+  [ "${status}" -eq 0 ] || { echo "${output}"; false; }
+  block
+}
+
+@test "first start: one peer holds a store, so openbao-0 gets no block" {
+  says openbao-2 true
+  first_start openbao-0
+  [ "${status}" -eq 0 ]
+  run ! block
+}
+
+@test "first start: one peer is silent and the volume is empty, so openbao-0 makes nothing and waits" {
+  says openbao-1 false
+  first_start openbao-0
+  [ "${status}" -ne 0 ] # ended by the stub sleep, still waiting
+  [[ "${output}" == *"waiting for openbao-2"* ]]
+  [ "$(wc -l <"${BATS_TEST_TMPDIR}/rounds")" -eq 3 ]
+  run ! block
+}
+
+@test "first start: all peers silent and a vault.db on the volume, so openbao-0 starts without the block" {
+  mkdir -p "${BATS_TEST_TMPDIR}/data"
+  : >"${BATS_TEST_TMPDIR}/data/vault.db"
+  first_start openbao-0
+  [ "${status}" -eq 0 ] || { echo "${output}"; false; }
+  [ ! -s "${BATS_TEST_TMPDIR}/rounds" ]
+  run ! block
+}
+
+@test "first start: the peers answer only in the second round, then openbao-0 gets the block" {
+  says openbao-1 false
+  says openbao-2 false
+  mv "${BATS_TEST_TMPDIR}/answer-openbao-1" "${BATS_TEST_TMPDIR}/answer-openbao-1-2"
+  mv "${BATS_TEST_TMPDIR}/answer-openbao-2" "${BATS_TEST_TMPDIR}/answer-openbao-2-2"
+  first_start openbao-0
+  [ "${status}" -eq 0 ] || { echo "${output}"; false; }
+  [ "$(wc -l <"${BATS_TEST_TMPDIR}/rounds")" -eq 1 ]
+  block
+}
+
+@test "first start: openbao-1 and openbao-2 never get the block, and do not wait" {
+  says openbao-1 false
+  says openbao-2 false
+  for h in openbao-1 openbao-2; do
+    first_start "${h}"
+    [ "${status}" -eq 0 ]
+    run ! block
+  done
+}
+
+@test "the replicas start together, so openbao-1 and -2 can answer openbao-0" {
+  [ "$(yq '.server.podManagementPolicy' "${V}")" = Parallel ]
 }
 
 @test "the NetworkPolicy admits exactly External Secrets, the two jobs, cert-manager and monitoring" {
@@ -161,10 +230,17 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata: {name: openbao, namespace: openbao}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: openbao-config, namespace: openbao}
+data:
+  extraconfig-from-values.hcl: |
+    initialize "setup" {}
 EOS
   checks "${BATS_TEST_TMPDIR}/bad.yaml"
   [ "${status}" -eq 1 ]
-  for t in replicas "per node" "disruption budget" Ingress digest restricted "audit device" tls; do
+  for t in replicas "per node" "disruption budget" Ingress digest restricted "audit device" tls "initialize: every replica" Parallel first-start "read-only"; do
     [[ "${output}" == *"${t}"* ]] || {
       echo "no line for ${t}: ${output}"
       false

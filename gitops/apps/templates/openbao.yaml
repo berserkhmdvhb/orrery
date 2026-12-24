@@ -1,6 +1,7 @@
 # OpenBao, the cluster's secret store (values in gitops/values/openbao.yaml, plain manifests in gitops/openbao: certificate,
 # NetworkPolicy, ServiceAccounts). It needs the Secret openbao/openbao-unseal, which is not in git: `make openbao-keygen`
-# once, `make openbao-key-restore` after a rebuild (docs/operations/openbao.md). Until then its Pods wait.
+# once, `make openbao-key-restore` after a rebuild (docs/operations/openbao.md). Make the key before this Application reaches a cluster:
+# without it the Pods wait, and node maintenance and `make status` stop at openbao.
 # ServerSideApply, as for the other add-ons. The namespace is restricted.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
@@ -9,7 +10,7 @@ metadata:
   namespace: argocd
   annotations:
     # Sync wave 4, the last: it needs cert-manager (wave 0), the orrery-ca issuer (wave 1) and the class longhorn-single (wave 2),
-    # and nothing needs it yet, so a cluster without its key holds nothing else back.
+    # and nothing needs it yet, so no other add-on waits for it in a sync.
     argocd.argoproj.io/sync-wave: "4"
   finalizers:
     - resources-finalizer.argocd.argoproj.io

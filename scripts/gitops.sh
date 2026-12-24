@@ -89,7 +89,7 @@ ARGO_APP="${GITOPS_DIR}/gitops/apps/templates/argocd.yaml"
 VALUES="${GITOPS_DIR}/gitops/values/argocd.yaml"
 # Namespaces that `down` removes at the end; later add-ons append theirs. app goes before kyverno: its Pods are deleted while
 # Kyverno's webhook (which covers only Pod CREATE and UPDATE) is still there to answer.
-NAMESPACES=(argocd longhorn-system monitoring cert-manager gateway-system app cnpg-system velero kyverno)
+NAMESPACES=(argocd longhorn-system monitoring cert-manager gateway-system app cnpg-system velero kyverno openbao)
 # The CRD groups `up` installs through the add-ons (Longhorn, kube-prometheus-stack, cert-manager): `down` removes them, last.
 # (The regexes match a group by its suffix, so cert-manager.io also covers acme.cert-manager.io.)
 CRD_GROUPS=(longhorn.io monitoring.coreos.com cert-manager.io acme.cert-manager.io kyverno.io policies.kyverno.io reports.kyverno.io wgpolicyk8s.io postgresql.cnpg.io barmancloud.cnpg.io velero.io)
@@ -106,9 +106,6 @@ WEBHOOK_RE='cert-manager|longhorn-webhook|kyverno|cnpg'
 
 openbao_copy="$(orrery_openbao_key_file)"
 readonly openbao_copy
-# the namespace openbao exists for good only once there is a key; `down` then removes it with the Secret (the kept copy stays)
-[[ ! -e "${openbao_copy}" ]] || NAMESPACES+=(openbao)
-
 use_kubeconfig "${KUBECONFIG_FILE}"
 # k: a read. kc: a call that changes something: printed (▶) and run; under DRY_RUN a piped manifest is drained and nothing runs.
 # kcw: the same for a verb that waits (wait, rollout status, delete, which waits for the object to go): no request timeout, the verb has its own --timeout.

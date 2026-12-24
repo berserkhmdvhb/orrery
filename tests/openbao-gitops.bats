@@ -64,12 +64,8 @@ $(cd "${ROOT}/gitops/apps/templates" && printf '%s Synced Healthy\n' *.yaml | se
   [[ "${output}" == *"openbao (Synced/Progressing)"* ]]
 }
 
-@test "down removes the namespace openbao when a key is kept" {
-  kept_key
+@test "down removes the namespace openbao, with a kept key or without one" {
   run "${GITOPS}" down
-  [ "${status}" -eq 0 ] || {
-    echo "${output}"
-    false
-  }
+  [ "${status}" -eq 0 ] || { echo "${output}"; false; }
   calls | grep -q 'delete namespace openbao '
 }

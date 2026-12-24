@@ -64,7 +64,8 @@ namespace_manifest() {
 # put_secret VALUE: the Secret from the base64 value. printf is a builtin: the value goes through a pipe, into no argument list.
 put_secret() {
   run "${KC[@]}" apply --server-side --field-manager=orrery-gitops -f - < <(namespace_manifest)
-  printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: %s\n  namespace: %s\nimmutable: true\ntype: Opaque\ndata:\n  key: %s\n' \
+  # never in a Velero backup: it would lie beside the data it opens
+  printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: %s\n  namespace: %s\n  labels:\n    velero.io/exclude-from-backup: "true"\nimmutable: true\ntype: Opaque\ndata:\n  key: %s\n' \
     "${SECRET}" "${NAMESPACE}" "$1" | run "${KC[@]}" create -f -
 }
 

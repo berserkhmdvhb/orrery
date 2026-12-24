@@ -258,6 +258,9 @@ openbao_checks() {
   q() { yq "$1" "${files[@]}" 2>/dev/null | grep -v '^---$' || true; }
   local sts='select(.kind == "StatefulSet" and .metadata.name == "openbao")'
   local pod="${sts} | .spec.template.spec"
+  [[ "$(q "${sts} | .spec.podManagementPolicy")" == Parallel ]] || bad+=("podManagementPolicy is not Parallel")
+  v="$(q "${pod} | .initContainers[]? | select(.name == \"first-start\") | .volumeMounts[] | select(.name == \"data\") | .readOnly")"
+  [[ "${v}" == true ]] || bad+=("no init container first-start that mounts data read-only")
   [[ "$(q "${sts} | .spec.replicas")" == 3 ]] || bad+=("three replicas: the StatefulSet does not have 3")
   [[ "$(q "${pod} | .affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution[0].topologyKey")" == kubernetes.io/hostname ]] ||
     bad+=("one per node: no required anti-affinity by node")

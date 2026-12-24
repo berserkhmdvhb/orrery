@@ -70,6 +70,8 @@ no_leak() {
   }
   [ "$(key | base64 -d | wc -c)" -eq 32 ]
   [ "$(yq -r '.metadata.name + " " + .metadata.namespace + " " + (.immutable | tostring)' "${STUB_STORE}/secret")" = "openbao-unseal openbao true" ]
+  # in no Velero backup: a backup would hold the key beside the data it opens
+  [ "$(yq -r '.metadata.labels["velero.io/exclude-from-backup"]' "${STUB_STORE}/secret")" = true ]
   [ "$(stat -c %a "${COPY}")" = 600 ]
   [ "$(head -n 1 "${COPY}")" = age-encryption.org/v1 ]
   no_leak "$(key)"

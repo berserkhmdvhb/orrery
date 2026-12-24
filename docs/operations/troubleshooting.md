@@ -2814,10 +2814,16 @@ and ... does not`: the cluster has a key that is not kept here; find your copy o
 ## OpenBao: one replica has another `Cluster ID`
 
 *Check:* `bao status` in each Pod. *Cause:* a replica with an empty volume set up a store of its own (its join took too long, and it
-read the `initialize` block). *Fix:* only `openbao-0` gets that block now. Delete the odd replica's PVC and Pod
+read the `initialize` block). *Fix:* only `openbao-0` can get that block now, and only when both peers answer that they hold no store. Delete the odd replica's PVC and Pod
 ([openbao.md](openbao.md#unseal-problems)), if the other two hold the data.
 
 ## OpenBao: clients still get the old certificate
 
 *Check:* `kubectl -n openbao logs openbao-0 -c reload-certificate`. *Fix:* if it did not reload, delete the Pods one at a time,
 checking the voters between two ([openbao.md](openbao.md#check-the-voters)).
+
+## OpenBao: `openbao-0` stays in `Init`, `waiting for openbao-1 to answer`
+
+*Check:* `kubectl -n openbao get pods`, and the log of the init container `first-start`. *Cause:* its volume is empty and a peer
+does not answer, so it cannot know whether a store exists. *Fix:* bring that replica back
+([openbao.md](openbao.md#unseal-problems)).

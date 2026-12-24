@@ -65,8 +65,9 @@ server:
     - name: tmp
       mountPath: /tmp
   # A replica with an empty volume that has an `initialize` block sets up a store of its own when its join takes more than a few
-  # seconds: seen on kind, where openbao-2 became a second cluster. So only openbao-0 gets the block (gitops/openbao/initialize.yaml),
-  # and only while no other replica holds a store (a lost volume of openbao-0 then joins the others).
+  # seconds: seen on kind, where openbao-2 became a second cluster. So only openbao-0 can get the block (gitops/openbao/initialize.yaml),
+  # and silence never means "no store": it takes it only when both peers answer that they hold none. When one holds a store it joins;
+  # when a peer is silent it starts with what its volume holds, and with an empty volume it waits.
   extraArgs: "-config=/tmp/initialize.hcl"
   extraInitContainers:
     - name: first-start
@@ -76,14 +77,32 @@ server:
         - |
           echo "# no first start here" >/tmp/initialize.hcl
           [ "$(hostname)" = openbao-0 ] || exit 0
-          for peer in openbao-1 openbao-2; do
-            answer=$(BAO_ADDR="https://$peer.openbao-internal:8200" timeout 10 bao status -format=json 2>/dev/null) || true
-            if echo "$answer" | grep -q '"initialized": *true'; then
-              echo "$peer holds a store: joining it, not making one"
+          while :; do
+            empty=0 silent=""
+            for peer in openbao-1 openbao-2; do
+              # bao status exits non-zero for a sealed or empty server and still prints JSON: the JSON counts, not the exit code
+              answer=$(BAO_ADDR="https://$peer.openbao-internal:8200" timeout 10 bao status -format=json 2>/dev/null) || true
+              if echo "$answer" | grep -q '"initialized": *true'; then
+                echo "$peer holds a store: joining it, not making one"
+                exit 0
+              elif echo "$answer" | grep -q '"initialized": *false'; then
+                empty=$((empty + 1))
+              else
+                silent="$silent $peer"
+              fi
+            done
+            if [ "$empty" = 2 ]; then
+              cp /openbao/userconfig/openbao-initialize/initialize.hcl /tmp/initialize.hcl
+              echo "no replica holds a store: a first start"
               exit 0
             fi
+            if [ -e "${FIRST_START_DATA:-/openbao/data}/vault.db" ]; then
+              echo "no answer from$silent: starting with what this volume holds"
+              exit 0
+            fi
+            echo "waiting for$silent to answer: this volume is empty, so no store is made"
+            sleep 5
           done
-          cp /openbao/userconfig/openbao-initialize/initialize.hcl /tmp/initialize.hcl
       env:
         - name: BAO_CACERT
           value: /openbao/userconfig/openbao-tls/ca.crt
@@ -96,6 +115,7 @@ server:
         capabilities: {drop: [ALL]}
       volumeMounts:
         - {name: tmp, mountPath: /tmp}
+        - {name: data, mountPath: /openbao/data, readOnly: true}
         - {name: userconfig-openbao-tls, mountPath: /openbao/userconfig/openbao-tls, readOnly: true}
         - {name: userconfig-openbao-initialize, mountPath: /openbao/userconfig/openbao-initialize, readOnly: true}
   # The seal key (scripts/openbao-key.sh) and the listener's certificate (gitops/openbao/certificate.yaml).
@@ -134,6 +154,9 @@ server:
         - name: userconfig-openbao-tls
           mountPath: /openbao/userconfig/openbao-tls
           readOnly: true
+  # All three start together: openbao-0 waits for its peers' answers before a first start, and after a full stop no replica waits
+  # for another one to be Ready before it may run (two of three make a leader).
+  podManagementPolicy: Parallel
   ha:
     enabled: true
     replicas: 3
