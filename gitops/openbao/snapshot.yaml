@@ -1,0 +1,137 @@
+# Snapshots of OpenBao off site, every 6 hours (scripts/openbao-snapshot.sh, runbook docs/operations/openbao.md, "Snapshots").
+# The first container logs in as bao-snapshot, which may only take a snapshot, saves it to memory and checks that it is whole. The
+# second encrypts it with age to the owner's public recipient and uploads it to the bucket of the Secret openbao-snapshot-s3, which
+# `make gitops-up` makes from the owner's file. Without that Secret the run fails, and OpenBaoSnapshotMissing fires: that is wanted.
+# No startingDeadlineSeconds: after days switched off, the missed run starts at once.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: openbao-snapshot
+  namespace: openbao
+spec:
+  schedule: "0 */6 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      # retries after 10 s, doubling: about 10 minutes for OpenBao to unseal after a start
+      backoffLimit: 6
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: bao-snapshot
+        spec:
+          serviceAccountName: bao-snapshot
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 100
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile: {type: RuntimeDefault}
+          initContainers:
+            - name: take
+              image: ghcr.io/openbao/openbao:2.7.4@sha256:6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908
+              command: [sh, /script/openbao-snapshot.sh]
+              args: [take, /work, /var/run/secrets/openbao/token]
+              env:
+                - name: BAO_ADDR
+                  value: https://openbao-active.openbao.svc:8200
+                - name: BAO_CACERT
+                  value: /ca/ca.crt
+                - name: HOME
+                  value: /tmp
+              resources:
+                requests: {cpu: 10m, memory: 32Mi}
+                limits: {memory: 256Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              volumeMounts:
+                - {name: work, mountPath: /work}
+                - {name: script, mountPath: /script, readOnly: true}
+                - {name: ca, mountPath: /ca, readOnly: true}
+                - {name: token, mountPath: /var/run/secrets/openbao, readOnly: true}
+                - {name: tmp, mountPath: /tmp}
+          containers:
+            - name: upload
+              image: curlimages/curl:8.17.0@sha256:935d9100e9ba842cdb060de42472c7ca90cfe9a7c96e4dacb55e79e560b3ff40
+              command: [sh, /script/openbao-snapshot.sh]
+              args: [upload, /work]
+              envFrom:
+                - secretRef: {name: openbao-snapshot-s3, optional: true}
+              env:
+                - name: HOME
+                  value: /tmp
+                # the age row of tools/pins.tsv (tests/openbao-snapshot.bats holds them together)
+                - name: AGE_URL
+                  value: https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz
+                - name: AGE_SHA256
+                  value: 63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd
+              resources:
+                requests: {cpu: 10m, memory: 32Mi}
+                limits: {memory: 256Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              volumeMounts:
+                - {name: work, mountPath: /work}
+                - {name: script, mountPath: /script, readOnly: true}
+                - {name: tmp, mountPath: /tmp}
+          volumes:
+            # the plaintext snapshot lives here only: memory, never a node's disk
+            - name: work
+              emptyDir: {medium: Memory, sizeLimit: 128Mi}
+            - name: script
+              configMap: {name: openbao-snapshot-script}
+            # the certificate only, never the key
+            - name: ca
+              secret: {secretName: openbao-tls, items: [{key: ca.crt, path: ca.crt}]}
+            - name: token
+              projected:
+                sources:
+                  - serviceAccountToken: {audience: openbao, expirationSeconds: 600, path: token}
+            - name: tmp
+              emptyDir: {sizeLimit: 64Mi}
+---
+# The snapshot Pod: DNS, OpenBao, and HTTPS to addresses outside (the object storage, and the age release). Nothing else in the
+# cluster: the private ranges are left out, which hold the Pods, the Services and the nodes. It receives nothing. OpenBao's side admits
+# it by its label (network-policy.yaml).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: openbao-snapshot
+  namespace: openbao
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: bao-snapshot
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: openbao
+      ports:
+        - {protocol: TCP, port: 8200}
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
+      ports:
+        - {protocol: TCP, port: 443}

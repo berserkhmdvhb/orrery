@@ -6,6 +6,12 @@ Opt-in knobs, each "METHOD path-part": STUB_PAUSE (do it, touch `paused`, wait S
 STUB_FAIL_STATUS, nothing done, with the request body as the server's error text), STUB_DROP (do it, then close without an answer),
 STUB_BUMP (after the answer the path gets one more version). STUB_ROOT_ENABLED=1 opens
 sys/generate-root. STUB_MANGLE=1 stores a value one byte longer than it was sent.
+For scripts/openbao-restore.sh (tests/openbao-snapshot.bats): a snapshot sent to sys/storage/raft/snapshot is written to `restored`;
+STUB_SEAL_MISMATCH=1 refuses it as a store with another unseal key does; STUB_ROOT_ACCESSOR=1 lists one accessor of a root token.
+After a restore the tokens of before are gone, unless STUB_OLD_LOOKUPS=N (they answer N more lookups; "always": for ever).
+STUB_CLOSE_503=1: revoke-self and lookup-self of a token of before answer 503 once its revocation was asked. STUB_GARBLE
+"METHOD path-part" answers 200 with STUB_GARBLE_BODY (a cut-off list). STUB_MOUNTS_WITHOUT=NAME/ leaves a mount out.
+STUB_ENDED_ACCESSOR=1 lists an accessor that the server calls invalid.
 """
 
 import base64
@@ -16,6 +22,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 DIR = Path(os.environ["STUB_BAO_DIR"])
 Answer = tuple[int, dict[str, Any] | None]
@@ -58,7 +65,7 @@ def knob(name: str, method: str, path: str) -> bool:
 
 def kv(method: str, path: str, query: str, body: dict[str, Any]) -> Answer:
     mount, kind, rest = (path.split("/", 2) + [""])[:3]
-    folder = DIR / "kv" / mount / rest
+    folder = DIR / "kv" / mount / unquote(rest)
     if kind == "metadata" and "list=true" in query:
         names = sorted(p.name + "/" if any(c.is_dir() for c in p.iterdir()) else p.name for p in folder.glob("*") if p.is_dir())
         return (200, {"data": {"keys": names}}) if names else (404, {"errors": []})
@@ -123,6 +130,43 @@ def generate_root(method: str, path: str, body: dict[str, Any]) -> Answer:
     return 200, {"started": True, "nonce": "stub-nonce", "otp": OTP}
 
 
+def operator(method: str, path: str, body: dict[str, Any]) -> Answer:
+    if path == "sys/mounts":
+        kinds = {"apps/": "kv", "platform/": "kv", "sys/": "system", "identity/": "identity", "cubbyhole/": "cubbyhole"}
+        kinds.pop(os.environ.get("STUB_MOUNTS_WITHOUT", ""), None)
+        return 200, {"data": {name: {"type": kind, "options": {"version": "2"} if kind == "kv" else None} for name, kind in kinds.items()}}
+    if path == "sys/storage/raft/configuration":
+        servers = [{"node_id": f"openbao-{i}", "voter": True} for i in range(3)]
+        return 200, {"data": {"config": {"servers": servers}}}
+    root = bool(os.environ.get("STUB_ROOT_ACCESSOR")) and not (DIR / "root-revoked").exists()
+    if path == "auth/token/accessors":
+        gone = ["stub-accessor-gone"] if os.environ.get("STUB_ENDED_ACCESSOR") else []
+        return 200, {"data": {"keys": gone + ["stub-accessor-admin"] + (["stub-accessor-root"] if root else [])}}
+    if path == "auth/token/lookup-accessor":
+        if body["accessor"] == "stub-accessor-gone":
+            return 400, {"errors": ["1 error occurred:\n\t* invalid accessor\n\n"]}
+        return 200, {"data": {"policies": ["root"] if body["accessor"] == "stub-accessor-root" else ["bao-admin", "default"]}}
+    (DIR / "root-revoked").touch()
+    return 204, None
+
+
+def old_token(path: str) -> Answer | None:
+    """A token of before the restore: gone, or still answered for a while (STUB_OLD_LOOKUPS); STUB_CLOSE_503 breaks its end."""
+    if os.environ.get("STUB_CLOSE_503"):
+        if path == "auth/token/revoke-self":
+            (DIR / "closing").touch()
+            return 503, {"errors": ["stub: sealed"]}
+        if path == "auth/token/lookup-self" and (DIR / "closing").exists():
+            return 503, {"errors": ["stub: sealed"]}
+    left = os.environ.get("STUB_OLD_LOOKUPS", "0")
+    if path == "auth/token/lookup-self" and left != "0":
+        count = len(lines("old_lookups"))
+        if left == "always" or count < int(left):
+            (DIR / "old_lookups").open("a").write("x\n")
+            return 200, {"data": {}}
+    return 403, {"errors": ["permission denied"]}
+
+
 def route(method: str, path: str, query: str, token: str, body: dict[str, Any]) -> Answer:
     if path == "auth/kubernetes/login":
         if body.get("jwt") != "stub.service-account.jwt" or body.get("role") != "bao-admin":
@@ -130,6 +174,10 @@ def route(method: str, path: str, query: str, token: str, body: dict[str, Any]) 
         return 200, {"auth": {"client_token": issue("admin")}}
     if path == "sys/seal-status" or path.startswith("sys/generate-root/") or path == "sys/decode-token":
         return recovery(method, path, body) if path == "sys/seal-status" else generate_root(method, path, body)
+    if token in lines("old_tokens"):
+        answer = old_token(path)
+        if answer:
+            return answer
     if token not in lines("tokens"):
         return 403, {"errors": ["permission denied"]}
     if path == "auth/token/revoke-self":
@@ -139,6 +187,8 @@ def route(method: str, path: str, query: str, token: str, body: dict[str, Any]) 
         return 200, {"data": {}}
     if path.startswith("sys/rotate/recovery/"):
         return recovery(method, path, body)
+    if path in ("sys/mounts", "sys/storage/raft/configuration") or path.startswith("auth/token/"):
+        return operator(method, path, body)
     return kv(method, path, query, body)
 
 
@@ -151,7 +201,17 @@ class Handler(BaseHTTPRequestHandler):
         with (DIR / "requests").open("a") as log:
             log.write(f"{method} {path}\n")
         answer: Answer
-        if knob("STUB_FAIL", method, path):
+        if path == "sys/storage/raft/snapshot":
+            answer = self.snapshot(raw)
+            raw = b""
+        elif knob("STUB_GARBLE", method, path):
+            garble = os.environ.get("STUB_GARBLE_BODY", '{"data":{"keys":["a')
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(garble)))
+            self.end_headers()
+            self.wfile.write(garble.encode())
+            return
+        elif knob("STUB_FAIL", method, path):
             answer = int(os.environ.get("STUB_FAIL_STATUS", "500")), {"errors": ["stub failure: " + raw.decode()]}
         else:
             answer = route(method, path, query, self.headers.get("X-Vault-Token") or "", json.loads(raw) if raw else {})
@@ -173,6 +233,16 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
         except OSError:
             pass  # the client was stopped by the test
+
+    def snapshot(self, raw: bytes) -> Answer:
+        if (self.headers.get("X-Vault-Token") or "") not in lines("tokens"):
+            return 403, {"errors": ["permission denied"]}
+        if os.environ.get("STUB_SEAL_MISMATCH"):
+            return 400, {"errors": ["could not verify hash file, possibly the snapshot is using a different autoseal key"]}
+        (DIR / "restored").write_bytes(raw)
+        (DIR / "old_tokens").write_text("".join(t + "\n" for t in lines("tokens")))
+        (DIR / "tokens").write_text("")
+        return 204, None
 
     do_GET = handle_any
     do_POST = handle_any

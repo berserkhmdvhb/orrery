@@ -81,6 +81,19 @@ spec:
           annotations:
             summary: "OpenBao does not answer an audited request"
             description: "The probe CronJob openbao-audit-probe has not succeeded for half an hour: a blocked audit device hangs requests while the health probes stay green. See docs/operations/openbao.md, 'Alert: OpenBaoRequestsNotAnswered'."
+        # 8 hours: one run of the job (every 6 hours) may fail. 30 minutes more: after the lab was off for days the last success is that
+        # old already, and the missed run starts at once and needs OpenBao unsealed. Without any success it fires too.
+        - alert: OpenBaoSnapshotMissing
+          expr: |
+            time() - max(kube_cronjob_status_last_successful_time{namespace="openbao", cronjob="openbao-snapshot"}) > 8 * 3600
+            or
+            absent(kube_cronjob_status_last_successful_time{namespace="openbao", cronjob="openbao-snapshot"})
+          for: 30m
+          labels:
+            severity: critical
+          annotations:
+            summary: "OpenBao has no snapshot off site for 8 hours"
+            description: "The CronJob openbao-snapshot has not succeeded for over 8 hours, or never did: a lost cluster would lose what was written since. See docs/operations/openbao.md, 'Alert: OpenBaoSnapshotMissing'."
         - alert: OpenBaoLogAlertsNotEvaluated
           expr: |
             time() - max(loki_prometheus_rule_group_last_evaluation_timestamp_seconds{rule_group=~".*;openbao-logs"}) > 600

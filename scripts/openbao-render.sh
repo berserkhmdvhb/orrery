@@ -18,6 +18,8 @@ Reads gitops/openbao/projects.yaml and writes gitops/openbao/generated/:
   config-files.yaml   the ConfigMap openbao-config-files: an index with the number of names, and for each name its policy
                       (NAME.hcl), its role (NAME.role.json) and the role as OpenBao reads it back (NAME.expect)
   config-script.yaml  the ConfigMap openbao-config-script: scripts/openbao-apply.sh, which the config job runs
+  snapshot-script.yaml  the ConfigMap openbao-snapshot-script: scripts/openbao-snapshot.sh, which the snapshot job runs
+config-files.yaml also holds the snapshot job's policy and role, bao-snapshot (bao-snapshot.policy, .role, .readback).
 Per service and environment: app-<service>-<env> for the namespace <service>-<env>, reading apps/data/<service>/<env>/*; with a
 database also app-<service>-<env>-db for the namespace <service>-<env>-db, reading apps/data/<service>/<env>/db-password only.
 
@@ -104,10 +106,10 @@ block() {
   printf '  %s: |\n' "$1"
   sed 's/^\(.\)/    \1/'
 }
-# expect_role NAME NAMESPACE: every field of the role as `bao read -format=json` gives it, without spaces and newlines. A role with
+# expect_role NAME NAMESPACE [ACCOUNT]: every field of the role as `bao read -format=json` gives it, without spaces and newlines. A role with
 # anything else (a second namespace, a namespace selector, a period, another policy) differs from it.
 expect_role() {
-  printf '{"alias_name_source":"serviceaccount_uid","audience":"openbao","bound_service_account_names":["external-secrets"],'
+  printf '{"alias_name_source":"serviceaccount_uid","audience":"openbao","bound_service_account_names":["%s"],' "${3:-external-secrets}"
   printf '"bound_service_account_namespace_selector":"","bound_service_account_namespaces":["%s"],"token_bound_cidrs":[],' "$2"
   printf '"token_explicit_max_ttl":0,"token_max_ttl":600,"token_no_default_policy":false,"token_num_uses":0,"token_period":0,'
   printf '"token_policies":["%s"],"token_strictly_bind_ip":false,"token_ttl":600,"token_type":"default"}\n' "$1"
@@ -125,16 +127,26 @@ files_map() {
       "${namespace_of[${n}]}" "${n}" | block "${n}.role.json"
     expect_role "${n}" "${namespace_of[${n}]}" | block "${n}.expect"
   done
+  # The snapshot job's own login, always there. Other keys than the services': the index counts services only.
+  printf 'path "sys/storage/raft/snapshot" { capabilities = ["read"] }\n' | block bao-snapshot.policy
+  printf '{"bound_service_account_names":["bao-snapshot"],"bound_service_account_namespaces":["openbao"],"audience":"openbao","token_policies":["bao-snapshot"],"token_ttl":"10m","token_max_ttl":"10m"}\n' |
+    block bao-snapshot.role
+  expect_role bao-snapshot openbao bao-snapshot | block bao-snapshot.readback
 }
 script_map() {
   config_map openbao-config-script
   block openbao-apply.sh <"${REPO_ROOT}/scripts/openbao-apply.sh"
+}
+snapshot_script_map() {
+  config_map openbao-snapshot-script
+  block openbao-snapshot.sh <"${REPO_ROOT}/scripts/openbao-snapshot.sh"
 }
 
 tmp="$(mktemp -d)"
 cleanup_add "${tmp}"
 files_map >"${tmp}/config-files.yaml"
 script_map >"${tmp}/config-script.yaml"
+snapshot_script_map >"${tmp}/snapshot-script.yaml"
 if [[ "${check}" == 1 ]]; then
   stale="$(diff -r "${tmp}" "${out}" 2>&1)" || {
     printf '%s\n' "${stale}" >&2
@@ -146,7 +158,7 @@ elif dry; then
   exit 0
 else
   mkdir -p "${out}"
-  cp "${tmp}/config-files.yaml" "${tmp}/config-script.yaml" "${out}/"
+  cp "${tmp}/config-files.yaml" "${tmp}/config-script.yaml" "${tmp}/snapshot-script.yaml" "${out}/"
   pass "wrote ${#names[@]} policies and roles to $(display_path "${out}")"
 fi
 summary

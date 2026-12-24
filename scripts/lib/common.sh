@@ -408,14 +408,15 @@ need_cluster() {
   fi
   _refuse "the Kubernetes API does not answer (kubeconfig $(display_path "${kc}")); run make status"
 }
-# backup_read: the owner's R2 file orrery_backup_s3_file (ORRERY_BACKUP_S3_FILE, checked with need_secret_file) into the array BK, read line by line as NAME=value
+# backup_read [FILE]: the owner's R2 file (default orrery_backup_s3_file: ORRERY_BACKUP_S3_FILE), checked with need_secret_file, into the array BK, read line by line as NAME=value
 # (an optional pair of quotes around the value is dropped), never sourced, so nothing in it runs. Used by gitops.sh and etcd-offsite.sh.
 declare -A BK=()
 backup_read() {
   local line key val n=0 k file shown
-  file="$(orrery_backup_s3_file)"
+  file="${1:-$(orrery_backup_s3_file)}"
   shown="$(display_path "${file}")"
   need_secret_file "${file}"
+  declare -gA BK=() # nothing of a file read before may fill a gap in this one
   while IFS= read -r line || [[ -n "${line}" ]]; do
     n=$((n + 1))
     line="${line%$'\r'}"
@@ -1027,6 +1028,9 @@ orrery_config_dir() { printf '%s\n' "${HOME}/.config/orrery"; }
 orrery_openbao_key_file() { printf '%s/%s/openbao-unseal.key.age\n' "$(orrery_config_dir)" "${ORRERY_ENV}"; }
 # The kept, age-encrypted copy of OpenBao's recovery key (scripts/openbao.sh recovery-keygen), beside it.
 orrery_openbao_recovery_file() { printf '%s/%s/openbao-recovery.key.age\n' "$(orrery_config_dir)" "${ORRERY_ENV}"; }
+# The owner's bucket files of OpenBao's snapshots: the upload key, which `gitops.sh up` puts into the cluster, and the read-only one.
+orrery_openbao_snapshot_s3_file() { printf '%s\n' "${ORRERY_OPENBAO_SNAPSHOT_S3_FILE:-$(orrery_config_dir)/openbao-snapshot-s3.env}"; }
+orrery_openbao_restore_s3_file() { printf '%s\n' "${ORRERY_OPENBAO_RESTORE_S3_FILE:-$(orrery_config_dir)/openbao-restore-s3.env}"; }
 orrery_bundle_in() { printf '%s/%s/talos-secrets.yaml.age\n' "$(orrery_config_dir)" "$1"; }
 orrery_legacy_bundle() { if [[ "$1" == local ]]; then printf '%s\n' "${HOME}/.config/orrery/talos-secrets.yaml.age"; else printf '%s\n' "${HOME}/.config/orrery/talos-secrets-$1.yaml.age"; fi; }
 # _layout_check: the per-environment layout, or the old place when the files are still there, with one ⚠ per run (a function that prints cannot

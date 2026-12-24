@@ -1,5 +1,6 @@
 # The first start of an empty store (OpenBao's self-initialization). This file makes: the engines apps/ and platform/, the Kubernetes
 # login, the administrator's policy and role (bao-admin), the config job's (bao-config) and the weekly comparison's (bao-config-check).
+# The snapshot job's policy and role (bao-snapshot) come from the config job, which may write that one name beside app-.
 # It makes no root token and no recovery key. Only openbao-0 reads it, through the init container first-start
 # (gitops/values/openbao.yaml); once a store exists, a change here does nothing.
 apiVersion: v1
@@ -54,7 +55,7 @@ data:
       request "config-policy" {
         operation = "update"
         path = "sys/policies/acl/bao-config"
-        data = { policy = "path \"sys/policies/acl\" { capabilities = [\"list\"] }\npath \"sys/policies/acl/app-*\" { capabilities = [\"create\",\"read\",\"update\",\"delete\"] }\npath \"auth/kubernetes/role\" { capabilities = [\"list\"] }\npath \"auth/kubernetes/role/app-*\" {\n  capabilities = [\"create\",\"read\",\"update\",\"delete\"]\n  allowed_parameters = {\n    \"bound_service_account_names\" = [[\"external-secrets\"]]\n    \"bound_service_account_namespaces\" = []\n    \"audience\" = [\"openbao\"]\n    \"token_policies\" = []\n    \"token_ttl\" = [600]\n    \"token_max_ttl\" = [600]\n  }\n}" }
+        data = { policy = "path \"sys/policies/acl\" { capabilities = [\"list\"] }\npath \"sys/policies/acl/app-*\" { capabilities = [\"create\",\"read\",\"update\",\"delete\"] }\npath \"auth/kubernetes/role\" { capabilities = [\"list\"] }\npath \"auth/kubernetes/role/app-*\" {\n  capabilities = [\"create\",\"read\",\"update\",\"delete\"]\n  allowed_parameters = {\n    \"bound_service_account_names\" = [[\"external-secrets\"]]\n    \"bound_service_account_namespaces\" = []\n    \"audience\" = [\"openbao\"]\n    \"token_policies\" = []\n    \"token_ttl\" = [600]\n    \"token_max_ttl\" = [600]\n  }\n}\npath \"sys/policies/acl/bao-snapshot\" { capabilities = [\"create\",\"read\",\"update\",\"delete\"] }\npath \"auth/kubernetes/role/bao-snapshot\" {\n  capabilities = [\"create\",\"read\",\"update\",\"delete\"]\n  allowed_parameters = {\n    \"bound_service_account_names\" = [[\"bao-snapshot\"]]\n    \"bound_service_account_namespaces\" = [[\"openbao\"]]\n    \"audience\" = [\"openbao\"]\n    \"token_policies\" = [[\"bao-snapshot\"]]\n    \"token_ttl\" = [600]\n    \"token_max_ttl\" = [600]\n  }\n}" }
       }
       request "config-role" {
         operation = "update"
@@ -72,7 +73,7 @@ data:
       request "check-policy" {
         operation = "update"
         path = "sys/policies/acl/bao-config-check"
-        data = { policy = "path \"sys/policies/acl\" { capabilities = [\"list\"] }\npath \"sys/policies/acl/app-*\" { capabilities = [\"read\"] }\npath \"auth/kubernetes/role\" { capabilities = [\"list\"] }\npath \"auth/kubernetes/role/app-*\" { capabilities = [\"read\"] }" }
+        data = { policy = "path \"sys/policies/acl\" { capabilities = [\"list\"] }\npath \"sys/policies/acl/app-*\" { capabilities = [\"read\"] }\npath \"auth/kubernetes/role\" { capabilities = [\"list\"] }\npath \"auth/kubernetes/role/app-*\" { capabilities = [\"read\"] }\npath \"sys/policies/acl/bao-snapshot\" { capabilities = [\"read\"] }\npath \"auth/kubernetes/role/bao-snapshot\" { capabilities = [\"read\"] }" }
       }
       request "check-role" {
         operation = "update"

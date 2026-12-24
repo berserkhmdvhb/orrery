@@ -16,6 +16,8 @@ openbao-apply.sh: what the config job of gitops/openbao/config-job.yaml runs in 
 Usage: openbao-apply.sh [--check] FILES_DIR TOKEN_FILE ROLE
        openbao-apply.sh -h
 
+It also makes the policy and the role bao-snapshot from bao-snapshot.policy, .role and .readback, and never removes them.
+
 It logs in as ROLE with the ServiceAccount token in TOKEN_FILE (the Job: bao-config; the CronJob: bao-config-check, which can only
 read) and makes the policies and Kubernetes roles named
 app-* equal the files in FILES_DIR (scripts/openbao-render.sh): it writes what is missing or differs, and removes the app- policies
@@ -109,6 +111,15 @@ for kind in hcl role.json expect; do
   [ -e "$1" ] || set --
   [ $# -eq "${count}" ] || stop "${files} holds $# ${kind} files and the index says ${count}"
 done
+
+# The snapshot job's login has a fixed name and its own keys: it is made and compared like the others, and never removed.
+if [ -e "${files}/bao-snapshot.policy" ]; then
+  for pair in policy:hcl role:role.json readback:expect; do
+    cat "${files}/bao-snapshot.${pair%:*}" >"${work}/bao-snapshot.${pair#*:}" || stop "cannot read ${files}/bao-snapshot.${pair%:*}"
+    [ -s "${work}/bao-snapshot.${pair#*:}" ] || stop "${files}/bao-snapshot.${pair%:*} is empty"
+  done
+  echo bao-snapshot >>"${work}/names"
+fi
 
 # --- OpenBao ---
 [ -r "${jwt}" ] || stop "cannot read ${jwt}"

@@ -69,3 +69,74 @@ $(cd "${ROOT}/gitops/apps/templates" && printf '%s Synced Healthy\n' *.yaml | se
   [ "${status}" -eq 0 ] || { echo "${output}"; false; }
   calls | grep -q 'delete namespace openbao '
 }
+# --- the owner's R2 file of OpenBao's snapshots -------------------------------------------------------------------------
+snapshot_env() {
+  mkdir -p "${HOME}/.config/orrery"
+  printf 'S3_ENDPOINT=https://SENTINEL-endpoint.example.invalid\nS3_BUCKET=SENTINEL-bucket\nS3_ACCESS_KEY_ID=SENTINEL-id\nS3_SECRET_ACCESS_KEY=SENTINEL-key\n' >"${HOME}/.config/orrery/openbao-snapshot-s3.env"
+  chmod 600 "${HOME}/.config/orrery/openbao-snapshot-s3.env"
+  printf 'made-up identity\n' >"${HOME}/.config/orrery/backup-age.key"
+  chmod 600 "${HOME}/.config/orrery/backup-age.key"
+  mkdir -p "${BATS_TEST_TMPDIR}/bin"
+  printf '#!/bin/bash\necho age1madeuprecipient\n' >"${BATS_TEST_TMPDIR}/bin/age-keygen"
+  chmod +x "${BATS_TEST_TMPDIR}/bin/age-keygen"
+  stub_path "${BATS_TEST_TMPDIR}/bin" "${BATS_TEST_DIRNAME}/stubs/git" "${BATS_TEST_DIRNAME}/stubs"
+}
+
+full_backup_env() {
+  mkdir -p "$(dirname "${ORRERY_BACKUP_S3_FILE}")"
+  printf 'S3_ENDPOINT=https://SENTINEL-endpoint.example.invalid\nS3_BUCKET=SENTINEL-db\nS3_ACCESS_KEY_ID=SENTINEL-db-id\nS3_SECRET_ACCESS_KEY=SENTINEL-db-key\n' >"${ORRERY_BACKUP_S3_FILE}"
+  chmod 600 "${ORRERY_BACKUP_S3_FILE}"
+}
+applied_nothing() { ! grep -qE '(^| )(apply|create|delete|patch)( |$)' "${BATS_TEST_TMPDIR}/calls" 2>/dev/null; }
+
+@test "up never fills OpenBao's file from the backup file: an empty or half-filled one stops it before anything is applied" {
+  snapshot_env
+  full_backup_env
+  local file="${HOME}/.config/orrery/openbao-snapshot-s3.env"
+  : >"${file}"
+  run "${GITOPS}" up
+  [ "${status}" -eq 1 ] || { echo "${status} ${output}"; false; }
+  [[ "${output}" == *"openbao-snapshot-s3.env has no value for S3_ENDPOINT"* ]] || { echo "${output}"; false; }
+  applied_nothing
+  printf 'S3_ENDPOINT=https://SENTINEL-other.example.invalid\nS3_BUCKET=SENTINEL-bucket\nS3_ACCESS_KEY_ID=SENTINEL-id\n' >"${file}"
+  run "${GITOPS}" up
+  [ "${status}" -eq 1 ] || { echo "${status} ${output}"; false; }
+  [[ "${output}" == *"has no value for S3_SECRET_ACCESS_KEY"* && "${output}" != *SENTINEL* ]] || { echo "${output}"; false; }
+  applied_nothing
+}
+
+@test "up refuses OpenBao's bucket when it is the database backups' bucket, before anything is applied" {
+  snapshot_env
+  full_backup_env
+  sed -i 's/SENTINEL-db$/SENTINEL-bucket/; s/SENTINEL-endpoint.example.invalid/SENTINEL-endpoint.example.invalid\//' "${ORRERY_BACKUP_S3_FILE}"
+  run "${GITOPS}" up
+  [ "${status}" -eq 1 ] || { echo "${status} ${output}"; false; }
+  [[ "${output}" == *"the same bucket"* && "${output}" != *SENTINEL* ]] || { echo "${output}"; false; }
+  applied_nothing
+}
+
+@test "up without the file warns and succeeds" {
+  STUB_APPS="$(cd "${ROOT}/gitops/apps/templates" && printf '%s Synced Healthy\n' *.yaml | sed 's/\.yaml//' | grep -v '^projects ')
+root Synced Healthy"
+  export STUB_APPS
+  run "${GITOPS}" up
+  [ "${status}" -eq 0 ] || { echo "${output}"; false; }
+  [[ "${output}" == *"openbao-snapshot-s3.env does not exist"* && "${output}" == *OpenBaoSnapshotMissing* ]]
+  run ! grep -q 'name: openbao-snapshot-s3' "${BATS_TEST_TMPDIR}/stdin"
+}
+
+@test "up with the file makes the Secret openbao-snapshot-s3, with the public recipient and no value in argv or output" {
+  snapshot_env
+  STUB_APPS="$(cd "${ROOT}/gitops/apps/templates" && printf '%s Synced Healthy\n' *.yaml | sed 's/\.yaml//' | grep -v '^projects ')
+root Synced Healthy"
+  export STUB_APPS
+  run "${GITOPS}" up
+  [ "${status}" -eq 0 ] || { echo "${output}"; false; }
+  [[ "${output}" != *SENTINEL* ]]
+  run ! grep -q SENTINEL "${BATS_TEST_TMPDIR}/calls"
+  grep -q 'name: openbao-snapshot-s3' "${BATS_TEST_TMPDIR}/stdin"
+  grep -q 'AGE_RECIPIENT: age1madeuprecipient' "${BATS_TEST_TMPDIR}/stdin"
+  grep -q 'S3_SECRET_ACCESS_KEY: SENTINEL-key' "${BATS_TEST_TMPDIR}/stdin"
+  grep -qE 'BUILD_ID: "?[0-9a-z-]{1,8}"?$' "${BATS_TEST_TMPDIR}/stdin"
+  run ! grep -q 'AGE-SECRET-KEY\|made-up identity' "${BATS_TEST_TMPDIR}/stdin"
+}

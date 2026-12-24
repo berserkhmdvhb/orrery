@@ -2,7 +2,9 @@
 
 Three replicas in the namespace `openbao` (chart `gitops/values/openbao.yaml`, plain manifests `gitops/openbao/`), installed by the
 Argo CD Application `openbao`. Clients use `https://openbao.openbao.svc:8200` with the CA in the ConfigMap `openbao-ca` (key `ca.crt`).
-There is no Ingress, no route and no web interface. **No real secret goes in yet:** there are no snapshots.
+There is no Ingress, no route and no web interface. Every 6 hours a [snapshot](#snapshots) goes off site, and it can be
+[restored](#restore). **No real secret goes in yet:** a restore from R2 itself has not been tried
+([records/0015](../../records/0015-openbao-restore.md)).
 
 The policies and logins of services are files (`gitops/openbao/projects.yaml`): [Add a service](#add-a-service).
 
@@ -27,6 +29,9 @@ make openbao-keygen
 
 The key is in no Velero backup (the Secret has the label `velero.io/exclude-from-backup`): a backup would hold it beside the data
 it opens. The kept copy is the only way back.
+
+The buckets and files of the [snapshots](#set-up-the-bucket) come before the install too; without them it works, but no copy
+leaves the cluster.
 
 **3. Install:**
 
@@ -247,6 +252,18 @@ path "auth/kubernetes/role/app-*" {
     "token_max_ttl" = [600]
   }
 }
+path "sys/policies/acl/bao-snapshot" { capabilities = ["create","read","update","delete"] }
+path "auth/kubernetes/role/bao-snapshot" {
+  capabilities = ["create","read","update","delete"]
+  allowed_parameters = {
+    "bound_service_account_names" = [["bao-snapshot"]]
+    "bound_service_account_namespaces" = [["openbao"]]
+    "audience" = ["openbao"]
+    "token_policies" = [["bao-snapshot"]]
+    "token_ttl" = [600]
+    "token_max_ttl" = [600]
+  }
+}
 POLICY
 bao write auth/kubernetes/role/bao-config bound_service_account_names=bao-config bound_service_account_namespaces=openbao audience=openbao token_policies=bao-config token_ttl=10m token_max_ttl=10m
 bao policy write bao-config-check - <<'POLICY'
@@ -254,6 +271,8 @@ path "sys/policies/acl" { capabilities = ["list"] }
 path "sys/policies/acl/app-*" { capabilities = ["read"] }
 path "auth/kubernetes/role" { capabilities = ["list"] }
 path "auth/kubernetes/role/app-*" { capabilities = ["read"] }
+path "sys/policies/acl/bao-snapshot" { capabilities = ["read"] }
+path "auth/kubernetes/role/bao-snapshot" { capabilities = ["read"] }
 POLICY
 bao write auth/kubernetes/role/bao-config-check bound_service_account_names=bao-config-check bound_service_account_namespaces=openbao audience=openbao token_policies=bao-config-check token_ttl=10m token_max_ttl=10m
 ```
@@ -263,6 +282,237 @@ bao write auth/kubernetes/role/bao-config-check bound_service_account_names=bao-
 cert-manager renews `openbao-tls` 30 days before it ends. The kubelet updates the mounted file (within about a minute), and the
 container `reload-certificate` sends OpenBao a SIGHUP. No restart. *Check:* `kubectl -n openbao logs openbao-0 -c reload-certificate`
 says `the certificate changed: told OpenBao to reload it`.
+
+## Snapshots
+
+The CronJob `openbao-snapshot` (every 6 hours, `gitops/openbao/snapshot.yaml`) takes a Raft snapshot with a login that can do
+nothing else, checks that it is whole, encrypts it with [age](https://age-encryption.org) to the public recipient of
+`backup-age.key`, and uploads it as `openbao/<build id>/<UTC time>.snap.age` to a bucket of its own in Cloudflare R2. The plaintext is
+only ever in the Pod's memory. The build id is the first 8 characters of the `kube-system` UID: each cluster has its own folder. The
+job overwrites and deletes nothing: the bucket's own rules keep a copy 30 days and remove it after 35. Each run downloads `age` from
+its GitHub release and checks its SHA-256. The snapshot may be at most about 60 MiB (the memory volume is 128 MiB and holds the
+plaintext and the encrypted file): past that the job fails, and the alert says so.
+
+A snapshot opens with `backup-age.key`, and its data only with the **same unseal key**. Without either it is lost.
+
+### Set up the bucket
+
+Once, in the Cloudflare dashboard. R2 has no write-only key: a key that can write can also read and delete, so the copies are
+protected by the bucket's lock, not by the key. Do not reuse the bucket of the database backups: its scripts delete old copies.
+
+The names below are those of the dashboard on 2026-12-24.
+
+1. **Storage & databases, R2 Object Storage, Create bucket.** A new bucket only for OpenBao, for example `openbao-snapshots`; the name
+   can't be changed later. Location **Automatic**, storage class **Standard** (Infrequent Access charges for every read, and the
+   restore tests read). The bucket is private from the start; leave it so.
+2. Open the bucket, **Settings, Bucket Lock Rules, Add**. Name `keep-30-days`, **All objects in this bucket**. The retention period starts
+   as **Indefinite**: change it to **Days** and enter **30**, or no snapshot can ever be deleted. A locked object can be neither
+   deleted nor overwritten.
+3. In the same settings, **Object Lifecycle Rules, Add**. Name `delete-after-35-days`, the prefix left empty (every object), only **Delete
+   uploaded objects after** ticked, **35 days**. Leave the rule that is already there, `Default Multipart Abort Rule`. 35 is more than 30,
+   so the lock has always ended before the deletion.
+4. **R2 Object Storage, Manage R2 API Tokens, Create Account API token** (a user token stops working when that user leaves). Name
+   `openbao-snapshot-upload`, permission **Object Read & Write**, **this bucket only**, no expiry, no IP filter. This is the upload key.
+   With an expiry the snapshots stop on that day.
+5. A second account token: `openbao-snapshot-restore`, permission **Object Read only**, the same one bucket. This is the restore key.
+6. After each token the page shows the access key ID, the secret access key and the S3 endpoint
+   (`https://<account id>.r2.cloudflarestorage.com`), **once**. Put them into the password manager before you leave the page. The token
+   value on the same page is not needed.
+
+*Check:* the settings show two lifecycle rules and one lock rule, all **Enabled**. In the list of tokens, look for others with **Admin Read &
+Write** or **All buckets**: such a token can also remove the lock, so the lock does not protect against its loss.
+
+Then the two files, one `NAME=value` a line, mode 600, read and never sourced:
+
+```
+install -m 600 /dev/null $HOME/.config/orrery/openbao-snapshot-s3.env
+install -m 600 /dev/null $HOME/.config/orrery/openbao-restore-s3.env
+```
+
+In each, with an editor: `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`. The upload key goes into
+`openbao-snapshot-s3.env`, the read-only key into `openbao-restore-s3.env`. No quote, backslash or space in a value. Keep a copy of
+both (a password manager); a lost file is replaced by a new token.
+
+*Check,* without showing a value (each file lists the four names):
+
+```
+grep -o '^[A-Z0-9_]*=' "$HOME/.config/orrery/openbao-snapshot-s3.env"
+grep -o '^[A-Z0-9_]*=' "$HOME/.config/orrery/openbao-restore-s3.env"
+```
+
+Then `make gitops-up`. *Expected:* `✓ made the Secret openbao/openbao-snapshot-s3 (not printed): ...`. Without the upload file it
+warns, makes no Secret and succeeds; the job then fails (`without the Secret openbao-snapshot-s3 ...`) and `OpenBaoSnapshotMissing`
+fires. After changing the file, run `make gitops-up` again. Finish with [a snapshot now](#snapshot-now) and
+[a fetch](#restore): that proves both keys.
+
+### Snapshot now
+
+The first scheduled run can be 6 hours away. Run one by hand, and always before an update or a risky change:
+
+```
+export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
+kubectl -n openbao create job --from=cronjob/openbao-snapshot snapshot-now
+kubectl -n openbao wait --for=condition=complete --timeout=600s job/snapshot-now
+kubectl -n openbao logs job/snapshot-now -c upload
+kubectl -n openbao delete job snapshot-now
+```
+
+*Expected:* `uploaded openbao/<build id>/<UTC time>.snap.age (<bytes> bytes)`.
+
+## Restore
+
+**First, try the copy.** This changes nothing: it downloads, decrypts and checks the newest snapshot, and removes it again.
+
+```
+make openbao-restore-fetch
+```
+
+*Expected:* `✓ snapshot <build id>/<time>.snap.age (the bucket's time: ...): ... bytes, ... decrypted, Raft index N`. With copies of
+more than one cluster it lists them and stops: add `BUILD_ID=<id>`. `SNAPSHOT_NAME=<UTC time>.snap.age` picks an older copy.
+
+"Newest" goes by the name, which the job writes. A name more than 10 minutes in the future is refused. A warning says when the name
+and the bucket's own time of change differ by more than an hour, or the newest copy is over 8 hours old: then find out why before
+you restore it. The question of the restore shows the bucket's time.
+
+What a restore brings back, and what not:
+
+- **Everything in the store** as it was at the snapshot: values, policies, roles, the Kubernetes login, the recovery key. Writes
+  after the snapshot are lost.
+- The recovery key is the **old store's**: keep its `openbao-recovery.key.age`. A new one made in the new cluster is gone.
+- Tokens and leases come back as they were; those past their time end at once. A **root token** in the snapshot would come back:
+  the script revokes every one it finds.
+- The audit device and the replicas' addresses come from the configuration, not from the snapshot.
+- The logins are bound to the namespace `openbao` and the ServiceAccount names, so those must be the same (they are, from git).
+
+**It counts only when it is proven.** OpenBao answers the request before the store has changed, so the script then waits until
+the token it used is refused: that token cannot be in the snapshot. If it stays accepted, the script stops and restarts nothing.
+
+**It restarts all three replicas together**, so the store is away for about half a minute. Never restart only the active one
+between a restore and that restart: it cannot join again (`tls: unrecognized name`,
+[troubleshooting](troubleshooting.md#openbao-a-replica-does-not-join-after-a-restore-tls-unrecognized-name)).
+
+### Restore into a new cluster
+
+You need `backup-age.key`, `openbao-unseal.key.age` of the **lost** store (in `~/.config/orrery/<env>/`) and the restore file. Put
+your copies back first. Do **not** run `make openbao-keygen`: a new key cannot open the snapshot.
+
+1. Build the cluster, then `make gitops-up`. It puts the kept unseal key into the cluster and installs an empty OpenBao.
+2. Check [the voters](#check-the-voters): all three.
+3. Restore. The new cluster uploads snapshots of its empty store under its own id: never take those.
+
+```
+make openbao-restore KUBECONFIG_FILE=$HOME/.local/state/orrery/local/kubeconfig BUILD_ID=<the lost cluster's id>
+```
+
+*Expected:* the store `holds no values`, a question (type `yes`), then `✓ OpenBao took the snapshot ...: the token of before is gone`, `✓ three replicas restarted
+and are unsealed`, `✓ three voters`, `✓ no root token in the restored store`, `✓ the configuration equals the files`.
+
+4. Check an app's secret: its ExternalSecret is `Ready`. Then [a snapshot now](#snapshot-now).
+
+If the configuration comparison fails, the data is restored but the files changed since the snapshot: sync the Application
+`openbao`, which runs the Job `openbao-config`.
+
+### Restore over an existing store
+
+To go back to an earlier state. **Everything written since the snapshot is lost.** Take [a snapshot now](#snapshot-now) first.
+
+```
+make openbao-restore KUBECONFIG_FILE=$HOME/.local/state/orrery/local/kubeconfig SNAPSHOT_NAME=<time>.snap.age
+```
+
+*Expected:* it lists what the store holds (names only), then refuses and prints the argument: `--replace <cluster name>/<build id>`,
+the first 8 characters of the live `kube-system` UID (every Talos cluster here has the same name). Run it again with
+`REPLACE=<cluster name>/<build id>`. The question comes before anything changes.
+
+The same refusal comes, with the reason, for a store without the engines `apps/` or `platform/`: it is not taken for empty.
+
+### Two volumes lost
+
+With two of three volumes gone there is no leader: nothing is read or written, and a restore needs three unsealed replicas. Make a
+new, empty store with the **kept** unseal key, then restore into it. This removes the third volume too: everything written after
+the last snapshot is lost.
+
+1. See the copy you will restore, and note its name. `openbao-restore.sh` must succeed before you delete anything:
+
+```
+make openbao-restore-fetch
+```
+
+2. Stop the snapshot job, so that a copy of the new, empty store does not become the newest, and see that the unseal key is there
+   (else `make openbao-key-restore`):
+
+```
+export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
+kubectl -n openbao patch cronjob openbao-snapshot -p '{"spec":{"suspend":true}}'
+kubectl -n openbao get secret openbao-unseal
+```
+
+3. Delete the three volumes and Pods. The StatefulSet makes them again, empty, and `openbao-0` makes a new store:
+
+```
+kubectl -n openbao delete pvc data-openbao-0 data-openbao-1 data-openbao-2 --wait=false
+kubectl -n openbao delete pod -l app.kubernetes.io/name=openbao,component=server
+```
+
+4. [Check the voters](#check-the-voters) until all three show `Sealed false` and one `Cluster ID`. A Pod that stays `Pending`
+   because its volume claim is missing: delete that Pod once more.
+5. Restore the copy of step 1 by its name:
+
+```
+make openbao-restore KUBECONFIG_FILE=$HOME/.local/state/orrery/local/kubeconfig SNAPSHOT_NAME=<time>.snap.age
+```
+
+6. Start the snapshot job again, then take [a snapshot now](#snapshot-now):
+
+```
+kubectl -n openbao patch cronjob openbao-snapshot -p '{"spec":{"suspend":false}}'
+```
+
+### A different unseal key
+
+OpenBao checks the snapshot against its own key and refuses: `this store has another unseal key than the one the snapshot was made
+with; nothing was replaced`. The store is as it was. The restore is never forced. The way back, on a cluster whose own data you do
+not need:
+
+```
+kubectl delete namespace openbao
+```
+
+put the kept `openbao-unseal.key.age` of the lost store in place, `make gitops-up` (or `make openbao-key-restore` and sync), and
+restore again. If that key is lost, so is every snapshot made with it: every secret has to be created again
+([the list](#secrets-outside-openbao)).
+
+## The quarterly rehearsal
+
+Every three months, and after an OpenBao upgrade: a restore from R2 into an **empty throwaway cluster**, never over the lab's store.
+
+1. `make openbao-restore-fetch` (both keys, the bucket).
+2. A throwaway cluster with OpenBao and the kept unseal key, then [restore into it](#restore-into-a-new-cluster).
+3. Compare one or two values by hash with what you expect, note the date and the time each step took in
+   [records/0015](../../records/0015-openbao-restore.md), and delete the cluster.
+
+Nothing reminds you by itself: put a calendar entry that repeats every three months.
+
+## Secrets outside OpenBao
+
+What must be kept outside, because it is needed to start the platform or to bring OpenBao back. Keep a copy of every file marked
+**copy** off this computer. `~/.config/orrery/` is `C/`.
+
+| Secret | Where it lives | Created again by | Lost if it is gone |
+|---|---|---|---|
+| the age key, **copy** | `C/backup-age.key` | `make backup-keygen` (move the old one away) | every snapshot (OpenBao, etcd), the encrypted key copies and bundles |
+| OpenBao's unseal key, **copy** | `C/<env>/openbao-unseal.key.age`; Secret `openbao/openbao-unseal` | `make openbao-keygen`, a new store only | the store and every snapshot of it |
+| OpenBao's recovery key, **copy** | `C/<env>/openbao-recovery.key.age` | `make openbao-recovery-keygen`, needs the old one unless the store is new | [break glass](#break-glass) |
+| the upload key of the snapshots, **copy** | `C/openbao-snapshot-s3.env`; Secret `openbao/openbao-snapshot-s3` | a new R2 token, then `make gitops-up` | new snapshots until then |
+| the restore key, **copy** | `C/openbao-restore-s3.env` | a new R2 token | nothing: a new one when needed |
+| the database and Velero backups' R2 key, **copy** | `C/backup-s3.env` | a new R2 token ([setup](build.md)) | new backups until then; the old ones stay in the bucket |
+| the state passphrase, **copy** | `C/state-passphrase` | cannot be; the OpenTofu state is then rebuilt by import | reading the tofu state |
+| the Talos secrets bundle, **copy** | `C/<env>/talos-secrets.yaml.age` | `make talos-secrets-export`, while a control plane answers | building the same cluster again |
+| Argo CD's deploy key | `C/argocd-deploy-key` | `make gitops-keygen`, then the new public key in the repository | nothing |
+| Grafana's admin password | `C/grafana-admin-password` | delete the file and run `make gitops-up` | the Grafana login until then |
+| OVHcloud credentials, **copy** | `C/ovh-openstack.env`, `C/ovh.env` | a new OpenStack user in the OVHcloud panel | access to the OVH lab until then |
+
+The Cloudflare account (the buckets) and the GitHub account are needed too: keep their recovery codes outside the computer.
 
 ## Alerts
 
@@ -287,6 +537,7 @@ export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
 | `OpenBaoRootTokenUsed` | critical | 1 m | audit log |
 | `OpenBaoAuditLogMissing` | warning | about 30 m | audit log |
 | `OpenBaoLogAlertsNotEvaluated` | warning | about 20 m | Loki's metrics |
+| `OpenBaoSnapshotMissing` | critical | 8 h 30 m without a success | the CronJob `openbao-snapshot` |
 | `CertificateExpiringSoon` (`openbao-tls`) | warning | 15 m | cert-manager |
 | `KubeJobFailed` (`openbao-config-check-...`) | warning | 15 m | [the weekly comparison](#the-weekly-comparison) |
 
@@ -306,7 +557,7 @@ unseal: [Unseal problems](#unseal-problems).
 
 *Means:* no replica is active, so no request is answered; two of three are down, sealed or cut off from each other.
 *First look:* `kubectl -n openbao get pods -o wide` and `bao status` in each ([Check the voters](#check-the-voters)).
-*Fix:* bring replicas back: delete a sealed Pod, repair the node. Two volumes lost: restore from a snapshot.
+*Fix:* bring replicas back: delete a sealed Pod, repair the node. Two volumes lost: [two volumes lost](#two-volumes-lost).
 
 ### Alert: OpenBaoReplicaMissing
 
@@ -370,6 +621,15 @@ and [debug.md](debug.md) for a node's missing logs.
 *Means:* Loki's ruler has not evaluated the group `openbao-logs` for 10 minutes, fails at it, or never loaded it.
 *First look:* `kubectl -n monitoring get pods loki-0`, `kubectl -n monitoring get cm openbao-log-rules`, and
 `kubectl -n monitoring logs loki-0 | grep -i ruler | tail`. *Fix:* sync `monitors` (the ConfigMap) or `loki`.
+
+### Alert: OpenBaoSnapshotMissing
+
+*Means:* no snapshot has gone off site for over 8 hours, or none ever. After the lab was off for days the missed run starts at
+once; the alert waits 30 minutes for it.
+*First look:* `kubectl -n openbao get cronjob openbao-snapshot` (suspended?), `kubectl -n openbao get jobs,pods`, then
+`kubectl -n openbao logs job/<the failed one> -c take` and `-c upload`.
+*Fix:* by the message, in [troubleshooting](troubleshooting.md#openbao-the-job-openbao-snapshot-fails); then
+[a snapshot now](#snapshot-now).
 
 ### The certificate and the weekly comparison
 
@@ -464,12 +724,12 @@ change there does nothing to an existing one. Argo CD shows `openbao` Healthy wh
 
 All three Pods start together. `openbao-0` makes a new store only when both peers answer that they hold none. With an empty volume
 and a silent peer its init container waits, without an end: `kubectl -n openbao logs openbao-0 -c first-start` names the silent
-peer. Bring that replica back and `openbao-0` goes on. If both other volumes are really lost, restore from a snapshot; to start a
-new, empty store instead, give them new volumes so that they answer.
+peer. Bring that replica back and `openbao-0` goes on. If both other volumes are really lost, see [two volumes lost](#two-volumes-lost).
 
 ## Remove
 
 `make gitops-down` removes the Application, its volumes and the namespace `openbao` (with the Secret). The kept copy of the key
 stays in `~/.config/orrery/<env>/`; delete it only when no snapshot of this store has to be opened again. To remove OpenBao alone,
 delete `gitops/apps/templates/openbao.yaml` in git, then `kubectl delete namespace openbao` and
-`kubectl delete clusterrolebinding openbao-openbao-server-binding`. **This destroys every stored value.**
+`kubectl delete clusterrolebinding openbao-openbao-server-binding`. **This destroys every stored value.** The snapshots in the bucket stay: no script deletes them, and the bucket's rules remove
+them after 35 days.

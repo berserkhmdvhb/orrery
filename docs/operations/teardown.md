@@ -105,7 +105,8 @@ rm -f "${HOME}/.local/state/orrery/local/talos.tfplan" "${HOME}/.local/state/orr
 
 *Expected:* six `delete` lines (secrets, three applies, bootstrap, kubeconfig). Then the machines plan above.
 
-OpenBao: `make gitops-down` also removes the namespace `openbao`; the kept unseal key stays ([openbao.md](openbao.md#remove)).
+OpenBao: `make gitops-down` also removes the namespace `openbao`, with the Secret `openbao-snapshot-s3`; the kept unseal key, the
+two bucket files and the snapshots in the bucket stay: no script deletes them ([openbao.md](openbao.md#remove)).
 
 ## Verify
 

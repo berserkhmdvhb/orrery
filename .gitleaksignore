@@ -1,2 +1,4 @@
 # The fixture password of tests/characterization.bats, base64 in the first golden file (later commits redact it).
 709e92854f80627404f2e9efea148f13b6c1fa25:tests/golden/gitops-up.stdin:generic-api-key:38
+# A made-up marker in a test fixture of the first snapshot commit; the next commit builds it from a variable.
+43cce56a0178a98735f499bbdc794a749e967257:tests/openbao-snapshot.bats:generic-api-key:105
