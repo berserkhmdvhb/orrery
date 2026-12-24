@@ -176,6 +176,22 @@ server:
           tls_cert_file   = "/openbao/userconfig/openbao-tls/tls.crt"
           tls_key_file    = "/openbao/userconfig/openbao-tls/tls.key"
         }
+        # Metrics for Prometheus (gitops/openbao/monitor.yaml): a listener of its own that serves sys/metrics and nothing else, without a
+        # token. gitops/openbao/network-policy.yaml lets only Prometheus reach it. Its cluster address is on the loopback: nothing uses it.
+        listener "tcp" {
+          address         = "[::]:8202"
+          cluster_address = "127.0.0.1:8203"
+          tls_cert_file   = "/openbao/userconfig/openbao-tls/tls.crt"
+          tls_key_file    = "/openbao/userconfig/openbao-tls/tls.key"
+          telemetry {
+            metrics_only                   = true
+            unauthenticated_metrics_access = true
+          }
+        }
+        telemetry {
+          prometheus_retention_time = "24h"
+          disable_hostname          = true
+        }
         storage "raft" {
           path = "/openbao/data"
           retry_join {

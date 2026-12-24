@@ -49,8 +49,9 @@ setup() {
 @test "TLS on every listener, no tls_disable, and the replicas join over https with the CA" {
   [ "$(yq '.global.tlsDisable' "${V}")" = false ]
   run ! grep -q 'tls_disable *=' <<<"${C}"
-  [ "$(grep -c '^listener ' <<<"${C}")" = 1 ]
-  grep -q 'tls_cert_file' <<<"${C}"
+  # two listeners: the API and the metrics (tests/openbao-alerts.bats)
+  [ "$(grep -c '^listener ' <<<"${C}")" = 2 ]
+  [ "$(grep -c 'tls_cert_file' <<<"${C}")" = 2 ]
   [ "$(grep -c 'leader_api_addr *= "https://openbao-[012].openbao-internal:8200"' <<<"${C}")" = 3 ]
   [ "$(grep -c 'leader_ca_cert_file' <<<"${C}")" = 3 ]
   f="${ROOT}/gitops/openbao/certificate.yaml"
@@ -186,7 +187,7 @@ says() { printf '{\n  "type": "static",\n  "initialized": %s,\n  "sealed": true\
   got="$(yq -o=json "${q} | .spec.ingress" "${P}" | jq -r '.[] | ([.ports[].port] | join(",")) as $p | .from[] |
     "\($p) \(.namespaceSelector.matchLabels["kubernetes.io/metadata.name"] // "openbao") \(.podSelector.matchLabels["app.kubernetes.io/name"])"' | sort)"
   want="$(printf '%s\n' '8200 cert-manager cert-manager' '8200 external-secrets external-secrets' '8200 monitoring prometheus' \
-    '8200 openbao bao-config' '8200 openbao bao-snapshot' '8200,8201 openbao openbao' | sort)"
+    '8200 openbao bao-config' '8200 openbao bao-snapshot' '8200,8201 openbao openbao' '8202 monitoring prometheus' | sort)"
   [ "${got}" = "${want}" ] || {
     echo "${got}"
     false

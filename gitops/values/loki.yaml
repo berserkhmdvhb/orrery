@@ -35,11 +35,22 @@ loki:
   compactor:
     retention_enabled: true
     delete_request_store: filesystem
+  # The ruler evaluates the rules of the ConfigMap openbao-log-rules (gitops/monitors, mounted below as the one tenant "fake") and
+  # sends the alerts to Alertmanager. The files are read again every minute; no rules sidecar (below) is needed.
+  rulerConfig:
+    alertmanager_url: http://alertmanager-operated.monitoring.svc:9093
+    enable_alertmanager_v2: true
+    enable_api: true
+    rule_path: /tmp/rules
+    storage:
+      type: local
+      local:
+        directory: /etc/loki/rules
   # No call home.
   analytics:
     reporting_enabled: false
 
-# The rules sidecar is a second container and a ClusterRole that reads every Secret and ConfigMap cluster-wide; there are no rules to load.
+# The rules sidecar is a second container and a ClusterRole that reads every Secret and ConfigMap cluster-wide; the one rules file is mounted.
 sidecar:
   rules:
     enabled: false
@@ -50,6 +61,12 @@ rbac:
 singleBinary:
   replicas: 1
   sidecar: false
+  # optional: the ConfigMap comes with the monitors Application, a wave after Loki, which must not wait for it.
+  extraVolumes:
+    - name: rules
+      configMap: {name: openbao-log-rules, optional: true}
+  extraVolumeMounts:
+    - {name: rules, mountPath: /etc/loki/rules/fake, readOnly: true}
   # One replica: a PodDisruptionBudget would only block a node drain.
   podDisruptionBudget:
     enabled: false
