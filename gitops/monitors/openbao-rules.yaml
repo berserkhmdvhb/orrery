@@ -68,17 +68,19 @@ spec:
           annotations:
             summary: "OpenBao {{ $labels.pod }} cannot write its audit log"
             description: "The audit device failed in the last 10 minutes. OpenBao refuses a request it cannot log. See docs/operations/openbao.md, 'Alert: OpenBaoAuditDeviceFailing'."
+        # 15 minutes without a success, held for 14 more: after the lab was off for days the last success is that old already, and the
+        # probe (every 5 minutes, once OpenBao has unsealed) needs time to succeed. A blocked log fires within 30 minutes.
         - alert: OpenBaoRequestsNotAnswered
           expr: |
             time() - max(kube_cronjob_status_last_successful_time{namespace="openbao", cronjob="openbao-audit-probe"}) > 15 * 60
             or
             absent(kube_cronjob_status_last_successful_time{namespace="openbao", cronjob="openbao-audit-probe"})
-          for: 5m
+          for: 14m
           labels:
             severity: critical
           annotations:
             summary: "OpenBao does not answer an audited request"
-            description: "The probe CronJob openbao-audit-probe has not succeeded for 15 minutes: a blocked audit device hangs requests while the health probes stay green. See docs/operations/openbao.md, 'Alert: OpenBaoRequestsNotAnswered'."
+            description: "The probe CronJob openbao-audit-probe has not succeeded for half an hour: a blocked audit device hangs requests while the health probes stay green. See docs/operations/openbao.md, 'Alert: OpenBaoRequestsNotAnswered'."
         - alert: OpenBaoLogAlertsNotEvaluated
           expr: |
             time() - max(loki_prometheus_rule_group_last_evaluation_timestamp_seconds{rule_group=~".*;openbao-logs"}) > 600

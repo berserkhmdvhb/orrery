@@ -40,11 +40,13 @@ data:
             annotations:
               summary: "A root token was used in OpenBao"
               description: "The audit log shows a request with a root token in the last 15 minutes. Expected only during break glass. See docs/operations/openbao.md, 'Alert: OpenBaoRootTokenUsed'."
+          # Held for 15 minutes: after the lab was off, Loki holds no line at its first evaluation, and the first audit line comes with
+          # the first probe after OpenBao has unsealed.
           - alert: OpenBaoAuditLogMissing
             expr: |
               absent_over_time({k8s_namespace_name="openbao", k8s_container_name="openbao"}
                 |= `"type":"response"` [15m])
-            for: 5m
+            for: 15m
             labels:
               severity: warning
             annotations:

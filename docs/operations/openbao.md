@@ -266,8 +266,8 @@ says `the certificate changed: told OpenBao to reload it`.
 
 ## Alerts
 
-Alerts are read in Alertmanager and Prometheus (`make ui-open UI="prometheus alertmanager"`, [uis.md](uis.md)); nothing sends them
-anywhere yet. Those from metrics are `gitops/monitors/openbao-rules.yaml`, those from the logs
+**Nobody is sent a message:** Alertmanager has only the receiver `null` (`gitops/values/monitoring.yaml`), so an alert is seen
+only in its UI and in Prometheus or Grafana (`make ui-open UI="prometheus alertmanager"`, [uis.md](uis.md)). Those from metrics are `gitops/monitors/openbao-rules.yaml`, those from the logs
 `gitops/monitors/openbao-log-rules.yaml` (Loki's ruler; Alertmanager only). The commands below assume:
 
 ```
@@ -281,11 +281,11 @@ export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
 | `OpenBaoReplicaMissing` | warning | 10 m | metrics |
 | `OpenBaoMetricsDown` | warning | 5 m | metrics |
 | `OpenBaoAuditDeviceFailing` | critical | at once | metrics |
-| `OpenBaoRequestsNotAnswered` | critical | about 20 m | the probe CronJob |
+| `OpenBaoRequestsNotAnswered` | critical | about 30 m | the probe CronJob |
 | `OpenBaoUnsealFailed` | critical | 1 m | server log |
 | `OpenBaoAdminLogin` | info | 1 m | audit log |
 | `OpenBaoRootTokenUsed` | critical | 1 m | audit log |
-| `OpenBaoAuditLogMissing` | warning | about 20 m | audit log |
+| `OpenBaoAuditLogMissing` | warning | about 30 m | audit log |
 | `OpenBaoLogAlertsNotEvaluated` | warning | about 20 m | Loki's metrics |
 | `CertificateExpiringSoon` (`openbao-tls`) | warning | 15 m | cert-manager |
 | `KubeJobFailed` (`openbao-config-check-...`) | warning | 15 m | [the weekly comparison](#the-weekly-comparison) |
@@ -330,7 +330,8 @@ A timeout: the NetworkPolicy `openbao`. A certificate error: [The certificate](#
 ### Alert: OpenBaoRequestsNotAnswered
 
 *Means:* the CronJob `openbao-audit-probe` (a request with a made-up token every 5 minutes; `permission denied` is success) has not
-succeeded for 15 minutes. A blocked audit log hangs requests while the Pods stay Ready.
+succeeded for half an hour (it waits that long so that a start of the lab stays quiet). A blocked audit log hangs requests while the
+Pods stay Ready.
 *First look:* `kubectl -n openbao get jobs`, `kubectl -n openbao logs job/<the failed one>`, and `get cronjob openbao-audit-probe`
 (suspended?). *Check now:* `kubectl -n openbao create job --from=cronjob/openbao-audit-probe probe-now`.
 *Fix:* a hang: delete the active Pod, and find why its log is not read (the node's disk, containerd). No leader or sealed: that
@@ -392,24 +393,55 @@ export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
    `OpenBaoSealed` after 5 minutes, `OpenBaoReplicaMissing` after 10. Undo: `kubectl -n openbao delete pod openbao-0`.
 3. **No leader:** seal the active replica as in step 2, wait for the new one, seal that too. `OpenBaoNoLeader` after 2 minutes.
    Undo: delete both sealed Pods.
-4. **Failed unseal:** `head -c 32 /dev/urandom | kubectl -n openbao create secret generic openbao-unseal --from-file=key=/dev/stdin --dry-run=client -o yaml | kubectl apply -f -`,
-   then delete one standby Pod. `OpenBaoUnsealFailed` within 2 minutes. Undo at once: `kubectl -n openbao delete secret openbao-unseal`,
-   `make openbao-key-restore`, delete that Pod. Never restart a second Pod while the key is wrong.
-5. **Root token:** open generate-root as in [Break glass](#break-glass), then
+4. **Root token:** open generate-root as in [Break glass](#break-glass), then
    `scripts/openbao.sh recover -- bash -c 'curl -s --cacert "$BAO_CACERT" -H @<(printf "X-Vault-Token: %s" "$BAO_TOKEN") "$BAO_ADDR/v1/sys/mounts" >/dev/null'`.
    `OpenBaoRootTokenUsed` within 2 minutes. Undo: close generate-root again.
-6. **Metrics down:** `kubectl -n argocd patch application openbao --type merge -p '{"spec":{"syncPolicy":{"automated":null}}}'`, then
-   `kubectl -n openbao patch networkpolicy openbao --type json -p '[{"op":"remove","path":"/spec/ingress/2"}]'` (check first that
-   `kubectl -n openbao get netpol openbao -o jsonpath='{.spec.ingress[2].ports[0].port}'` says 8202). After 5 minutes. Undo: sync `openbao`.
-7. **Probe, audit log missing:** `kubectl -n openbao patch cronjob openbao-audit-probe -p '{"spec":{"suspend":true}}'`.
-   `OpenBaoRequestsNotAnswered` after about 20 minutes. Undo: the same with `false`. (A blocked audit log was tried on kind only.)
-8. **Log alerts not evaluated:** with automated sync of `loki` off as in step 6, `kubectl -n monitoring scale sts loki --replicas=0`;
-   about 20 minutes. Undo: sync `loki`.
-9. **Comparison:** write a stray policy (`podbao policy write app-drift - <<<'path "apps/*" { capabilities = ["read"] }'`), then
-   `kubectl -n openbao create job --from=cronjob/openbao-config-check openbao-config-check-drift`. `KubeJobFailed` after 15 minutes.
-   Undo: sync `openbao`, delete the Job.
+5. **Metrics down.** `root` has `selfHeal`, so turn its automated sync off before the child's, or the child's is put back:
+   ```
+   kubectl -n argocd patch application root --type merge -p '{"spec":{"syncPolicy":{"automated":null}}}'
+   kubectl -n argocd patch application openbao --type merge -p '{"spec":{"syncPolicy":{"automated":null}}}'
+   ```
+   Then check that `kubectl -n openbao get netpol openbao -o jsonpath='{.spec.ingress[2].ports[0].port}'` says `8202`, and:
+   ```
+   kubectl -n openbao patch networkpolicy openbao --type json -p '[{"op":"remove","path":"/spec/ingress/2"}]'
+   ```
+   `OpenBaoMetricsDown` after 5 minutes. If the targets stay up, Prometheus still uses its open connections:
+   `kubectl -n monitoring delete pod prometheus-monitoring-kube-prometheus-prometheus-0`. Undo:
+   ```
+   kubectl -n argocd patch application openbao --type merge -p '{"spec":{"syncPolicy":{"automated":{"prune":true,"selfHeal":true}}}}'
+   kubectl -n argocd patch application root --type merge -p '{"spec":{"syncPolicy":{"automated":{"prune":true,"selfHeal":true}}}}'
+   kubectl -n argocd get applications root openbao -o custom-columns=NAME:.metadata.name,AUTOMATED:.spec.syncPolicy.automated,SYNC:.status.sync.status
+   ```
+   Both must show `map[prune:true selfHeal:true]` and, after a moment, `Synced`. `root` comes last.
+6. **Probe:** `kubectl -n openbao patch cronjob openbao-audit-probe -p '{"spec":{"suspend":true}}'`.
+   `OpenBaoRequestsNotAnswered` after about 30 minutes. Undo: the same with `false`. (A blocked audit log was tried on kind only.)
+7. **Log alerts not evaluated:**
+   ```
+   kubectl -n argocd patch application root --type merge -p '{"spec":{"syncPolicy":{"automated":null}}}'
+   kubectl -n argocd patch application loki --type merge -p '{"spec":{"syncPolicy":{"automated":null}}}'
+   ```
+   ```
+   kubectl -n monitoring scale sts loki --replicas=0
+   ```
+   `OpenBaoLogAlertsNotEvaluated` after about 10 minutes. Undo:
+   ```
+   kubectl -n argocd patch application loki --type merge -p '{"spec":{"syncPolicy":{"automated":{"prune":true,"selfHeal":true}}}}'
+   kubectl -n argocd patch application root --type merge -p '{"spec":{"syncPolicy":{"automated":{"prune":true,"selfHeal":true}}}}'
+   kubectl -n argocd get applications root loki -o custom-columns=NAME:.metadata.name,AUTOMATED:.spec.syncPolicy.automated,SYNC:.status.sync.status
+   ```
+   Both must show `map[prune:true selfHeal:true]` and, after a moment, `Synced`. `root` comes last.
+8. **Comparison:** run `make openbao-login` and define `podbao` in that shell ([Log in](#log-in-as-the-administrator)). Then write
+   a stray policy and run the comparison:
+   ```
+   podbao policy write app-drift - <<<'path "apps/*" { capabilities = ["read"] }'
+   kubectl -n openbao create job --from=cronjob/openbao-config-check openbao-config-check-drift
+   ```
+   `KubeJobFailed` after 15 minutes. Undo: sync `openbao`, `kubectl -n openbao delete job openbao-config-check-drift`.
 
-Not caused on the lab: a failing audit device and a certificate near its end (both tried on kind).
+Not caused on the lab:
+- `OpenBaoUnsealFailed`: it was caused on a throwaway kind cluster only. On the lab it needs a wrong unseal key, and the Secret
+  `openbao-unseal` is immutable: causing it means deleting the cluster's copy of the key while the store depends on it.
+- A failing audit device and a certificate near its end (both tried on kind).
 
 ## Change the configuration
 

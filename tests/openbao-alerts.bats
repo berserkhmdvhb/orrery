@@ -136,5 +136,7 @@ hits() {
 
 @test "the missing audit log is told from the responses of the audit device, over 15 minutes" {
   [[ "$(expr_of OpenBaoAuditLogMissing)" == absent_over_time*'[15m]'* ]]
+  # longer than the probe's 5 minutes and an unseal: after days off, Loki holds no line yet at its first evaluation
+  [ "$(yq '.groups[].rules[] | select(.alert == "OpenBaoAuditLogMissing") | .for' <(log_rules))" = 15m ]
   [ "$(hits OpenBaoAuditLogMissing)" = "admin-login root-use miss-config-login miss-login-denied miss-admin-request miss-generate-root " ]
 }

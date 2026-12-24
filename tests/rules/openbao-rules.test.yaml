@@ -47,6 +47,21 @@ tests:
       - eval_time: 10m
         alertname: OpenBaoSealed
         exp_alerts: []
+  - name: 'OpenBaoSealed: fires for a replica that never unsealed (only the series without the name)'
+    interval: 1m
+    input_series:
+      - series: 'vault_core_unsealed{job="openbao",pod="openbao-1",cluster=""}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: OpenBaoSealed
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              pod: openbao-1
+            exp_annotations:
+              summary: 'OpenBao openbao-1 is sealed'
+              description: 'The replica has been sealed for 5 minutes: it serves no request and takes no part in the store. See docs/operations/openbao.md, ''Alert: OpenBaoSealed''.'
   - name: 'OpenBaoSealed: quiet during the first 4 minutes'
     interval: 1m
     input_series:
@@ -397,7 +412,40 @@ tests:
       - eval_time: 25m
         alertname: OpenBaoRequestsNotAnswered
         exp_alerts: []
-  - name: 'OpenBaoRequestsNotAnswered: fires when the probe has not succeeded for 15 minutes'
+  - name: 'OpenBaoRequestsNotAnswered: quiet at a start after days off, until the first probe succeeds'
+    interval: 1m
+    input_series:
+      - series: 'kube_cronjob_status_last_successful_time{namespace="openbao",cronjob="openbao-audit-probe"}'
+        values: '-259200x11 720x20'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: OpenBaoRequestsNotAnswered
+        exp_alerts: []
+      - eval_time: 13m
+        alertname: OpenBaoRequestsNotAnswered
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: OpenBaoRequestsNotAnswered
+        exp_alerts: []
+  - name: 'OpenBaoRequestsNotAnswered: quiet on a new install, before the first success'
+    interval: 1m
+    input_series:
+      - series: 'kube_cronjob_status_last_successful_time{namespace="openbao",cronjob="openbao-audit-probe"}'
+        values: '_x11 720x20'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: OpenBaoRequestsNotAnswered
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: OpenBaoRequestsNotAnswered
+        exp_alerts: []
+      - eval_time: 13m
+        alertname: OpenBaoRequestsNotAnswered
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: OpenBaoRequestsNotAnswered
+        exp_alerts: []
+  - name: 'OpenBaoRequestsNotAnswered: fires within 30 minutes of the last success (a blocked audit log)'
     interval: 1m
     input_series:
       - series: 'kube_cronjob_status_last_successful_time{namespace="openbao",cronjob="openbao-audit-probe"}'
@@ -405,12 +453,15 @@ tests:
     alert_rule_test:
       - eval_time: 25m
         alertname: OpenBaoRequestsNotAnswered
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: OpenBaoRequestsNotAnswered
         exp_alerts:
           - exp_labels:
               severity: critical
             exp_annotations:
               summary: 'OpenBao does not answer an audited request'
-              description: 'The probe CronJob openbao-audit-probe has not succeeded for 15 minutes: a blocked audit device hangs requests while the health probes stay green. See docs/operations/openbao.md, ''Alert: OpenBaoRequestsNotAnswered''.'
+              description: 'The probe CronJob openbao-audit-probe has not succeeded for half an hour: a blocked audit device hangs requests while the health probes stay green. See docs/operations/openbao.md, ''Alert: OpenBaoRequestsNotAnswered''.'
   - name: 'OpenBaoRequestsNotAnswered: fires when the CronJob never succeeded or is gone'
     interval: 1m
     input_series: []
@@ -424,7 +475,7 @@ tests:
               namespace: openbao
             exp_annotations:
               summary: 'OpenBao does not answer an audited request'
-              description: 'The probe CronJob openbao-audit-probe has not succeeded for 15 minutes: a blocked audit device hangs requests while the health probes stay green. See docs/operations/openbao.md, ''Alert: OpenBaoRequestsNotAnswered''.'
+              description: 'The probe CronJob openbao-audit-probe has not succeeded for half an hour: a blocked audit device hangs requests while the health probes stay green. See docs/operations/openbao.md, ''Alert: OpenBaoRequestsNotAnswered''.'
   - name: 'OpenBaoLogAlertsNotEvaluated: quiet while Loki evaluates'
     interval: 1m
     input_series:
