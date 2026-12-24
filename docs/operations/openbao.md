@@ -154,8 +154,8 @@ Type `openbao-recover` to confirm. *Expected:* a warning that the shell holds a 
 `gitops/openbao/initialize.yaml` makes it.
 
 **3. `exit`.** *Expected:* `the token is revoked (checked: OpenBao refuses it now)`. A line with `NOT revoked` instead means the root
-token may live on, and it has no end of its own: find and revoke it now
-([troubleshooting](troubleshooting.md#openbao-the-token-is-not-revoked)).
+token may live on, and it has no end of its own; so does `a root token may exist that nobody holds`: find and revoke it now
+([troubleshooting](troubleshooting.md#openbao-a-root-token-may-be-left)).
 
 **4. Close it again:** revert the line of step 1, merge, delete the Pods one at a time. *Check:* `make openbao-login` works, and
 `make openbao-recover` says `generate-root is closed`.

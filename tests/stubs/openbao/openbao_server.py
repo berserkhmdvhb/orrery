@@ -2,8 +2,9 @@
 """A stand-in OpenBao over TLS for tests/openbao-cli.bats, started by the stub kubectl as its port-forward.
 
 State is files under STUB_BAO_DIR: tokens (the valid ones), issued, requests, kv/<mount>/<path>/<version>, recovery-key.
-Opt-in knobs, each "METHOD path-part": STUB_PAUSE (do it, touch `paused`, wait STUB_PAUSE_SECONDS, then answer), STUB_FAIL (500, with
-the request body as the server's error text), STUB_BUMP (after the answer the path gets one more version). STUB_ROOT_ENABLED=1 opens
+Opt-in knobs, each "METHOD path-part": STUB_PAUSE (do it, touch `paused`, wait STUB_PAUSE_SECONDS, then answer), STUB_FAIL (500, or
+STUB_FAIL_STATUS, nothing done, with the request body as the server's error text), STUB_DROP (do it, then close without an answer),
+STUB_BUMP (after the answer the path gets one more version). STUB_ROOT_ENABLED=1 opens
 sys/generate-root. STUB_MANGLE=1 stores a value one byte longer than it was sent.
 """
 
@@ -33,6 +34,14 @@ def issue(kind: str) -> str:
     with (DIR / "tokens").open("a") as tokens:
         tokens.write(token + "\n")
     return token
+
+
+# as long as a root token of this stand-in: encoded_token is the token XOR this, in base64 without padding, as OpenBao answers
+OTP = "stub-otp-0123456789abc"
+
+
+def xor(data: bytes) -> bytes:
+    return bytes(a ^ b for a, b in zip(data, OTP.encode(), strict=True))
 
 
 def versions(folder: Path) -> list[int]:
@@ -92,9 +101,10 @@ def recovery(method: str, path: str, body: dict[str, Any]) -> Answer:
 
 def generate_root(method: str, path: str, body: dict[str, Any]) -> Answer:
     if path == "sys/decode-token":
-        if body["encoded_token"] != "stub-encoded" or body["otp"] != "stub-otp":
+        if body["otp"] != OTP:
             return 400, {"errors": ["no"]}
-        return 200, {"data": {"token": issue("root")}}
+        encoded = body["encoded_token"]
+        return 200, {"data": {"token": xor(base64.b64decode(encoded + "=" * (-len(encoded) % 4))).decode()}}
     if not os.environ.get("STUB_ROOT_ENABLED"):
         return 405, {"errors": ["unsupported operation"]}
     attempt = DIR / "root-attempt"
@@ -102,14 +112,15 @@ def generate_root(method: str, path: str, body: dict[str, Any]) -> Answer:
         if not attempt.exists() or body["nonce"] != "stub-nonce" or body["key"] != (DIR / "recovery-key").read_text():
             return 400, {"errors": ["invalid key"]}
         attempt.unlink()
-        return 200, {"complete": True, "encoded_token": "stub-encoded"}
+        # the token exists from here on, decoded or not
+        return 200, {"complete": True, "encoded_token": base64.b64encode(xor(issue("root").encode())).decode().rstrip("=")}
     if method == "GET":
         return 200, {"started": attempt.exists()}
     if method == "DELETE":
         attempt.unlink(missing_ok=True)
         return 204, None
     attempt.touch()
-    return 200, {"started": True, "nonce": "stub-nonce", "otp": "stub-otp"}
+    return 200, {"started": True, "nonce": "stub-nonce", "otp": OTP}
 
 
 def route(method: str, path: str, query: str, token: str, body: dict[str, Any]) -> Answer:
@@ -141,7 +152,7 @@ class Handler(BaseHTTPRequestHandler):
             log.write(f"{method} {path}\n")
         answer: Answer
         if knob("STUB_FAIL", method, path):
-            answer = 500, {"errors": ["stub failure: " + raw.decode()]}
+            answer = int(os.environ.get("STUB_FAIL_STATUS", "500")), {"errors": ["stub failure: " + raw.decode()]}
         else:
             answer = route(method, path, query, self.headers.get("X-Vault-Token") or "", json.loads(raw) if raw else {})
         if knob("STUB_BUMP", method, path):
@@ -150,6 +161,9 @@ class Handler(BaseHTTPRequestHandler):
         if knob("STUB_PAUSE", method, path):
             (DIR / "paused").touch()
             time.sleep(float(os.environ.get("STUB_PAUSE_SECONDS", "1.5")))
+        if knob("STUB_DROP", method, path):
+            self.close_connection = True
+            return
         status, reply = answer
         data = b"" if reply is None else json.dumps(reply).encode()
         try:

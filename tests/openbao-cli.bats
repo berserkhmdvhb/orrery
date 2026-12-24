@@ -47,9 +47,11 @@ printf 'kubectl %s\n' "\$*" >>"${ARGS}"
 /usr/bin/env >>"${ENVS}"
 case " \$* " in
   *" get --raw /readyz "*) echo ok ;;
-  *" get configmap openbao-ca "*) cat "${BATS_FILE_TMPDIR}/tls.crt" ;;
+  *" get configmap openbao-ca "*) cat "\${STUB_CA_FILE:-${BATS_FILE_TMPDIR}/tls.crt}" ;;
   *" create token bao-admin "*) echo stub.service-account.jwt ;;
-  *" port-forward "*) exec python3 -I "${STUB_SERVER}" ;;
+  *" port-forward "*)
+    [[ ! -e "\${STUB_BAO_DIR}/no-port-forward" ]] || { echo "error: stub: no pod" >&2; exit 1; }
+    exec python3 -I "${STUB_SERVER}" ;;
   *) echo "kubectl stub: unexpected: \$*" >&2; exit 1 ;;
 esac
 EOS
@@ -108,7 +110,7 @@ all_revoked() {
 # no_leak TEXT: neither a value nor a token in TEXT (the command's output), an argument list, a tool's environment or a file the run left.
 no_leak() {
   local text=$1 pattern
-  for pattern in "${SENTINEL}" "$(printf '%s' "${SENTINEL}" | /usr/bin/base64 -w0 | cut -c1-20)" s.stub-admin-token s.stub-root-token stub.service-account.jwt; do
+  for pattern in "${SENTINEL}" "$(printf '%s' "${SENTINEL}" | /usr/bin/base64 -w0 | cut -c1-20)" s.stub-admin-token s.stub-root-token stub.service-account.jwt stub-otp-0123; do
     [[ "${text}" != *"${pattern}"* ]] || { echo "in the output: ${pattern}"; return 1; }
     ! grep -qF -- "${pattern}" "${ARGS}" || { echo "in an argument list: ${pattern}"; return 1; }
     # BAO_TOKEN is how login hands the token to its own command
@@ -258,6 +260,16 @@ hostile_value() {
     done
     rm "${BATS_TEST_TMPDIR}/value"
   done
+  # what rotate wrote, in the plain, -v and bash -x runs above: it is in no output, argument list or environment
+  local f random count=0
+  for f in "${STUB_BAO_DIR}"/kv/apps/shop/dev/api-key/*; do
+    random=$(<"${f}")
+    [[ "${random}" =~ ^[A-Za-z0-9]{40}$ ]] || continue
+    count=$((count + 1))
+    [[ "${all}" != *"${random}"* ]]
+    run ! grep -qF -- "${random}" "${ARGS}" "${ENVS}"
+  done
+  [ "${count}" -ge 3 ]
   STUB_FAIL='POST apps/data' run bash -x "${S}" -v -y put apps/shop/dev/api-key <<<"${SENTINEL}"
   [ "${status}" -eq 1 ]
   all+="${output}"
@@ -510,7 +522,7 @@ run_signalled() {
 }
 
 @test "recovery-keygen: a verification that fails removes the copy of the key that never counted" {
-  STUB_FAIL='POST sys/rotate/recovery/verify' run "${S}" recovery-keygen
+  STUB_FAIL='POST sys/rotate/recovery/verify' STUB_FAIL_STATUS=400 run "${S}" recovery-keygen
   [ "${status}" -eq 1 ]
   [ ! -e "${COPY}" ]
   [ ! -e "${STUB_BAO_DIR}/recovery-key" ]
@@ -549,4 +561,127 @@ run_signalled() {
   run "${S}" recover -- true
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"Break glass"* ]]
+}
+
+# --- review round 1 -------------------------------------------------------------------------------------------------------------
+
+@test "a multi-byte character across byte 4096 arrives unchanged, by put and from Google, and compares the same" {
+  { head -c 4094 /dev/zero | /usr/bin/tr '\0' a; printf 'ü'; } >"${BATS_TEST_TMPDIR}/in"
+  "${S}" put apps/shop/dev/api-key <"${BATS_TEST_TMPDIR}/in"
+  cmp "${BATS_TEST_TMPDIR}/in" "$(value_file apps shop/dev/api-key/1)"
+  STUB_GCLOUD_FILE="${BATS_TEST_TMPDIR}/in" run "${S}" -y copy-from-google name apps/shop/dev/api-key
+  [ "${status}" -eq 0 ] || { echo "${output}"; false; }
+  cmp "${BATS_TEST_TMPDIR}/in" "$(value_file apps shop/dev/api-key/2)"
+}
+
+# root_ready: a kept recovery key, generate-root open, nothing issued yet.
+root_ready() {
+  "${S}" recovery-keygen
+  : >"${STUB_BAO_DIR}/issued"
+  export STUB_ROOT_ENABLED=1 ORRERY_BREAK_GLASS=openbao-recover
+}
+
+@test "a signal while generate-root answers, to the group or the script alone, leaves no root token" {
+  root_ready
+  for at in update decode-token; do
+    for sig in INT:130 TERM:143 HUP:129 only:TERM:143; do
+      rm -f "${STUB_BAO_DIR}/paused"
+      : >"${STUB_BAO_DIR}/issued"
+      run_signalled "${sig%:*}" "POST sys/$([[ ${at} == update ]] && echo generate-root/update || echo decode-token)" "${S}" recover -- true
+      [ "${RC}" -eq "${sig##*:}" ] || { echo "${at} ${sig}: ${RC} ${OUT}"; false; }
+      grep -q s.stub-root "${STUB_BAO_DIR}/issued"
+      all_revoked || { echo "${at} ${sig}: ${OUT}"; false; }
+      [[ "${OUT}" == *"token is revoked"* ]]
+    done
+  done
+}
+
+@test "a group signal while the login is answered leaves no token" {
+  run_signalled TERM 'POST auth/kubernetes/login' "${S}" list apps
+  [ "${RC}" -eq 143 ] || { echo "${OUT}"; false; }
+  all_revoked
+}
+
+@test "a failing decode-token still ends with the root token revoked" {
+  root_ready
+  STUB_FAIL='POST sys/decode-token' run "${S}" recover -- true
+  [ "${status}" -eq 1 ]
+  grep -q s.stub-root "${STUB_BAO_DIR}/issued"
+  all_revoked
+  [[ "${output}" == *"token is revoked"* && "${output}" != *s.stub-root* && "${output}" != *stub-otp* ]]
+}
+
+@test "when generate-root's last answer is lost or unclear, it warns that a root token may exist; a refusal does not" {
+  root_ready
+  STUB_DROP='POST sys/generate-root/update' run "${S}" recover -- true
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"root token may exist"* && "${output}" == *"troubleshooting.md"* ]] || { echo "${output}"; false; }
+  [[ "${output}" != *"token is revoked"* ]]
+  STUB_FAIL='POST sys/generate-root/update' run "${S}" recover -- true
+  [[ "${output}" == *"root token may exist"* ]]
+  STUB_FAIL='POST sys/generate-root/update' STUB_FAIL_STATUS=400 run "${S}" recover -- true
+  [ "${status}" -eq 1 ]
+  [[ "${output}" != *"root token may exist"* ]]
+}
+
+@test "a signal during the revocation does not stop it" {
+  seed apps/shop/dev/api-key v # the command succeeds, so the revocation is its own last step, not the exit path's
+  for sig in INT TERM HUP; do
+    rm -f "${STUB_BAO_DIR}/paused"
+    run_signalled "${sig}" 'POST auth/token/revoke-self' "${S}" list apps
+    all_revoked || { echo "${sig}: ${RC} ${OUT}"; false; }
+    [[ "${OUT}" == *"token is revoked"* ]]
+  done
+}
+
+@test "recovery-keygen keeps the copy when the verification gives no clear refusal, and says how to find out" {
+  STUB_FAIL='POST sys/rotate/recovery/verify' run "${S}" recovery-keygen
+  [ "${status}" -eq 1 ]
+  [ -e "${COPY}" ]
+  [[ "${output}" == *"may or may not be in use"* && "${output}" == *"bao status"* ]] || { echo "${output}"; false; }
+  rm "${COPY}"
+  STUB_DROP='POST sys/rotate/recovery/verify' run "${S}" recovery-keygen
+  [ "${status}" -eq 1 ]
+  [ "$(tail -n +2 "${COPY}" | rev | /usr/bin/base64 -d)" = "$(<"${STUB_BAO_DIR}/recovery-key")" ]
+  [[ "${output}" == *"may or may not be in use"* ]]
+  all_revoked
+}
+
+@test "another CA in the ConfigMap: it fails and no request arrives" {
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=other -addext subjectAltName=IP:127.0.0.1 \
+    -keyout "${BATS_TEST_TMPDIR}/other.key" -out "${BATS_TEST_TMPDIR}/other.crt" 2>/dev/null
+  STUB_CA_FILE="${BATS_TEST_TMPDIR}/other.crt" run "${S}" put apps/shop/dev/api-key <<<"v"
+  [ "${status}" -eq 1 ]
+  [ ! -e "${STUB_BAO_DIR}/requests" ]
+}
+
+@test "a port-forward that died is started once more to revoke; if that fails too, it says NOT revoked" {
+  run "${S}" login -- bash -c 'kill "$(<"${STUB_BAO_DIR}/server.pid")"; sleep 0.5'
+  [ "${status}" -eq 0 ] || { echo "${output}"; false; }
+  [[ "${output}" == *"token is revoked"* ]]
+  all_revoked
+  run "${S}" login -- bash -c ': >"${STUB_BAO_DIR}/no-port-forward"; kill "$(<"${STUB_BAO_DIR}/server.pid")"; sleep 0.5'
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"NOT revoked"* && "${output}" != *"token is revoked"* ]] || { echo "${output}"; false; }
+  [ -z "$(ls -A "${XDG_RUNTIME_DIR}")" ]
+}
+
+@test "a caller's exported random, encoded or out does not carry a new value or a root token into a tool's environment" {
+  run env random=x encoded=x out=x otp=x "${S}" rotate apps/shop/dev/api-key
+  [ "${status}" -eq 0 ] || { echo "${output}"; false; }
+  run ! grep -qF -- "$(<"$(value_file apps shop/dev/api-key/1)")" "${ARGS}" "${ENVS}"
+  root_ready
+  : >"${ENVS}"
+  run env random=x encoded=x out=x otp=x "${S}" recover -- true
+  [ "${status}" -eq 0 ] || { echo "${output}"; false; }
+  run ! grep -qE '^(encoded|out|otp)=.{8}' "${ENVS}"
+}
+
+@test "Ctrl-C at the no-echo prompt leaves the terminal echoing" {
+  run python3 -I "${DRIVE}" 'Value (not shown)' $'\x03' -- /bin/bash -c 'trap : INT; "$0" put apps/shop/dev/api-key; echo "status $?"; /usr/bin/stty -a' "${S}"
+  [[ "${output}" == *"status 130"* ]] || { echo "${output}"; false; }
+  local shown="${output//$'\r'/ }"
+  shown=" ${shown//$'\n'/ } "
+  [[ "${shown}" == *" echo "* && "${shown}" != *" -echo "* ]] || { echo "${output}"; false; }
+  all_revoked
 }

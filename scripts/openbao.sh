@@ -10,8 +10,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 set +x +a
 export -n SHELLOPTS BASHOPTS # exported, a shell among the tools (gcloud starts as one) would trace too
 # The caller's own variables of these names are dropped: an exported one would stay exported with our content.
-unset token value_b64 typed typed_again reply reply_code jwt recovery_key otp nonce verify_nonce
-token='' value_b64='' reply='' reply_code='' recovery_key='' jwt=''
+unset token value_b64 typed typed_again reply reply_code jwt recovery_key otp nonce verify_nonce random encoded out source_digest probe pad
+token='' value_b64='' reply='' reply_code='' recovery_key='' jwt='' otp='' encoded=''
 
 usage() {
   cat <<'EOS'
@@ -132,7 +132,7 @@ case "${cmd}" in
 esac
 
 need_lab cluster
-need_cmd kubectl curl jq base64 iconv setsid sha256sum
+need_cmd kubectl curl jq base64 iconv setsid sha256sum od
 KUBECONFIG_FILE="${ORRERY_KUBECONFIG_FILE:-$(orrery_state_dir)/kubeconfig}"
 RECOVERY_COPY="$(orrery_openbao_recovery_file)"
 IDENTITY="$(orrery_config_dir)/backup-age.key"
@@ -145,7 +145,7 @@ if dry && [[ "${cmd}" != list ]]; then
 fi
 
 # --- the session: a port-forward, the CA and a token, all gone at the end ----------------------------------------------------
-work='' addr='' pf_pid='' tty_state='' root_attempt=0 closed=0
+work='' addr='' pf_pid='' tty_state='' root_attempt=0 root_unknown=0 closed=0
 # bao_curl METHOD PATH ARG...: one HTTPS request to the port-forward, checked against the cluster's CA; no proxy and no ~/.curlrc.
 bao_curl() {
   local method=$1 path=$2
@@ -172,32 +172,56 @@ api() {
 field() { printf '%s' "${reply}" | jq -r "$1"; }
 # refused WHAT: die with the status only: the server's text can repeat what was sent.
 refused() { die "${1}: OpenBao answered ${reply_code}; nothing was written"; }
-# token_answer METHOD PATH FILTER PRODUCER...: a request whose answer holds a new token. The answer goes to a file first: after a signal
-# the exit path still finds the token there and revokes it.
+# held_post PATH PRODUCER...: a request that makes a token, or answers with one. The answer goes to ${work}/answer, and INT, TERM and
+# HUP are ignored until curl is done (--max-time bounds it): a signal must not lose a token that the server has made. The script's own
+# traps run after it, and the exit path finds the token in that file. Sets reply_code, 000 without an answer.
+held_post() {
+  local path=$1
+  shift
+  rm -f "${work}/answer"
+  reply_code=$(
+    trap '' INT TERM HUP
+    "$@" | bao_curl POST "${path}" -o "${work}/answer" -w '%{http_code}' --data-binary @-
+  ) || reply_code=000
+}
+# token_answer PATH FILTER PRODUCER...: the token of such an answer, into token.
 token_answer() {
-  local method=$1 path=$2 filter=$3
-  shift 3
-  local code
-  code=$("$@" | bao_curl "${method}" "${path}" -o "${work}/answer" -w '%{http_code}' --data-binary @-) || die "OpenBao did not answer"
-  [[ "${code}" == 200 ]] || die "${path}: OpenBao answered ${code}"
+  local path=$1 filter=$2
+  shift 2
+  held_post "${path}" "$@"
+  [[ "${reply_code}" == 200 ]] || die "${path}: OpenBao answered ${reply_code}"
   token=$(jq -r "${filter} // empty" "${work}/answer")
   rm -f "${work}/answer"
   [[ -n "${token}" ]] || die "${path}: the answer holds no token"
   redaction::add "${token}"
 }
+# decode_locally: token from generate-root's answer, as sys/decode-token decodes it: base64 without padding of the token XOR the
+# one-time password. For the exit path, where a further request may not get through.
+decode_locally() {
+  local LC_ALL=C pad=${encoded} i number hex char
+  local -a bytes
+  while ((${#pad} % 4)); do pad+='='; done
+  mapfile -t bytes < <(printf '%s' "${pad}" | base64 -d 2>/dev/null | od -An -v -tu1 -w1 | tr -d ' ')
+  [[ ${#bytes[@]} -gt 0 && ${#bytes[@]} -eq ${#otp} ]] || return 1
+  for ((i = 0; i < ${#otp}; i++)); do
+    printf -v number '%d' "'${otp:i:1}"
+    printf -v hex '%02x' "$((bytes[i] ^ number))"
+    printf -v char '%b' "\\x${hex}"
+    token+=${char}
+  done
+}
 
-connect() {
-  need_cluster "${KUBECONFIG_FILE}"
-  use_kubeconfig "${KUBECONFIG_FILE}"
-  orrery_tmpdir work
-  exit_hook_add close_session
+# start_forward: a port-forward to the active replica on a free port; sets pf_pid and addr. Status 1 (with kubectl's words) without one.
+start_forward() {
   local i port=''
-  run_read "${KC[@]}" -n "${NAMESPACE}" get configmap openbao-ca -o 'jsonpath={.data.ca\.crt}' >"${work}/ca.crt" ||
-    die "cannot read the ConfigMap ${NAMESPACE}/openbao-ca (make gitops-up publishes it)"
-  # its own session: a Ctrl-C at the terminal would else end it before the token is revoked through it
   : >"${work}/port-forward.log" # read below, maybe before the port-forward's shell has made it
-  # not wrapped: it stays in the background until close_session stops it
-  setsid "${KCW[@]}" -n "${NAMESPACE}" port-forward --address 127.0.0.1 svc/openbao-active :8200 >"${work}/port-forward.log" 2>&1 </dev/null &
+  # Its own session: a Ctrl-C at the terminal would else end it before the token is revoked through it. The signals that the exit path
+  # ignores are given back to it, or it could not be stopped.
+  (
+    trap - INT TERM HUP
+    # not wrapped: it stays in the background until stop_forward
+    exec setsid "${KCW[@]}" -n "${NAMESPACE}" port-forward --address 127.0.0.1 svc/openbao-active :8200
+  ) >"${work}/port-forward.log" 2>&1 </dev/null &
   pf_pid=$!
   for ((i = 0; i < 150; i++)); do
     port=$(sed -n 's/^Forwarding from 127\.0\.0\.1:\([0-9]*\) .*/\1/p' "${work}/port-forward.log" | head -n 1)
@@ -207,41 +231,67 @@ connect() {
   done
   [[ -n "${port}" ]] || {
     cat "${work}/port-forward.log" >&2
-    die "no port-forward to ${NAMESPACE}/openbao-active: is a replica active? (kubectl -n ${NAMESPACE} get pods)"
+    return 1
   }
   addr="https://127.0.0.1:${port}"
 }
+stop_forward() {
+  [[ -n "${pf_pid}" ]] || return 0
+  kill "${pf_pid}" 2>/dev/null || true
+  wait "${pf_pid}" 2>/dev/null || true
+  pf_pid=''
+}
 
+connect() {
+  need_cluster "${KUBECONFIG_FILE}"
+  use_kubeconfig "${KUBECONFIG_FILE}"
+  orrery_tmpdir work
+  exit_hook_add close_session
+  run_read "${KC[@]}" -n "${NAMESPACE}" get configmap openbao-ca -o 'jsonpath={.data.ca\.crt}' >"${work}/ca.crt" ||
+    die "cannot read the ConfigMap ${NAMESPACE}/openbao-ca (make gitops-up publishes it)"
+  start_forward || die "no port-forward to ${NAMESPACE}/openbao-active: is a replica active? (kubectl -n ${NAMESPACE} get pods)"
+}
+
+# revoked: revoke the token and ask OpenBao about it; 0 only when it refuses it.
+revoked() {
+  api POST auth/token/revoke-self || true
+  api GET auth/token/lookup-self || true
+  [[ "${reply_code}" == 403 ]]
+}
 # close_session: restore the terminal, revoke the token (and say so only when OpenBao then refuses it), stop the port-forward. Runs at
-# the end and again from the exit path after an error or a signal; the second time does nothing. Status 1: the token may still be valid.
+# the end and again from the exit path after an error or a signal; the second time does nothing. A further signal does not cut it off.
+# Status 1: a token may still be valid.
 close_session() {
+  trap '' INT TERM HUP
   [[ "${closed}" == 0 ]] || return 0
   closed=1
   local rc=0
   [[ -z "${tty_state}" ]] || stty "${tty_state}" 2>/dev/null || true
-  # a signal came between the answer with a token and reading it
+  # a signal or an error came between an answer with a token and reading it, or before it was decoded
   if [[ -z "${token}" && -s "${work}/answer" ]]; then
     token=$(jq -r '.auth.client_token // .data.token // empty' "${work}/answer" 2>/dev/null) || token=''
+    [[ -n "${encoded}" ]] || encoded=$(jq -r '.encoded_token // empty' "${work}/answer" 2>/dev/null) || encoded=''
   fi
+  [[ -n "${token}" || -z "${encoded}" ]] || decode_locally || token=''
+  [[ -z "${token}" ]] || root_unknown=0
   if [[ "${root_attempt}" == 1 ]]; then
     api DELETE sys/generate-root/attempt || true
   fi
   if [[ -n "${token}" ]]; then
-    api POST auth/token/revoke-self || true
-    api GET auth/token/lookup-self || true
-    if [[ "${reply_code}" == 403 ]]; then
+    # a port-forward ends with its Pod: one more, to whichever replica is active now
+    if revoked || { stop_forward && start_forward && revoked; }; then
       info "the token is revoked (checked: OpenBao refuses it now)"
     else
-      warn "the token is NOT revoked, or OpenBao did not say (${reply_code}): it stays valid for at most an hour (a root token: until you revoke it)"
+      warn "the token is NOT revoked, or OpenBao did not say (${reply_code}): an administrator's ends within an hour; a root token does not end: docs/operations/troubleshooting.md, \"OpenBao: a root token may be left\""
       rc=1
     fi
-    token=''
+    token='' encoded='' otp=''
   fi
-  if [[ -n "${pf_pid}" ]]; then
-    kill "${pf_pid}" 2>/dev/null || true
-    wait "${pf_pid}" 2>/dev/null || true
-    pf_pid=''
+  if [[ "${root_unknown}" == 1 ]]; then
+    warn "a root token may exist that nobody holds: it does not end by itself. Find and revoke it now: docs/operations/troubleshooting.md, \"OpenBao: a root token may be left\""
+    rc=1
   fi
+  stop_forward
   return "${rc}"
 }
 
@@ -251,7 +301,7 @@ log_in() {
   jwt=$(run_read "${KC[@]}" -n "${NAMESPACE}" create token bao-admin --audience=openbao --duration=10m) ||
     die "Kubernetes gave no token for the ServiceAccount ${NAMESPACE}/bao-admin"
   redaction::add "${jwt}"
-  token_answer POST auth/kubernetes/login .auth.client_token login_body
+  token_answer auth/kubernetes/login .auth.client_token login_body
   jwt=''
 }
 
@@ -310,7 +360,10 @@ ask_replace() {
     *) refused "cannot read the versions of ${secret_path}" ;;
   esac
 }
-write_body() { decoded | jq -Rs --argjson cas "${version}" --arg field "${FIELD}" '{options: {cas: $cas}, data: {($field): .}}'; }
+# jq gets only ASCII: reading raw text, jq 1.8.1 breaks a character that lies across byte 4096.
+write_body() {
+  printf '%s' "${value_b64}" | jq -Rs --argjson cas "${version}" --arg field "${FIELD}" '{options: {cas: $cas}, data: {($field): @base64d}}'
+}
 write_value() {
   api POST "${mount}/data/${rel}" write_body || die "OpenBao did not answer: the value may or may not be written (scripts/openbao.sh list ${secret_path})"
   if [[ "${reply_code}" == 400 && "${reply}" == *check-and-set* ]]; then
@@ -398,11 +451,19 @@ make_recovery_key() {
   mv "${part}" "${RECOVERY_COPY}"
   api POST sys/rotate/recovery/verify verify_body || true
   recovery_key=''
-  shares=$(recovery_shares)
-  if [[ "${shares}" == 0 ]]; then
-    rm -f "${RECOVERY_COPY}"
-    die "OpenBao did not take the key into use; the copy of it was removed: run it again"
+  local answer=${reply_code}
+  # the copy goes only when OpenBao clearly refused and says it has no key; else it may be the only copy of the key in use
+  if [[ "${answer}" == 4?? ]]; then
+    shares=$(recovery_shares)
+    [[ "${shares}" != 0 ]] || {
+      rm -f "${RECOVERY_COPY}"
+      die "OpenBao did not take the key into use; the copy of it was removed: run it again"
+    }
   fi
+  shares=''
+  [[ "${answer}" != 200 ]] || shares=$(recovery_shares)
+  [[ "${shares}" == 1 ]] ||
+    die "the key may or may not be in use (no clear answer to the verification: ${answer}); its copy is kept: $(display_path "${RECOVERY_COPY}"). Find out: kubectl -n ${NAMESPACE} exec openbao-0 -c openbao -- bao status. Total Recovery Shares 1: this is its copy. 0: move the file away and run make openbao-recovery-keygen again"
   pass "OpenBao has a recovery key (one share); its encrypted copy is $(display_path "${RECOVERY_COPY}"): copy that file off this computer"
 }
 
@@ -410,7 +471,7 @@ root_start_body() { printf '{}'; }
 root_key_body() { printf '%s\n%s' "${nonce}" "${recovery_key}" | jq -Rs 'split("\n") | {nonce: .[0], key: .[1]}'; }
 decode_body() { printf '%s\n%s' "${encoded}" "${otp}" | jq -Rs 'split("\n") | {encoded_token: .[0], otp: .[1]}'; }
 make_root_token() {
-  local nonce otp encoded
+  local nonce
   api GET sys/generate-root/attempt || die "OpenBao did not answer"
   [[ "${reply_code}" != 405 ]] || die "generate-root is closed on this OpenBao: open it first (docs/operations/openbao.md, \"Break glass\")"
   [[ "${reply_code}" == 200 ]] || die "cannot read the state of generate-root (${reply_code})"
@@ -422,14 +483,21 @@ make_root_token() {
   api POST sys/generate-root/attempt root_start_body || die "OpenBao did not answer"
   [[ "${reply_code}" == 200 ]] || die "generate-root did not start (${reply_code})"
   nonce=$(field '.nonce') otp=$(field '.otp')
-  api POST sys/generate-root/update root_key_body || die "OpenBao did not answer"
+  # from here until the token is in this script, the server may have made one
+  root_unknown=1
+  held_post sys/generate-root/update root_key_body
   recovery_key=''
-  [[ "${reply_code}" == 200 ]] || die "OpenBao refused the kept recovery key (${reply_code})"
-  encoded=$(field '.encoded_token // empty')
-  [[ -n "${encoded}" ]] || die "the recovery key was not enough: no token"
-  root_attempt=0
-  token_answer POST sys/decode-token .data.token decode_body
-  reply=''
+  if [[ "${reply_code}" == 4?? ]]; then
+    root_unknown=0
+    die "OpenBao refused the kept recovery key (${reply_code})"
+  fi
+  [[ "${reply_code}" == 200 ]] || die "generate-root: OpenBao answered ${reply_code}"
+  encoded=$(jq -r '.encoded_token // empty' "${work}/answer")
+  [[ -n "${encoded}" ]] || die "the answer to the recovery key holds no token"
+  root_attempt=0 root_unknown=0
+  rm -f "${work}/answer"
+  token_answer sys/decode-token .data.token decode_body
+  encoded='' otp='' reply=''
 }
 
 # --- the subcommands ------------------------------------------------------------------------------------------------------
@@ -495,7 +563,7 @@ case "${cmd}" in
     write_value
     api GET "${mount}/data/${rel}?version=${version}" || die "OpenBao did not answer: the copy is written but not compared"
     [[ "${reply_code}" == 200 ]] || die "cannot read ${secret_path} back (${reply_code}): the copy is written but not compared"
-    [[ "$(printf '%s' "${reply}" | jq -j --arg field "${FIELD}" '.data.data[$field]' | digest)" == "${source_digest}" ]] ||
+    [[ "$(printf '%s' "${reply}" | jq -r --arg field "${FIELD}" '.data.data[$field] | @base64' | base64 -d | digest)" == "${source_digest}" ]] ||
       die "${secret_path} version ${version} does not have the SHA-256 of Google's secret ${google_name}"
     reply=''
     pass "${secret_path} version ${version} and Google's secret ${google_name} have the same SHA-256"

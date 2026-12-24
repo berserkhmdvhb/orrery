@@ -2864,12 +2864,31 @@ no leader), or `make gitops-up` has not published the CA. *Fix:* [openbao.md](op
 *Cause:* the Kubernetes login is broken: the auth method or the role `bao-admin` changed, or the token review fails. *Fix:*
 [break glass](openbao.md#break-glass).
 
-## OpenBao: the token is NOT revoked
+## OpenBao: a root token may be left
 
-`openbao.sh` says it when OpenBao did not refuse the token after the revocation (no answer, or another status). The administrator's
-token ends by itself within an hour. **A root token does not end:** log in again (`make openbao-recover`, or `make openbao-login`), then
-`bao list auth/token/accessors`, find the one whose `bao token lookup -accessor ID` shows the policy `root` (not your own), and
-`bao token revoke -accessor ID`. The same applies after a run that was killed (`kill -9`, a power cut), which revokes nothing.
+`openbao.sh` says `the token is NOT revoked` when OpenBao did not refuse the token after the revocation, tried twice (the second time
+through a new port-forward), and `a root token may exist that nobody holds` when the answer to the recovery key was lost. An
+administrator's token ends by itself within an hour. **A root token does not end.** The same applies after a run that was killed
+(`kill -9`, a power cut) during `recover`, which revokes nothing.
+
+Log in (`make openbao-login`; when the login is broken, `make openbao-recover`), then in that shell:
+
+```
+export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
+podbao() { { printf '%s\n' "$BAO_TOKEN"; cat; } | kubectl -n openbao exec -i openbao-0 -c openbao -- sh -c 'read -r BAO_TOKEN; export BAO_TOKEN; exec bao "$@"' sh "$@"; }
+mine=$(podbao token lookup -format=json </dev/null | jq -r .data.accessor)
+for a in $(podbao list -format=json auth/token/accessors </dev/null | jq -r '.[]'); do
+  podbao token lookup -format=json -accessor "$a" </dev/null | jq -r --arg mine "$mine" 'select((.data.policies | index("root")) and .data.accessor != $mine) | "\(.data.accessor) made \(.data.creation_time)"'
+done
+```
+
+*Expected:* no line. Each line is a root token that is not yours: revoke it, and run the search again.
+
+```
+podbao token revoke -accessor ACCESSOR </dev/null
+```
+
+`exit` then revokes your own.
 
 ## `openbao.sh`: `the value is not text`, or `too long to type`
 
