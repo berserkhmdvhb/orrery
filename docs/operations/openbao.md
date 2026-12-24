@@ -205,7 +205,7 @@ otherwise. It touches nothing else.
 ## External Secrets
 
 The operator that copies a value from OpenBao into a Kubernetes Secret (Application `external-secrets`, chart 2.15.0, namespace
-`external-secrets`: controller, webhook and certificate controller, one replica each). **Nothing uses it yet:** there is no
+`external-secrets`: controller and webhook, one replica each). **Nothing uses it yet:** there is no
 SecretStore or ExternalSecret on the lab, and every Secret is still made by `scripts/gitops.sh up`.
 
 A store belongs to one namespace (`SecretStore`): there is no `ClusterSecretStore`, `ClusterExternalSecret`, `PushSecret` or
@@ -219,12 +219,17 @@ A store belongs to one namespace (`SecretStore`): there is no `ClusterSecretStor
 
 The app's path says `local`; the same entry applies with `ORRERY_ENV=ovh`, to that cluster's own store.
 
-**What it may do in the cluster.** The controller reads and writes Secrets in every namespace (it cannot know beforehand where an
-ExternalSecret will be), and the certificate controller reads every Secret (it keeps the webhook's certificate, and writes only
-that one). Whoever controls either Pod can read them all. The controller may **not** make a token for any ServiceAccount: each
-reader namespace gives it that right for its own `external-secrets` only (`gitops/values/monitoring.yaml` and `velero.yaml`,
-`gitops/app-extra/openbao-reader.yaml`). The chart cannot switch off the namespaced generators: their CRDs are installed, and the
-controller may read them.
+**What it may do in the cluster: treat the controller's Pod as cluster admin.** It creates and reads Secrets in every namespace (it
+cannot know beforehand where an ExternalSecret will be). So it can make a token Secret for **any** ServiceAccount and read the token,
+and it can read `openbao/openbao-unseal`. The chart's right to make tokens through the API for any ServiceAccount is switched off and
+each reader namespace grants it for its own `external-secrets` (`gitops/values/monitoring.yaml` and `velero.yaml`,
+`gitops/app-extra/openbao-reader.yaml`): that closes the direct route only. The chart cannot switch off the namespaced generators:
+their CRDs are installed, and the controller may read them.
+
+**The webhook's certificate** is cert-manager's: the Certificate `external-secrets-webhook` from the self-signed Issuer
+`external-secrets-selfsigned` (`gitops/external-secrets/issuer.yaml`), its CA put into the two webhook configurations by
+cert-manager. There is no certificate controller of the chart. At a renewal (yearly) the webhook can be refused for about a minute,
+until the kubelet shows the new files to its Pod.
 
 **A new reader** needs three things in one pull request: the entry in `gitops/openbao/projects.yaml` ([Add a service](#add-a-service)),
 the ServiceAccount `external-secrets` with `automountServiceAccountToken: false`, and the Role and RoleBinding
@@ -239,7 +244,7 @@ kubectl -n external-secrets get pods
 kubectl get secretstores,externalsecrets -A
 ```
 
-*Expected:* `Synced` and `Healthy`; three Pods `Running` and Ready; `No resources found` until something uses it, later every line
+*Expected:* `Synced` and `Healthy`; two Pods `Running` and Ready; `No resources found` until something uses it, later every line
 `Ready` `True`.
 
 | What you see | Meaning |
@@ -247,7 +252,40 @@ kubectl get secretstores,externalsecrets -A
 | ExternalSecret `SecretSyncedError` | the login or the path is refused, the key is missing, or OpenBao is away: `kubectl -n NAMESPACE describe externalsecret NAME`, then [troubleshooting](troubleshooting.md#openbao-an-externalsecret-is-not-ready). The Secret made before stays, with its old value |
 | SecretStore `InvalidProviderConfig` | the role, the ServiceAccount's Role (`external-secrets-token`), the CA or the network: `describe` it |
 | `failed calling webhook "validate.externalsecret..."` | the webhook is not running or not reachable: `kubectl -n external-secrets get pods` |
-| the certificate controller restarts, or the webhook is never Ready | `kubectl -n external-secrets logs deploy/external-secrets-cert-controller` |
+| the webhook's Pod stays `ContainerCreating`, or `x509: certificate signed by unknown authority` | `kubectl -n external-secrets describe certificate external-secrets-webhook`; cert-manager must be healthy |
+
+**Before the merge that installs or changes the readers:** the config job removes every `app-` policy and role that has no file, so
+look for hand-made ones first. In the shell of [Log in as the administrator](#log-in-as-the-administrator):
+
+```
+podbao policy list </dev/null
+podbao list auth/kubernetes/role </dev/null
+```
+
+*Expected:* no name starting with `app-` that you made by hand (before the first merge: none at all).
+
+**After the merge:** the webhook itself must refuse a store that borrows another namespace's account. Nothing is created:
+
+```
+kubectl apply --dry-run=server -f - <<'EOS'
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata: {name: dry-run, namespace: app}
+spec:
+  provider:
+    vault:
+      server: https://openbao-active.openbao.svc:8200
+      path: apps
+      version: v2
+      auth:
+        kubernetes: {mountPath: kubernetes, role: app-app-local, serviceAccountRef: {name: external-secrets, namespace: openbao}}
+EOS
+```
+
+*Expected:* `admission webhook "validate.secretstore.external-secrets.io" denied the request: ... namespace should either be empty or
+match the namespace of the SecretStore`. `failed calling webhook` instead means the API server cannot reach it or does not trust its
+certificate. A throwaway cluster could not prove the two CiliumNetworkPolicies (`apiserver`, `webhook-apiserver`), Argo CD's sync or
+the alerts in the running Prometheus: check the Application, the two Pods, this command and `ExternalSecretsDown` being quiet.
 
 **Remove it:** delete every ExternalSecret and SecretStore first, while the operator runs (their finalizers need it); then delete
 `gitops/apps/templates/external-secrets.yaml` in git and `kubectl delete namespace external-secrets`. The CRDs stay

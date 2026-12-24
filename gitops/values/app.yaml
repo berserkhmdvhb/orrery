@@ -36,7 +36,7 @@ config:
   DB_SSLMODE: verify-full
 
 # The credentials come from the Secret scripts/gitops.sh up makes (DB_USER, DB_PASSWORD, STATS_PASS; the same password as the
-# database's own Secret). There is no External Secrets Operator here, so production's ExternalSecret is off.
+# database's own Secret). The External Secrets operator is installed, but the app does not use it yet: production's ExternalSecret is off.
 secrets:
   existingSecret: app-secrets
   externalSecret:

@@ -1,6 +1,5 @@
 # Default deny in external-secrets, then each peer. The controller: the API server, DNS and OpenBao's 8200. The webhook: called by the
-# API server only, and it calls the API server. The certificate controller: the API server. Prometheus reads the controller's
-# metrics. The API server is in the CiliumNetworkPolicies, as for gitops/openbao. OpenBao's own policy admits the controller.
+# API server only, and it calls the API server. Prometheus reads the controller's metrics. The API server is in the CiliumNetworkPolicies, as for gitops/openbao. OpenBao's own policy admits the controller.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -71,7 +70,7 @@ metadata:
 spec:
   endpointSelector:
     matchExpressions:
-      - {key: app.kubernetes.io/name, operator: In, values: [external-secrets, external-secrets-webhook, external-secrets-cert-controller]}
+      - {key: app.kubernetes.io/name, operator: In, values: [external-secrets, external-secrets-webhook]}
   egress:
     - toEntities: [kube-apiserver]
 ---

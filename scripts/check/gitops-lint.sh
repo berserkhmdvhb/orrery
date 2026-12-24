@@ -303,7 +303,7 @@ external_secrets_checks() {
   local role='select(.kind == "ClusterRole") | select(.metadata.name | test("^external-secrets"))'
   local dep='select(.kind == "Deployment" and .metadata.namespace == "external-secrets")'
   local pod="${dep} | .spec.template.spec"
-  [[ "$(q "${dep} | .metadata.name" | grep -c .)" -eq 3 ]] || bad+=("three Deployments (controller, webhook, cert-controller) are not there")
+  [[ "$(q "${dep} | .metadata.name" | grep -c .)" -eq 2 ]] || bad+=("two Deployments (controller, webhook) are not there")
   [[ -z "$(q "${dep} | select(.spec.replicas != 1) | .metadata.name")" ]] || bad+=("replicas: a Deployment does not have 1")
   while IFS= read -r img; do
     [[ -z "${img}" || "${img}" =~ :v2\.15\.0@sha256:[0-9a-f]{64}$ ]] || bad+=("the image ${img} is not v2.15.0 pinned by digest")
@@ -324,9 +324,20 @@ external_secrets_checks() {
   grep -qxF externalsecrets.external-secrets.io <<<"${v}" || bad+=("the CRD externalsecrets.external-secrets.io is missing")
   [[ -z "$(q "${crd} | select(.metadata.annotations[\"helm.sh/resource-policy\"] != \"keep\") | .metadata.name")" ]] ||
     bad+=("a CRD without helm.sh/resource-policy keep would go with the Application")
-  v="$(q "${role} | select([.rules[] | select(.resources[] == \"secrets\")] | length > 0) | .metadata.name" | sort -u | tr '\n' ' ')"
-  [[ "${v}" == "external-secrets-cert-controller external-secrets-controller " ]] ||
-    bad+=("who may read Secrets cluster-wide: expected the controller and the cert-controller, found ${v:-nothing}")
+  # a star reaches what no line of this check names
+  local own='select(.kind == "ClusterRole" or .kind == "Role") | select(.metadata.name | test("^external-secrets"))'
+  v="$(q "${own} | select([.rules[] | (.resources[], .verbs[]) | select(test(\"[*]\"))] | length > 0) | .metadata.name")"
+  for k in ${v}; do bad+=("a star in ${k}'s resources or verbs"); done
+  # who may do what with Secrets: the controller, with these verbs, and nobody else
+  v="$(q "${own} | .metadata.name as \$n | .rules[] | select(.resources[] == \"secrets\") | \$n + \":\" + (.verbs | sort | join(\",\"))" | sort | tr '\n' ' ')"
+  [[ "${v}" == "external-secrets-controller:create,delete,get,list,patch,update,watch " ]] ||
+    bad+=("verbs on secrets: expected the controller's create,delete,get,list,patch,update,watch only, found ${v:-nothing}")
+  [[ "$(q 'select(.kind == "Certificate" and .metadata.namespace == "external-secrets") | .spec.secretName')" == external-secrets-webhook ]] ||
+    bad+=("the webhook's certificate is not a Certificate of cert-manager")
+  for k in secretstore-validate externalsecret-validate; do
+    [[ "$(q "select(.kind == \"ValidatingWebhookConfiguration\" and .metadata.name == \"${k}\") | .metadata.annotations[\"cert-manager.io/inject-ca-from\"]")" == external-secrets/external-secrets-webhook ]] ||
+      bad+=("${k} does not get its CA from cert-manager")
+  done
   [[ -z "$(q "${role} | .rules[].resources[] | select(. == \"serviceaccounts/token\")")" ]] ||
     bad+=("a ClusterRole may make a token for every ServiceAccount")
   v="$(q "${role}"' | .rules[].resources[] | select(. == "clustersecretstores*" or . == "clusterexternalsecrets*" or . == "clusterpushsecrets*" or . == "pushsecrets*" or . == "clustergenerators")' | sort -u)"
@@ -336,7 +347,7 @@ external_secrets_checks() {
   [[ -z "$(q 'select(.kind == "PodDisruptionBudget" and .metadata.namespace == "external-secrets") | .metadata.name')" ]] ||
     bad+=("a disruption budget with one replica blocks a drain")
   if [[ "${#bad[@]}" -eq 0 ]]; then
-    pass "external-secrets: 3 Deployments of 1, images by digest, restricted, read-only, no cluster-wide kind or push, CRDs kept, Secrets read by the controller and the cert-controller only"
+    pass "external-secrets: 2 Deployments of 1, images by digest, restricted, read-only, no cluster-wide kind, push or star, CRDs kept, Secrets for the controller only, the webhook's certificate from cert-manager"
   else
     for v in "${bad[@]}"; do fail "external-secrets: ${v}"; done
   fi

@@ -26,11 +26,11 @@ setup() {
   grep -q '^https://charts.external-secrets.io external-secrets 2.15.0 [0-9a-f]\{64\}$' "${ROOT}/addons/charts.lock"
 }
 
-@test "the three images are one digest of v2.15.0, and Renovate reads the values file" {
+@test "both images are one digest of v2.15.0, and Renovate reads the values file" {
   local d k
   d="$(yq '.image.tag' "${V}")"
   [[ "${d}" =~ ^v2\.15\.0@sha256:[0-9a-f]{64}$ ]]
-  for k in .webhook.image.tag .certController.image.tag; do [ "$(yq "${k}" "${V}")" = "${d}" ]; done
+  [ "$(yq .webhook.image.tag "${V}")" = "${d}" ]
   re="$(jq -r '."helm-values".managerFilePatterns[] | ltrimstr("/") | rtrimstr("/")' "${ROOT}/renovate.json")"
   grep -Eq "${re}" <<<gitops/values/external-secrets.yaml
 }
@@ -42,7 +42,7 @@ setup() {
   done
   for k in processClusterExternalSecret processClusterStore processClusterPushSecret processPushSecret processClusterGenerator \
     rbac.serviceAccountTokenCreate rbac.servicebindings.create rbac.aggregateToView rbac.aggregateToEdit rbac.aggregateToAdmin \
-    serviceMonitor.enabled; do
+    rbac.leaderElection.create serviceMonitor.enabled; do
     [ "$(yq ".${k}" "${V}")" = false ] || { echo "${k}"; false; }
   done
   [ "$(yq '.crds.annotations["helm.sh/resource-policy"]' "${V}")" = keep ]
@@ -50,14 +50,25 @@ setup() {
 
 @test "one replica each, no disruption budget, read-only root, memory requests and limits and no CPU limit" {
   local c
-  for c in .replicaCount .webhook.replicaCount .certController.replicaCount; do [ "$(yq "${c}" "${V}")" = 1 ]; done
+  for c in .replicaCount .webhook.replicaCount; do [ "$(yq "${c}" "${V}")" = 1 ]; done
   [ "$(yq '[.. | select(tag == "!!map" and has("podDisruptionBudget")) | .podDisruptionBudget.enabled | select(. == true)] | length' "${V}")" = 0 ]
-  for c in .resources .webhook.resources .certController.resources; do
+  for c in .resources .webhook.resources; do
     [[ "$(yq "${c} | [.requests.cpu, .requests.memory, .limits.memory, .limits.cpu // \"none\"] | join(\" \")" "${V}")" =~ ^[0-9]+m\ [0-9]+Mi\ [0-9]+Mi\ none$ ]] || { echo "${c}"; false; }
   done
-  for c in .securityContext .webhook.securityContext .certController.securityContext; do
+  for c in .securityContext .webhook.securityContext; do
     [ "$(yq "${c}.readOnlyRootFilesystem != false" "${V}")" = true ]
   done
+}
+
+@test "cert-manager issues the webhook's certificate from a self-signed issuer of the namespace, and there is no certificate controller" {
+  [ "$(yq '.certController.create' "${V}")" = false ]
+  [ "$(yq '.webhook.certManager.enabled' "${V}")" = true ]
+  [ "$(yq '.webhook.certManager.cert.issuerRef | .group + " " + .kind + " " + .name' "${V}")" = "cert-manager.io Issuer external-secrets-selfsigned" ]
+  i="${ROOT}/gitops/external-secrets/issuer.yaml"
+  [ "$(yq '.kind + " " + .metadata.namespace + " " + .metadata.name + " " + (.spec | keys | join(","))' "${i}")" = "Issuer external-secrets external-secrets-selfsigned selfSigned" ]
+  # the Issuer and the Certificate may come before cert-manager's CRDs and webhook: the sync goes on and retries
+  [ "$(yq '.spec.syncPolicy.syncOptions | contains(["SkipDryRunOnMissingResource=true"])' "${A}")" = true ]
+  [ "$(yq '.spec.syncPolicy.retry.limit' "${A}")" = 10 ]
 }
 
 @test "default deny, and each peer exactly: the controller to the API server, DNS and OpenBao; the webhook from the API server only" {
@@ -78,7 +89,7 @@ webhook-apiserver in 10250 kube-apiserver
 EOS
 )"
   [ "${got}" = "${want}" ] || { echo "${got}"; false; }
-  [ "$(yq 'select(.metadata.name == "apiserver") | .spec.endpointSelector.matchExpressions[0] | .key + " " + (.values | join(","))' "${P}")" = "app.kubernetes.io/name external-secrets,external-secrets-webhook,external-secrets-cert-controller" ]
+  [ "$(yq 'select(.metadata.name == "apiserver") | .spec.endpointSelector.matchExpressions[0] | .key + " " + (.values | join(","))' "${P}")" = "app.kubernetes.io/name external-secrets,external-secrets-webhook" ]
   [ "$(yq 'select(.metadata.name == "webhook-apiserver") | .spec.endpointSelector.matchLabels["app.kubernetes.io/name"]' "${P}")" = external-secrets-webhook ]
   # OpenBao's own policy admits the controller already: the labels it selects are the chart's
   [ "$(yq 'select(.metadata.name == "controller") | .spec.podSelector.matchLabels["app.kubernetes.io/name"]' "${P}")" = external-secrets ]
@@ -154,10 +165,32 @@ rules:
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata: {name: external-secrets, namespace: external-secrets}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: external-secrets-controller}
+rules:
+  - {apiGroups: [""], resources: [secrets], verbs: [get, list, watch, create, update, delete, patch, deletecollection]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: external-secrets-star, namespace: external-secrets}
+rules:
+  - {apiGroups: [""], resources: ["*"], verbs: [get]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: external-secrets-verbs}
+rules:
+  - {apiGroups: [""], resources: [configmaps], verbs: ["*"]}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata: {name: secretstore-validate}
 EOS
   checks "${BATS_TEST_TMPDIR}/bad.yaml"
   [ "${status}" -eq 1 ]
-  for t in "three Deployments" replicas digest restricted read-only reconciler "clustersecretstores.external-secrets.io" "helm.sh/resource-policy" "read Secrets" "token" "cluster-wide kinds" aggregate "disruption budget"; do
+  for t in "two Deployments" "a star in external-secrets-star" "a star in external-secrets-verbs" "verbs on secrets" "webhook's certificate" "CA from cert-manager" replicas digest restricted read-only reconciler "clustersecretstores.external-secrets.io" "helm.sh/resource-policy" "token" "cluster-wide kinds" aggregate "disruption budget"; do
     [[ "${output}" == *"${t}"* ]] || { echo "no line for ${t}: ${output}"; false; }
   done
 }

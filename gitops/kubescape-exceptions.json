@@ -685,14 +685,6 @@
           "namespace": "external-secrets",
           "name": "external-secrets"
         }
-      },
-      {
-        "designatorType": "Attributes",
-        "attributes": {
-          "kind": "ServiceAccount",
-          "namespace": "external-secrets",
-          "name": "external-secrets-cert-controller"
-        }
       }
     ],
     "posturePolicies": [
@@ -700,7 +692,7 @@
         "controlID": "C-0015"
       }
     ],
-    "reason": "its work: the controller reads and writes the Secret an ExternalSecret names, in any namespace; the certificate controller reads Secrets to keep the webhook's certificate and writes that one only, which the chart cannot narrow for reads",
+    "reason": "its work: the controller creates and reads the Secret an ExternalSecret names, in any namespace. So it can make a token Secret for any ServiceAccount and read openbao/openbao-unseal: its Pod is as good as cluster admin. The chart cannot narrow it",
     "reviewBy": "2027-06-16"
   }
 ]

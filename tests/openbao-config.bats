@@ -422,9 +422,18 @@ auth/kubernetes/role/bao-snapshot [read]' ]
   [ "$(jq -r '.bound_service_account_namespaces | join(",")' "${F}/app-app-local.role.json")" = app ]
 }
 
-@test "the repository's readers are the app and the add-ons monitoring and velero" {
-  "${R}" -q "${ROOT}/gitops/openbao/projects.yaml" "${BATS_TEST_TMPDIR}/gen"
-  [ "$(yq '.data.index' "${BATS_TEST_TMPDIR}/gen/config-files.yaml")" = "count 3"$'\n'"app-app-local"$'\n'"app-monitoring"$'\n'"app-velero" ]
+@test "the repository's readers are the app and the add-ons monitoring and velero, each with its account, namespace and path" {
+  local name ns path
+  files "${ROOT}/gitops/openbao/projects.yaml"
+  [ "$(cat "${F}/index")" = "count 3"$'\n'"app-app-local"$'\n'"app-monitoring"$'\n'"app-velero" ]
+  while read -r name ns path; do
+    [ "$(jq -r '[.bound_service_account_names, .bound_service_account_namespaces] | map(join(",")) | join(" ")' "${F}/${name}.role.json")" = "external-secrets ${ns}" ] || { echo "${name}: role"; false; }
+    [ "$(cat "${F}/${name}.hcl")" = "path \"${path}\" { capabilities = [\"read\"] }" ] || { echo "${name}: path"; false; }
+  done <<'EOS'
+app-app-local app apps/data/app/local/*
+app-monitoring monitoring platform/data/monitoring/*
+app-velero velero platform/data/velero/*
+EOS
 }
 
 @test "an add-on entry is refused: wildcard, another ServiceAccount, unknown or missing key, a name or a namespace used twice" {
