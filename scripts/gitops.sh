@@ -89,20 +89,21 @@ ARGO_APP="${GITOPS_DIR}/gitops/apps/templates/argocd.yaml"
 VALUES="${GITOPS_DIR}/gitops/values/argocd.yaml"
 # Namespaces that `down` removes at the end; later add-ons append theirs. app goes before kyverno: its Pods are deleted while
 # Kyverno's webhook (which covers only Pod CREATE and UPDATE) is still there to answer.
-NAMESPACES=(argocd longhorn-system monitoring cert-manager gateway-system app cnpg-system velero kyverno openbao)
-# The CRD groups `up` installs through the add-ons (Longhorn, kube-prometheus-stack, cert-manager): `down` removes them, last.
+NAMESPACES=(argocd longhorn-system monitoring cert-manager gateway-system app cnpg-system velero kyverno openbao external-secrets)
+# The CRD groups `up` installs through the add-ons (Longhorn, kube-prometheus-stack, cert-manager, External Secrets): `down` removes them, last.
 # (The regexes match a group by its suffix, so cert-manager.io also covers acme.cert-manager.io.)
-CRD_GROUPS=(longhorn.io monitoring.coreos.com cert-manager.io acme.cert-manager.io kyverno.io policies.kyverno.io reports.kyverno.io wgpolicyk8s.io postgresql.cnpg.io barmancloud.cnpg.io velero.io)
-CRD_RE='\.(longhorn\.io|monitoring\.coreos\.com|cert-manager\.io|kyverno\.io|wgpolicyk8s\.io|postgresql\.cnpg\.io|barmancloud\.cnpg\.io|velero\.io)$'
+CRD_GROUPS=(longhorn.io monitoring.coreos.com cert-manager.io acme.cert-manager.io kyverno.io policies.kyverno.io reports.kyverno.io wgpolicyk8s.io postgresql.cnpg.io barmancloud.cnpg.io velero.io external-secrets.io generators.external-secrets.io)
+CRD_RE='\.(longhorn\.io|monitoring\.coreos\.com|cert-manager\.io|kyverno\.io|wgpolicyk8s\.io|postgresql\.cnpg\.io|barmancloud\.cnpg\.io|velero\.io|external-secrets\.io)$'
 # The final check also covers Argo CD's own CRDs: the render delete removes them, and it must have.
-CHECK_GROUPS=(longhorn.io monitoring.coreos.com cert-manager.io acme.cert-manager.io kyverno.io policies.kyverno.io reports.kyverno.io wgpolicyk8s.io postgresql.cnpg.io barmancloud.cnpg.io velero.io argoproj.io)
-CHECK_RE='\.(longhorn\.io|monitoring\.coreos\.com|cert-manager\.io|kyverno\.io|wgpolicyk8s\.io|postgresql\.cnpg\.io|barmancloud\.cnpg\.io|velero\.io|argoproj\.io)$'
+CHECK_GROUPS=(longhorn.io monitoring.coreos.com cert-manager.io acme.cert-manager.io kyverno.io policies.kyverno.io reports.kyverno.io wgpolicyk8s.io postgresql.cnpg.io barmancloud.cnpg.io velero.io external-secrets.io generators.external-secrets.io argoproj.io)
+CHECK_RE='\.(longhorn\.io|monitoring\.coreos\.com|cert-manager\.io|kyverno\.io|wgpolicyk8s\.io|postgresql\.cnpg\.io|barmancloud\.cnpg\.io|velero\.io|external-secrets\.io|argoproj\.io)$'
 # The names of the add-ons' admission webhook configurations: the final check fails on any that remains (a webhook left behind
 # without its Service refuses every later create of the resources it covers). Read from the live cluster (Task 2): cert-manager-webhook
 # (validating and mutating), longhorn-webhook-validator and longhorn-webhook-mutator; and Kyverno's seven validating and three mutating
 # configurations, all named kyverno-*-webhook-cfg (listed live, Task 3); CloudNativePG's cnpg-validating-webhook-configuration and
-# cnpg-mutating-webhook-configuration (from its chart's templates; to be confirmed on the live cluster). Later add-ons extend it.
-WEBHOOK_RE='cert-manager|longhorn-webhook|kyverno|cnpg'
+# cnpg-mutating-webhook-configuration (from its chart's templates; to be confirmed on the live cluster); External Secrets' externalsecret-validate
+# and secretstore-validate (its chart's templates). Later add-ons extend it.
+WEBHOOK_RE='cert-manager|longhorn-webhook|kyverno|cnpg|externalsecret-validate|secretstore-validate'
 
 openbao_copy="$(orrery_openbao_key_file)"
 readonly openbao_copy

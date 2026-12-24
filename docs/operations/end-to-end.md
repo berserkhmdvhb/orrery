@@ -133,7 +133,7 @@ make gitops-up
 It checks the key and the Grafana password file, pulls and verifies the Argo CD chart, installs Argo CD, creates the repository
 Secret, applies the root Application, then waits (up to `ORRERY_GITOPS_TIMEOUT_SECONDS`, 1200 s) until every Application is Synced and Healthy.
 The waves: `coredns` first (-2, and deleted last: Argo CD needs DNS to reach its repo-server); `longhorn` (-1); then `argocd`, `cilium-config`, `monitoring`, `loki`, `tempo`, `otel-agent`, `otel-cluster`,
-`cert-manager`, `cnpg` and `kyverno` (0); then `monitors`, `gateway`, `policies`, `barman-cloud` and `velero` (1); `app-db`, the database (2); `app` (3); and `openbao` (4). It
+`cert-manager`, `cnpg`, `kyverno` and `external-secrets` (0); then `monitors`, `gateway`, `policies`, `barman-cloud` and `velero` (1); `app-db`, the database (2); `app` (3); and `openbao` (4). It
 also creates the two database Secrets `app-db-credentials` and `app-secrets` in namespace `app` (never printed; a second run keeps them), and, from the owner's `~/.config/orrery/backup-s3.env` ([operate.md](operate.md#back-up-and-restore-the-database-cloudflare-r2), [build.md](build.md#database-backups-need-a-file-before-make-gitops-up-owner-once)), the Secret `app-db-backup-s3` and the ObjectStore `app-db-r2`. Detail: [build.md, section 8](build.md#8-argo-cd-installed-once-then-self-managed).
 
 *Expected:* on a fresh build the first lines include `==> bootstrapping CoreDNS from gitops/coredns` and `✓ bootstrapped CoreDNS: 3 ready kube-dns endpoint(s)` (a cluster that already has CoreDNS prints neither; the step is [build.md, section 8](build.md#8-argo-cd-installed-once-then-self-managed)); then `backup build id <8 hex>: WAL and base backups go to <bucket>/orrery/<id>`, `✓ made the Secret app-db-backup-s3 and the ObjectStore app-db-r2 in namespace app (not printed)`, and `✓ every Application is Synced and Healthy`. A fresh cluster pulls every image and starts Longhorn, so this takes about 13 minutes on this build (775 s measured); the wait allows 20.
@@ -145,7 +145,7 @@ make gitops-status
 kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd get applications
 ```
 
-*Expected:* the 21 Applications `app`, `app-db`, `argocd`, `barman-cloud`, `cert-manager`, `cilium-config`, `cnpg`, `coredns`, `gateway`, `kyverno`, `loki`,
+*Expected:* the 22 Applications `app`, `app-db`, `argocd`, `barman-cloud`, `cert-manager`, `cilium-config`, `cnpg`, `coredns`, `external-secrets`, `gateway`, `kyverno`, `loki`,
 `longhorn`, `monitoring`, `monitors`, `openbao`, `otel-agent`, `otel-cluster`, `policies`, `root`, `tempo` and `velero`, each `Synced` and `Healthy`; nothing `OutOfSync`. Otherwise:
 [an Application is stuck OutOfSync](troubleshooting.md#an-application-is-stuck-outofsync) and
 [gitops-up times out](troubleshooting.md#make-gitops-up-times-out-or-gitops-down-leaves-applications).
@@ -366,8 +366,8 @@ scripts/status.sh --check
 
 - `make gitops-down` (asks you to type `yes`): deletes the root Application with cascade (Longhorn's uninstall Job runs after
   every other Application is gone), Argo CD, the namespaces `argocd`, `longhorn-system`, `monitoring`, `cert-manager`,
-  `gateway-system`, `app`, `cnpg-system`, `velero`, `kyverno` and `openbao` (with every stored secret), and the CRDs of every add-on. The volumes' data, the database included, is gone. 237 s. Delete your own
-  test volumes first. *Expected at the end:* `✓ no CRD of longhorn.io, monitoring.coreos.com, ... or argoproj.io remains`, `✓ no webhook configuration matching cert-manager|longhorn-webhook|kyverno|cnpg remains`
+  `gateway-system`, `app`, `cnpg-system`, `velero`, `kyverno`, `openbao` (with every stored secret) and `external-secrets`, and the CRDs of every add-on. The volumes' data, the database included, is gone. 237 s. Delete your own
+  test volumes first. *Expected at the end:* `✓ no CRD of longhorn.io, monitoring.coreos.com, ... or argoproj.io remains`, `✓ no webhook configuration matching cert-manager|longhorn-webhook|kyverno|cnpg|externalsecret-validate|secretstore-validate remains`
   and `✓ 2 checks passed`; a `⚠` line names an orphan it removed.
 - `make down` (asks you to type `yes` once; each destroy then runs from a saved plan): destroys the `talos/` state and removes `talosconfig` and
   `kubeconfig` (7 resources), then the network, pool, volumes (the `-data` ones too) and the three VMs (13 resources). 8 s

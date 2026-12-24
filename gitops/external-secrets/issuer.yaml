@@ -1,0 +1,10 @@
+# The webhook's certificate (the chart's Certificate, gitops/values/external-secrets.yaml) is signed by itself: only the API server
+# calls the webhook, and cert-manager puts the certificate into the webhook configurations. An Issuer of this namespace, not one of
+# gitops/gateway's ClusterIssuers: those come in wave 1, which a fresh build would never reach while this Application waits for them.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: external-secrets-selfsigned
+  namespace: external-secrets
+spec:
+  selfSigned: {}

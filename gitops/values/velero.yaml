@@ -72,3 +72,34 @@ schedules:
       snapshotVolumes: false
       defaultVolumesToFsBackup: false
       includeClusterResources: true
+
+# The login to OpenBao of this namespace (gitops/openbao/projects.yaml): its ServiceAccount, and the right of External Secrets to
+# make a token for that one and no other.
+extraObjects:
+  - apiVersion: v1
+    kind: ServiceAccount
+    metadata:
+      name: external-secrets
+      namespace: velero
+    automountServiceAccountToken: false
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: external-secrets-token
+      namespace: velero
+    rules:
+      - apiGroups: [""]
+        resources: [serviceaccounts/token]
+        resourceNames: [external-secrets]
+        verbs: [create]
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: external-secrets-token
+      namespace: velero
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: external-secrets-token
+    subjects:
+      - {kind: ServiceAccount, name: external-secrets, namespace: external-secrets}

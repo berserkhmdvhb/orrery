@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The OpenBao policies and login roles of the services in gitops/openbao/projects.yaml, written out as the ConfigMaps of the config job.
+# The OpenBao policies and login roles of the services and add-ons in gitops/openbao/projects.yaml, written out as the ConfigMaps of the config job.
 # Usage: scripts/openbao-render.sh [-q] [--check] [PROJECTS_FILE OUT_DIR]
 # Environment: none of its own (DRY_RUN and NO_COLOR are shared)
 # Exit codes: 0 done, 1 the generated files are not up to date, 2 misuse or the input is refused, 127 a tool is missing
@@ -9,7 +9,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 
 usage() {
   cat <<'EOS'
-openbao-render.sh: the OpenBao policies and login roles of the services, as files. It reads no cluster.
+openbao-render.sh: the OpenBao policies and login roles of the services and add-ons, as files. It reads no cluster.
 
 Usage: scripts/openbao-render.sh [-q] [--check] [PROJECTS_FILE OUT_DIR]
        scripts/openbao-render.sh -h
@@ -22,11 +22,15 @@ Reads gitops/openbao/projects.yaml and writes gitops/openbao/generated/:
 config-files.yaml also holds the snapshot job's policy and role, bao-snapshot (bao-snapshot.policy, .role, .readback).
 Per service and environment: app-<service>-<env> for the namespace <service>-<env>, reading apps/data/<service>/<env>/*; with a
 database also app-<service>-<env>-db for the namespace <service>-<env>-db, reading apps/data/<service>/<env>/db-password only.
+A service with one environment and no database may name its namespace (key namespace) instead of <service>-<env>.
+Per add-on (the list addons: name, namespace, serviceAccount): app-<name> for that namespace, reading platform/data/<name>/* only.
+The ServiceAccount is external-secrets: the config job can write no role for another one.
 
 --check  write nothing; exit 1 when the files in OUT_DIR differ from what the input gives (CI: make gitops-lint).
 
-Refused with the entry named: a service or environment name outside ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ or over 40 characters, an
-unknown or missing key, a namespace over 63 characters, and two entries that give the same name.
+Refused with the entry named: a name or namespace outside ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ or over 40 characters (a generated
+namespace: over 63), an unknown or missing key, another ServiceAccount than external-secrets, two entries that give the same name,
+and two that give the same namespace.
 
 Environment:
   none of its own (the shared DRY_RUN and NO_COLOR apply)
@@ -55,7 +59,7 @@ need_cmd yq
 bad_input() { die "${projects##*/}: $1" 2; }
 # ask QUERY: yq over the input.
 ask() { yq "$1" "${projects}" || bad_input "cannot be read as YAML"; }
-# name_of WHERE QUERY: sets name to the string at QUERY, checked as a service or environment name.
+# name_of WHERE QUERY: sets name to the string at QUERY, checked as a name (service, environment, add-on, namespace).
 name_of() {
   local v re='^"([a-z0-9]([a-z0-9-]*[a-z0-9])?)"$'
   v="$(ask "$2 | @json")"
@@ -65,33 +69,58 @@ name_of() {
 }
 
 [[ -f "${projects}" ]] || bad_input "no such file"
-[[ "$(ask tag)" == '!!map' && "$(ask 'keys | join(",")')" == services && "$(ask '.services | tag')" == '!!seq' ]] ||
-  bad_input "want one key, services, with a list (an empty one is services: [])"
+[[ "$(ask tag)" == '!!map' && "$(ask 'keys | sort | join(",")')" =~ ^(addons,)?services$ && "$(ask '.services | tag')" == '!!seq' ]] ||
+  bad_input "want the key services, with a list (an empty one is services: []), and at most the key addons beside it"
+[[ "$(ask '.addons // [] | tag')" == '!!seq' ]] || bad_input "addons is a list"
 
-declare -A policy_path=() namespace_of=() entry_of=()
+declare -A policy_path=() namespace_of=() entry_of=() in_namespace=()
 # add NAME NAMESPACE PATH ENTRY
 add() {
   [[ -z "${entry_of[$1]:-}" ]] || bad_input "$4 and ${entry_of[$1]} give the same name $1"
   [[ ${#2} -le 63 ]] || bad_input "$4: the namespace $2 is longer than 63 characters"
+  # one namespace, one login: two would let its ServiceAccount read both
+  [[ -z "${in_namespace[$2]:-}" ]] || bad_input "$4 and ${in_namespace[$2]} give the same namespace $2"
+  in_namespace[$2]=$4
   entry_of[$1]=$4 namespace_of[$1]=$2 policy_path[$1]=$3
 }
 count="$(ask '.services | length')"
 for ((i = 0; i < count; i++)); do
   q=".services[${i}]"
-  [[ "$(ask "${q} | tag")" == '!!map' && "$(ask "${q} | keys | sort | join(\",\")")" == database,environments,name ]] ||
-    bad_input "entry $((i + 1)): want exactly the keys name, environments and database"
+  keys=''
+  [[ "$(ask "${q} | tag")" != '!!map' ]] || keys="$(ask "${q} | keys | sort | join(\",\")")"
+  [[ "${keys}" == database,environments,name || "${keys}" == database,environments,name,namespace ]] ||
+    bad_input "entry $((i + 1)): want the keys name, environments and database, and at most namespace"
   name_of "entry $((i + 1))" "${q}.name"
   service="${name}"
   database="$(ask "${q}.database | tag + \" \" + (. | tostring)")"
   [[ "${database}" == '!!bool true' || "${database}" == '!!bool false' ]] || bad_input "service ${service}: database is true or false"
   envs="$(ask "${q}.environments | length")"
   [[ "$(ask "${q}.environments | tag")" == '!!seq' && "${envs}" -gt 0 ]] || bad_input "service ${service}: environments is a list of at least one"
+  namespace=''
+  if [[ "${keys}" == *namespace ]]; then
+    [[ "${envs}" -eq 1 && "${database}" == '!!bool false' ]] || bad_input "service ${service}: namespace goes with one environment and database: false"
+    name_of "service ${service}" "${q}.namespace"
+    namespace="${name}"
+  fi
   for ((j = 0; j < envs; j++)); do
     name_of "service ${service}" "${q}.environments[${j}]"
     ns="${service}-${name}" entry="service ${service}, environment ${name}"
-    add "app-${ns}" "${ns}" "apps/data/${service}/${name}/*" "${entry}"
+    add "app-${ns}" "${namespace:-${ns}}" "apps/data/${service}/${name}/*" "${entry}"
     [[ "${database}" != '!!bool true' ]] || add "app-${ns}-db" "${ns}-db" "apps/data/${service}/${name}/db-password" "${entry} (database)"
   done
+done
+count="$(ask '.addons // [] | length')"
+for ((i = 0; i < count; i++)); do
+  q=".addons[${i}]"
+  [[ "$(ask "${q} | tag")" == '!!map' && "$(ask "${q} | keys | sort | join(\",\")")" == name,namespace,serviceAccount ]] ||
+    bad_input "add-on $((i + 1)): want exactly the keys name, namespace and serviceAccount"
+  name_of "add-on $((i + 1))" "${q}.name"
+  addon="${name}"
+  name_of "add-on ${addon}" "${q}.namespace"
+  ns="${name}"
+  name_of "add-on ${addon}" "${q}.serviceAccount"
+  [[ "${name}" == external-secrets ]] || bad_input "add-on ${addon}: the ServiceAccount is external-secrets (the config job can write no other role)"
+  add "app-${addon}" "${ns}" "platform/data/${addon}/*" "add-on ${addon}"
 done
 names=()
 [[ ${#entry_of[@]} -eq 0 ]] || mapfile -t names < <(printf '%s\n' "${!entry_of[@]}" | LC_ALL=C sort)

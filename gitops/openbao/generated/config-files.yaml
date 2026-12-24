@@ -6,7 +6,28 @@ metadata:
   namespace: openbao
 data:
   index: |
-    count 0
+    count 3
+    app-app-local
+    app-monitoring
+    app-velero
+  app-app-local.hcl: |
+    path "apps/data/app/local/*" { capabilities = ["read"] }
+  app-app-local.role.json: |
+    {"bound_service_account_names":["external-secrets"],"bound_service_account_namespaces":["app"],"audience":"openbao","token_policies":["app-app-local"],"token_ttl":"10m","token_max_ttl":"10m"}
+  app-app-local.expect: |
+    {"alias_name_source":"serviceaccount_uid","audience":"openbao","bound_service_account_names":["external-secrets"],"bound_service_account_namespace_selector":"","bound_service_account_namespaces":["app"],"token_bound_cidrs":[],"token_explicit_max_ttl":0,"token_max_ttl":600,"token_no_default_policy":false,"token_num_uses":0,"token_period":0,"token_policies":["app-app-local"],"token_strictly_bind_ip":false,"token_ttl":600,"token_type":"default"}
+  app-monitoring.hcl: |
+    path "platform/data/monitoring/*" { capabilities = ["read"] }
+  app-monitoring.role.json: |
+    {"bound_service_account_names":["external-secrets"],"bound_service_account_namespaces":["monitoring"],"audience":"openbao","token_policies":["app-monitoring"],"token_ttl":"10m","token_max_ttl":"10m"}
+  app-monitoring.expect: |
+    {"alias_name_source":"serviceaccount_uid","audience":"openbao","bound_service_account_names":["external-secrets"],"bound_service_account_namespace_selector":"","bound_service_account_namespaces":["monitoring"],"token_bound_cidrs":[],"token_explicit_max_ttl":0,"token_max_ttl":600,"token_no_default_policy":false,"token_num_uses":0,"token_period":0,"token_policies":["app-monitoring"],"token_strictly_bind_ip":false,"token_ttl":600,"token_type":"default"}
+  app-velero.hcl: |
+    path "platform/data/velero/*" { capabilities = ["read"] }
+  app-velero.role.json: |
+    {"bound_service_account_names":["external-secrets"],"bound_service_account_namespaces":["velero"],"audience":"openbao","token_policies":["app-velero"],"token_ttl":"10m","token_max_ttl":"10m"}
+  app-velero.expect: |
+    {"alias_name_source":"serviceaccount_uid","audience":"openbao","bound_service_account_names":["external-secrets"],"bound_service_account_namespace_selector":"","bound_service_account_namespaces":["velero"],"token_bound_cidrs":[],"token_explicit_max_ttl":0,"token_max_ttl":600,"token_no_default_policy":false,"token_num_uses":0,"token_period":0,"token_policies":["app-velero"],"token_strictly_bind_ip":false,"token_ttl":600,"token_type":"default"}
   bao-snapshot.policy: |
     path "sys/storage/raft/snapshot" { capabilities = ["read"] }
   bao-snapshot.role: |

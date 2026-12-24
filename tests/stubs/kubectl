@@ -92,7 +92,7 @@ case "$*" in
     else
       printf '%s\n' customresourcedefinition.apiextensions.k8s.io/volumes.longhorn.io customresourcedefinition.apiextensions.k8s.io/applications.argoproj.io customresourcedefinition.apiextensions.k8s.io/nodes.longhorn.io \
         customresourcedefinition.apiextensions.k8s.io/prometheuses.monitoring.coreos.com customresourcedefinition.apiextensions.k8s.io/servicemonitors.monitoring.coreos.com \
-        customresourcedefinition.apiextensions.k8s.io/certificates.cert-manager.io customresourcedefinition.apiextensions.k8s.io/challenges.acme.cert-manager.io \
+        customresourcedefinition.apiextensions.k8s.io/certificates.cert-manager.io customresourcedefinition.apiextensions.k8s.io/challenges.acme.cert-manager.io customresourcedefinition.apiextensions.k8s.io/externalsecrets.external-secrets.io customresourcedefinition.apiextensions.k8s.io/passwords.generators.external-secrets.io \
         customresourcedefinition.apiextensions.k8s.io/clusterpolicies.kyverno.io customresourcedefinition.apiextensions.k8s.io/imagevalidatingpolicies.policies.kyverno.io \
         customresourcedefinition.apiextensions.k8s.io/clusterephemeralreports.reports.kyverno.io customresourcedefinition.apiextensions.k8s.io/policyreports.wgpolicyk8s.io \
         customresourcedefinition.apiextensions.k8s.io/clusters.postgresql.cnpg.io customresourcedefinition.apiextensions.k8s.io/objectstores.barmancloud.cnpg.io \
@@ -161,7 +161,8 @@ cnpg Synced Healthy
 app-db Synced Healthy
 barman-cloud Synced Healthy
 velero Synced Healthy
-app Synced Healthy}"
+app Synced Healthy
+external-secrets Synced Healthy}"
     fi ;;
 esac
 exit 0

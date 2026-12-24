@@ -1154,3 +1154,13 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** the runbook fills and tests one file at a time, with a read and a write straight to R2, and waits 2 minutes instead of 10 ([openbao.md](../docs/operations/openbao.md#test-the-two-keys)).
 - **Lesson:** try a credential by itself, with the one thing it must do and the one it must not, before a job depends on it.
 - **Record:** the first snapshot setup on the lab, 2026-12-24.
+
+### The External Secrets chart gives its operator more than copying values needs
+- **Expected:** an operator that copies values needs rights on the Secrets it writes.
+- **Happened:** with the chart's defaults the controller may make a token for every ServiceAccount, and a second Deployment, the certificate controller, reads every Secret of the cluster.
+- **Why:** a store may name any ServiceAccount, and the chart makes its webhook's certificate itself.
+- **Fix:** `rbac.serviceAccountTokenCreate: false` with a Role per reader namespace, and `webhook.certManager.enabled: true`. What stays: the controller creates and reads every Secret, so it can still make a token Secret for any ServiceAccount and read the unseal key. Its Pod is as good as cluster admin.
+- **Proven on kind** (2026-12-24): each reader got only its own path, the webhook refused a store borrowing another account. **Not proven:** the CiliumNetworkPolicies, Argo CD's sync, the alerts in a running Prometheus.
+- **Lesson:** read the rendered ClusterRoles of a new chart, and ask what each right leads to, not only what it names.
+- **Record:** the pull request that added External Secrets, 2026-12-24 ([addons-external-secrets.md](addons-external-secrets.md)).
+

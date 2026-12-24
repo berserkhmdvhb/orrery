@@ -142,7 +142,7 @@ load lib/gitops-fixture
   STUB_WEBHOOK_REMAIN=kyverno-resource-validating-webhook-cfg run "${GITOPS}" down
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"✗"*kyverno-resource-validating-webhook-cfg* ]]
-  grep -q "^WEBHOOK_RE='cert-manager|longhorn-webhook|kyverno|cnpg'$" "${ROOT}/scripts/gitops.sh"
+  grep -q "^WEBHOOK_RE='cert-manager|longhorn-webhook|kyverno|cnpg|externalsecret-validate|secretstore-validate'$" "${ROOT}/scripts/gitops.sh"
 }
 
 @test "down fails when a CRD of a kyverno group remains" {

@@ -3018,3 +3018,16 @@ restarted alone before all three had restarted together (the restore script does
 | `a replica is sealed or does not answer`, `a replica is behind after the restore, or does not say` | [Unseal problems](openbao.md#unseal-problems). Do not restart one replica alone; restart all three together |
 | `the data is restored, but the checks after it failed` | log in and check [the voters](openbao.md#check-the-voters) and the tokens; the data is there |
 
+## OpenBao: an ExternalSecret is not ready
+
+**Symptom.** `kubectl get externalsecrets -A` shows `SecretSyncedError`, or the alert `ExternalSecretNotReady` fires.
+
+**Look.** `kubectl -n NAMESPACE describe externalsecret NAME` and `describe secretstore NAME`.
+
+- `Code: 403` at the login: the namespace has no role, or the store names another one (`gitops/openbao/projects.yaml`).
+- `Code: 403` at the read: the path is not the role's own (`platform/<name>/`, or `apps/<service>/<env>/`).
+- `serviceaccounts "external-secrets" is forbidden`: the Role `external-secrets-token` or its binding is missing in the namespace.
+- `Secret does not exist`: nobody wrote the value ([Write a secret](openbao.md#write-a-secret)).
+- a timeout: OpenBao is sealed or away, or a NetworkPolicy blocks 8200.
+
+The Secret written before stays with its old value until the next good sync.

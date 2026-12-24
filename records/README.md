@@ -22,6 +22,7 @@ A record is one exercise, written as course material for a learner who has never
 | [addons-monitoring.md](addons-monitoring.md) | step 4: kube-prometheus-stack through Argo CD |
 | [addons-logs-traces.md](addons-logs-traces.md) | step 4: the OpenTelemetry Collector, Loki and Tempo |
 | [addons-cert-manager-gateway.md](addons-cert-manager-gateway.md) | step 5: cert-manager, the lab CA and the Gateway |
+| [addons-external-secrets.md](addons-external-secrets.md) | the External Secrets operator and the readers of OpenBao for add-ons and the app |
 | [addons-kyverno.md](addons-kyverno.md) | step 5: Kyverno admits only signed or allowlisted images in `app` |
 | [addons-cnpg.md](addons-cnpg.md) | step 5: CloudNativePG and the template app's database |
 | [app.md](app.md) | step 5: the template app through the Gateway, its log and its trace |
