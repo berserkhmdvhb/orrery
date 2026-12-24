@@ -3,8 +3,8 @@
 Three replicas in the namespace `openbao` (chart `gitops/values/openbao.yaml`, plain manifests `gitops/openbao/`), installed by the
 Argo CD Application `openbao`. Clients use `https://openbao.openbao.svc:8200` with the CA in the ConfigMap `openbao-ca` (key `ca.crt`).
 There is no Ingress, no route and no web interface. Every 6 hours a [snapshot](#snapshots) goes off site, and it can be
-[restored](#restore). **No real secret goes in yet:** a restore from R2 itself has not been tried
-([records/0015](../../records/0015-openbao-restore.md)).
+[restored](#restore). Real secrets may go in: on 2026-12-24 the lab's snapshot was
+restored from R2 into an empty cluster ([records/0015](../../records/0015-openbao-restore.md#from-r2)).
 
 The policies and logins of services are files (`gitops/openbao/projects.yaml`): [Add a service](#add-a-service).
 
@@ -606,18 +606,19 @@ after some 2 minutes:
 ✓ the configuration equals the files
 ✓ platform/rehearsal/canary came back: its SHA-256 is the kept one
 openbao-rehearsal.sh: deleted the cluster openbao-rehearsal and its private directory
-openbao rehearsal <date>: snapshot <build id>/<time>.snap.age restored, canary equal, 121 s
+openbao rehearsal <date>: snapshot <build id>/<time>.snap.age restored, canary equal, 153 s
 steps:
-  fetch the snapshot and check it                       1s
-  new kind cluster openbao-rehearsal                   27s
-  install OpenBao as the repository has it              2s
-  waiting for the three replicas                       52s
-  restore <build id>/<time>.snap.age                   37s
+  fetch the snapshot and check it                      17s
+  new kind cluster openbao-rehearsal                   28s
+  install OpenBao as the repository has it              3s
+  waiting for the three replicas                       63s
+  restore <build id>/<time>.snap.age                   40s
   compare the canary                                    0s
   delete the throwaway cluster                          2s
 ```
 
-(Times measured on 2026-12-24 with an S3 server in a container in place of R2.) Note the `openbao rehearsal ...` line and the steps in
+Then `✓ 1 check passed (153s)`. (Times of the first rehearsal from R2, 2026-12-24. The first step's time includes the wait for your
+`yes`; the download takes about a second.) The restore prints its own `steps:` list before this one. Note the `openbao rehearsal ...` line and the steps in
 [records/0015](../../records/0015-openbao-restore.md#from-r2).
 
 The cluster is deleted also after a failure or Ctrl-C. To look at a failure, keep it: `scripts/openbao-rehearsal.sh run --keep`; it
