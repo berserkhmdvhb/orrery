@@ -102,7 +102,7 @@ EOS
   chmod +x "${BIN}/bao" "${BIN}/curl"
   stub_path "${BIN}"
   export BAO_ADDR=https://openbao.invalid:8200 S3_ENDPOINT=https://SENTINEL-secret-9c1e.example.invalid S3_BUCKET=made-up-bucket
-  export S3_ACCESS_KEY_ID=SENTINEL-secret-9c1e-id S3_SECRET_ACCESS_KEY=SENTINEL-secret-9c1e-key BUILD_ID=0a1b2c3d
+  export S3_ACCESS_KEY_ID="${SENTINEL}-id" S3_SECRET_ACCESS_KEY="${SENTINEL}-key" BUILD_ID=0a1b2c3d
   export AGE_RECIPIENT=age1madeuprecipient AGE_URL=https://example.invalid/age.tgz
   AGE_SHA256="$(sha256sum "${BATS_TEST_TMPDIR}/age.tgz" | cut -d' ' -f1)"
   export AGE_SHA256
