@@ -1081,6 +1081,15 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
   - A glob does not work inside a list: `"token_policies" = [["app-*"]]` and `["app-*"]` refused the good role too. Only exact lists match, and the job's own policy is made once, before any service is known.
   - A time limit must be written in seconds (`[600]`): `["10m"]` refused the good role.
 - **Why:** OpenBao compares the converted value of a list as a whole; and whoever writes policies can write one for himself in any case.
-- **Fix:** none possible there. The limits that work stay (they stop mistakes); the runbook and the comments say that `bao-config` is as powerful as the administrator: guard who may create Pods in `openbao`.
+- **Fix:** no limit in the policy closes it. The limits that work stay (they stop mistakes); the runbook and the comments say that `bao-config` is as powerful as the administrator: guard who may create Pods in `openbao`.
+- **OpenBao namespaces do bound it** (tried on kind, nothing changed in the layout): in a child namespace with its own Kubernetes login, `apps/` and `bao-config`, that `bao-config` wrote a `path "*"` policy and a role naming it and `bao-admin`. The token held both and could work inside the child, but got 403 on root's `platform/data/x`, `sys/policies/acl/bao-admin` (read and write), `sys/mounts`, `auth/kubernetes/role/bao-admin` and on a new namespace; `bao-admin` in it is the child's, not root's. Using it would move the app secrets into the child: a design decision, not taken here.
 - **Lesson:** test a limit with the attack it is meant to stop, not only with a bad value of the field it names. Run every operation the job does, reads too, under its own policy.
 - **Record:** the pull request that adds the config job ([openbao.md](../docs/operations/openbao.md#what-bao-config-can-do)).
+
+### A failed comparison would have blocked its own repair
+- **Expected:** the weekly comparison fails on a difference, and a sync of `openbao` runs the job that repairs it.
+- **Happened**, on a throwaway kind cluster with the pinned Argo CD: the CronJob was Degraded after the failed run, the sync ended `Failed` (`one or more synchronization tasks completed unsuccessfully`), its PostSync job did not run, and the hand-changed policy stayed.
+- **Why:** Argo CD calls a CronJob whose last run did not succeed Degraded, and a Degraded resource fails the sync before PostSync.
+- **Fix:** `resource.customizations.health.batch_CronJob` in `gitops/values/argocd.yaml` says Healthy, for every CronJob of the cluster; `KubeJobFailed` is the signal.
+- **Lesson:** a job that reports by failing must not be a health input of what repairs it. Run the failure path with the real GitOps controller, not with `kubectl apply`.
+- **Record:** the pull request that adds the config job ([openbao.md](../docs/operations/openbao.md#the-weekly-comparison)).

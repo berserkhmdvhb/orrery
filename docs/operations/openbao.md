@@ -124,6 +124,9 @@ What it refused on a real run: a role for another or a second ServiceAccount, an
 under `apps/` and `platform/`. It accepts a role that **leaves out** the audience or the lifetimes (the weekly comparison shows such
 a role). These limits stop mistakes, not someone who holds the login.
 
+An OpenBao namespace of its own would bound it (tried once on kind: a child's `bao-config` could not reach the root namespace, even
+with a `path "*"` policy). The store does not use namespaces; that would be a change of the layout.
+
 ## A store made before the config job
 
 The first start makes the policies and roles `bao-config` and `bao-config-check`. A store that was made before has none of them,
