@@ -2853,3 +2853,60 @@ Its log has one line per difference (`differs`, `missing`, `has no file`):
 `gitops/openbao/projects.yaml` or `scripts/openbao-apply.sh` changed and `gitops/openbao/generated/` did not. Run the script and commit
 both. `... give the same name`: two entries lead to one policy name (service `a-b` with environment `c`, and service `a` with `b-c`);
 rename one.
+
+## `openbao.sh`: `no port-forward to openbao/openbao-active`, or `cannot read the ConfigMap openbao/openbao-ca`
+
+*Check:* `kubectl -n openbao get pods` and `kubectl -n openbao get endpoints openbao-active`. *Cause:* no replica is active (sealed, or
+no leader), or `make gitops-up` has not published the CA. *Fix:* [openbao.md](openbao.md#unseal-problems); then `make gitops-up`.
+
+## `openbao.sh`: `auth/kubernetes/login: OpenBao answered 403`
+
+*Cause:* the Kubernetes login is broken: the auth method or the role `bao-admin` changed, or the token review fails. *Fix:*
+[break glass](openbao.md#break-glass).
+
+## OpenBao: a root token may be left
+
+`openbao.sh` says `the token is NOT revoked` when OpenBao did not refuse the token after the revocation, tried twice (the second time
+through a new port-forward), and `a root token may exist that nobody holds` when the answer to the recovery key was lost. An
+administrator's token ends by itself within an hour. **A root token does not end.** The same applies after a run that was killed
+(`kill -9`, a power cut) during `recover`, which revokes nothing.
+
+Log in (`make openbao-login`; when the login is broken, `make openbao-recover`), then in that shell:
+
+```
+export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
+podbao() { { printf '%s\n' "$BAO_TOKEN"; cat; } | kubectl -n openbao exec -i openbao-0 -c openbao -- sh -c 'read -r BAO_TOKEN; export BAO_TOKEN; exec bao "$@"' sh "$@"; }
+mine=$(podbao token lookup -format=json </dev/null | jq -r .data.accessor)
+for a in $(podbao list -format=json auth/token/accessors </dev/null | jq -r '.[]'); do
+  podbao token lookup -format=json -accessor "$a" </dev/null | jq -r --arg mine "$mine" 'select((.data.policies | index("root")) and .data.accessor != $mine) | "\(.data.accessor) made \(.data.creation_time)"'
+done
+```
+
+*Expected:* no line. Each line is a root token that is not yours: revoke it, and run the search again.
+
+```
+podbao token revoke -accessor ACCESSOR </dev/null
+```
+
+`exit` then revokes your own.
+
+## `openbao.sh`: `the value is not text`, or `too long to type`
+
+*Cause:* a NUL byte or bytes that are not UTF-8; or a line near the terminal's limit. *Fix:* encode binary data with `base64`; give a
+long value by standard input ([openbao.md](openbao.md#write-a-secret)).
+
+## `openbao.sh`: `changed in between`
+
+Somebody, or another run, wrote the path after the question. Nothing was written. Look at the version (`scripts/openbao.sh list PATH`)
+and run it again.
+
+## `openbao.sh`: `generate-root is closed`, or the recovery key is refused
+
+`closed`: the listener refuses generate-root without a login, as it should; open it first ([break glass](openbao.md#break-glass),
+step 1). `refused the kept recovery key`: the file belongs to another store, one made before a rebuild.
+
+## `make openbao-recovery-keygen` refuses
+
+`exists: no second recovery key is made`: it was made before; nothing to do. `has a recovery key and ... is missing`: put your copy of
+the file back; a new key needs the old one. `holds a key this OpenBao does not use`: the file is from an earlier store or a stopped
+run; move it away and run it again.

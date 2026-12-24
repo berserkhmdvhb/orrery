@@ -37,7 +37,18 @@ make gitops-up
 With a kept key, `gitops-up` puts the Secret back if a rebuild lost it, waits for `openbao`, and publishes the CA as the ConfigMap
 `openbao-ca`. Without one it warns, and `openbao`'s Pods wait (`secret "openbao-unseal" not found`).
 
-**After a rebuild** `make gitops-up` is enough. By hand: `make openbao-key-restore`. The data is new (empty volumes); the key is the old one.
+**4. The recovery key** (once for each store, after the install):
+
+```
+make openbao-recovery-keygen
+```
+
+*Expected:* `✓ OpenBao has a recovery key (one share); its encrypted copy is ~/.config/orrery/local/openbao-recovery.key.age`. Copy that
+file off this computer too. It is what [Break glass](#break-glass) needs. The key is never shown. It refuses a second time: replacing a
+recovery key needs the old one.
+
+**After a rebuild** `make gitops-up` is enough, and the new store has no recovery key: move the old file away and run
+`make openbao-recovery-keygen` again. By hand: `make openbao-key-restore`. The data is new (empty volumes); the key is the old one.
 
 ## Check the voters
 
@@ -51,15 +62,103 @@ for i in 0 1 2; do kubectl -n openbao exec openbao-$i -c openbao -- bao status; 
 
 ## Log in as the administrator
 
-In one terminal: `kubectl -n openbao port-forward svc/openbao-active 8200:8200`. In another, with a `bao` client:
-
 ```
-kubectl -n openbao get configmap openbao-ca -o jsonpath='{.data.ca\.crt}' > /tmp/openbao-ca.crt
-export BAO_ADDR=https://127.0.0.1:8200 BAO_CACERT=/tmp/openbao-ca.crt
-BAO_TOKEN=$(kubectl -n openbao create token bao-admin --audience=openbao --duration=10m | bao write -field=token auth/kubernetes/login role=bao-admin jwt=-) && export BAO_TOKEN
+make openbao-login
 ```
 
-The token lasts one hour. Never echo it. `unset BAO_TOKEN` when done.
+*Expected:* a warning that the shell has the token, then your own shell with `BAO_ADDR` (a port-forward on a free local port),
+`BAO_CACERT` and `BAO_TOKEN` in its environment. `exit` ends it: `the token is revoked (checked: OpenBao refuses it now)`. One command
+instead of a shell: `scripts/openbao.sh login -- CMD...`. To write, list or replace values you do not need this:
+[Write a secret](#write-a-secret).
+
+Every program you start in that shell gets the token. Never echo it, and never put it or a value into an argument.
+
+The repository pins no `bao` client. With one of your own, `bao ...` works as it is. Without one, use the Pod's, with this function
+(the token and the standard input go by a pipe, into no argument list):
+
+```
+export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
+podbao() { { printf '%s\n' "$BAO_TOKEN"; cat; } | kubectl -n openbao exec -i openbao-0 -c openbao -- sh -c 'read -r BAO_TOKEN; export BAO_TOKEN; exec bao "$@"' sh "$@"; }
+podbao operator raft list-peers </dev/null
+```
+
+Give `</dev/null` to every command that reads no standard input.
+
+## Write a secret
+
+A value's path is `apps/<service>/<env>/<key>` or `platform/<name>/<key>` (lowercase letters, digits and inner hyphens, at most 40
+per part). Each path holds one value, in the field `value`: an ExternalSecret reads it with `key: <service>/<env>/<key>` and
+`property: value`.
+
+```
+scripts/openbao.sh put apps/shop/dev/api-key
+```
+
+*Expected:* `Value (not shown):`, `The same again:`, then `✓ wrote apps/shop/dev/api-key, version 1` and
+`the token is revoked (checked: ...)`. The Enter you type is not part of the value.
+
+- **A value with several lines, or a long one,** goes by standard input, kept byte for byte, a final newline too:
+  `scripts/openbao.sh put apps/shop/dev/tls-key < "$HOME/key.pem"`. From a command, `printf %s "$(openssl rand -hex 32)" | scripts/openbao.sh put ...`
+  (`echo` would store its newline). A terminal cuts a typed line at 4095 bytes, so from 4000 on the prompt refuses it.
+- The value must be text (UTF-8, no NUL byte). Encode anything else with `base64` first.
+- **Never give a value as an argument.** The script refuses it, but your shell's history and the process list already have it: rotate it.
+- **The path holds a value:** it shows the version and asks. Without a terminal (a value from a pipe) it needs `-y`:
+  `... | scripts/openbao.sh -y put PATH`. If the value changed since the question, nothing is written.
+- **What is there:** `scripts/openbao.sh list apps/shop/dev` (names and versions; also `list apps`, `list platform`). No command of
+  the script reads a value out.
+- **From Google Secret Manager:** `scripts/openbao.sh copy-from-google NAME PATH [--project ID]` copies the latest version of the
+  secret `NAME` with your own `gcloud` login, by a pipe, and ends with `✓ ... have the same SHA-256`.
+
+## Rotate a secret
+
+```
+scripts/openbao.sh rotate apps/shop/dev/api-key
+```
+
+It writes a new random value (40 characters of `A-Z a-z 0-9`; `--length 16` to `4096`), with the same question as `put`. A value that
+someone else issued (a provider's API key) is not rotated this way: make the new one there, then [write it](#write-a-secret).
+
+Then whatever uses it must follow:
+
+- External Secrets copies it into the Kubernetes Secret at its next refresh (`refreshInterval` of the ExternalSecret).
+- A Pod that reads it at start (an environment variable) needs a restart: `kubectl -n NAMESPACE rollout restart deployment NAME`.
+- A password that another system holds (a database user, a provider) must be set there as well, or logins fail until it is.
+
+*Check:* the Secret's age and the app's log. The older versions stay in OpenBao until `bao kv destroy` removes them.
+
+## Break glass
+
+For when the Kubernetes login is broken (the auth method or the role `bao-admin` changed or gone, the token review fails): a root
+token made from the recovery key. It needs `kubectl` access to the namespace `openbao`, `backup-age.key` and
+`~/.config/orrery/<env>/openbao-recovery.key.age`. Without the recovery key there is no such way in.
+
+**1. Open generate-root.** OpenBao 2.7 refuses it without a login, and the store keeps it closed. In `gitops/values/openbao.yaml`, add
+this line inside `listener "tcp" { ... }`:
+
+```
+disable_unauthed_generate_root_endpoints = false
+```
+
+Open the pull request, merge it, wait for Argo CD to sync `openbao`, then delete the Pods one at a time (the active one last),
+waiting after each for `kubectl -n openbao exec openbao-N -c openbao -- bao status` to say `Sealed false`. While it is open, whoever
+reaches port 8200 can start or cancel an attempt; only the recovery key finishes one.
+
+**2. The root token:**
+
+```
+make openbao-recover
+```
+
+Type `openbao-recover` to confirm. *Expected:* a warning that the shell holds a ROOT token, then your shell. Repair what broke (with
+`bao`, or `podbao` from [Log in](#log-in-as-the-administrator)): for example the role `bao-admin` as
+`gitops/openbao/initialize.yaml` makes it.
+
+**3. `exit`.** *Expected:* `the token is revoked (checked: OpenBao refuses it now)`. A line with `NOT revoked` instead means the root
+token may live on, and it has no end of its own; so does `a root token may exist that nobody holds`: find and revoke it now
+([troubleshooting](troubleshooting.md#openbao-a-root-token-may-be-left)).
+
+**4. Close it again:** revert the line of step 1, merge, delete the Pods one at a time. *Check:* `make openbao-login` works, and
+`make openbao-recover` says `generate-root is closed`.
 
 ## Add a service
 
@@ -81,7 +180,7 @@ for the namespace `<name>-<env>-db` that reads `apps/data/<name>/<env>/db-passwo
 3. After the merge Argo CD syncs and runs the Job `openbao-config`.
    *Check:* `kubectl -n openbao logs job/openbao-config` lists `policy app-shop-dev: written` and `role app-shop-dev: written`.
 
-The value itself is written by a person ([Log in as the administrator](#log-in-as-the-administrator)); the job writes no value.
+The value itself is written by a person ([Write a secret](#write-a-secret)); the job writes no value.
 If the job failed, run it again by syncing the Application `openbao`, or see
 [troubleshooting](troubleshooting.md#openbao-the-job-openbao-config-fails).
 

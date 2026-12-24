@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""A stand-in OpenBao over TLS for tests/openbao-cli.bats, started by the stub kubectl as its port-forward.
+
+State is files under STUB_BAO_DIR: tokens (the valid ones), issued, requests, kv/<mount>/<path>/<version>, recovery-key.
+Opt-in knobs, each "METHOD path-part": STUB_PAUSE (do it, touch `paused`, wait STUB_PAUSE_SECONDS, then answer), STUB_FAIL (500, or
+STUB_FAIL_STATUS, nothing done, with the request body as the server's error text), STUB_DROP (do it, then close without an answer),
+STUB_BUMP (after the answer the path gets one more version). STUB_ROOT_ENABLED=1 opens
+sys/generate-root. STUB_MANGLE=1 stores a value one byte longer than it was sent.
+"""
+
+import base64
+import json
+import os
+import ssl
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+DIR = Path(os.environ["STUB_BAO_DIR"])
+Answer = tuple[int, dict[str, Any] | None]
+
+
+def lines(name: str) -> list[str]:
+    path = DIR / name
+    return path.read_text().split() if path.exists() else []
+
+
+def issue(kind: str) -> str:
+    count = len(lines("issued")) + 1
+    token = f"s.stub-{kind}-token-{count:04d}"
+    with (DIR / "issued").open("a") as issued:
+        issued.write(token + "\n")
+    with (DIR / "tokens").open("a") as tokens:
+        tokens.write(token + "\n")
+    return token
+
+
+# as long as a root token of this stand-in: encoded_token is the token XOR this, in base64 without padding, as OpenBao answers
+OTP = "stub-otp-0123456789abc"
+
+
+def xor(data: bytes) -> bytes:
+    return bytes(a ^ b for a, b in zip(data, OTP.encode(), strict=True))
+
+
+def versions(folder: Path) -> list[int]:
+    return sorted(int(p.name) for p in folder.glob("*") if p.is_file())
+
+
+def knob(name: str, method: str, path: str) -> bool:
+    value = os.environ.get(name, "")
+    if not value:
+        return False
+    want_method, part = value.split(" ", 1)
+    return method == want_method and part in path
+
+
+def kv(method: str, path: str, query: str, body: dict[str, Any]) -> Answer:
+    mount, kind, rest = (path.split("/", 2) + [""])[:3]
+    folder = DIR / "kv" / mount / rest
+    if kind == "metadata" and "list=true" in query:
+        names = sorted(p.name + "/" if any(c.is_dir() for c in p.iterdir()) else p.name for p in folder.glob("*") if p.is_dir())
+        return (200, {"data": {"keys": names}}) if names else (404, {"errors": []})
+    have = versions(folder)
+    last = have[-1] if have else 0
+    if kind == "metadata":
+        if not last:
+            return 404, {"errors": []}
+        return 200, {"data": {"current_version": last, "updated_time": "2026-01-02T03:04:05Z"}}
+    if method == "GET":
+        if not last:
+            return 404, {"errors": []}
+        return 200, {"data": {"data": {"value": (folder / str(last)).read_bytes().decode()}, "metadata": {"version": last}}}
+    if body["options"]["cas"] != last:
+        return 400, {"errors": ["check-and-set parameter did not match the current version"]}
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / str(last + 1)).write_text(body["data"]["value"] + ("x" if os.environ.get("STUB_MANGLE") else ""), newline="")
+    return 200, {"data": {"version": last + 1}}
+
+
+def recovery(method: str, path: str, body: dict[str, Any]) -> Answer:
+    active = DIR / "recovery-key"
+    pending = DIR / "recovery-pending"
+    if path == "sys/seal-status":
+        return 200, {"t": 1 if active.exists() else 0, "n": 1 if active.exists() else 0}
+    if path == "sys/rotate/recovery/verify":
+        if not pending.exists() or body["key"] != pending.read_text() or body["nonce"] != "stub-verify-nonce":
+            return 400, {"errors": ["no"]}
+        pending.rename(active)
+        return 200, {"data": {"complete": True}}
+    if method == "GET":
+        return 200, {"data": {"started": pending.exists()}}
+    if method == "DELETE":
+        pending.unlink(missing_ok=True)
+        return 204, None
+    key = base64.b64encode(b"stub-recovery-key-made-up-32byte").decode()
+    pending.write_text(key)
+    return 200, {"data": {"keys_base64": [key], "verification_nonce": "stub-verify-nonce"}}
+
+
+def generate_root(method: str, path: str, body: dict[str, Any]) -> Answer:
+    if path == "sys/decode-token":
+        if body["otp"] != OTP:
+            return 400, {"errors": ["no"]}
+        encoded = body["encoded_token"]
+        return 200, {"data": {"token": xor(base64.b64decode(encoded + "=" * (-len(encoded) % 4))).decode()}}
+    if not os.environ.get("STUB_ROOT_ENABLED"):
+        return 405, {"errors": ["unsupported operation"]}
+    attempt = DIR / "root-attempt"
+    if path == "sys/generate-root/update":
+        if not attempt.exists() or body["nonce"] != "stub-nonce" or body["key"] != (DIR / "recovery-key").read_text():
+            return 400, {"errors": ["invalid key"]}
+        attempt.unlink()
+        # the token exists from here on, decoded or not
+        return 200, {"complete": True, "encoded_token": base64.b64encode(xor(issue("root").encode())).decode().rstrip("=")}
+    if method == "GET":
+        return 200, {"started": attempt.exists()}
+    if method == "DELETE":
+        attempt.unlink(missing_ok=True)
+        return 204, None
+    attempt.touch()
+    return 200, {"started": True, "nonce": "stub-nonce", "otp": OTP}
+
+
+def route(method: str, path: str, query: str, token: str, body: dict[str, Any]) -> Answer:
+    if path == "auth/kubernetes/login":
+        if body.get("jwt") != "stub.service-account.jwt" or body.get("role") != "bao-admin":
+            return 403, {"errors": ["permission denied"]}
+        return 200, {"auth": {"client_token": issue("admin")}}
+    if path == "sys/seal-status" or path.startswith("sys/generate-root/") or path == "sys/decode-token":
+        return recovery(method, path, body) if path == "sys/seal-status" else generate_root(method, path, body)
+    if token not in lines("tokens"):
+        return 403, {"errors": ["permission denied"]}
+    if path == "auth/token/revoke-self":
+        (DIR / "tokens").write_text("".join(t + "\n" for t in lines("tokens") if t != token))
+        return 204, None
+    if path == "auth/token/lookup-self":
+        return 200, {"data": {}}
+    if path.startswith("sys/rotate/recovery/"):
+        return recovery(method, path, body)
+    return kv(method, path, query, body)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def handle_any(self) -> None:
+        url, _, query = self.path.partition("?")
+        path = url.removeprefix("/v1/")
+        raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        method = self.command
+        with (DIR / "requests").open("a") as log:
+            log.write(f"{method} {path}\n")
+        answer: Answer
+        if knob("STUB_FAIL", method, path):
+            answer = int(os.environ.get("STUB_FAIL_STATUS", "500")), {"errors": ["stub failure: " + raw.decode()]}
+        else:
+            answer = route(method, path, query, self.headers.get("X-Vault-Token") or "", json.loads(raw) if raw else {})
+        if knob("STUB_BUMP", method, path):
+            folder = DIR / "kv" / path.replace("/metadata/", "/")
+            (folder / str(versions(folder)[-1] + 1)).write_text("changed in between")
+        if knob("STUB_PAUSE", method, path):
+            (DIR / "paused").touch()
+            time.sleep(float(os.environ.get("STUB_PAUSE_SECONDS", "1.5")))
+        if knob("STUB_DROP", method, path):
+            self.close_connection = True
+            return
+        status, reply = answer
+        data = b"" if reply is None else json.dumps(reply).encode()
+        try:
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+        except OSError:
+            pass  # the client was stopped by the test
+
+    do_GET = handle_any
+    do_POST = handle_any
+    do_PUT = handle_any
+    do_DELETE = handle_any
+
+    def log_message(self, format: str, *args: Any) -> None:
+        pass
+
+
+def main() -> None:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(os.environ["STUB_BAO_CERT_FILE"], os.environ["STUB_BAO_KEY_FILE"])
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    (DIR / "server.pid").write_text(str(os.getpid()))
+    print(f"Forwarding from 127.0.0.1:{server.server_address[1]} -> 8200", flush=True)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

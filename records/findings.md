@@ -1093,3 +1093,16 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** `resource.customizations.health.batch_CronJob` in `gitops/values/argocd.yaml` says Healthy, for every CronJob of the cluster; `KubeJobFailed` is the signal.
 - **Lesson:** a job that reports by failing must not be a health input of what repairs it. Run the failure path with the real GitOps controller, not with `kubectl apply`.
 - **Record:** the pull request that adds the config job ([openbao.md](../docs/operations/openbao.md#the-weekly-comparison)).
+
+### Writing a secret and breaking the glass: what the ways in did
+- **Expected:** `read -s` hides a typed value; a root token is made from the recovery key with `bao operator generate-root` while the Kubernetes login is broken; `bash -x` can be turned off inside a script.
+- **Happened:**
+  - The tty echoed a value typed between the prompt and the moment `read -s` switched the echo off (a test on a pseudo-terminal that types when the prompt shows). The script now switches it off before the prompt.
+  - OpenBao 2.7.4 answers `sys/generate-root/attempt` with 405 by default, and its `generate-root-token` form needs a login: with a broken login there is no way in until the listener has `disable_unauthed_generate_root_endpoints = false`.
+  - `set +x` leaves an exported `SHELLOPTS` in place, and every shell among the tools traced again.
+  - A second `sys/rotate/recovery/init` does not replace the key: it asks for the old one. With `require_verification` the first key counts only after it is sent back, so it is encrypted and read back first.
+  - A review found: a root token exists from the answer to the recovery key on, before it is decoded, and a signal or a failed decode lost it; a second signal cut the revocation off; jq 1.8.1, reading raw text, breaks a character that lies across byte 4096.
+- **Why:** each is the tool's default.
+- **Fix:** the requests that make a token and the whole close ignore INT, TERM and HUP; the exit path decodes the token itself; jq gets base64 only; `stty -echo`, `export -n SHELLOPTS BASHOPTS`; the listener stays closed and the runbook opens it for the emergency (tried on kind: closed, opened, a root token, revoked and refused, closed again).
+- **Lesson:** run the emergency way on a real server before writing it down.
+- **Record:** the pull request that adds `scripts/openbao.sh` ([openbao.md](../docs/operations/openbao.md#break-glass)).
