@@ -71,15 +71,16 @@ setup() {
   grep -q '^seal "static"' <<<"${C}"
 }
 
-@test "the first start sets up two engines, the Kubernetes login and only the admin's policy and role" {
-  for p in sys/mounts/apps sys/mounts/platform sys/auth/kubernetes sys/policies/acl/bao-admin auth/kubernetes/role/bao-admin; do
+@test "the first start sets up two engines, the Kubernetes login and only the admin's and the config job's policy and role" {
+  for p in sys/mounts/apps sys/mounts/platform sys/auth/kubernetes sys/policies/acl/bao-admin auth/kubernetes/role/bao-admin \
+    sys/policies/acl/bao-config auth/kubernetes/role/bao-config; do
     grep -q "path = \"${p}\"" <<<"${I}" || {
       echo "${p}"
       false
     }
   done
-  [ "$(grep -c 'path = "auth/kubernetes/role/' <<<"${I}")" = 1 ]
-  [ "$(grep -c 'path = "sys/policies/' <<<"${I}")" = 1 ]
+  [ "$(grep -c 'path = "auth/kubernetes/role/' <<<"${I}")" = 2 ]
+  [ "$(grep -c 'path = "sys/policies/' <<<"${I}")" = 2 ]
   grep -q 'token_ttl *= "1h"' <<<"${I}"
   grep -q 'audience *= "openbao"' <<<"${I}"
   [ "$(yq 'select(.kind == "ServiceAccount") | .metadata.name' "${ROOT}/gitops/openbao/serviceaccounts.yaml" | grep -v '^---$' | tr '\n' ' ')" = "bao-admin bao-config bao-snapshot " ]

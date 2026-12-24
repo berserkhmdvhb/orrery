@@ -2827,3 +2827,28 @@ checking the voters between two ([openbao.md](openbao.md#check-the-voters)).
 *Check:* `kubectl -n openbao get pods`, and the log of the init container `first-start`. *Cause:* its volume is empty and a peer
 does not answer, so it cannot know whether a store exists. *Fix:* bring that replica back
 ([openbao.md](openbao.md#unseal-problems)).
+
+## OpenBao: the Job `openbao-config` fails
+
+*Check:* `kubectl -n openbao logs job/openbao-config`. The last line says what failed.
+
+| Message | Cause and fix |
+|---|---|
+| `the login as bao-config failed` | the store was made before the role existed: add it ([openbao.md](openbao.md#a-store-made-before-the-config-job)). Or no leader yet: sync the Application again |
+| `... index says N names and lists another number`, `cannot read /files/...` | the ConfigMap `openbao-config-files` is not what `scripts/openbao-render.sh` wrote: render, commit, sync |
+| `writing the role app-... failed` with `permission denied` | the policy `bao-config` is narrower than the files: compare it with `gitops/openbao/initialize.yaml` |
+| `writing ... failed` otherwise | run it again (sync the Application): the job writes only what still differs |
+
+Nothing was changed when the message says so. After `... failed; run it again`, a role can be missing until the next run: its app
+keeps its Kubernetes Secret and gets no new value meanwhile.
+
+## OpenBao: the CronJob `openbao-config-check` fails
+
+Its log has one line per difference (`differs`, `missing`, `has no file`):
+[openbao.md](openbao.md#the-weekly-comparison).
+
+## `the generated files are not up to date: run scripts/openbao-render.sh`
+
+`gitops/openbao/projects.yaml` or `scripts/openbao-apply.sh` changed and `gitops/openbao/generated/` did not. Run the script and commit
+both. `... give the same name`: two entries lead to one policy name (service `a-b` with environment `c`, and service `a` with `b-c`);
+rename one.

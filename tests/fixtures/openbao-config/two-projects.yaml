@@ -1,0 +1,7 @@
+services:
+  - name: shop
+    environments: [dev, prod]
+    database: true
+  - name: pay-api
+    environments: [dev, prod]
+    database: true

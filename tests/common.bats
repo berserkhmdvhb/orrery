@@ -320,7 +320,8 @@ EOS
 
 @test "every script sources lib/common.sh and defines no die, refuse, bad or say of its own" {
   while read -r s; do
-    case ${s} in */lib/common.sh) continue ;; esac
+    # openbao-apply.sh runs in a Pod on the OpenBao image (POSIX sh, no library there)
+    case ${s} in */lib/common.sh | */openbao-apply.sh) continue ;; esac
     grep -q 'lib/common.sh' "${s}" || { echo "${s} does not source lib/common.sh"; return 1; }
     ! grep -nE '^(die|refuse|bad|say)\(\)' "${s}" || { echo "${s} defines its own"; return 1; }
   done < <(ALL_SCRIPTS)

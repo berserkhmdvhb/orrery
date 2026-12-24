@@ -4,6 +4,8 @@ Three replicas in the namespace `openbao` (chart `gitops/values/openbao.yaml`, p
 Argo CD Application `openbao`. Clients use `https://openbao.openbao.svc:8200` with the CA in the ConfigMap `openbao-ca` (key `ca.crt`).
 There is no Ingress, no route and no web interface. **No real secret goes in yet:** there are no snapshots.
 
+The policies and logins of services are files (`gitops/openbao/projects.yaml`): [Add a service](#add-a-service).
+
 **Before any work on a node** (drain, reboot, upgrade, stop): check that all three replicas are voters. A Pod is Ready before its
 replica has a vote, and a node lost in that window can leave the store with no leader. See [Check the voters](#check-the-voters).
 
@@ -58,6 +60,81 @@ BAO_TOKEN=$(kubectl -n openbao create token bao-admin --audience=openbao --durat
 ```
 
 The token lasts one hour. Never echo it. `unset BAO_TOKEN` when done.
+
+## Add a service
+
+A service gets one login per environment's namespace, `<name>-<env>`, that reads `apps/data/<name>/<env>/*`; with a database also one
+for the namespace `<name>-<env>-db` that reads `apps/data/<name>/<env>/db-password` only. Each is for the ServiceAccount
+`external-secrets` of that one namespace, with the audience `openbao` and tokens for 10 minutes.
+
+1. Add the entry to `gitops/openbao/projects.yaml`:
+
+   ```
+   services:
+     - name: shop
+       environments: [dev, prod]
+       database: true
+   ```
+
+2. `scripts/openbao-render.sh`, then commit `projects.yaml` and `gitops/openbao/generated/` together and open the pull request.
+   `make gitops-lint` fails when the generated files are not up to date.
+3. After the merge Argo CD syncs and runs the Job `openbao-config`.
+   *Check:* `kubectl -n openbao logs job/openbao-config` lists `policy app-shop-dev: written` and `role app-shop-dev: written`.
+
+The value itself is written by a person ([Log in as the administrator](#log-in-as-the-administrator)); the job writes no value.
+If the job failed, run it again by syncing the Application `openbao`, or see
+[troubleshooting](troubleshooting.md#openbao-the-job-openbao-config-fails).
+
+## Remove a service
+
+Delete its entry, render, commit and merge. The job removes the roles and policies that have no file. **The values stay** under
+`apps/`; delete them by hand when nothing needs them (`bao kv metadata delete apps/<name>/<env>/<key>`).
+
+The job removes every policy and role whose name starts with `app-` and has no file, one made by hand too. Name your own ones
+otherwise. It touches nothing else.
+
+## The weekly comparison
+
+The CronJob `openbao-config-check` (Mondays) compares the live `app-` policies and roles with the files and changes nothing. A
+difference fails its Job (the alert `KubeJobFailed`). *Read it:* `kubectl -n openbao logs job/<the failed job>`, one line per
+difference. Find out who changed it (the audit log: `kubectl -n openbao logs openbao-0 -c openbao`), then sync the Application
+`openbao`: the job puts the files back. By hand: `kubectl -n openbao create job --from=cronjob/openbao-config-check check-now`.
+
+## What bao-config can do
+
+**bao-config is as powerful as the administrator: guard who may create Pods in `openbao`** (and tokens for its ServiceAccount).
+It may write a policy `app-x` with any content, and a role `app-x` with any policies, `bao-admin` included, for any namespace.
+OpenBao 2.7.4 cannot limit the policy names of a role to a prefix.
+
+What it refused on a real run: a role for another or a second ServiceAccount, another audience, a `token_ttl` or
+`token_max_ttl` over 10 minutes, any field beyond the six the files use, its own policy and role, `bao-admin`'s, and every read
+under `apps/` and `platform/`. It accepts a role that **leaves out** the audience or the lifetimes (the weekly comparison shows such
+a role). These limits stop mistakes, not someone who holds the login.
+
+## A store made before the config job
+
+The first start makes the policy and role `bao-config`. A store that was made before has neither, and the job's login fails. Add
+them once, [logged in as the administrator](#log-in-as-the-administrator):
+
+```
+bao policy write bao-config - <<'POLICY'
+path "sys/policies/acl" { capabilities = ["list"] }
+path "sys/policies/acl/app-*" { capabilities = ["create","read","update","delete"] }
+path "auth/kubernetes/role" { capabilities = ["list"] }
+path "auth/kubernetes/role/app-*" {
+  capabilities = ["create","read","update","delete"]
+  allowed_parameters = {
+    "bound_service_account_names" = [["external-secrets"]]
+    "bound_service_account_namespaces" = []
+    "audience" = ["openbao"]
+    "token_policies" = []
+    "token_ttl" = [600]
+    "token_max_ttl" = [600]
+  }
+}
+POLICY
+bao write auth/kubernetes/role/bao-config bound_service_account_names=bao-config bound_service_account_namespaces=openbao audience=openbao token_policies=bao-config token_ttl=10m token_max_ttl=10m
+```
 
 ## The certificate
 

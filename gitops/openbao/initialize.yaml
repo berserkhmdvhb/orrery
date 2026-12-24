@@ -1,5 +1,5 @@
 # The first start of an empty store (OpenBao's self-initialization): the two engines, the Kubernetes login, and the admin's policy
-# and role. It makes no root token and no recovery key. Only openbao-0 reads it, through the init container first-start
+# and role. It makes no root token and no recovery key, and the role of the config job. Only openbao-0 reads it, through the init container first-start
 # (gitops/values/openbao.yaml); once a store exists, a change here does nothing.
 apiVersion: v1
 kind: ConfigMap
@@ -44,6 +44,27 @@ data:
           token_policies = ["bao-admin"]
           token_ttl = "1h"
           token_max_ttl = "1h"
+        }
+      }
+      # The config job (config-job.yaml). It writes app- policies with any content and app- roles with any policies, so it is as powerful
+      # as the administrator: guard who may create Pods in openbao. The limits on a role (the values it gives: that account, that
+      # audience, 10 minutes; no other field) stop mistakes, not someone who holds this login. required_parameters would refuse reading a
+      # role, so a role that leaves a field out is accepted (the weekly comparison shows it). OpenBao cannot limit the policies a role names by a prefix.
+      request "config-policy" {
+        operation = "update"
+        path = "sys/policies/acl/bao-config"
+        data = { policy = "path \"sys/policies/acl\" { capabilities = [\"list\"] }\npath \"sys/policies/acl/app-*\" { capabilities = [\"create\",\"read\",\"update\",\"delete\"] }\npath \"auth/kubernetes/role\" { capabilities = [\"list\"] }\npath \"auth/kubernetes/role/app-*\" {\n  capabilities = [\"create\",\"read\",\"update\",\"delete\"]\n  allowed_parameters = {\n    \"bound_service_account_names\" = [[\"external-secrets\"]]\n    \"bound_service_account_namespaces\" = []\n    \"audience\" = [\"openbao\"]\n    \"token_policies\" = []\n    \"token_ttl\" = [600]\n    \"token_max_ttl\" = [600]\n  }\n}" }
+      }
+      request "config-role" {
+        operation = "update"
+        path = "auth/kubernetes/role/bao-config"
+        data = {
+          bound_service_account_names = ["bao-config"]
+          bound_service_account_namespaces = ["openbao"]
+          audience = "openbao"
+          token_policies = ["bao-config"]
+          token_ttl = "10m"
+          token_max_ttl = "10m"
         }
       }
     }

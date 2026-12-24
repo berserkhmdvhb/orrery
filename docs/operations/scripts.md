@@ -10,7 +10,7 @@ runbooks then show only what is specific to a step.
 | `scripts/lib/` | `common.sh`, the library (it sources `redaction.sh`, the redaction library); `post.sh`, the post-checks (below). Source them; run directly they only say so. | n/a |
 | `scripts/check/` | The check scripts: `tools`, `versions`, `rules`, `render`, `actions`, `scripts`, `names`, `tofu`, `gitops-lint`, `gitops-scan`, `addons-scan`. CI calls them only through the same `make` targets you run locally, so the two cannot drift. They never call `need_lab`. | yes |
 | `scripts/` (lab) | `machines`, `cluster`, `down`, `stop`, `start`, `status`, `gitops`, `nodes`, `upgrade`, `capacity`, `etcd`, `etcd-offsite` (`backup`, the default, and `fetch`: `make etcd-offsite-fetch SNAPSHOT_NAME= BUILD_ID= OUTPUT_DIR= KEEP=1`), `certs`, `writer`, `state` (`move`: the one-off move to the per-environment layout). They need libvirt and the VMs (gitops and writer: the cluster). They call `need_lab`, which exits 2 under `CI` or `GITHUB_ACTIONS=true`, and when `qemu:///system` is not reachable (not with `ORRERY_ENV=ovh`: there is no libvirt, so only the CI refusal stays). | never |
-| `scripts/` (helpers) | `host` (read-only: reads /proc), `addons` (verify and render-check run in CI), `image`, `ovh-image`, `ovh-firewall`, `ovh-allowlist-check`, `ovh-check`, `preflight`, `ovh-preflight`, `tofu`, `virt`, `openbao-trial` (its own throwaway kind cluster: [operate.md](operate.md#try-openbao-on-a-throwaway-cluster); with `--lab`, one namespace of the environment's cluster: [operate.md](operate.md#try-openbao-on-the-lab)), `redact` (a filter for people: see Redaction). Called by the others. | partly |
+| `scripts/` (helpers) | `host` (read-only: reads /proc), `addons` (verify and render-check run in CI), `image`, `ovh-image`, `ovh-firewall`, `ovh-allowlist-check`, `ovh-check`, `preflight`, `ovh-preflight`, `tofu`, `virt`, `openbao-render` (CI: `--check`; [openbao.md](openbao.md#add-a-service)), `openbao-apply` (POSIX sh: the config job runs it in the cluster), `openbao-trial` (its own throwaway kind cluster: [operate.md](operate.md#try-openbao-on-a-throwaway-cluster); with `--lab`, one namespace of the environment's cluster: [operate.md](operate.md#try-openbao-on-the-lab)), `redact` (a filter for people: see Redaction). Called by the others. | partly |
 
 `scripts/scripts-skeleton.sh` is the template of a new script (see [Writing a script](#writing-a-script)); it has no execute bit and no make target runs it.
 
@@ -591,6 +591,8 @@ A deviation from the standard carries a comment `# standard SNN: reason` next to
 | File | Rule | Reason |
 |---|---|---|
 | `scripts/lib/common.sh` | S01 | run directly on purpose (`-h` says it is a library), so it keeps its shebang and its execute bit |
+| `scripts/openbao-apply.sh` | S01 | it runs in the Pod of the config job, on the OpenBao image, which has a POSIX sh and no bash |
+| `scripts/openbao-apply.sh` | S03 | POSIX sh has no pipefail and no ERR trap; every command whose failure counts is checked by itself |
 | `scripts/virt.sh` | S11 | a virsh wrapper; only `-c` is allowed before the subcommand |
 | `scripts/addons.sh` | S52 | a chart archive can pass 100 MB, so it stays under `TMPDIR`, not in the small `$XDG_RUNTIME_DIR` tmpfs |
 | `scripts/etcd-offsite.sh` | S52 | the snapshot copy can be large, so it stays under `TMPDIR`, not in the small `$XDG_RUNTIME_DIR` tmpfs |

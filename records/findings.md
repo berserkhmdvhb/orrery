@@ -1071,3 +1071,16 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Lesson:** wait for the active node, not for Pod readiness. Give every refusal test a passing case beside it. Test a restore in a new cluster under the same namespace name. Alert on a request of its own, not on the health probes.
 - **Record:** `make openbao-trial` ([operate.md](../docs/operations/operate.md#try-openbao-on-a-throwaway-cluster)).
 - **Lodestar:** open, for the OpenBao plan: its scripts, restore test and alerts take these four over.
+
+### bao-config can give itself everything
+- **Expected:** `allowed_parameters` on `auth/kubernetes/role/app-*` could keep the config job's roles to `app-` policies, so a taken-over job gets no more than app secrets.
+- **Happened**, on a throwaway kind cluster (OpenBao 2.7.4), logged in as `bao-config`:
+  - Refused: a role for `default`, for `external-secrets` and `default`, for `*`; another or an empty audience; `token_ttl` or `token_max_ttl` over 600; `token_period`, `token_num_uses`, a namespace selector and every other field not listed; its own policy and role, `bao-admin`'s, and reads under `apps/` and `platform/`.
+  - **Allowed:** a role `app-evil` with `token_policies = ["bao-admin"]`, and a policy `app-evil` with `path "*"`, then a role naming it, for the namespace `openbao`.
+  - `required_parameters` also refuses **reading** a role, so the job's second run failed on its first real run. Without it a role that leaves out the audience or the lifetimes is accepted.
+  - A glob does not work inside a list: `"token_policies" = [["app-*"]]` and `["app-*"]` refused the good role too. Only exact lists match, and the job's own policy is made once, before any service is known.
+  - A time limit must be written in seconds (`[600]`): `["10m"]` refused the good role.
+- **Why:** OpenBao compares the converted value of a list as a whole; and whoever writes policies can write one for himself in any case.
+- **Fix:** none possible there. The limits that work stay (they stop mistakes); the runbook and the comments say that `bao-config` is as powerful as the administrator: guard who may create Pods in `openbao`.
+- **Lesson:** test a limit with the attack it is meant to stop, not only with a bad value of the field it names. Run every operation the job does, reads too, under its own policy.
+- **Record:** the pull request that adds the config job ([openbao.md](../docs/operations/openbao.md#what-bao-config-can-do)).

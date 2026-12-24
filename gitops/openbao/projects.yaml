@@ -1,0 +1,8 @@
+# The services that get a namespace's login to OpenBao. The one input of scripts/openbao-render.sh, which writes
+# gitops/openbao/generated/ (commit both). Runbook: docs/operations/openbao.md, "Add a service".
+#
+# services:
+#   - name: shop                # ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$, at most 40 characters
+#     environments: [dev, prod] # the same rule
+#     database: true            # also the role for the database's namespace <name>-<env>-db (it reads db-password only)
+services: []

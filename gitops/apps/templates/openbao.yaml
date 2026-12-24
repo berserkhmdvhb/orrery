@@ -32,6 +32,10 @@ spec:
     - repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
       targetRevision: "{{ .Values.targetRevision }}"
       path: gitops/openbao
+      # generated/ holds the ConfigMaps of the config job; projects.yaml is its input, not a manifest
+      directory:
+        recurse: true
+        exclude: projects.yaml
   destination:
     server: https://kubernetes.default.svc
     namespace: openbao

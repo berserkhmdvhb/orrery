@@ -27,6 +27,7 @@ Usage: scripts/check/gitops-lint.sh [-q]
   6. the same for ORRERY_ENV=ovh, each with its own floors (steps 1 to 3), then ovh_checks: no L2 announcement policy or pool, a Gateway with
      no static address, and Cilium's ovh render without L2 and with the Gateway on the host network
   7. render_checks: replicas and PodDisruptionBudgets in the rendered Kyverno and CloudNativePG charts (and the coredns PDB)
+Then scripts/openbao-render.sh --check: gitops/openbao/generated is what gitops/openbao/projects.yaml gives.
 One ✓ or ✗ line per step, then the result line.
 
 Examples:
@@ -48,7 +49,7 @@ kube_version="${kube_version#v}"
 mkdir -p .tools/kubeconform-cache
 conform() {
   kubeconform -strict -summary -cache .tools/kubeconform-cache -kubernetes-version "${kube_version}" -schema-location default \
-    -schema-location "https://raw.githubusercontent.com/datreeio/CRDs-catalog/${CRDS_CATALOG_SHA}/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" "$@"
+    -ignore-filename-pattern '/projects\.yaml$' -schema-location "https://raw.githubusercontent.com/datreeio/CRDs-catalog/${CRDS_CATALOG_SHA}/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" "$@"
 }
 # The floors: the fewest resources kubeconform must find in each step. A render that silently shrinks (or a file kubeconform ignores:
 # it reads only *.yaml, *.yml and *.json, and says "0 resource found in 0 file") then fails instead of passing on nothing.
@@ -353,6 +354,10 @@ ovh_checks() {
 ovh_checks "${o}.ok" "${o}" gitops/gateway/ovh/gateway.yaml talos/manifests/cilium.ovh.yaml
 
 policy_tests gitops/policies/tests "${FLOOR_POLICY_TESTS}"
+openbao_files_check() {
+  if "${here}/../openbao-render.sh" --check -q; then pass "openbao: gitops/openbao/generated is what projects.yaml gives"; else fail "openbao: the generated files are not up to date (see above)"; fi
+}
+openbao_files_check
 when_rendered "${t}.ok" velero velero_checks "${t}"
 when_rendered "${t}.ok" openbao openbao_checks "${t}" gitops/openbao/*.yaml
 when_rendered "${t}.ok" "rendered charts" render_checks "${t}" gitops/cilium-config/*.yaml gitops/coredns/*.yaml gitops/cnpg-extra/*.yaml gitops/barman-cloud-extra/*.yaml
