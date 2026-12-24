@@ -51,8 +51,8 @@ cmd=${1:-}
 readonly CLUSTER=openbao-rehearsal CANARY=platform/rehearsal/canary NEEDED_GIB=3
 
 # --- the two halves that run inside `scripts/openbao.sh login`: the administrator's token is in BAO_TOKEN ------------------
-# bao_get PATH: one read; the token goes in a header from a pipe, the answer to stdout (for a pipe, never a file).
-bao_get() {
+# bao_read PATH: one read; the token goes in a header from a pipe, the answer to stdout (for a pipe, never a file).
+bao_read() {
   # not wrapped: the token is in a header from a pipe
   curl -q -sS -f --noproxy '*' --proto '=https' --cacert "${BAO_CACERT}" --connect-timeout 10 --max-time 30 \
     -H @<(printf 'X-Vault-Token: %s\n' "${BAO_TOKEN}") "${BAO_ADDR}/v1/$1"
@@ -60,7 +60,7 @@ bao_get() {
 voters() {
   local i n=0
   for ((i = 0; i < 90; i++)); do
-    n=$(bao_get sys/storage/raft/configuration | jq '[.data.config.servers[] | select(.voter)] | length') || n=0
+    n=$(bao_read sys/storage/raft/configuration | jq '[.data.config.servers[] | select(.voter)] | length') || n=0
     [[ "${n}" != 3 ]] || break
     sleep 2
   done
@@ -71,7 +71,7 @@ voters() {
 compare() {
   local got want
   want=$(<"$1")
-  got=$(bao_get "${CANARY%%/*}/data/${CANARY#*/}" | jq -j '.data.data.value // error("no value")' | sha256sum) ||
+  got=$(bao_read "${CANARY%%/*}/data/${CANARY#*/}" | jq -j '.data.data.value // error("no value")' | sha256sum) ||
     die "cannot read ${CANARY} from the restored store: was the snapshot taken after make openbao-canary?"
   [[ "${got%% *}" == "${want}" ]] ||
     die "${G_FAIL} ${CANARY} of the restored store has another SHA-256 than the kept one: the snapshot is older than the last make openbao-canary (take a snapshot and run again), or the restore did not bring the data back"
