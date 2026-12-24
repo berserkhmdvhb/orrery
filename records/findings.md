@@ -1131,3 +1131,11 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Lesson:** a restore is tried only when every replica has also restarted after it.
 - **Record:** the pull request that adds the snapshots ([records/0015](0015-openbao-restore.md)).
 
+### A check that cannot read its answer must not pass
+- **Expected:** the restore script refused a store with values, proved the restore and found root tokens.
+- **Happened**, in review and with the stand-in server: a 204 was taken for "restored"; a failed or unreadable list counted as "no values" and "no root token"; `--replace` took a name that every Talos cluster shares; a file read second kept the first file's values where it had none.
+- **Why:** each check treated no answer like the good answer.
+- **Fix:** the restore waits for a 403 for the token used before it; every list and status must be readable; `--replace` needs `name/build id`; the loader starts empty.
+- **Lesson:** for every check, ask what it does with a 500, no answer and a cut-off body.
+- **Record:** the pull request that adds the snapshots ([records/0015](0015-openbao-restore.md)).
+

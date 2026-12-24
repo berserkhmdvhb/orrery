@@ -2945,6 +2945,12 @@ line that starts `openbao-snapshot:`.
 | `has the size ... in the store` | the upload was cut: the next run uploads a new object |
 | `No space left on device` | the snapshot outgrew the memory volume: raise `sizeLimit` of `work` and the memory limits in `gitops/openbao/snapshot.yaml` |
 
+## `make gitops-up`: `names the same bucket at the same endpoint as ...`, or `has no value for ...`
+
+**Symptom.** `up` stops before anything is applied. **Cause.** `openbao-snapshot-s3.env` names the database backups' bucket, or one of
+the two bucket files is empty or half filled. **Fix.** Give OpenBao [a bucket of its own](openbao.md#set-up-the-bucket), with all four
+lines; then `make gitops-up` again. `scripts/redact.sh` stops on a half-filled file too.
+
 ## OpenBao: a replica does not join after a restore (`tls: unrecognized name`)
 
 **Symptom.** After a restore one replica stays `HA Mode standby` with `HA Cluster n/a`, its Pod Ready; the leader's log says
@@ -2965,9 +2971,17 @@ restarted alone before all three had restarted together (the restore script does
 | `no snapshot under <bucket>/openbao/` | the wrong bucket or id; the job never ran |
 | `the listing failed`, `the download failed` | the restore file's endpoint, bucket or key |
 | `age could not decrypt` | another `backup-age.key` than the one the copy was encrypted to |
-| `the store holds values and a restore replaces all of them` | meant: `--replace NAME` ([restore over](openbao.md#restore-over-an-existing-store)) |
+| `a restore replaces all of the store` | meant: run again with the `--replace` it prints ([restore over](openbao.md#restore-over-an-existing-store)) |
+| `--replace ... does not name the cluster of this kubeconfig` | give the argument it prints: `<cluster name>/<build id>`; or the kubeconfig is another cluster's |
+| `is not as expected, so it is not taken for empty` | an engine `apps/` or `platform/` is missing or not version 2: see why, then `--replace` |
+| `cannot list ...`, `cannot read the list of ...`, `cannot read the store's mounts` | an unreadable answer is not an empty store: check [the voters](openbao.md#check-the-voters) and run it again |
+| `still knows the token of before the restore` | the restore is not proven; nothing was restarted. Log in and compare a value. If the old data is there, run the restore again; if the snapshot's, restart all three together |
+| `cannot look at a token`, `cannot read the list of tokens` | the data is restored and restarted; log in and check for a root token ([a root token may be left](#openbao-a-root-token-may-be-left)) |
+| `is in the future by its name` | a wrong clock, or a copy someone else wrote: pick another with `SNAPSHOT_NAME`, and look at the bucket |
+| `differ by ... hours`, `the newest copy is ... hours old` | warnings: check the CronJob `openbao-snapshot` and the bucket before you restore that copy |
+| `openbao.sh ended with exit ... right after the restore` | the data is restored and checked; the old token could not be proven revoked, and it no longer exists. Look at the message above it |
 | `this store has another unseal key` | [a different unseal key](openbao.md#a-different-unseal-key) |
 | `no answer from OpenBao: the store may or may not be replaced` | log in and look at the values before anything else; then run the restore again |
-| `a replica is sealed or does not answer`, `a replica is behind` | [Unseal problems](openbao.md#unseal-problems). Do not restart one replica alone; restart all three together |
+| `a replica is sealed or does not answer`, `a replica is behind after the restore, or does not say` | [Unseal problems](openbao.md#unseal-problems). Do not restart one replica alone; restart all three together |
 | `the data is restored, but the checks after it failed` | log in and check [the voters](openbao.md#check-the-voters) and the tokens; the data is there |
 

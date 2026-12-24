@@ -258,7 +258,7 @@ printf 's5cmd %s %s\n' "$*" "${verb}" >>"${STUB_ARGS}"
 key=${a#s3://made-up-bucket/}
 case ${verb} in
   ls) prefix=${key%\*}
-    (cd "${STUB_DIR}/bucket" && find "${prefix%/}" -type f 2>/dev/null | sort) | while read -r f; do printf '2026/12/02 00:00:00 %12s %s\n' "$(stat -c %s "${STUB_DIR}/bucket/$f")" "${f#"${prefix}"}"; done ;;
+    (cd "${STUB_DIR}/bucket" && find "${prefix%/}" -type f 2>/dev/null | sort) | while read -r f; do printf '%s %12s %s\n' "$(date -u -r "${STUB_DIR}/bucket/$f" '+%Y/%m/%d %H:%M:%S')" "$(stat -c %s "${STUB_DIR}/bucket/$f")" "${f#"${prefix}"}"; done ;;
   cp) cp "${STUB_DIR}/bucket/${key}" "${b}" ;;
   *) exit 9 ;;
 esac
@@ -277,11 +277,14 @@ EOS
 printf 'kubectl %s\n' "$*" >>"${STUB_ARGS}"
 case " $* " in
   *" config view "*) echo made-up-cluster ;;
+  *" get namespace kube-system "*) [[ -z "${STUB_UID_FAILS:-}" ]] || exit 1; echo 9f8e7d6c-made-up-uid ;;
   *" get --raw /readyz "*) echo ok ;;
   *" get configmap openbao-ca "*) cat "${STUB_CA}" ;;
   *" create token bao-admin "*) echo stub.service-account.jwt ;;
   *" port-forward "*) exec python3 -I "${STUB_SERVER}" ;;
-  *" exec openbao-"*" bao status "*) echo '{"initialized": true, "sealed": false, "raft_committed_index": 50, "raft_applied_index": 50}' ;;
+  *" exec openbao-"*" bao status "*)
+    if [[ -n "${STUB_STATUS_NO_INDEX:-}" ]]; then echo '{"initialized": true, "sealed": false}'; exit 0; fi
+    echo '{"initialized": true, "sealed": false, "raft_committed_index": 50, "raft_applied_index": 50}' ;;
   *" delete pod -l app.kubernetes.io/name=openbao,component=server "*) ;;
   *" get pods -l openbao-active=true "*)
     # no replica is active for the first STUB_NO_ACTIVE answers after the restart
@@ -300,7 +303,11 @@ put_object() {
   local d="${BATS_TEST_TMPDIR}/bucket/openbao/$1"
   mkdir -p "${d}"
   { echo age-encryption.org/v1; base64 "${BATS_TEST_TMPDIR}/good.snap"; } >"${d}/$2.snap.age"
+  # the bucket's own time of change: the name's, or the third argument
+  touch -d "${3:-${2:0:4}-${2:4:2}-${2:6:2}T${2:9:2}:${2:11:2}:${2:13:2}Z}" "${d}/$2.snap.age"
 }
+# stamp WHEN: a snapshot name's time, such as "now" or "1 hour"
+stamp() { date -u -d "$1" +%Y%m%dT%H%M%SZ; }
 teardown() {
   [[ ! -f "${STUB_BAO_DIR:-/nonexistent}/server.pid" ]] || ! grep -q openbao_server "/proc/$(<"${STUB_BAO_DIR}/server.pid")/cmdline" 2>/dev/null ||
     kill "$(<"${STUB_BAO_DIR}/server.pid")" 2>/dev/null || true
@@ -382,14 +389,20 @@ no_plaintext() { [ -z "$(find "${XDG_RUNTIME_DIR}" "${TMPDIR}" -type f \( -name 
   seed_value
   run restore
   [ "${status}" -eq 2 ] || { echo "${status} ${output}"; false; }
-  [[ "${output}" == *"apps/shop/dev/api-key"* && "${output}" == *"--replace made-up-cluster"* ]]
+  [[ "${output}" == *"apps/shop/dev/api-key"* && "${output}" == *"--replace made-up-cluster/9f8e7d6c"* ]]
   [[ "${output}" != *"${SENTINEL}"* ]]
   [ ! -e "${STUB_BAO_DIR}/restored" ]
-  run restore --replace another-cluster
-  [ "${status}" -eq 2 ] || { echo "${status} ${output}"; false; }
-  [[ "${output}" == *"made-up-cluster"* ]]
+  local name
+  for name in another-cluster/9f8e7d6c made-up-cluster made-up-cluster/00000000; do
+    run restore --replace "${name}"
+    [ "${status}" -eq 2 ] || { echo "${name}: ${status} ${output}"; false; }
+    [[ "${output}" == *"made-up-cluster/9f8e7d6c"* ]]
+    [ ! -e "${STUB_BAO_DIR}/restored" ]
+  done
+  STUB_UID_FAILS=1 run restore --replace made-up-cluster/9f8e7d6c
+  [ "${status}" -eq 1 ] || { echo "${status} ${output}"; false; }
   [ ! -e "${STUB_BAO_DIR}/restored" ]
-  run restore --replace made-up-cluster
+  run restore --replace made-up-cluster/9f8e7d6c
   [ "${status}" -eq 0 ] || { echo "${output}"; false; }
   [[ "${output}" == *"apps/shop/dev/api-key"* ]]
   restored
@@ -432,6 +445,129 @@ no_plaintext() { [ -z "$(find "${XDG_RUNTIME_DIR}" "${TMPDIR}" -type f \( -name 
   STUB_CHECK_FAILS=1 run restore
   [ "${status}" -eq 1 ] || { echo "${status} ${output}"; false; }
   [[ "${output}" == *"openbao-config-check"* ]]
+}
+
+restarted() { grep -q 'delete pod -l app.kubernetes.io/name=openbao' "${ARGS}"; }
+
+@test "an accepted restore goes on to the restart and the checks when openbao.sh ends non-zero, and still ends non-zero" {
+  restore_stubs
+  STUB_CLOSE_503=1 run restore
+  [ "${status}" -eq 1 ] || { echo "${status} ${output}"; false; }
+  [[ "${output}" == *"NOT revoked"* && "${output}" == *"restored"* ]] || { echo "${output}"; false; }
+  restarted
+  grep -q 'create job .*--from=cronjob/openbao-config-check' "${ARGS}"
+}
+
+@test "the restart waits until OpenBao no longer knows the token of before the restore" {
+  restore_stubs
+  STUB_OLD_LOOKUPS=3 ORRERY_OPENBAO_RESTORE_WAIT_SECONDS=30 run restore
+  [ "${status}" -eq 0 ] || { echo "${output}"; false; }
+  # one lookup before the restore, three that still know the token, the 403 and the close of openbao.sh
+  [ "$(sed -n '/sys\/storage\/raft\/snapshot/,/auth\/token\/revoke-self/p' "${STUB_BAO_DIR}/requests" | grep -c 'GET auth/token/lookup-self')" -eq 4 ] || { cat "${STUB_BAO_DIR}/requests"; false; }
+  restarted
+}
+
+@test "a restore that OpenBao took but never shows is not believed and nothing restarts" {
+  restore_stubs
+  STUB_OLD_LOOKUPS=always ORRERY_OPENBAO_RESTORE_WAIT_SECONDS=3 run restore
+  [ "${status}" -eq 1 ] || { echo "${status} ${output}"; false; }
+  [[ "${output}" == *"still knows"* ]] || { echo "${output}"; false; }
+  run ! restarted
+  no_plaintext
+}
+
+@test "no answer to the restore: the token of before tells whether it happened" {
+  restore_stubs
+  STUB_DROP='POST sys/storage/raft/snapshot' run restore
+  [ "${status}" -eq 0 ] || { echo "${output}"; false; }
+  restarted
+}
+
+@test "a replica that does not give its Raft index is not caught up, and nothing restarts" {
+  restore_stubs
+  STUB_STATUS_NO_INDEX=1 ORRERY_OPENBAO_RESTORE_WAIT_SECONDS=3 run restore
+  [ "${status}" -eq 1 ] || { echo "${status} ${output}"; false; }
+  run ! restarted
+}
+
+@test "a listing that cannot be read is never an empty store" {
+  restore_stubs
+  seed_value
+  local how
+  for how in 'STUB_FAIL=GET apps/metadata' 'STUB_DROP=GET apps/metadata' 'STUB_GARBLE=GET apps/metadata' \
+    'STUB_GARBLE=GET apps/metadata/shop' 'STUB_GARBLE=GET sys/mounts' 'STUB_FAIL=GET sys/mounts'; do
+    run env "${how}" "${RESTORE}" -y restore --kubeconfig-file "${KUBE}" --replace made-up-cluster/9f8e7d6c
+    [ "${status}" -eq 1 ] || { echo "${how}: ${status} ${output}"; false; }
+    [ ! -e "${STUB_BAO_DIR}/restored" ] || { echo "${how}: restored"; false; }
+  done
+  # 404 is empty only at a mount's root
+  STUB_FAIL='GET apps/metadata/shop' STUB_FAIL_STATUS=404 run restore --replace made-up-cluster/9f8e7d6c
+  [ "${status}" -eq 1 ] || { echo "${status} ${output}"; false; }
+  [ ! -e "${STUB_BAO_DIR}/restored" ]
+}
+
+@test "a store without sys/, apps/ or platform/ in its mounts is refused without --replace, and said why" {
+  restore_stubs
+  local mount
+  for mount in sys/ apps/ platform/; do
+    STUB_MOUNTS_WITHOUT="${mount}" run restore
+    [ "${status}" -eq 2 ] || { echo "${mount}: ${status} ${output}"; false; }
+    [[ "${output}" == *"no mount ${mount}"* ]] || { echo "${output}"; false; }
+    [ ! -e "${STUB_BAO_DIR}/restored" ]
+  done
+  STUB_MOUNTS_WITHOUT=apps/ run restore --replace made-up-cluster/9f8e7d6c
+  [ "${status}" -eq 0 ] || { echo "${output}"; false; }
+}
+
+@test "names with #, ?, % and a space are listed, and the store is not taken for empty" {
+  restore_stubs
+  mkdir -p "${STUB_BAO_DIR}/kv/apps/a#b ?%c/d #?% e"
+  echo x >"${STUB_BAO_DIR}/kv/apps/a#b ?%c/d #?% e/1"
+  run restore
+  [ "${status}" -eq 2 ] || { echo "${status} ${output}"; false; }
+  [[ "${output}" == *'apps/a#b ?%c/d #?% e'* ]] || { echo "${output}"; false; }
+}
+
+@test "a token that cannot be looked at stops the root-token check; the server's invalid accessor is skipped" {
+  restore_stubs
+  local how
+  for how in 'STUB_FAIL=POST auth/token/lookup-accessor' 'STUB_DROP=POST auth/token/lookup-accessor' \
+    'STUB_GARBLE=POST auth/token/lookup-accessor' 'STUB_FAIL=GET auth/token/accessors' 'STUB_DROP=GET auth/token/accessors' \
+    'STUB_GARBLE=GET auth/token/accessors'; do
+    run env "${how}" "${RESTORE}" -y restore --kubeconfig-file "${KUBE}"
+    [ "${status}" -eq 1 ] || { echo "${how}: ${status} ${output}"; false; }
+    [[ "${output}" != *"no root token"* ]] || { echo "${how}: ${output}"; false; }
+  done
+  STUB_GARBLE='GET auth/token/accessors' STUB_GARBLE_BODY='{"data":{"keys":[]}}' run restore
+  [ "${status}" -eq 1 ] || { echo "${status} ${output}"; false; }
+  STUB_ENDED_ACCESSOR=1 run restore
+  [ "${status}" -eq 0 ] || { echo "${output}"; false; }
+}
+
+@test "a copy named in the future is refused" {
+  restore_stubs
+  put_object 0a1b2c3d "$(stamp '1 hour')"
+  run "${RESTORE}" fetch
+  [ "${status}" -eq 1 ] || { echo "${status} ${output}"; false; }
+  [[ "${output}" == *"in the future"* ]]
+  run "${RESTORE}" fetch --snapshot-name 20261202T000000Z.snap.age
+  [ "${status}" -eq 0 ] || { echo "${status} ${output}"; false; }
+}
+
+@test "the question shows the bucket's time, and an old or renamed copy is warned about" {
+  restore_stubs
+  local fresh
+  fresh="$(stamp '1 minute ago')"
+  put_object 0a1b2c3d "${fresh}"
+  run restore
+  [ "${status}" -eq 0 ] || { echo "${output}"; false; }
+  [[ "${output}" == *"the bucket's time"* && "${output}" != *"hours old"* && "${output}" != *"differ"* ]] || { echo "${output}"; false; }
+  touch -d '3 hours ago' "${BATS_TEST_TMPDIR}/bucket/openbao/0a1b2c3d/${fresh}.snap.age"
+  run "${RESTORE}" fetch
+  [[ "${output}" == *"differ"* ]] || { echo "${output}"; false; }
+  rm "${BATS_TEST_TMPDIR}/bucket/openbao/0a1b2c3d/${fresh}.snap.age"
+  run "${RESTORE}" fetch
+  [[ "${output}" == *"hours old"* ]] || { echo "${output}"; false; }
 }
 
 @test "the plaintext is gone after success, failure and INT" {

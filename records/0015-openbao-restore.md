@@ -72,6 +72,19 @@ and a restarted standby rejoined after a restore. Restarting all three together 
 - One earlier run of the fixed script ended with `openbao.sh failed (exit 1)` after `OpenBao took the snapshot`; its message was
   not kept. The place and the time fit the same cause, which is not proven.
 
+**After a review, the script proves what it did.** A second round on a new kind cluster and stand-in, with seven values, among them
+70 values of 600 kB (a snapshot of 42078883 bytes, 42090814 encrypted). Each comparison is by SHA-256 of data and version.
+
+- Five restores, each into a fresh store: 5 of 5, all seven equal, the active replica stopped afterwards rejoined. 47 to 51 s.
+- The token used before the restore was refused at the first lookup, which answered 6 to 7 s after the restore's own answer. A lookup
+  that still knew the token was not seen here; the stand-in server tests that case.
+- The server's answer for an accessor that ended is `400` with `invalid accessor`; an empty mount lists as `404` with no errors.
+- Over a store with changed values: without `--replace` refused (exit 2, 74 names, unchanged); with the argument it printed, all
+  seven equal.
+- [Two volumes lost](../docs/operations/openbao.md#two-volumes-lost): with two claims and their Pods deleted the new replicas stayed
+  uninitialized. The runbook's commands as written gave three unsealed replicas with one cluster ID about 60 s later, the restore
+  succeeded, all seven equal, and the next snapshot was uploaded.
+
 ## Time taken
 
 | Step | Time |
@@ -83,6 +96,7 @@ and a restarted standby rejoined after a restore. Restarting all three together 
 | `restore` before it restarted the replicas | 12 s |
 | `restore` with the restart | 46 s |
 | the way back after a wrong key, a new namespace | 78 s |
+| `restore` of 42 MB, with the proof and the restart | 47 to 51 s |
 
 Ten restores in a row with the final script, each into a fresh store (the namespace wiped): 10 of 10 succeeded, all four values equal
 by hash each time, and after each one the replica that had been active was stopped and rejoined. They took 45 to 58 s (50, 55, 55, 54,

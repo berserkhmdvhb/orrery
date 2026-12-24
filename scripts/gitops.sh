@@ -386,6 +386,28 @@ openbao_key() {
   ORRERY_ENV="${ORRERY_ENV}" ORRERY_KUBECONFIG_FILE="${KUBECONFIG_FILE}" "${here}/openbao-key.sh" restore || die "the unseal key was not put back"
 }
 
+# check_s3_files: the two bucket files are read and checked before anything is applied, so up never stops half way for them. OpenBao's
+# bucket must not be the database backups' bucket: its lock would refuse the deletions of the backup scripts.
+check_s3_files() {
+  local db='' file endpoint
+  if [[ -e "${backup_s3_file}" ]]; then
+    need_secret_file "${backup_s3_file}" "the R2 credentials for the database backups"
+    backup_read
+    endpoint="${BK[S3_ENDPOINT],,}"
+    db="${endpoint%/} ${BK[S3_BUCKET]}"
+  fi
+  file="$(orrery_openbao_snapshot_s3_file)"
+  [[ -e "${file}" ]] || return 0
+  need_secret_file "${file}" "the R2 credentials for OpenBao's snapshots"
+  need_secret_file "${backup_identity}" "make backup-keygen, or your copy from the password manager"
+  need_cmd age-keygen
+  backup_read "${file}"
+  age-keygen -y "${backup_identity}" >/dev/null || die "cannot read the recipient of $(display_path "${backup_identity}")"
+  endpoint="${BK[S3_ENDPOINT],,}"
+  [[ "${endpoint%/} ${BK[S3_BUCKET]}" != "${db}" ]] ||
+    die "$(display_path "${file}") names the same bucket at the same endpoint as $(display_path "${backup_s3_file}") (not shown): give OpenBao a bucket of its own (docs/operations/openbao.md, \"Set up the bucket\"). Nothing was applied"
+}
+
 # openbao_snapshot_secret: the Secret openbao/openbao-snapshot-s3 for the CronJob openbao-snapshot, from the owner's file (read as
 # NAME=value, never sourced) with the build id and the public recipient of backup-age.key. The private key never leaves this computer.
 openbao_snapshot_secret() {
@@ -529,6 +551,7 @@ cmd_up() {
   banner "gitops up" "Argo CD, then the root Application (revision ${revision})"
   check_key
   check_grafana_pw
+  check_s3_files
   need_kubeconfig
   local url root
   url="$(ssh_url)"

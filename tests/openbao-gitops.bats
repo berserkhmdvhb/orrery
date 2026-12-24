@@ -82,6 +82,39 @@ snapshot_env() {
   stub_path "${BATS_TEST_TMPDIR}/bin" "${BATS_TEST_DIRNAME}/stubs/git" "${BATS_TEST_DIRNAME}/stubs"
 }
 
+full_backup_env() {
+  mkdir -p "$(dirname "${ORRERY_BACKUP_S3_FILE}")"
+  printf 'S3_ENDPOINT=https://SENTINEL-endpoint.example.invalid\nS3_BUCKET=SENTINEL-db\nS3_ACCESS_KEY_ID=SENTINEL-db-id\nS3_SECRET_ACCESS_KEY=SENTINEL-db-key\n' >"${ORRERY_BACKUP_S3_FILE}"
+  chmod 600 "${ORRERY_BACKUP_S3_FILE}"
+}
+applied_nothing() { ! grep -qE '(^| )(apply|create|delete|patch)( |$)' "${BATS_TEST_TMPDIR}/calls" 2>/dev/null; }
+
+@test "up never fills OpenBao's file from the backup file: an empty or half-filled one stops it before anything is applied" {
+  snapshot_env
+  full_backup_env
+  local file="${HOME}/.config/orrery/openbao-snapshot-s3.env"
+  : >"${file}"
+  run "${GITOPS}" up
+  [ "${status}" -eq 1 ] || { echo "${status} ${output}"; false; }
+  [[ "${output}" == *"openbao-snapshot-s3.env has no value for S3_ENDPOINT"* ]] || { echo "${output}"; false; }
+  applied_nothing
+  printf 'S3_ENDPOINT=https://SENTINEL-other.example.invalid\nS3_BUCKET=SENTINEL-bucket\nS3_ACCESS_KEY_ID=SENTINEL-id\n' >"${file}"
+  run "${GITOPS}" up
+  [ "${status}" -eq 1 ] || { echo "${status} ${output}"; false; }
+  [[ "${output}" == *"has no value for S3_SECRET_ACCESS_KEY"* && "${output}" != *SENTINEL* ]] || { echo "${output}"; false; }
+  applied_nothing
+}
+
+@test "up refuses OpenBao's bucket when it is the database backups' bucket, before anything is applied" {
+  snapshot_env
+  full_backup_env
+  sed -i 's/SENTINEL-db$/SENTINEL-bucket/; s/SENTINEL-endpoint.example.invalid/SENTINEL-endpoint.example.invalid\//' "${ORRERY_BACKUP_S3_FILE}"
+  run "${GITOPS}" up
+  [ "${status}" -eq 1 ] || { echo "${status} ${output}"; false; }
+  [[ "${output}" == *"the same bucket"* && "${output}" != *SENTINEL* ]] || { echo "${output}"; false; }
+  applied_nothing
+}
+
 @test "up without the file warns and succeeds" {
   STUB_APPS="$(cd "${ROOT}/gitops/apps/templates" && printf '%s Synced Healthy\n' *.yaml | sed 's/\.yaml//' | grep -v '^projects ')
 root Synced Healthy"

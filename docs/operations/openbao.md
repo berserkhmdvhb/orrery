@@ -349,8 +349,12 @@ kubectl -n openbao delete job snapshot-now
 make openbao-restore-fetch
 ```
 
-*Expected:* `✓ snapshot <build id>/<time>.snap.age: ... bytes, ... decrypted, Raft index N`. With copies of more than one cluster it
-lists them and stops: add `BUILD_ID=<id>`. `SNAPSHOT_NAME=<UTC time>.snap.age` picks an older copy.
+*Expected:* `✓ snapshot <build id>/<time>.snap.age (the bucket's time: ...): ... bytes, ... decrypted, Raft index N`. With copies of
+more than one cluster it lists them and stops: add `BUILD_ID=<id>`. `SNAPSHOT_NAME=<UTC time>.snap.age` picks an older copy.
+
+"Newest" goes by the name, which the job writes. A name more than 10 minutes in the future is refused. A warning says when the name
+and the bucket's own time of change differ by more than an hour, or the newest copy is over 8 hours old: then find out why before
+you restore it. The question of the restore shows the bucket's time.
 
 What a restore brings back, and what not:
 
@@ -361,6 +365,9 @@ What a restore brings back, and what not:
   the script revokes every one it finds.
 - The audit device and the replicas' addresses come from the configuration, not from the snapshot.
 - The logins are bound to the namespace `openbao` and the ServiceAccount names, so those must be the same (they are, from git).
+
+**It counts only when it is proven.** OpenBao answers the request before the store has changed, so the script then waits until
+the token it used is refused: that token cannot be in the snapshot. If it stays accepted, the script stops and restarts nothing.
 
 **It restarts all three replicas together**, so the store is away for about half a minute. Never restart only the active one
 between a restore and that restart: it cannot join again (`tls: unrecognized name`,
@@ -379,7 +386,7 @@ your copies back first. Do **not** run `make openbao-keygen`: a new key cannot o
 make openbao-restore KUBECONFIG_FILE=$HOME/.local/state/orrery/local/kubeconfig BUILD_ID=<the lost cluster's id>
 ```
 
-*Expected:* the store `holds no values`, a question (type `yes`), then `✓ OpenBao took the snapshot`, `✓ three replicas restarted
+*Expected:* the store `holds no values`, a question (type `yes`), then `✓ OpenBao took the snapshot ...: the token of before is gone`, `✓ three replicas restarted
 and are unsealed`, `✓ three voters`, `✓ no root token in the restored store`, `✓ the configuration equals the files`.
 
 4. Check an app's secret: its ExternalSecret is `Ready`. Then [a snapshot now](#snapshot-now).
@@ -395,8 +402,53 @@ To go back to an earlier state. **Everything written since the snapshot is lost.
 make openbao-restore KUBECONFIG_FILE=$HOME/.local/state/orrery/local/kubeconfig SNAPSHOT_NAME=<time>.snap.age
 ```
 
-*Expected:* it lists what the store holds (names only), then refuses and names the cluster. Run it again with `REPLACE=<that name>`.
-The question comes before anything changes.
+*Expected:* it lists what the store holds (names only), then refuses and prints the argument: `--replace <cluster name>/<build id>`,
+the first 8 characters of the live `kube-system` UID (every Talos cluster here has the same name). Run it again with
+`REPLACE=<cluster name>/<build id>`. The question comes before anything changes.
+
+The same refusal comes, with the reason, for a store without the engines `apps/` or `platform/`: it is not taken for empty.
+
+### Two volumes lost
+
+With two of three volumes gone there is no leader: nothing is read or written, and a restore needs three unsealed replicas. Make a
+new, empty store with the **kept** unseal key, then restore into it. This removes the third volume too: everything written after
+the last snapshot is lost.
+
+1. See the copy you will restore, and note its name. `openbao-restore.sh` must succeed before you delete anything:
+
+```
+make openbao-restore-fetch
+```
+
+2. Stop the snapshot job, so that a copy of the new, empty store does not become the newest, and see that the unseal key is there
+   (else `make openbao-key-restore`):
+
+```
+export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
+kubectl -n openbao patch cronjob openbao-snapshot -p '{"spec":{"suspend":true}}'
+kubectl -n openbao get secret openbao-unseal
+```
+
+3. Delete the three volumes and Pods. The StatefulSet makes them again, empty, and `openbao-0` makes a new store:
+
+```
+kubectl -n openbao delete pvc data-openbao-0 data-openbao-1 data-openbao-2 --wait=false
+kubectl -n openbao delete pod -l app.kubernetes.io/name=openbao,component=server
+```
+
+4. [Check the voters](#check-the-voters) until all three show `Sealed false` and one `Cluster ID`. A Pod that stays `Pending`
+   because its volume claim is missing: delete that Pod once more.
+5. Restore the copy of step 1 by its name:
+
+```
+make openbao-restore KUBECONFIG_FILE=$HOME/.local/state/orrery/local/kubeconfig SNAPSHOT_NAME=<time>.snap.age
+```
+
+6. Start the snapshot job again, then take [a snapshot now](#snapshot-now):
+
+```
+kubectl -n openbao patch cronjob openbao-snapshot -p '{"spec":{"suspend":false}}'
+```
 
 ### A different unseal key
 
@@ -487,7 +539,7 @@ unseal: [Unseal problems](#unseal-problems).
 
 *Means:* no replica is active, so no request is answered; two of three are down, sealed or cut off from each other.
 *First look:* `kubectl -n openbao get pods -o wide` and `bao status` in each ([Check the voters](#check-the-voters)).
-*Fix:* bring replicas back: delete a sealed Pod, repair the node. Two volumes lost: [restore from a snapshot](#restore).
+*Fix:* bring replicas back: delete a sealed Pod, repair the node. Two volumes lost: [two volumes lost](#two-volumes-lost).
 
 ### Alert: OpenBaoReplicaMissing
 
@@ -654,8 +706,7 @@ change there does nothing to an existing one. Argo CD shows `openbao` Healthy wh
 
 All three Pods start together. `openbao-0` makes a new store only when both peers answer that they hold none. With an empty volume
 and a silent peer its init container waits, without an end: `kubectl -n openbao logs openbao-0 -c first-start` names the silent
-peer. Bring that replica back and `openbao-0` goes on. If both other volumes are really lost, [restore from a snapshot](#restore); to start a
-new, empty store instead, give them new volumes so that they answer.
+peer. Bring that replica back and `openbao-0` goes on. If both other volumes are really lost, see [two volumes lost](#two-volumes-lost).
 
 ## Remove
 

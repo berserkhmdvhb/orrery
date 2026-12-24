@@ -416,6 +416,7 @@ backup_read() {
   file="${1:-$(orrery_backup_s3_file)}"
   shown="$(display_path "${file}")"
   need_secret_file "${file}"
+  declare -gA BK=() # nothing of a file read before may fill a gap in this one
   while IFS= read -r line || [[ -n "${line}" ]]; do
     n=$((n + 1))
     line="${line%$'\r'}"
