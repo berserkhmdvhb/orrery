@@ -183,7 +183,7 @@ echo second-got-it'
   # scripts-skeleton.sh (the template, scripts.md "Writing a script") calls env_lock to show the mutating shape; openbao-trial.sh makes kind
   # clusters under fixed names, so two runs must not overlap
   run grep -l 'env_lock' "${ROOT}"/scripts/*.sh "${ROOT}"/scripts/check/*.sh
-  [ "$(printf '%s\n' "${output}" | sed 's|.*/||' | sort | tr '\n' ' ')" = "certs.sh cluster.sh down.sh etcd.sh gitops.sh machines.sh nodes.sh openbao-trial.sh scripts-skeleton.sh state.sh upgrade.sh " ]
+  [ "$(printf '%s\n' "${output}" | sed 's|.*/||' | sort | tr '\n' ' ')" = "certs.sh cluster.sh down.sh etcd.sh gitops.sh machines.sh nodes.sh openbao-rehearsal.sh openbao-trial.sh scripts-skeleton.sh state.sh upgrade.sh " ]
   # each call comes after its run_banner
   for f in machines cluster down gitops certs etcd upgrade nodes state; do
     awk '/run_banner/ { b = 1 } /^[[:space:]]*(\[\[.*\|\| )?env_lock/ && !b { bad = 1 } END { exit bad }' "${ROOT}/scripts/${f}.sh"

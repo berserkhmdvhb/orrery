@@ -1031,6 +1031,8 @@ orrery_openbao_recovery_file() { printf '%s/%s/openbao-recovery.key.age\n' "$(or
 # The owner's bucket files of OpenBao's snapshots: the upload key, which `gitops.sh up` puts into the cluster, and the read-only one.
 orrery_openbao_snapshot_s3_file() { printf '%s\n' "${ORRERY_OPENBAO_SNAPSHOT_S3_FILE:-$(orrery_config_dir)/openbao-snapshot-s3.env}"; }
 orrery_openbao_restore_s3_file() { printf '%s\n' "${ORRERY_OPENBAO_RESTORE_S3_FILE:-$(orrery_config_dir)/openbao-restore-s3.env}"; }
+# The SHA-256 of the canary value of the restore rehearsal (scripts/openbao-rehearsal.sh canary).
+orrery_openbao_canary_file() { printf '%s/openbao-canary.sha256\n' "$(orrery_state_dir)"; }
 orrery_bundle_in() { printf '%s/%s/talos-secrets.yaml.age\n' "$(orrery_config_dir)" "$1"; }
 orrery_legacy_bundle() { if [[ "$1" == local ]]; then printf '%s\n' "${HOME}/.config/orrery/talos-secrets.yaml.age"; else printf '%s\n' "${HOME}/.config/orrery/talos-secrets-$1.yaml.age"; fi; }
 # _layout_check: the per-environment layout, or the old place when the files are still there, with one ⚠ per run (a function that prints cannot

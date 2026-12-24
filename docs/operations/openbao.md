@@ -321,8 +321,9 @@ The names below are those of the dashboard on 2026-12-24.
    With an expiry the snapshots stop on that day.
 5. A second account token: `openbao-snapshot-restore`, permission **Object Read only**, the same one bucket. This is the restore key.
 6. After each token the page shows the access key ID, the secret access key and the S3 endpoint
-   (`https://<account id>.r2.cloudflarestorage.com`), **once**. Put them into the password manager before you leave the page. The token
-   value on the same page is not needed.
+   (`https://<account id>.r2.cloudflarestorage.com`), **once**. Put them into the password manager before you leave the page. The ID (32
+   characters) and the secret (64) belong together, like a name and a password. The token value on the same page is not needed.
+   **Fill and [test](#test-the-two-keys) the file of one token before you create the next:** on the first setup the values were mixed up.
 
 *Check:* the settings show two lifecycle rules and one lock rule, all **Enabled**. In the list of tokens, look for others with **Admin Read &
 Write** or **All buckets**: such a token can also remove the lock, so the lock does not protect against its loss.
@@ -345,16 +346,65 @@ grep -o '^[A-Z0-9_]*=' "$HOME/.config/orrery/openbao-snapshot-s3.env"
 grep -o '^[A-Z0-9_]*=' "$HOME/.config/orrery/openbao-restore-s3.env"
 ```
 
-Then `make gitops-up`. *Expected:* `✓ made the Secret openbao/openbao-snapshot-s3 (not printed): ...`. Without the upload file it
+Then [test both keys](#test-the-two-keys), and run `make gitops-up`. *Expected:* `✓ made the Secret openbao/openbao-snapshot-s3 (not printed): ...`. Without the upload file it
 warns, makes no Secret and succeeds; the job then fails (`without the Secret openbao-snapshot-s3 ...`) and `OpenBaoSnapshotMissing`
 fires. After changing the file, run `make gitops-up` again. Finish with [a snapshot now](#snapshot-now) and
 [a fetch](#restore): that proves both keys.
+
+### Test the two keys
+
+Before `make gitops-up`, and after every change of a key: a read and a write with each file, straight to R2. It needs no cluster and
+prints no key. The write leaves a file of 9 bytes below `key-test/` in the bucket, which the lock keeps and the lifecycle rule removes.
+
+```
+r2test() {
+  local f="$HOME/.config/orrery/$1" e b k s u n body
+  get() { sed -n "s/^$1=//p" "$f" | tail -n 1; }
+  e=$(get S3_ENDPOINT) b=$(get S3_BUCKET) k=$(get S3_ACCESS_KEY_ID) s=$(get S3_SECRET_ACCESS_KEY)
+  echo "== $1: bucket $b"
+  body=$(mktemp); printf 'key test\n' > "$body"
+  for n in read write; do
+    if [ "$n" = read ]; then u="${e%/}/${b}?list-type=2&max-keys=1"; set -- -H "x-amz-content-sha256: $(printf '' | sha256sum | cut -d' ' -f1)"
+    else u="${e%/}/${b}/key-test/$(date -u +%Y%m%dT%H%M%SZ).txt"; set -- -T "$body" -H "x-amz-content-sha256: $(sha256sum < "$body" | cut -d' ' -f1)"; fi
+    printf '%s: ' "$n"
+    printf 'url = "%s"\nuser = "%s:%s"\naws-sigv4 = "aws:amz:auto:s3"\n' "$u" "$k" "$s" | curl -q -s -K - --max-time 30 -o "$body.out" -w '%{http_code} ' "$@"
+    sed -n 's/.*<Code>\([A-Za-z]*\)<\/Code>.*/\1/p' "$body.out" 2>/dev/null; echo
+  done
+  rm -f "$body" "$body.out"
+}
+r2test openbao-snapshot-s3.env
+r2test openbao-restore-s3.env
+```
+
+*Expected:* the upload key reads and writes, the restore key only reads.
+
+```text
+== openbao-snapshot-s3.env: bucket <your bucket>
+read: 200
+write: 200
+== openbao-restore-s3.env: bucket <your bucket>
+read: 200
+write: 403 AccessDenied
+```
+
+| Instead | Cause and fix |
+|---|---|
+| upload file: `read: 200`, `write: 403 AccessDenied` | the read-only key is in the upload file: put the **Object Read & Write** key there |
+| restore file: `write: 200` | the upload key is in the restore file: put the **Object Read only** key there |
+| `403 SignatureDoesNotMatch` | the ID and the secret are not of the same token, or one is cut off: copy both again, or create a new token |
+| `000` | the endpoint does not answer: check `S3_ENDPOINT` |
+
+### Change a key
+
+**Roll** in the token's menu gives the same token a new secret, and the old one stops working at once; a new token beside the old one
+works too, and then you delete the old one last. Either way: put the new values into the file and the password manager, run
+[the test](#test-the-two-keys), and for the upload key also `make gitops-up`, because the cluster has its own copy.
 
 ### Turn the snapshots on in a running cluster
 
 In this order, the first time the change reaches a cluster that already runs OpenBao:
 
-1. [The bucket and the two files](#set-up-the-bucket).
+1. [The bucket and the two files](#set-up-the-bucket), and [the test of both keys](#test-the-two-keys).
 2. The two policies: [A store made before the config job](#a-store-made-before-the-config-job).
 3. Merge the change, then in this folder `git switch main`, `git pull` and `git log -1 --oneline`. The last line must name the change you
    merged: `gitops-up` is just as green without it.
@@ -381,13 +431,18 @@ The first scheduled run can be 6 hours away. Run one by hand, and always before 
 
 ```
 export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
+kubectl -n openbao delete job snapshot-now --ignore-not-found
 kubectl -n openbao create job --from=cronjob/openbao-snapshot snapshot-now
-kubectl -n openbao wait --for=condition=complete --timeout=600s job/snapshot-now
+kubectl -n openbao wait --for=condition=complete --timeout=120s job/snapshot-now
 kubectl -n openbao logs job/snapshot-now -c upload
-kubectl -n openbao delete job snapshot-now
 ```
 
 *Expected:* `uploaded openbao/<build id>/<UTC time>.snap.age (<bytes> bytes)`.
+
+`wait` prints nothing until the job is complete, and nothing either when a try fails: the job then starts a new Pod, up to seven in
+about 15 minutes. After `timed out waiting for the condition` the last command still shows the reason
+([the Job fails](troubleshooting.md#openbao-the-job-openbao-snapshot-fails)). The first command removes the job of an earlier try, and its
+logs: read them before. When all is well, `kubectl -n openbao delete job snapshot-now` tidies up.
 
 ## Restore
 
@@ -514,14 +569,60 @@ restore again. If that key is lost, so is every snapshot made with it: every sec
 
 ## The quarterly rehearsal
 
-Every three months, and after an OpenBao upgrade: a restore from R2 into an **empty throwaway cluster**, never over the lab's store.
+Every three months, and after an OpenBao upgrade: a restore from R2 into a **throwaway cluster** on your computer, never over the
+lab's store. One command does it, `scripts/openbao-rehearsal.sh`. Nothing reminds you by itself: put a calendar entry that repeats
+every three months.
 
-1. `make openbao-restore-fetch` (both keys, the bucket).
-2. A throwaway cluster with OpenBao and the kept unseal key, then [restore into it](#restore-into-a-new-cluster).
-3. Compare one or two values by hash with what you expect, note the date and the time each step took in
-   [records/0015](../../records/0015-openbao-restore.md), and delete the cluster.
+**Once, before the first rehearsal:** write the canary, a random value that the rehearsal looks for, and take a snapshot that holds it.
+The lab must answer.
 
-Nothing reminds you by itself: put a calendar entry that repeats every three months.
+```
+make openbao-canary
+```
+
+*Expected:* `✓ wrote platform/rehearsal/canary, version 1`, `✓ kept the SHA-256 of platform/rehearsal/canary in
+~/.local/state/orrery/local/openbao-canary.sha256`. The value is never shown, and only its SHA-256 is kept (mode 600). Run again,
+it asks before it replaces the value; after that, take a new snapshot.
+
+Then [a snapshot now](#snapshot-now).
+
+**The rehearsal.** It needs docker, the network, 3 GiB of free memory, `backup-age.key`, `openbao-unseal.key.age`, the restore file
+and the canary's hash. The lab may be off.
+
+```
+make openbao-rehearsal
+```
+
+With copies of more than one cluster add `BUILD_ID=<id>`; `SNAPSHOT_NAME=<UTC time>.snap.age` picks an older copy.
+
+*Expected:* the snapshot is fetched and checked, one question that names it and the cluster `openbao-rehearsal` (type `yes`), then
+after some 2 minutes:
+
+```
+✓ OpenBao took the snapshot <build id>/<time>.snap.age: the token of before is gone (lookup 1, after 5 s)
+✓ three replicas restarted and are unsealed
+✓ three voters
+✓ no root token in the restored store
+✓ the configuration equals the files
+✓ platform/rehearsal/canary came back: its SHA-256 is the kept one
+openbao-rehearsal.sh: deleted the cluster openbao-rehearsal and its private directory
+openbao rehearsal <date>: snapshot <build id>/<time>.snap.age restored, canary equal, 121 s
+steps:
+  fetch the snapshot and check it                       1s
+  new kind cluster openbao-rehearsal                   27s
+  install OpenBao as the repository has it              2s
+  waiting for the three replicas                       52s
+  restore <build id>/<time>.snap.age                   37s
+  compare the canary                                    0s
+  delete the throwaway cluster                          2s
+```
+
+(Times measured on 2026-12-24 with an S3 server in a container in place of R2.) Note the `openbao rehearsal ...` line and the steps in
+[records/0015](../../records/0015-openbao-restore.md#from-r2).
+
+The cluster is deleted also after a failure or Ctrl-C. To look at a failure, keep it: `scripts/openbao-rehearsal.sh run --keep`; it
+prints the kubeconfig and the command that deletes it. A kept cluster holds the unseal key and the restored values: delete it soon. Its snapshot job is
+suspended and has no upload key, so nothing leaves it.
 
 ## Secrets outside OpenBao
 

@@ -1444,6 +1444,16 @@ ORRERY_ENV=ovh make ovh-firewall
 
 Billing is per hour of each resource; the servers, volumes, floating IP and load balancer are the cost, the networks, rules and security groups are free. To read it: OVHcloud control panel, the `orrery` project, **Cost center**, **Estimate of my next invoice** (the running total and the per-resource lines, a day or so behind), and **Consumption history** for past months. The EUR 20 on-demand alert from [the setup](setup.md#7-ovhcloud-the-account-the-project-and-the-two-files-owner-once-step-7) emails you when the estimate passes it. A cost that keeps growing after a teardown means something remains: run `ORRERY_ENV=ovh make ovh-check` ([teardown.md](teardown.md#ovhcloud-teardown-and-the-empty-check)).
 
+## Rehearse a restore of OpenBao
+
+```
+make openbao-canary       # once: a random value in OpenBao, only its SHA-256 kept; then take a snapshot
+make openbao-rehearsal    # restore the newest off-site snapshot into a throwaway kind cluster, compare, delete
+```
+
+What it needs, what it prints and what to note down: [openbao.md](openbao.md#the-quarterly-rehearsal). It does not touch the lab or
+`~/.kube/config`.
+
 ## Try OpenBao on a throwaway cluster
 
 ```

@@ -1146,3 +1146,11 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** the runbook's steps check `git log -1` after the pull, and name what must exist afterwards ([openbao.md](../docs/operations/openbao.md#turn-the-snapshots-on-in-a-running-cluster)).
 - **Lesson:** end a deploy with a look for the new thing itself, not only for green.
 - **Record:** the first snapshot setup on the lab, 2026-12-24.
+
+### Two mixed-up keys looked like a slow job
+- **Expected:** the first snapshot reaches the bucket in a minute or two.
+- **Happened**, on the lab on 2026-12-24: `kubectl wait` was silent for 10 minutes while seven tries failed with `HTTP 403 AccessDenied`. The upload file held the read-only key; the restore file held an ID and a secret that did not match (`SignatureDoesNotMatch`).
+- **Why:** both tokens were created before the files were filled, and nothing tried a key before the deploy.
+- **Fix:** the runbook fills and tests one file at a time, with a read and a write straight to R2, and waits 2 minutes instead of 10 ([openbao.md](../docs/operations/openbao.md#test-the-two-keys)).
+- **Lesson:** try a credential by itself, with the one thing it must do and the one it must not, before a job depends on it.
+- **Record:** the first snapshot setup on the lab, 2026-12-24.

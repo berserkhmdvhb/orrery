@@ -2954,7 +2954,8 @@ line that starts `openbao-snapshot:`.
 | `the login as bao-snapshot failed` | OpenBao sealed or without a leader (the job retries for about 10 minutes); or the role is missing: sync `openbao`, and on a store made before the snapshots [update bao-config](openbao.md#a-store-made-before-the-config-job) |
 | `OpenBao gave no whole snapshot`, `the snapshot is cut off or unreadable` | the leader changed or went away during the copy; nothing was uploaded. The next try takes a new one |
 | `could not download age`, `does not have the pinned SHA-256` | the Pod cannot reach github.com, or the pin and the release differ: check the NetworkPolicy `openbao-snapshot`; never change the SHA-256 without checking the release |
-| `the upload of ... was refused: HTTP 403` | the key is wrong, or is not for this bucket |
+| `the upload of ... was refused: HTTP 403 AccessDenied` | the key is valid but may not write to this bucket; on the first setup it was the read-only key. [Test both keys](openbao.md#test-the-two-keys), correct the file, run `make gitops-up` |
+| `... HTTP 403 SignatureDoesNotMatch` (also from `make openbao-restore-fetch`) | the key ID and the secret are not of the same token: the same test and fix |
 | `... HTTP 000` | the endpoint does not answer: DNS, the NetworkPolicy, or a wrong `S3_ENDPOINT` |
 | `... exists already: an object is never overwritten` | two runs in the same second: nothing to do |
 | `has the size ... in the store` | the upload was cut: the next run uploads a new object |
@@ -2965,6 +2966,23 @@ line that starts `openbao-snapshot:`.
 **Symptom.** `up` stops before anything is applied. **Cause.** `openbao-snapshot-s3.env` names the database backups' bucket, or one of
 the two bucket files is empty or half filled. **Fix.** Give OpenBao [a bucket of its own](openbao.md#set-up-the-bucket), with all four
 lines; then `make gitops-up` again. `scripts/redact.sh` stops on a half-filled file too.
+
+## OpenBao: `make openbao-rehearsal` or `make openbao-canary` stops
+
+**Symptom.** A line of `openbao-rehearsal.sh`. Unless it says `kept the cluster` or `was not deleted`, the throwaway cluster is gone again; the lab is not touched by a rehearsal.
+
+| Message | Cause and fix |
+|---|---|
+| `... is missing (...)`, `... has mode ...` | one of the four files; put your copy back with `chmod 600`, or for the hash run `make openbao-canary` and take [a snapshot](openbao.md#snapshot-now) |
+| `a kind cluster named openbao-rehearsal exists already` | a run with `--keep`, or one that was killed: `kind delete cluster --name openbao-rehearsal` |
+| `another rehearsal is running` | a rehearsal of any environment uses the same cluster name: let it finish |
+| `the rehearsal needs 3 GiB of available memory` | stop something (`free -g`); nothing was made |
+| `the snapshot cannot be fetched` | the lines above are those of `make openbao-restore-fetch`; with copies of several clusters add `BUILD_ID=` |
+| `the three replicas were not up after 5 minutes` | an image or the chart could not be pulled, or the kept unseal key is not the store's: run `scripts/openbao-rehearsal.sh run --keep` and look at the Pods |
+| `cannot read platform/rehearsal/canary from the restored store` | the snapshot holds no canary: take one after `make openbao-canary`, then run again |
+| `has another SHA-256 than the kept one` | the snapshot is older than the last `make openbao-canary`: take a new one and run again. If it is newer, treat it as a failed restore |
+| `the canary was not written` | the lines above are those of `scripts/openbao.sh put`; run `make openbao-canary` again |
+| `the cluster openbao-rehearsal was not deleted` | it holds the unseal key and the restored values: run `kind delete cluster --name openbao-rehearsal` |
 
 ## OpenBao: a replica does not join after a restore (`tls: unrecognized name`)
 
