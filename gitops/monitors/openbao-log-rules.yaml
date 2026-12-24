@@ -1,0 +1,54 @@
+# Alerts from OpenBao's log lines on standard output: its audit log and its server log. Loki's ruler reads this ConfigMap
+# (gitops/values/loki.yaml) and sends to Alertmanager. The audit log hashes values; path, display name and policies are readable, and
+# the line filters match only those. A quote inside a client's string arrives escaped, so a path cannot spell them. The stream
+# selector keeps Loki's own log, which holds these queries, out. tests/openbao-alerts.bats runs the filters over real lines.
+# If Loki or its ruler stops: OpenBaoLogAlertsNotEvaluated (openbao-rules.yaml).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: openbao-log-rules
+  namespace: monitoring
+data:
+  openbao.yaml: |
+    groups:
+      - name: openbao-logs
+        rules:
+          - alert: OpenBaoUnsealFailed
+            expr: |
+              sum by (k8s_pod_name) (count_over_time({k8s_namespace_name="openbao", k8s_container_name="openbao"}
+                |~ `^\d{4}-\d\d-\d\dT[0-9:.]+Z \[WARN\] +failed to unseal core` != `is the server initialized?` [5m])) > 0
+            labels:
+              severity: critical
+            annotations:
+              summary: "OpenBao {{ $labels.k8s_pod_name }} fails to unseal"
+              description: "The replica logged a failed unseal in the last 5 minutes (a new replica's wait for the store does not count). See docs/operations/openbao.md, 'Alert: OpenBaoUnsealFailed'."
+          - alert: OpenBaoAdminLogin
+            expr: |
+              sum by (k8s_pod_name) (count_over_time({k8s_namespace_name="openbao", k8s_container_name="openbao"}
+                |= `"type":"response"` |= `"path":"auth/kubernetes/login"` |= `"display_name":"kubernetes-openbao-bao-admin"` [5m])) > 0
+            labels:
+              severity: info
+            annotations:
+              summary: "Someone logged in to OpenBao as bao-admin"
+              description: "A login as the administrator was granted in the last 5 minutes. Expected only after your own make openbao-login. See docs/operations/openbao.md, 'Alert: OpenBaoAdminLogin'."
+          - alert: OpenBaoRootTokenUsed
+            expr: |
+              sum by (k8s_pod_name) (count_over_time({k8s_namespace_name="openbao", k8s_container_name="openbao"}
+                |~ `"(token_)?policies":\[("[^"]*",)*"root"` [15m])) > 0
+            labels:
+              severity: critical
+            annotations:
+              summary: "A root token was used in OpenBao"
+              description: "The audit log shows a request with a root token in the last 15 minutes. Expected only during break glass. See docs/operations/openbao.md, 'Alert: OpenBaoRootTokenUsed'."
+          # Held for 15 minutes: after the lab was off, Loki holds no line at its first evaluation, and the first audit line comes with
+          # the first probe after OpenBao has unsealed.
+          - alert: OpenBaoAuditLogMissing
+            expr: |
+              absent_over_time({k8s_namespace_name="openbao", k8s_container_name="openbao"}
+                |= `"type":"response"` [15m])
+            for: 15m
+            labels:
+              severity: warning
+            annotations:
+              summary: "OpenBao's audit log does not arrive in Loki"
+              description: "No audit line for 15 minutes, though the probe makes one every 5: the other log alerts see nothing. See docs/operations/openbao.md, 'Alert: OpenBaoAuditLogMissing'."

@@ -1,5 +1,5 @@
 # Who may talk to OpenBao. Ingress to 8200: External Secrets, the configuration and snapshot jobs (their Pods carry the label
-# app.kubernetes.io/name bao-config or bao-snapshot), cert-manager and Prometheus. 8200 and 8201: the replicas among themselves.
+# app.kubernetes.io/name bao-config or bao-snapshot), cert-manager and Prometheus. 8200 and 8201: the replicas among themselves. 8202 (metrics only): Prometheus.
 # A port-forward comes through the kubelet into the Pod and is not subject to this. Egress: DNS, the replicas and the Kubernetes API
 # (token reviews, the labels of its own Pods); the API is in the CiliumNetworkPolicy, as for gitops/app-db.
 apiVersion: networking.k8s.io/v1
@@ -48,6 +48,16 @@ spec:
               app.kubernetes.io/name: prometheus
       ports:
         - {protocol: TCP, port: 8200}
+    # 8202 serves the metrics and nothing else (gitops/values/openbao.yaml): Prometheus only.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - {protocol: TCP, port: 8202}
   egress:
     - to:
         - namespaceSelector:

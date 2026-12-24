@@ -1,0 +1,30 @@
+# Prometheus reads each replica's metrics from the listener on 8202 (gitops/values/openbao.yaml), sealed replicas too, and verifies its
+# certificate against the lab CA. It is here, not in gitops/monitors: the namespace openbao exists only with this Application, and the
+# CA is in its Secret openbao-tls (the key ca.crt is all the operator copies). Alerts: gitops/monitors/openbao-rules.yaml.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: openbao
+  namespace: openbao
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: openbao
+      app.kubernetes.io/instance: openbao
+      component: server
+  podMetricsEndpoints:
+    - portNumber: 8202
+      scheme: https
+      path: /v1/sys/metrics
+      params:
+        format: [prometheus]
+      interval: 30s
+      tlsConfig:
+        serverName: openbao.openbao.svc
+        ca:
+          secret:
+            name: openbao-tls
+            key: ca.crt
+      relabelings:
+        - targetLabel: job
+          replacement: openbao

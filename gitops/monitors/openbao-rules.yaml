@@ -1,0 +1,96 @@
+# Alerts for OpenBao from its metrics (gitops/openbao/monitor.yaml). Validated by `make rules-check` (promtool), since the operator's
+# admission webhook is off. The alerts read from its logs are in openbao-log-rules.yaml. A certificate under 14 days is
+# CertificateExpiringSoon (cert-manager-rules.yaml), a failed weekly comparison is the chart's KubeJobFailed.
+# Metric names as OpenBao 2.7.4 serves them. A replica that was leader keeps its last autopilot and peer gauges, so only the
+# active replica's are read. A series of a replica without the label cluster is from before it knew the store's name and can be
+# stale either way: the one with the name counts where there is one.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: openbao
+  namespace: monitoring
+spec:
+  groups:
+    - name: openbao
+      rules:
+        - alert: OpenBaoSealed
+          expr: |
+            max by (pod) (vault_core_unsealed{job="openbao", cluster!=""}) == 0
+            or
+            (max by (pod) (vault_core_unsealed{job="openbao", cluster=""}) == 0
+              unless on (pod) vault_core_unsealed{job="openbao", cluster!=""})
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "OpenBao {{ $labels.pod }} is sealed"
+            description: "The replica has been sealed for 5 minutes: it serves no request and takes no part in the store. See docs/operations/openbao.md, 'Alert: OpenBaoSealed'."
+        - alert: OpenBaoNoLeader
+          expr: |
+            max(vault_core_active{job="openbao"}) < 1
+            or
+            absent(vault_core_active{job="openbao"})
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "OpenBao has no leader"
+            description: "No replica says it is the active one, for 2 minutes: no request is answered. See docs/operations/openbao.md, 'Alert: OpenBaoNoLeader'."
+        - alert: OpenBaoReplicaMissing
+          expr: |
+            min(vault_autopilot_failure_tolerance{job="openbao"} and on (pod) (max by (pod) (vault_core_active{job="openbao"}) == 1)) < 1
+            or
+            max(vault_raft_peers{job="openbao"} and on (pod) (max by (pod) (vault_core_active{job="openbao"}) == 1)) < 3
+            or
+            count(up{job="openbao"} == 1) < 3
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "OpenBao has fewer than three healthy voters"
+            description: "Fewer than three replicas answer as voters for 10 minutes: losing one more can stop the store. See docs/operations/openbao.md, 'Alert: OpenBaoReplicaMissing'."
+        - alert: OpenBaoMetricsDown
+          expr: |
+            up{job="openbao"} == 0
+            or
+            absent(up{job="openbao"})
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Prometheus gets no metrics from OpenBao"
+            description: "A replica, or all of them, gave no metrics for 5 minutes: the other OpenBao alerts may be blind. See docs/operations/openbao.md, 'Alert: OpenBaoMetricsDown'."
+        - alert: OpenBaoAuditDeviceFailing
+          expr: |
+            sum by (pod) (increase(vault_audit_log_request_failure{job="openbao"}[10m]) + increase(vault_audit_log_response_failure{job="openbao"}[10m])) > 0
+          labels:
+            severity: critical
+          annotations:
+            summary: "OpenBao {{ $labels.pod }} cannot write its audit log"
+            description: "The audit device failed in the last 10 minutes. OpenBao refuses a request it cannot log. See docs/operations/openbao.md, 'Alert: OpenBaoAuditDeviceFailing'."
+        # 15 minutes without a success, held for 14 more: after the lab was off for days the last success is that old already, and the
+        # probe (every 5 minutes, once OpenBao has unsealed) needs time to succeed. A blocked log fires within 30 minutes.
+        - alert: OpenBaoRequestsNotAnswered
+          expr: |
+            time() - max(kube_cronjob_status_last_successful_time{namespace="openbao", cronjob="openbao-audit-probe"}) > 15 * 60
+            or
+            absent(kube_cronjob_status_last_successful_time{namespace="openbao", cronjob="openbao-audit-probe"})
+          for: 14m
+          labels:
+            severity: critical
+          annotations:
+            summary: "OpenBao does not answer an audited request"
+            description: "The probe CronJob openbao-audit-probe has not succeeded for half an hour: a blocked audit device hangs requests while the health probes stay green. See docs/operations/openbao.md, 'Alert: OpenBaoRequestsNotAnswered'."
+        - alert: OpenBaoLogAlertsNotEvaluated
+          expr: |
+            time() - max(loki_prometheus_rule_group_last_evaluation_timestamp_seconds{rule_group=~".*;openbao-logs"}) > 600
+            or
+            sum(increase(loki_prometheus_rule_evaluation_failures_total{rule_group=~".*;openbao-logs"}[10m])) > 0
+            or
+            absent(loki_prometheus_rule_group_last_evaluation_timestamp_seconds{rule_group=~".*;openbao-logs"})
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Loki does not evaluate OpenBao's log alerts"
+            description: "The ruler has not evaluated the rules for 10 minutes, or evaluations fail: a login, a root token or a failed unseal would go unseen. See docs/operations/openbao.md, 'Alert: OpenBaoLogAlertsNotEvaluated'."

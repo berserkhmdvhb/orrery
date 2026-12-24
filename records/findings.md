@@ -1106,3 +1106,19 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Fix:** the requests that make a token and the whole close ignore INT, TERM and HUP; the exit path decodes the token itself; jq gets base64 only; `stty -echo`, `export -n SHELLOPTS BASHOPTS`; the listener stays closed and the runbook opens it for the emergency (tried on kind: closed, opened, a root token, revoked and refused, closed again).
 - **Lesson:** run the emergency way on a real server before writing it down.
 - **Record:** the pull request that adds `scripts/openbao.sh` ([openbao.md](../docs/operations/openbao.md#break-glass)).
+
+### OpenBao's metrics, audit log and alerts: what the server did
+- **Expected:** one set of metrics per replica; a blocked audit device shows as a failure.
+- **Happened**, on a throwaway kind cluster with OpenBao 2.7.4:
+  - A replica that lost the leadership keeps exporting its last autopilot and peer gauges, so the rules read only the active one.
+  - A full audit disk fails requests and counts `vault_audit_log_request_failure`; a blocked one hangs them and counts nothing.
+  - No health probe or metrics scrape is audited: an idle store writes no audit line at all.
+  - A sealed replica still serves its metrics.
+  - `vault_core_unsealed` has two series, with and without the label `cluster`, and either one can be stale: on a new store `openbao-0` kept the one without at `0` (the first rule, `min`, fired for a healthy replica); after a seal by hand the one without stays `1`. The rule takes the named series where there is one.
+  - A new replica logs `failed to unseal core ... is the server initialized?` while it waits for the store: excluded from `OpenBaoUnsealFailed`.
+  - The first start of a new store sets itself up with a root token, so `OpenBaoRootTokenUsed` fires once then; documented, not filtered out.
+  - A changed `audit` block on an existing store leaves it with no leader (`modifications to audit devices are not allowed`).
+- **Why:** gauges are kept for `prometheus_retention_time`; a hanging write never returns.
+- **Fix:** a CronJob makes one audited request every 5 minutes (`openbao-audit-probe`); its failure is the alert for a blocked log, and its lines are the sign that the audit log arrives.
+- **Lesson:** an alert that waits for a log line needs something that makes the line.
+- **Record:** the pull request that adds the alerts ([openbao.md](../docs/operations/openbao.md#alerts)).

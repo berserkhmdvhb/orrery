@@ -36,6 +36,7 @@ cd ~/Documents/projects/k8s/repo/orrery
 | Operate, logs and traces | [build.md](build.md#logs-and-traces-arrive-through-make-gitops-up), [operate.md](operate.md#logs-events-and-traces-loki-tempo-and-grafana), [debug.md](debug.md), [Logs and traces](../../records/addons-logs-traces.md) | LogQL, the Events of a deleted namespace, following a trace, the Grafana click-through, and finding a node's missing logs |
 | Debug | [debug.md](debug.md) | gather evidence first (Argo CD logs and conditions, Events, `talosctl` logs, the timed watchers), a sync stuck on an old revision, a node's missing logs, traces that do not arrive |
 | Operate, OpenBao | [openbao.md](openbao.md) | the secret store: set up, the voters, log in, write and rotate a value, break glass, the certificate, add and remove a service, the weekly comparison, unseal problems, remove |
+| Debug, OpenBao alerts | [openbao.md](openbao.md#alerts) | what each OpenBao alert means, first look and fix; [cause each once](openbao.md#cause-each-alert-once) |
 | Operate, OpenBao values | [openbao.md](openbao.md#write-a-secret) | [write a secret](openbao.md#write-a-secret), [rotate a secret](openbao.md#rotate-a-secret), [break glass](openbao.md#break-glass) |
 | Operate, OpenBao trial | [operate.md](operate.md#try-openbao-on-a-throwaway-cluster) | `make openbao-trial`: repeat the OpenBao trial on a throwaway kind cluster |
 | Operate, OpenBao on the lab | [operate.md](operate.md#try-openbao-on-the-lab) | `make openbao-trial-lab`: three of the checks in one namespace of the lab; you stop and start a machine |

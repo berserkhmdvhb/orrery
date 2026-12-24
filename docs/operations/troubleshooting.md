@@ -2817,6 +2817,23 @@ and ... does not`: the cluster has a key that is not kept here; find your copy o
 read the `initialize` block). *Fix:* only `openbao-0` can get that block now, and only when both peers answer that they hold no store. Delete the odd replica's PVC and Pod
 ([openbao.md](openbao.md#unseal-problems)), if the other two hold the data.
 
+## OpenBao: a replica stays sealed after `bao operator seal`, or an OpenBao alert fires
+
+The static seal unseals at start only: delete the Pod. Every alert has its own part in [openbao.md](openbao.md#alerts).
+
+## OpenBao: the Prometheus target `openbao` is down after the listener came
+
+*Cause:* the StatefulSet is `OnDelete`: a Pod older than the change has no listener on 8202, while the Application shows Healthy.
+*Fix:* delete the Pods one at a time ([Change the configuration](openbao.md#change-the-configuration)).
+
+## OpenBao: no leader, `modifications to audit devices are not allowed`
+
+*Symptom:* after a change of the `audit` block, all replicas are unsealed and standby; the logs say
+`core: read-only post-unseal setup failed: ... modifications to audit devices are not allowed: audit device stdout/ ...`.
+*Cause:* the store keeps the audit device it was made with, and a replica that becomes active compares the configuration with it.
+*Fix:* put the `audit "file" "stdout"` block back as it was in `gitops/values/openbao.yaml` and restart the Pods
+([openbao.md](openbao.md#change-the-configuration)).
+
 ## OpenBao: clients still get the old certificate
 
 *Check:* `kubectl -n openbao logs openbao-0 -c reload-certificate`. *Fix:* if it did not reload, delete the Pods one at a time,
