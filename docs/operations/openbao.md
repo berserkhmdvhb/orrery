@@ -300,16 +300,27 @@ A snapshot opens with `backup-age.key`, and its data only with the **same unseal
 Once, in the Cloudflare dashboard. R2 has no write-only key: a key that can write can also read and delete, so the copies are
 protected by the bucket's lock, not by the key. Do not reuse the bucket of the database backups: its scripts delete old copies.
 
-1. **R2 object storage, Create bucket.** A new bucket only for OpenBao.
-2. In the bucket, **Settings, Bucket lock rules, Add rule**: all objects, retain for **30 days**. A locked object can be neither
-   deleted nor overwritten.
-3. In the same settings, **Object lifecycle rules, Add rule**: delete objects **35 days** after upload.
-4. In the R2 overview, **Manage R2 API Tokens, Create API token**: permission **Object Read & Write**, applied to **this bucket
-   only**. This is the upload key.
-5. A second token: permission **Object Read only**, the same one bucket. This is the restore key.
-6. Note the S3 endpoint that the token page shows (`https://<account id>.r2.cloudflarestorage.com`).
+The names below are those of the dashboard on 2026-12-24.
 
-The names of the pages and buttons may differ: look for a lock (retention) rule, a lifecycle rule and a token limited to one bucket.
+1. **Storage & databases, R2 Object Storage, Create bucket.** A new bucket only for OpenBao, for example `openbao-snapshots`; the name
+   can't be changed later. Location **Automatic**, storage class **Standard** (Infrequent Access charges for every read, and the
+   restore tests read). The bucket is private from the start; leave it so.
+2. Open the bucket, **Settings, Bucket Lock Rules, Add**. Name `keep-30-days`, **All objects in this bucket**. The retention period starts
+   as **Indefinite**: change it to **Days** and enter **30**, or no snapshot can ever be deleted. A locked object can be neither
+   deleted nor overwritten.
+3. In the same settings, **Object Lifecycle Rules, Add**. Name `delete-after-35-days`, the prefix left empty (every object), only **Delete
+   uploaded objects after** ticked, **35 days**. Leave the rule that is already there, `Default Multipart Abort Rule`. 35 is more than 30,
+   so the lock has always ended before the deletion.
+4. **R2 Object Storage, Manage R2 API Tokens, Create Account API token** (a user token stops working when that user leaves). Name
+   `openbao-snapshot-upload`, permission **Object Read & Write**, **this bucket only**, no expiry, no IP filter. This is the upload key.
+   With an expiry the snapshots stop on that day.
+5. A second account token: `openbao-snapshot-restore`, permission **Object Read only**, the same one bucket. This is the restore key.
+6. After each token the page shows the access key ID, the secret access key and the S3 endpoint
+   (`https://<account id>.r2.cloudflarestorage.com`), **once**. Put them into the password manager before you leave the page. The token
+   value on the same page is not needed.
+
+*Check:* the settings show two lifecycle rules and one lock rule, all **Enabled**. In the list of tokens, look for others with **Admin Read &
+Write** or **All buckets**: such a token can also remove the lock, so the lock does not protect against its loss.
 
 Then the two files, one `NAME=value` a line, mode 600, read and never sourced:
 
@@ -321,6 +332,13 @@ install -m 600 /dev/null $HOME/.config/orrery/openbao-restore-s3.env
 In each, with an editor: `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`. The upload key goes into
 `openbao-snapshot-s3.env`, the read-only key into `openbao-restore-s3.env`. No quote, backslash or space in a value. Keep a copy of
 both (a password manager); a lost file is replaced by a new token.
+
+*Check,* without showing a value (each file lists the four names):
+
+```
+grep -o '^[A-Z0-9_]*=' "$HOME/.config/orrery/openbao-snapshot-s3.env"
+grep -o '^[A-Z0-9_]*=' "$HOME/.config/orrery/openbao-restore-s3.env"
+```
 
 Then `make gitops-up`. *Expected:* `✓ made the Secret openbao/openbao-snapshot-s3 (not printed): ...`. Without the upload file it
 warns, makes no Secret and succeeds; the job then fails (`without the Secret openbao-snapshot-s3 ...`) and `OpenBaoSnapshotMissing`
