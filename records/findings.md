@@ -1139,3 +1139,10 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Lesson:** for every check, ask what it does with a 500, no answer and a cut-off body.
 - **Record:** the pull request that adds the snapshots ([records/0015](0015-openbao-restore.md)).
 
+### A green `gitops-up` says nothing about a change that is not merged
+- **Expected:** after `make gitops-up` the snapshots' CronJob exists.
+- **Happened**, on the lab on 2026-12-24: every Application was Synced and Healthy, and there was no CronJob. The pull request was still open.
+- **Why:** the check compares the cluster with `main`, and `main` did not have the change yet.
+- **Fix:** the runbook's steps check `git log -1` after the pull, and name what must exist afterwards ([openbao.md](../docs/operations/openbao.md#turn-the-snapshots-on-in-a-running-cluster)).
+- **Lesson:** end a deploy with a look for the new thing itself, not only for green.
+- **Record:** the first snapshot setup on the lab, 2026-12-24.

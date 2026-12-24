@@ -234,7 +234,12 @@ with a `path "*"` policy). The store does not use namespaces; that would be a ch
 ## A store made before the config job
 
 The first start makes the policies and roles `bao-config` and `bao-config-check`. A store that was made before has none of them,
-and the jobs' logins fail. Add them once, [logged in as the administrator](#log-in-as-the-administrator):
+and the jobs' logins fail. A store made before the snapshots came has both, without the lines for `bao-snapshot`, and then the job
+`openbao-config` cannot set up the snapshots. In both cases write them once, **before** you merge or deploy the change that needs them,
+[logged in as the administrator](#log-in-as-the-administrator). Without a `bao` client of your own, define `podbao` as described
+there and write `podbao` for `bao`, with `</dev/null` after the two `write auth/...` commands. For a store that only lacks the snapshot
+lines, the two `policy write` commands are enough. *Expected:* `Success! Uploaded policy: bao-config`, the same for `bao-config-check`;
+at the end `exit`, and `the token is revoked (checked: OpenBao refuses it now)`.
 
 ```
 bao policy write bao-config - <<'POLICY'
@@ -344,6 +349,31 @@ Then `make gitops-up`. *Expected:* `✓ made the Secret openbao/openbao-snapshot
 warns, makes no Secret and succeeds; the job then fails (`without the Secret openbao-snapshot-s3 ...`) and `OpenBaoSnapshotMissing`
 fires. After changing the file, run `make gitops-up` again. Finish with [a snapshot now](#snapshot-now) and
 [a fetch](#restore): that proves both keys.
+
+### Turn the snapshots on in a running cluster
+
+In this order, the first time the change reaches a cluster that already runs OpenBao:
+
+1. [The bucket and the two files](#set-up-the-bucket).
+2. The two policies: [A store made before the config job](#a-store-made-before-the-config-job).
+3. Merge the change, then in this folder `git switch main`, `git pull` and `git log -1 --oneline`. The last line must name the change you
+   merged: `gitops-up` is just as green without it.
+4. `make gitops-up`. The line about the Secret comes before the wait for the Applications and is **not** in the `steps:` summary at the
+   end. To find it later, in the log that the last line names:
+
+   ```
+   grep -h 'openbao-snapshot-s3' <the log file>
+   ```
+
+   *Expected:* `made the Secret openbao/openbao-snapshot-s3 (not printed): snapshots go to ...`.
+5. The job is there:
+
+   ```
+   kubectl -n openbao get cronjobs
+   ```
+
+   *Expected:* `openbao-audit-probe` (every 5 minutes), `openbao-config-check` (Mondays) and `openbao-snapshot` (`0 */6 * * *`).
+6. [A snapshot now](#snapshot-now), then [a fetch](#restore).
 
 ### Snapshot now
 
@@ -705,9 +735,45 @@ Not caused on the lab:
 
 ## Change the configuration
 
-The StatefulSet does not replace Pods by itself (`OnDelete`). After a change in `gitops/values/openbao.yaml`, delete one Pod at a
-time, the active one last, and check the voters between two. `gitops/openbao/initialize.yaml` runs once, on an empty store: a
-change there does nothing to an existing one. Argo CD shows `openbao` Healthy while the Pods still run the old configuration.
+The StatefulSet does not replace Pods by itself (`OnDelete`): after a change in `gitops/values/openbao.yaml` you replace them, one at a
+time, the active one last. Argo CD shows `openbao` Healthy while the Pods still run the old configuration, so look at their age.
+`gitops/openbao/initialize.yaml` runs once, on an empty store: a change there does nothing to an existing one
+([A store made before the config job](#a-store-made-before-the-config-job)).
+
+1. The new configuration is in the cluster, and the Pods are older than it. Look for a word of your change, here the metrics port:
+
+   ```
+   export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
+   kubectl -n openbao get configmaps -o yaml | grep -c 8202
+   kubectl -n openbao get pods -l component=server
+   ```
+
+   *Expected:* a number above 0, and three Pods `2/2 Running`. With 0, wait for Argo CD: a Pod replaced now comes back with the old one.
+2. A check for between the steps:
+
+   ```
+   baocheck() { for i in 0 1 2; do printf 'openbao-%s: ' "$i"; kubectl -n openbao exec "openbao-$i" -c openbao -- bao status | grep -E 'Sealed|HA Mode' | tr -s ' ' | tr '\n' ' '; echo; done; }
+   baocheck
+   ```
+
+   *Expected* (the active one can be any of the three):
+
+   ```text
+   openbao-0: Sealed false HA Mode active
+   openbao-1: Sealed false HA Mode standby
+   openbao-2: Sealed false HA Mode standby
+   ```
+3. Replace a standby (here `openbao-1`), then the other standby, then the active one:
+
+   ```
+   kubectl -n openbao delete pod openbao-1
+   sleep 15
+   kubectl -n openbao wait --for=condition=Ready pod/openbao-1 --timeout=300s
+   baocheck
+   ```
+
+   *Expected* after each: `condition met`, three times `Sealed false`, one `active` and two `standby`. After the last one another replica
+   is active. If a Pod is not Ready or stays sealed, stop: the other two keep the store running, but only while neither is deleted.
 
 ## Unseal problems
 
