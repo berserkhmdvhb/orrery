@@ -37,6 +37,7 @@ The files under `~/.config/orrery/` (the directory is mode 700). Never `cat` the
 | `argocd-deploy-key`, `argocd-deploy-key.pub` | Argo CD reads this repository, read-only | 600 | `make gitops-keygen`; **Owner:** adds the public key ([setup, section 5](setup.md#5-the-argo-cd-deploy-key)) |
 | `grafana-admin-password` | Grafana's `admin` login | 600 | `make gitops-up` on its first run |
 | `backup-age.key` | the age key that encrypts the etcd snapshots and the secrets bundle; keep a copy off this computer | 600 | `make backup-keygen`, once ([operate.md](operate.md#back-up-and-recover-etcd)) |
+| `~/.config/orrery/<env>/openbao-unseal.key.age` | OpenBao's unseal key, encrypted to `backup-age.key`; keep a copy off this computer: without both, the store cannot be opened | 600 | `make openbao-keygen`, once ([openbao.md](openbao.md#set-up)) |
 | `backup-s3.env` | the R2 credentials for the database backups | 600 | **Owner:** writes it ([operate.md](operate.md#back-up-and-restore-the-database-cloudflare-r2)) |
 | `~/.config/orrery/<env>/talos-secrets.yaml.age`, `talos-secrets.yaml.age.prev` | the environment's encrypted Talos secrets bundle and its previous copy | 600 | `make up` (the bundle step; [operate.md](operate.md#the-encrypted-talos-secrets-bundle)) |
 
@@ -115,6 +116,16 @@ gh repo deploy-key list
 
 *Expected:* the list has `orrery-argocd`, not writable. Detail: [setup, section 5](setup.md#5-the-argo-cd-deploy-key).
 
+**Owner (once for each environment):** OpenBao's unseal key, now that the cluster answers. It needs `backup-age.key`
+(`make backup-keygen`, once). Then copy both files off this computer ([openbao.md](openbao.md#set-up)):
+
+```
+make openbao-keygen
+```
+
+*Expected:* `✓ made the Secret openbao/openbao-unseal and kept ~/.config/orrery/local/openbao-unseal.key.age`. After a rebuild skip
+this step: `make gitops-up` puts the kept key back. Without a key OpenBao's Pods wait.
+
 ```
 make gitops-up
 ```
@@ -122,7 +133,7 @@ make gitops-up
 It checks the key and the Grafana password file, pulls and verifies the Argo CD chart, installs Argo CD, creates the repository
 Secret, applies the root Application, then waits (up to `ORRERY_GITOPS_TIMEOUT_SECONDS`, 1200 s) until every Application is Synced and Healthy.
 The waves: `coredns` first (-2, and deleted last: Argo CD needs DNS to reach its repo-server); `longhorn` (-1); then `argocd`, `cilium-config`, `monitoring`, `loki`, `tempo`, `otel-agent`, `otel-cluster`,
-`cert-manager`, `cnpg` and `kyverno` (0); then `monitors`, `gateway`, `policies` and `barman-cloud` (1); `app-db`, the database (2); and `app` (3). It
+`cert-manager`, `cnpg` and `kyverno` (0); then `monitors`, `gateway`, `policies`, `barman-cloud` and `velero` (1); `app-db`, the database (2); `app` (3); and `openbao` (4). It
 also creates the two database Secrets `app-db-credentials` and `app-secrets` in namespace `app` (never printed; a second run keeps them), and, from the owner's `~/.config/orrery/backup-s3.env` ([operate.md](operate.md#back-up-and-restore-the-database-cloudflare-r2), [build.md](build.md#database-backups-need-a-file-before-make-gitops-up-owner-once)), the Secret `app-db-backup-s3` and the ObjectStore `app-db-r2`. Detail: [build.md, section 8](build.md#8-argo-cd-installed-once-then-self-managed).
 
 *Expected:* on a fresh build the first lines include `==> bootstrapping CoreDNS from gitops/coredns` and `✓ bootstrapped CoreDNS: 3 ready kube-dns endpoint(s)` (a cluster that already has CoreDNS prints neither; the step is [build.md, section 8](build.md#8-argo-cd-installed-once-then-self-managed)); then `backup build id <8 hex>: WAL and base backups go to <bucket>/orrery/<id>`, `✓ made the Secret app-db-backup-s3 and the ObjectStore app-db-r2 in namespace app (not printed)`, and `✓ every Application is Synced and Healthy`. A fresh cluster pulls every image and starts Longhorn, so this takes about 13 minutes on this build (775 s measured); the wait allows 20.
@@ -134,8 +145,8 @@ make gitops-status
 kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd get applications
 ```
 
-*Expected:* the 19 Applications `app`, `app-db`, `argocd`, `barman-cloud`, `cert-manager`, `cilium-config`, `cnpg`, `coredns`, `gateway`, `kyverno`, `loki`,
-`longhorn`, `monitoring`, `monitors`, `otel-agent`, `otel-cluster`, `policies`, `root` and `tempo`, each `Synced` and `Healthy`; nothing `OutOfSync`. Otherwise:
+*Expected:* the 21 Applications `app`, `app-db`, `argocd`, `barman-cloud`, `cert-manager`, `cilium-config`, `cnpg`, `coredns`, `gateway`, `kyverno`, `loki`,
+`longhorn`, `monitoring`, `monitors`, `openbao`, `otel-agent`, `otel-cluster`, `policies`, `root`, `tempo` and `velero`, each `Synced` and `Healthy`; nothing `OutOfSync`. Otherwise:
 [an Application is stuck OutOfSync](troubleshooting.md#an-application-is-stuck-outofsync) and
 [gitops-up times out](troubleshooting.md#make-gitops-up-times-out-or-gitops-down-leaves-applications).
 
@@ -355,7 +366,7 @@ scripts/status.sh --check
 
 - `make gitops-down` (asks you to type `yes`): deletes the root Application with cascade (Longhorn's uninstall Job runs after
   every other Application is gone), Argo CD, the namespaces `argocd`, `longhorn-system`, `monitoring`, `cert-manager`,
-  `gateway-system`, `app`, `cnpg-system` and `kyverno`, and the CRDs of every add-on. The volumes' data, the database included, is gone. 237 s. Delete your own
+  `gateway-system`, `app`, `cnpg-system`, `velero`, `kyverno` and `openbao` (with every stored secret), and the CRDs of every add-on. The volumes' data, the database included, is gone. 237 s. Delete your own
   test volumes first. *Expected at the end:* `✓ no CRD of longhorn.io, monitoring.coreos.com, ... or argoproj.io remains`, `✓ no webhook configuration matching cert-manager|longhorn-webhook|kyverno|cnpg remains`
   and `✓ 2 checks passed`; a `⚠` line names an orphan it removed.
 - `make down` (asks you to type `yes` once; each destroy then runs from a saved plan): destroys the `talos/` state and removes `talosconfig` and
