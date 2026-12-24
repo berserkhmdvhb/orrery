@@ -2954,7 +2954,8 @@ line that starts `openbao-snapshot:`.
 | `the login as bao-snapshot failed` | OpenBao sealed or without a leader (the job retries for about 10 minutes); or the role is missing: sync `openbao`, and on a store made before the snapshots [update bao-config](openbao.md#a-store-made-before-the-config-job) |
 | `OpenBao gave no whole snapshot`, `the snapshot is cut off or unreadable` | the leader changed or went away during the copy; nothing was uploaded. The next try takes a new one |
 | `could not download age`, `does not have the pinned SHA-256` | the Pod cannot reach github.com, or the pin and the release differ: check the NetworkPolicy `openbao-snapshot`; never change the SHA-256 without checking the release |
-| `the upload of ... was refused: HTTP 403` | the key is wrong, or is not for this bucket |
+| `the upload of ... was refused: HTTP 403 AccessDenied` | the key is valid but may not write to this bucket; on the first setup it was the read-only key. [Test both keys](openbao.md#test-the-two-keys), correct the file, run `make gitops-up` |
+| `... HTTP 403 SignatureDoesNotMatch` (also from `make openbao-restore-fetch`) | the key ID and the secret are not of the same token: the same test and fix |
 | `... HTTP 000` | the endpoint does not answer: DNS, the NetworkPolicy, or a wrong `S3_ENDPOINT` |
 | `... exists already: an object is never overwritten` | two runs in the same second: nothing to do |
 | `has the size ... in the store` | the upload was cut: the next run uploads a new object |
