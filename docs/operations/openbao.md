@@ -563,14 +563,60 @@ restore again. If that key is lost, so is every snapshot made with it: every sec
 
 ## The quarterly rehearsal
 
-Every three months, and after an OpenBao upgrade: a restore from R2 into an **empty throwaway cluster**, never over the lab's store.
+Every three months, and after an OpenBao upgrade: a restore from R2 into a **throwaway cluster** on your computer, never over the
+lab's store. One command does it, `scripts/openbao-rehearsal.sh`. Nothing reminds you by itself: put a calendar entry that repeats
+every three months.
 
-1. `make openbao-restore-fetch` (both keys, the bucket).
-2. A throwaway cluster with OpenBao and the kept unseal key, then [restore into it](#restore-into-a-new-cluster).
-3. Compare one or two values by hash with what you expect, note the date and the time each step took in
-   [records/0015](../../records/0015-openbao-restore.md), and delete the cluster.
+**Once, before the first rehearsal:** write the canary, a random value that the rehearsal looks for, and take a snapshot that holds it.
+The lab must answer.
 
-Nothing reminds you by itself: put a calendar entry that repeats every three months.
+```
+make openbao-canary
+```
+
+*Expected:* `✓ wrote platform/rehearsal/canary, version 1`, `✓ kept the SHA-256 of platform/rehearsal/canary in
+~/.local/state/orrery/local/openbao-canary.sha256`. The value is never shown, and only its SHA-256 is kept (mode 600). Run again,
+it asks before it replaces the value; after that, take a new snapshot.
+
+Then [a snapshot now](#snapshot-now).
+
+**The rehearsal.** It needs docker, the network, 3 GiB of free memory, `backup-age.key`, `openbao-unseal.key.age`, the restore file
+and the canary's hash. The lab may be off.
+
+```
+make openbao-rehearsal
+```
+
+With copies of more than one cluster add `BUILD_ID=<id>`; `SNAPSHOT_NAME=<UTC time>.snap.age` picks an older copy.
+
+*Expected:* the snapshot is fetched and checked, one question that names it and the cluster `openbao-rehearsal` (type `yes`), then
+after some 2 minutes:
+
+```
+✓ OpenBao took the snapshot <build id>/<time>.snap.age: the token of before is gone (lookup 1, after 5 s)
+✓ three replicas restarted and are unsealed
+✓ three voters
+✓ no root token in the restored store
+✓ the configuration equals the files
+✓ platform/rehearsal/canary came back: its SHA-256 is the kept one
+openbao-rehearsal.sh: deleted the cluster openbao-rehearsal and its private directory
+openbao rehearsal <date>: snapshot <build id>/<time>.snap.age restored, canary equal, 121 s
+steps:
+  fetch the snapshot and check it                       1s
+  new kind cluster openbao-rehearsal                   27s
+  install OpenBao as the repository has it              2s
+  waiting for the three replicas                       52s
+  restore <build id>/<time>.snap.age                   37s
+  compare the canary                                    0s
+  delete the throwaway cluster                          2s
+```
+
+(Times measured on 2026-12-24 with an S3 server in a container in place of R2.) Note the `openbao rehearsal ...` line and the steps in
+[records/0015](../../records/0015-openbao-restore.md#from-r2).
+
+The cluster is deleted also after a failure or Ctrl-C. To look at a failure, keep it: `scripts/openbao-rehearsal.sh run --keep`; it
+prints the kubeconfig and the command that deletes it. A kept cluster holds the restored values: delete it soon. Its snapshot job is
+suspended and has no upload key, so nothing leaves it.
 
 ## Secrets outside OpenBao
 

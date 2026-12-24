@@ -2967,6 +2967,22 @@ line that starts `openbao-snapshot:`.
 the two bucket files is empty or half filled. **Fix.** Give OpenBao [a bucket of its own](openbao.md#set-up-the-bucket), with all four
 lines; then `make gitops-up` again. `scripts/redact.sh` stops on a half-filled file too.
 
+## OpenBao: `make openbao-rehearsal` or `make openbao-canary` stops
+
+**Symptom.** A line of `openbao-rehearsal.sh`. Unless it says `kept the cluster`, the throwaway cluster is gone again; the lab is not touched by a rehearsal.
+
+| Message | Cause and fix |
+|---|---|
+| `... is missing (...)`, `... has mode ...` | one of the four files; put your copy back with `chmod 600`, or for the hash run `make openbao-canary` and take [a snapshot](openbao.md#snapshot-now) |
+| `a kind cluster named openbao-rehearsal exists already` | a run with `--keep`, or one that was killed: `kind delete cluster --name openbao-rehearsal` |
+| `the rehearsal needs 3 GiB of available memory` | stop something (`free -g`); nothing was made |
+| `the snapshot cannot be fetched` | the lines above are those of `make openbao-restore-fetch`; with copies of several clusters add `BUILD_ID=` |
+| `the three replicas were not up after 5 minutes` | an image or the chart could not be pulled, or the kept unseal key is not the store's: run `scripts/openbao-rehearsal.sh run --keep` and look at the Pods |
+| `cannot read platform/rehearsal/canary from the restored store` | the snapshot holds no canary: take one after `make openbao-canary`, then run again |
+| `has another SHA-256 than the kept one` | the snapshot is older than the last `make openbao-canary`: take a new one and run again. If it is newer, treat it as a failed restore |
+| `the canary was not written` | the lines above are those of `scripts/openbao.sh put`; run `make openbao-canary` again |
+| `the cluster openbao-rehearsal was not deleted` | run `kind delete cluster --name openbao-rehearsal` |
+
 ## OpenBao: a replica does not join after a restore (`tls: unrecognized name`)
 
 **Symptom.** After a restore one replica stays `HA Mode standby` with `HA Cluster n/a`, its Pod Ready; the leader's log says

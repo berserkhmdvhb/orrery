@@ -109,6 +109,20 @@ by hash each time, and after each one the replica that had been active was stopp
 - A new cluster uploads its empty store under its own build id: restore the lost cluster's id.
 - R2 has no write-only key: the bucket lock protects the copies, not the key.
 
+## The rehearsal as one command
+
+`scripts/openbao-rehearsal.sh` (`make openbao-rehearsal`) does it since 2026-12-24
+([openbao.md](../docs/operations/openbao.md#the-quarterly-rehearsal)): a new one-node kind cluster, the chart version and values and the
+manifests of the repository, the kept unseal key by `openbao-key.sh restore`, three voters, `openbao-restore.sh restore` from the
+bucket, then the SHA-256 of the canary `platform/rehearsal/canary` against the one kept by `make openbao-canary`. It differs from the
+lab only as above: one node, a certificate from `openssl`, no Argo CD, no Cilium or Prometheus objects, and one added NetworkPolicy
+(the API server; the one for a private S3 address is for the upload, which never happens here). Every CronJob is suspended and there
+is no upload key.
+
+Tried with made-up keys and the S3 server above, a first kind cluster playing the lab (canary, snapshot, cluster deleted), then the
+command: 121 s, canary equal, nothing left. It restores one value by hash; the four and seven values above were the earlier, manual
+rounds.
+
 ## From R2
 
 To be filled by the owner at the first restore from R2: the date, what was restored, the time of each step, what differed.

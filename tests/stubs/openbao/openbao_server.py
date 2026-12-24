@@ -11,12 +11,14 @@ STUB_SEAL_MISMATCH=1 refuses it as a store with another unseal key does; STUB_RO
 After a restore the tokens of before are gone, unless STUB_OLD_LOOKUPS=N (they answer N more lookups; "always": for ever).
 STUB_CLOSE_503=1: revoke-self and lookup-self of a token of before answer 503 once its revocation was asked. STUB_GARBLE
 "METHOD path-part" answers 200 with STUB_GARBLE_BODY (a cut-off list). STUB_MOUNTS_WITHOUT=NAME/ leaves a mount out.
-STUB_ENDED_ACCESSOR=1 lists an accessor that the server calls invalid.
+STUB_ENDED_ACCESSOR=1 lists an accessor that the server calls invalid. STUB_RESTORE_KV=DIR: the values a restore brings (DIR
+becomes kv/; tests/openbao-rehearsal.bats).
 """
 
 import base64
 import json
 import os
+import shutil
 import ssl
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -242,6 +244,8 @@ class Handler(BaseHTTPRequestHandler):
         (DIR / "restored").write_bytes(raw)
         (DIR / "old_tokens").write_text("".join(t + "\n" for t in lines("tokens")))
         (DIR / "tokens").write_text("")
+        if os.environ.get("STUB_RESTORE_KV"):
+            shutil.copytree(os.environ["STUB_RESTORE_KV"], DIR / "kv", dirs_exist_ok=True)
         return 204, None
 
     do_GET = handle_any
