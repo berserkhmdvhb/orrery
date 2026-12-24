@@ -20,6 +20,7 @@ kubectl --kubeconfig <TMP>/kubeconfig delete namespace app --ignore-not-found --
 kubectl --kubeconfig <TMP>/kubeconfig delete namespace cnpg-system --ignore-not-found --timeout=1s
 kubectl --kubeconfig <TMP>/kubeconfig delete namespace velero --ignore-not-found --timeout=1s
 kubectl --kubeconfig <TMP>/kubeconfig delete namespace kyverno --ignore-not-found --timeout=1s
+kubectl --kubeconfig <TMP>/kubeconfig delete namespace openbao --ignore-not-found --timeout=1s
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s get validatingwebhookconfigurations -o jsonpath={range .items[*]}{.metadata.name}{"\t"}{.metadata.creationTimestamp}{"\t"}{range .webhooks[*]}{.clientConfig.service.namespace}{" "}{end}{"\n"}{end}
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s get mutatingwebhookconfigurations -o jsonpath={range .items[*]}{.metadata.name}{"\t"}{.metadata.creationTimestamp}{"\t"}{range .webhooks[*]}{.clientConfig.service.namespace}{" "}{end}{"\n"}{end}
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s get crd -o name
