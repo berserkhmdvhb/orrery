@@ -71,7 +71,7 @@ def kv(method: str, path: str, query: str, body: dict[str, Any]) -> Answer:
     if method == "GET":
         if not last:
             return 404, {"errors": []}
-        return 200, {"data": {"data": {"value": (folder / str(last)).read_text(newline="")}, "metadata": {"version": last}}}
+        return 200, {"data": {"data": {"value": (folder / str(last)).read_bytes().decode()}, "metadata": {"version": last}}}
     if body["options"]["cas"] != last:
         return 400, {"errors": ["check-and-set parameter did not match the current version"]}
     folder.mkdir(parents=True, exist_ok=True)
