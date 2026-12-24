@@ -622,5 +622,53 @@
     ],
     "reason": "Velero backs up and restores every resource, Secrets included: it is bound to the built-in cluster-admin and has every verb in velero; the same acceptance as its C-0035 entry",
     "reviewBy": "2027-06-16"
+  },
+  {
+    "name": "C-0012 openbao-config",
+    "policyType": "postureExceptionPolicy",
+    "actions": [
+      "alertOnly"
+    ],
+    "resources": [
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "ConfigMap",
+          "namespace": "openbao",
+          "name": "openbao-config"
+        }
+      }
+    ],
+    "posturePolicies": [
+      {
+        "controlID": "C-0012"
+      }
+    ],
+    "reason": "false positive: the configuration names the settings token_ttl, token_policies and current_key; current_key holds a file path",
+    "reviewBy": "2027-06-16"
+  },
+  {
+    "name": "C-0271 openbao-server-test",
+    "policyType": "postureExceptionPolicy",
+    "actions": [
+      "alertOnly"
+    ],
+    "resources": [
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "Pod",
+          "namespace": "openbao",
+          "name": "openbao-server-test"
+        }
+      }
+    ],
+    "posturePolicies": [
+      {
+        "controlID": "C-0271"
+      }
+    ],
+    "reason": "the chart's helm test Pod; Argo CD does not apply test hooks",
+    "reviewBy": "2027-06-16"
   }
 ]

@@ -2798,3 +2798,26 @@ Name the resource (kind, namespace, name; each is a regular expression, so `.*` 
 **Cause.** A step: an image or chart that could not be pulled, too little memory for two kind clusters, or a behaviour that differs from the trial's. A wrong answer (`allowed, want refused`): OpenBao or the chart behaves differently from the version tried.
 
 **Fix.** For a pull or memory problem, fix it and rerun. A wrong answer is a finding: write it down before changing the check ([operate.md](operate.md#try-openbao-on-a-throwaway-cluster)).
+
+## OpenBao: its Pods stay in `ContainerCreating`, or `gitops-up` says it has no unseal key
+
+*Check:* `kubectl -n openbao get events | grep -i secret`. *Cause:* the Secret `openbao-unseal` (or `openbao-tls`) is missing.
+*Fix:* `make openbao-key-restore`, or for a first install `make openbao-keygen`, then `make gitops-up`
+([openbao.md](openbao.md#set-up)).
+
+## OpenBao: `make openbao-keygen` refuses, or `the encrypted copy does not decrypt to the key`
+
+`... exists: no new key is made`: a key was kept before; use `make openbao-key-restore`. `the Secret openbao/openbao-unseal exists
+and ... does not`: the cluster has a key that is not kept here; find your copy of it, never delete the Secret of a store with data.
+`does not decrypt`: `~/.config/orrery/backup-age.key` is not a usable age key.
+
+## OpenBao: one replica has another `Cluster ID`
+
+*Check:* `bao status` in each Pod. *Cause:* a replica with an empty volume set up a store of its own (its join took too long, and it
+read the `initialize` block). *Fix:* only `openbao-0` gets that block now. Delete the odd replica's PVC and Pod
+([openbao.md](openbao.md#unseal-problems)), if the other two hold the data.
+
+## OpenBao: clients still get the old certificate
+
+*Check:* `kubectl -n openbao logs openbao-0 -c reload-certificate`. *Fix:* if it did not reload, delete the Pods one at a time,
+checking the voters between two ([openbao.md](openbao.md#check-the-voters)).

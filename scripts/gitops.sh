@@ -27,6 +27,9 @@
 # Usage: scripts/gitops.sh [-q] keygen | up [--revision REV] | down | status
 # Environment: GITOPS_REVISION, ORRERY_GITOPS_TIMEOUT_SECONDS, ORRERY_GITOPS_POLL_SECONDS, ORRERY_GITOPS_DNS_TIMEOUT_SECONDS, ORRERY_GITOPS_DIR, ORRERY_KUBECONFIG_FILE, ORRERY_DEPLOY_KEY_FILE, ORRERY_GRAFANA_PASSWORD_FILE, ORRERY_BACKUP_S3_FILE
 # Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 124 a wait ran out, 127 a tool is missing
+# OpenBao's unseal key is made by `make openbao-keygen`, never by `up`. When the kept copy of it exists, `up` puts the Secret back
+# if a rebuild lost it (scripts/openbao-key.sh restore) and publishes the lab CA for clients as the ConfigMap openbao/openbao-ca. Without
+# the copy `up` says so and does not wait for openbao.
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
@@ -100,6 +103,11 @@ CHECK_RE='\.(longhorn\.io|monitoring\.coreos\.com|cert-manager\.io|kyverno\.io|w
 # configurations, all named kyverno-*-webhook-cfg (listed live, Task 3); CloudNativePG's cnpg-validating-webhook-configuration and
 # cnpg-mutating-webhook-configuration (from its chart's templates; to be confirmed on the live cluster). Later add-ons extend it.
 WEBHOOK_RE='cert-manager|longhorn-webhook|kyverno|cnpg'
+
+openbao_copy="$(orrery_openbao_key_file)"
+readonly openbao_copy
+# the namespace openbao exists for good only once there is a key; `down` then removes it with the Secret (the kept copy stays)
+[[ ! -e "${openbao_copy}" ]] || NAMESPACES+=(openbao)
 
 use_kubeconfig "${KUBECONFIG_FILE}"
 # k: a read. kc: a call that changes something: printed (▶) and run; under DRY_RUN a piped manifest is drained and nothing runs.
@@ -363,6 +371,34 @@ backup_objectstore() {
   backup_velero
 }
 
+# openbao_key: the unseal Secret, put back from the kept copy when a rebuild lost it (before the root Application, so the Pods start).
+openbao_key() {
+  if [[ ! -e "${openbao_copy}" ]]; then
+    info "${G_WARN} OpenBao has no unseal key yet: its Pods wait and up does not wait for them. Make one with make openbao-keygen, then run up again (docs/operations/openbao.md)"
+    return 0
+  fi
+  local have
+  have="$(k -n openbao get secret openbao-unseal --ignore-not-found -o name)" || die "cannot read the namespace openbao"
+  [[ -z "${have}" ]] || return 0
+  if dry; then
+    info "DRY_RUN: would put the kept unseal key back (scripts/openbao-key.sh restore)"
+    return 0
+  fi
+  ORRERY_ENV="${ORRERY_ENV}" ORRERY_KUBECONFIG_FILE="${KUBECONFIG_FILE}" "${here}/openbao-key.sh" restore || die "the unseal key was not put back"
+}
+
+# openbao_ca: the lab CA's public certificate for OpenBao's clients, as the ConfigMap openbao/openbao-ca (key ca.crt). A rebuild makes a
+# new CA, so it cannot be in git. Only the ca.crt field of the certificate's Secret is read.
+openbao_ca() {
+  [[ -e "${openbao_copy}" ]] || return 0
+  local ca
+  ca="$(k -n openbao get secret openbao-tls -o 'jsonpath={.data.ca\.crt}' | base64 -d)" || die "cannot read the CA of the Secret openbao/openbao-tls"
+  [[ "${ca}" == "-----BEGIN CERTIFICATE-----"* && "${ca}" != *"PRIVATE KEY"* ]] || die "the ca.crt of openbao/openbao-tls is not a certificate"
+  CA="${ca}" yq -n '.apiVersion = "v1" | .kind = "ConfigMap" | .metadata.name = "openbao-ca" | .metadata.namespace = "openbao" |
+    .data["ca.crt"] = strenv(CA) + "\n"' | apply_ssa
+  ok "published the CA for OpenBao's clients: ConfigMap openbao/openbao-ca"
+}
+
 # Application names we expect: root and one per template.
 expected_apps() { {
   echo root
@@ -377,7 +413,10 @@ not_ready() {
   local have n s h
   have="$(apps)"
   while read -r n; do
+    # without a key openbao cannot start, and it keeps root Progressing: neither is waited for
+    [[ -e "${openbao_copy}" || "${n}" != openbao ]] || continue
     read -r _ s h < <(grep -E "^${n} " <<<"${have}" || echo "${n} missing missing")
+    [[ -e "${openbao_copy}" || "${n}" != root || "${h}" != Progressing ]] || h=Healthy
     [[ "${s}" == Synced && "${h}" == Healthy ]] || echo "${n} (${s:-unknown}/${h:-unknown})"
   done < <(expected_apps)
 }
@@ -484,6 +523,7 @@ cmd_up() {
   monitoring_namespace | apply_ssa
   grafana_secret | apply_ssa
   app_secrets
+  openbao_key
   # The AppProjects first: the root Application is in the platform project, which must exist before it.
   run_read helm template root "${GITOPS_DIR}/gitops/apps" --show-only templates/projects.yaml \
     --set-string "repoURL=${url}" --set-string "targetRevision=${revision}" | apply_ssa_force
@@ -505,6 +545,7 @@ cmd_up() {
       step "post-check: the root Application synced the revision the remote shows"
       post::gitops_up "${url}" "${revision}" "${DEPLOY_KEY_FILE}" || summary
       export_ca
+      openbao_ca
       summary "Argo CD is up and every Application is Synced and Healthy"
       return 0
     }

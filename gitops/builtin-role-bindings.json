@@ -38,5 +38,13 @@
     "name": "kyverno-reports-controller",
     "reason": "Kyverno's reports controller reads resources to evaluate policies; built-in view is read-only and excludes Secrets",
     "reviewBy": "2027-06-16"
+  },
+  {
+    "role": "system:auth-delegator",
+    "kind": "ServiceAccount",
+    "namespace": "openbao",
+    "name": "openbao",
+    "reason": "OpenBao's Kubernetes login checks each token with a TokenReview; system:auth-delegator allows only reviews",
+    "reviewBy": "2027-06-16"
   }
 ]

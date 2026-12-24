@@ -1,0 +1,81 @@
+# Who may talk to OpenBao. Ingress to 8200: External Secrets, the configuration and snapshot jobs (their Pods carry the label
+# app.kubernetes.io/name bao-config or bao-snapshot), cert-manager and Prometheus. 8200 and 8201: the replicas among themselves.
+# A port-forward comes through the kubelet into the Pod and is not subject to this. Egress: DNS, the replicas and the Kubernetes API
+# (token reviews, the labels of its own Pods); the API is in the CiliumNetworkPolicy, as for gitops/app-db.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: openbao
+  namespace: openbao
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: openbao
+      app.kubernetes.io/instance: openbao
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: openbao
+      ports:
+        - {protocol: TCP, port: 8200}
+        - {protocol: TCP, port: 8201}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: external-secrets
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: external-secrets
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: bao-config
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: bao-snapshot
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cert-manager
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: cert-manager
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - {protocol: TCP, port: 8200}
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: openbao
+      ports:
+        - {protocol: TCP, port: 8200}
+        - {protocol: TCP, port: 8201}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: openbao-apiserver
+  namespace: openbao
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: openbao
+      app.kubernetes.io/instance: openbao
+  egress:
+    - toEntities: [kube-apiserver]

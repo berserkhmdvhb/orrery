@@ -321,7 +321,7 @@ when_rendered "'"${BATS_TEST_TMPDIR}"'/ok" velero good'
   [ "${status}" -eq 1 ]
   run grep -E 'when_rendered "\$\{t\}\.ok" .* "\$\{o\}"' "${F}"
   [ "${status}" -eq 1 ]
-  [ "$(grep -c '^when_rendered "${t}.ok" ' "${F}")" -eq 4 ]
+  [ "$(grep -c '^when_rendered "${t}.ok" ' "${F}")" -eq 5 ]
 }
 
 @test "ovh_checks with a failed render still checks the files that need no render, and says once that the render part was not checked" {

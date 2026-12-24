@@ -1,0 +1,180 @@
+# OpenBao's values, read by the openbao Application (a second source of it). The shape is the one the trial proved
+# (scripts/openbao-trial.sh), with TLS. Runbook: docs/operations/openbao.md.
+
+global:
+  tlsDisable: false
+
+# Off: apps get their secrets through External Secrets, and people come in by port-forward.
+injector:
+  enabled: false
+ui:
+  enabled: false
+
+server:
+  # Pinned by digest; Renovate proposes the tag and the digest together (renovate.json).
+  image:
+    registry: ghcr.io
+    repository: openbao/openbao
+    tag: "2.7.4@sha256:6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908"
+  # From the trial: 68 to 75 MiB idle, 94 MiB peak, 19m CPU. No CPU limit.
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+  ingress:
+    enabled: false
+  route:
+    enabled: false
+  # Ours is in gitops/openbao/network-policy.yaml.
+  networkPolicy:
+    enabled: false
+  # One replica per node, never two.
+  affinity: |
+    podAntiAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        - topologyKey: kubernetes.io/hostname
+          labelSelector:
+            matchLabels: {app.kubernetes.io/name: openbao, app.kubernetes.io/instance: openbao, component: server}
+  # One Longhorn replica: the three OpenBao replicas hold the data three times already (the class of gitops/app-db).
+  dataStorage:
+    size: 2Gi
+    storageClass: longhorn-single
+  # The volumes go with the StatefulSet, so `make gitops-down` leaves no PersistentVolume behind.
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Delete
+    whenScaled: Retain
+  statefulSet:
+    securityContext:
+      pod:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      container:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}
+  # /tmp: the chart writes the final configuration there at every start.
+  volumes:
+    - name: tmp
+      emptyDir: {}
+  volumeMounts:
+    - name: tmp
+      mountPath: /tmp
+  # A replica with an empty volume that has an `initialize` block sets up a store of its own when its join takes more than a few
+  # seconds: seen on kind, where openbao-2 became a second cluster. So only openbao-0 gets the block (gitops/openbao/initialize.yaml),
+  # and only while no other replica holds a store (a lost volume of openbao-0 then joins the others).
+  extraArgs: "-config=/tmp/initialize.hcl"
+  extraInitContainers:
+    - name: first-start
+      image: ghcr.io/openbao/openbao:2.7.4@sha256:6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908
+      command: [/bin/sh, -ec]
+      args:
+        - |
+          echo "# no first start here" >/tmp/initialize.hcl
+          [ "$(hostname)" = openbao-0 ] || exit 0
+          for peer in openbao-1 openbao-2; do
+            answer=$(BAO_ADDR="https://$peer.openbao-internal:8200" timeout 10 bao status -format=json 2>/dev/null) || true
+            if echo "$answer" | grep -q '"initialized": *true'; then
+              echo "$peer holds a store: joining it, not making one"
+              exit 0
+            fi
+          done
+          cp /openbao/userconfig/openbao-initialize/initialize.hcl /tmp/initialize.hcl
+      env:
+        - name: BAO_CACERT
+          value: /openbao/userconfig/openbao-tls/ca.crt
+      resources:
+        requests: {cpu: 10m, memory: 32Mi}
+        limits: {memory: 128Mi}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}
+      volumeMounts:
+        - {name: tmp, mountPath: /tmp}
+        - {name: userconfig-openbao-tls, mountPath: /openbao/userconfig/openbao-tls, readOnly: true}
+        - {name: userconfig-openbao-initialize, mountPath: /openbao/userconfig/openbao-initialize, readOnly: true}
+  # The seal key (scripts/openbao-key.sh) and the listener's certificate (gitops/openbao/certificate.yaml).
+  extraVolumes:
+    - {type: secret, name: openbao-unseal}
+    - {type: secret, name: openbao-tls}
+    - {type: configMap, name: openbao-initialize}
+  extraEnvironmentVars:
+    BAO_CACERT: /openbao/userconfig/openbao-tls/ca.crt
+  # OpenBao reads its certificate again only on SIGHUP. This container watches the mounted file and sends it, so a renewal needs no
+  # restart. It needs the shared process namespace and the same user as OpenBao.
+  shareProcessNamespace: true
+  extraContainers:
+    - name: reload-certificate
+      image: ghcr.io/openbao/openbao:2.7.4@sha256:6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908
+      command: [/bin/sh, -c]
+      args:
+        - |
+          f=/openbao/userconfig/openbao-tls/tls.crt
+          last=$(sha256sum <"$f")
+          while sleep 30; do
+            now=$(sha256sum <"$f") || continue
+            [ "$now" != "$last" ] || continue
+            pid=$(pgrep -o -f '^bao server') && kill -HUP "$pid" || continue
+            last=$now
+            echo "the certificate changed: told OpenBao to reload it"
+          done
+      resources:
+        requests: {cpu: 1m, memory: 8Mi}
+        limits: {memory: 32Mi}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}
+      volumeMounts:
+        - name: userconfig-openbao-tls
+          mountPath: /openbao/userconfig/openbao-tls
+          readOnly: true
+  ha:
+    enabled: true
+    replicas: 3
+    # The address a standby gives to a client: the replica's own name, which the certificate holds.
+    apiAddr: "https://$(BAO_K8S_POD_NAME).openbao-internal:8200"
+    disruptionBudget:
+      enabled: true
+      maxUnavailable: 1
+    raft:
+      enabled: true
+      setNodeId: true
+      config: |
+        ui = false
+        listener "tcp" {
+          address         = "[::]:8200"
+          cluster_address = "[::]:8201"
+          tls_cert_file   = "/openbao/userconfig/openbao-tls/tls.crt"
+          tls_key_file    = "/openbao/userconfig/openbao-tls/tls.key"
+        }
+        storage "raft" {
+          path = "/openbao/data"
+          retry_join {
+            leader_api_addr     = "https://openbao-0.openbao-internal:8200"
+            leader_ca_cert_file = "/openbao/userconfig/openbao-tls/ca.crt"
+          }
+          retry_join {
+            leader_api_addr     = "https://openbao-1.openbao-internal:8200"
+            leader_ca_cert_file = "/openbao/userconfig/openbao-tls/ca.crt"
+          }
+          retry_join {
+            leader_api_addr     = "https://openbao-2.openbao-internal:8200"
+            leader_ca_cert_file = "/openbao/userconfig/openbao-tls/ca.crt"
+          }
+        }
+        service_registration "kubernetes" {}
+        seal "static" {
+          current_key_id = "orrery-1"
+          current_key    = "file:///openbao/userconfig/openbao-unseal/key"
+        }
+        audit "file" "stdout" {
+          options {
+            file_path = "stdout"
+          }
+        }

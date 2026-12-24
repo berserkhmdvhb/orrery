@@ -380,7 +380,7 @@ step "artifacts and exceptions"
 rm -f "${cache}"/applied-*.txt "${cache}"/builtin-*.json
 if artifacts; then
   exceptions_ok
-  common=(gitops/coredns gitops/policies/*.yaml gitops/app-db gitops/app-extra gitops/cnpg-extra gitops/barman-cloud-extra gitops/monitors gitops/root.yaml)
+  common=(gitops/coredns gitops/policies/*.yaml gitops/app-db gitops/app-extra gitops/cnpg-extra gitops/barman-cloud-extra gitops/openbao gitops/monitors gitops/root.yaml)
   step "local"
   scan local gitops/cilium-config gitops/gateway/*.yaml "${common[@]}"
   step "ovh"

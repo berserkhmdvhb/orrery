@@ -1,0 +1,49 @@
+# The first start of an empty store (OpenBao's self-initialization): the two engines, the Kubernetes login, and the admin's policy
+# and role. It makes no root token and no recovery key. Only openbao-0 reads it, through the init container first-start
+# (gitops/values/openbao.yaml); once a store exists, a change here does nothing.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: openbao-initialize
+  namespace: openbao
+data:
+  initialize.hcl: |
+    initialize "setup" {
+      request "apps" {
+        operation = "update"
+        path = "sys/mounts/apps"
+        data = { type = "kv", options = { version = "2" } }
+      }
+      request "platform" {
+        operation = "update"
+        path = "sys/mounts/platform"
+        data = { type = "kv", options = { version = "2" } }
+      }
+      request "auth" {
+        operation = "update"
+        path = "sys/auth/kubernetes"
+        data = { type = "kubernetes" }
+      }
+      request "auth-config" {
+        operation = "update"
+        path = "auth/kubernetes/config"
+        data = { kubernetes_host = "https://kubernetes.default.svc" }
+      }
+      request "admin-policy" {
+        operation = "update"
+        path = "sys/policies/acl/bao-admin"
+        data = { policy = "path \"*\" { capabilities = [\"create\",\"read\",\"update\",\"delete\",\"list\",\"sudo\"] }" }
+      }
+      request "admin-role" {
+        operation = "update"
+        path = "auth/kubernetes/role/bao-admin"
+        data = {
+          bound_service_account_names = ["bao-admin"]
+          bound_service_account_namespaces = ["openbao"]
+          audience = "openbao"
+          token_policies = ["bao-admin"]
+          token_ttl = "1h"
+          token_max_ttl = "1h"
+        }
+      }
+    }
