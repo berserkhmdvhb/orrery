@@ -2928,6 +2928,21 @@ step 1). `refused the kept recovery key`: the file belongs to another store, one
 the file back; a new key needs the old one. `holds a key this OpenBao does not use`: the file is from an earlier store or a stopped
 run; move it away and run it again.
 
+## `make gitops-up` is green, but the new thing is not there
+
+**Symptom.** `Argo CD is up and every Application is Synced and Healthy`, but, for example, `kubectl -n openbao get cronjobs` has no
+`openbao-snapshot`, and the output has no line about its Secret. **Cause.** The pull request is not merged, or this folder is behind:
+Argo CD follows `main` on GitHub, and the script is the one in this folder. Both agree with each other, only without the change.
+
+```
+git switch main
+git pull
+git log -1 --oneline
+```
+
+**Fix.** The last line must name the change (`(#146)` for the snapshots). If it does not, merge the pull request, pull again and rerun
+`make gitops-up`; running it before did no harm.
+
 ## OpenBao: the Job `openbao-snapshot` fails
 
 **Symptom.** `OpenBaoSnapshotMissing` or `KubeJobFailed`; `kubectl -n openbao logs job/<name> -c take` (or `-c upload`) ends with a
