@@ -29,6 +29,12 @@ certificate in the same second, which is harmless; `Synced` and `Healthy` at 3m1
 server reaches it through the CiliumNetworkPolicy. `app-app-local`, `app-monitoring` and `app-velero` were listed; a first try
 without the login gave `permission denied` on both lists.
 
+The move of the five Secrets, on the lab (2026-12-25): the health setting was there first (the check printed `2`), then the merge and
+`make gitops-up`. The three stores were `Valid` and `True` when they were two and a half minutes old, so the eight warnings, which
+need 15 minutes, had no time to fire. The five ExternalSecrets were `SecretSynced` and `True`, the 22 Applications `Synced` and
+`Healthy`. `scripts/openbao.sh seed` then said `0 written now` and `the token is revoked`, `2 checks passed`. The operator reads
+OpenBao through the lab's CiliumNetworkPolicies.
+
 The move of the five Secrets, tried on kind (2026-12-25, made-up values, no Argo CD, Cilium, Prometheus, Longhorn or database):
 
 - An empty cluster: the Pods waited, `openbao.sh seed` wrote seven values, the stores and ExternalSecrets became ready, the Pods ran.
@@ -59,12 +65,12 @@ barman-cloud; Cilium and Gateway kinds as empty CRDs, `longhorn` classes from ki
 - The eight alerts fired in Prometheus about 17 minutes after the second merge, and cleared after the seed step (7 values from the
   live Secrets, no Pod restarted). A changed database password needs the label `cnpg.io/reload=true`.
 
-**Not proven:** a fresh install in the new wave order, `gitops.sh up` and `down` end to end, Cilium, Longhorn, Velero against R2 and
-the database's backup with the moved keys.
+**Not proven:** a fresh install in the new wave order, `gitops.sh down` end to end, Velero against R2 and the database's backup with the
+moved keys, and that the CiliumNetworkPolicies refuse what they should.
 
 ## Time taken
 
-Not measured on the lab.
+The move on the lab: under three minutes from the stores' creation until all were ready. The rest was not measured.
 
 ## What to remember
 
