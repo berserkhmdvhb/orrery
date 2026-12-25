@@ -1,4 +1,5 @@
 #!/usr/bin/env bats
+# shellcheck shell=bats disable=SC2154 # BATS_TEST_DIRNAME is bats's
 # What keeps one store that cannot read from stopping root's sync: the health Argo CD gives it, and root's retry.
 
 bats_require_minimum_version 1.5.0
