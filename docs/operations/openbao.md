@@ -918,13 +918,15 @@ The names below are those of the dashboard on 2026-12-25.
 
 10. Go back to **R2 Object Storage** in the menu on the left, to the page that lists the buckets. Click **Manage R2 API Tokens**, then
     **Create Account API token** (a user token stops working when that user leaves).
-11. The upload key. Name: `openbao-snapshot-upload`. Permission: **Object Read & Write**. Buckets: **this bucket only**. No expiry: with one the
+11. The upload key. Name: `openbao-snapshot-upload`. Permission: **Object Read & Write**. Buckets: the page starts on
+    **Apply to all buckets**; choose **Apply to specific buckets only** and this one bucket. No expiry: with one the
     snapshots stop on that day. No IP filter.
 12. The page now shows, **once**, the access key ID, the secret access key and the S3 endpoint
     (`https://<account id>.r2.cloudflarestorage.com`). Put them into the password manager before you leave the page. The ID (32 characters)
     and the secret (64) belong together. The token value on the same page is not needed.
     **Fill and [test](#test-the-two-keys) the file of the first token before you create the second: on the first setup the values were mixed up.**
-13. The restore key, the same way. Name: `openbao-snapshot-restore`. Permission: **Object Read only**. The same one bucket.
+13. The restore key, the same way. Name: `openbao-snapshot-restore`. Permission: **Object Read only**. The same one bucket
+    (the page starts on **Apply to all buckets** again).
 
 *Check:* look in the list of tokens for others with **Admin Read & Write** or **All buckets**: such a token can also remove the lock, so
 the lock does not protect against its loss.
