@@ -318,9 +318,10 @@ reissue() {
   if jq -e "${issuing}" <<<"${now}" >/dev/null; then
     info "cert-manager is already making a new one: waiting for it"
   else
-    run "${KC[@]}" -n gateway-system patch certificates.cert-manager.io orrery-gateway-tls --subresource=status --type=merge -p "$(jq -c --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
+    run "${KC[@]}" -n gateway-system patch certificates.cert-manager.io orrery-gateway-tls --subresource=status --type=merge \
+      --patch-file /dev/stdin >/dev/null < <(jq -c --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
       {metadata: {resourceVersion: .metadata.resourceVersion}, status: {conditions: ([.status.conditions[]? | select(.type != "Issuing")] + [{type: "Issuing", status: "True",
-        reason: "ManuallyTriggered", message: "asked for by openbao-ca.sh reissue", lastTransitionTime: $at, observedGeneration: .metadata.generation}])}}' <<<"${now}")" >/dev/null ||
+        reason: "ManuallyTriggered", message: "asked for by openbao-ca.sh reissue", lastTransitionTime: $at, observedGeneration: .metadata.generation}])}}' <<<"${now}") ||
       die "cert-manager was not asked for a new certificate; nothing was changed. Run the command again"
   fi
   deadline=$((SECONDS + ${ORRERY_REISSUE_TIMEOUT_SECONDS:-120}))
@@ -329,7 +330,7 @@ reissue() {
     revision=$(jq -r '.status.revision // 0' <<<"${now}")
     [[ "${revision}" -le "${before}" ]] || break
     failed=$(jq -r '[.status.conditions[]? | select(.type == "Issuing" and .status == "False")][0].message // ""' <<<"${now}")
-    [[ -z "${failed}" ]] || die "cert-manager could not make the certificate: ${failed}. The Gateway keeps the old one"
+    [[ -z "${failed}" ]] || die "the certificate could not be made: ${failed}. The Gateway keeps the old one"
     [[ "${SECONDS}" -lt "${deadline}" ]] ||
       die "no new certificate after ${ORRERY_REISSUE_TIMEOUT_SECONDS:-120}s. The Gateway keeps the old one: kubectl -n gateway-system describe certificaterequest"
     sleep 1

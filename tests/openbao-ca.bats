@@ -45,7 +45,7 @@ case " \$* " in
   *" get certificates.cert-manager.io orrery-gateway-tls "*) "\${CM}/controller" >>"\${CM}/log" 2>&1; cat "\${CM}/certificate.json" ;;
   *" patch certificates.cert-manager.io orrery-gateway-tls "*"--subresource=status"*)
     [[ -z "\${STUB_PATCH_FAILS:-}" ]] || { echo "stub: conflict" >&2; exit 1; }
-    jq -s '.[0] * .[1] | .metadata.resourceVersion = "2"' "\${CM}/certificate.json" <(printf '%s' "\${@: -1}") >"\${CM}/new" && mv "\${CM}/new" "\${CM}/certificate.json" ;;
+    jq -s '.[0] * .[1] | .metadata.resourceVersion = "2"' "\${CM}/certificate.json" /dev/stdin >"\${CM}/new" && mv "\${CM}/new" "\${CM}/certificate.json" ;;
   *" create token bao-admin "*) echo stub.service-account.jwt ;;
   *" port-forward "*) exec python3 -I "${STUB_SERVER}" ;;
   *) echo "kubectl stub: unexpected: \$*" >&2; exit 1 ;;
