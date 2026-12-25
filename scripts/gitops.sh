@@ -354,7 +354,7 @@ check_openbao_ca() {
     die "there is no root CA on this computer, and the Gateway's certificate comes from it through OpenBao: make openbao-ca-keygen (or bring back your copies), then run up again (docs/operations/openbao.md). Nothing was applied" 2
   half="$(orrery_openbao_ca_half)" || return 0
   [[ -e "$(orrery_openbao_ca_cert_file)" ]] || die "${half}. Nothing was applied" 2
-  info "${G_WARN} only the root certificate is here. If you keep its key away on purpose, there is nothing to do; else ${half}"
+  info "${G_WARN} only the root certificate is here. If you keep its key away on purpose, a running cluster needs nothing; a new or rebuilt one needs the key now. Else ${half}"
 }
 
 # openbao_authority: scripts/openbao-ca.sh install, so OpenBao can sign the lab's certificates. The issuer orrery-ca becomes Ready with it,
@@ -504,7 +504,7 @@ export_ca() {
     return 0
   }
   if dry; then
-    info "DRY_RUN: would write the lab CA certificate (scripts/ca.sh export)"
+    info "DRY_RUN: would write the CA certificates (scripts/ca.sh export)"
     return 0
   fi
   ORRERY_ENV="${ORRERY_ENV}" ORRERY_KUBECONFIG_FILE="${KUBECONFIG_FILE}" "${here}/ca.sh" export || warn "the CA file was not refreshed: run make ca-export"

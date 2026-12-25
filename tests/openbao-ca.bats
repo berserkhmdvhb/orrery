@@ -509,6 +509,18 @@ EOS
   [ "$(jq .status.revision "${CM}/certificate.json")" = 5 ]
 }
 
+@test "reissue stops while another run holds the environment's lock, and asks for nothing" {
+  made
+  cert_manager vault
+  : >"${ARGS}"
+  state="${HOME}/.local/state/orrery/local"
+  mkdir -p "${state}"
+  run flock "${state}/.lock" "${S}" reissue
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"holds the local lock"* ]]
+  run ! grep -q ' patch ' "${ARGS}"
+}
+
 @test "reissue after the way back expects the lab CA" {
   "${S}" create
   cert_manager ca

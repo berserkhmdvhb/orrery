@@ -1393,6 +1393,7 @@ kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n cert-manager logs
   | `Code: 503`, `sealed` | OpenBao is sealed: [the unseal problems](openbao.md#unseal-problems) |
   | `certificate signed by unknown authority` | OpenBao serves a certificate that the lab CA did not sign: the Certificate `openbao/openbao-tls` |
 
+- The reissue timed out and there is no new `certificaterequest` at all: the request itself was refused. The policy `certificate-issuers` fails closed, so with Kyverno down nothing new is signed: `kubectl -n kyverno get pods`, and cert-manager's log above names the webhook. Existing certificates stay in use.
 - The issuer is Ready and the signing is refused: `kubectl -n gateway-system describe certificaterequest` shows OpenBao's answer. The role or the engine changed: `make openbao-ca-install`. Then `make openbao-ca-reissue`; without it cert-manager waits an hour or more after a refusal.
 - `only the namespace ... may use the issuer ...`: the policy `certificate-issuers` (`gitops/policies/`) gives each of the two issuers to one namespace. It is meant to refuse the others.
 - The issuer `orrery-bootstrap-ca` is not Ready: its Secret `orrery-ca` does not exist yet (the CA Certificate is not Ready). Wait for the `gateway` Application's sync waves, or look at the controller's log.

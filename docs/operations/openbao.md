@@ -47,7 +47,7 @@ and writes [the lab's own values](#the-labs-own-secrets) that the store lacks. W
 stops before it changes anything (`OpenBao has no unseal key`); if only the kept key is missing, it warns and goes on. It stops the
 same way without the root CA (`there is no root CA on this computer`), then sets up [the authority](#install).
 
-**4. The recovery key** (once for each store, after the install):
+**5. The recovery key** (once for each store, after the install):
 
 ```
 make openbao-recovery-keygen
@@ -694,6 +694,16 @@ The lab CA may be missing from this list: it can be under the certificates impor
 **Firefox** (not tried yet): **Settings**, **Privacy & Security**, **Certificates**, **View Certificates**, **Authorities**, **Import**,
 then tick **Trust this CA to identify websites**.
 
+**Check it** with the app, the only site that uses this certificate. `app.orrery.test` has no DNS record, so the command names the address:
+
+```
+curl --cacert ~/.local/state/orrery/local/orrery-ca.crt --resolve app.orrery.test:443:10.231.0.210 \
+  -sS --max-time 20 -o /dev/null -w '%{http_code}\n' https://app.orrery.test/api/v1/health
+```
+
+*Expected:* `200`. Argo CD, Grafana and the other UIs open through `127.0.0.1` with certificates of their own: a warning there says nothing
+about this CA.
+
 ### Switch a running lab (once)
 
 For a lab whose Gateway certificate still comes from the lab CA. The change arrives by a merge; Argo CD applies it within minutes, and
@@ -702,15 +712,19 @@ nothing visible changes: cert-manager does not make a certificate again because 
 **1. Before the merge:** the root is made and copied, the install ran, and the browser has the root (above). `make openbao-ca-status`
 ends green.
 
-**2. After the merge**, wait until the issuer is Ready:
+**2. After the merge**, wait until the **new** issuer is there, then until it is Ready. The first wait matters: before Argo CD has read the
+merge, the old issuer is Ready too, and step 3 would make a certificate of the lab CA again and end green.
 
 ```
 export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
+kubectl wait clusterissuer/orrery-ca --timeout=10m \
+  --for=jsonpath='{.spec.vault.path}'=pki/sign/orrery-gateway
+kubectl wait clusterissuer/orrery-ca --timeout=5m --for=condition=Ready
 kubectl -n argocd get applications
-kubectl get clusterissuer orrery-ca
 ```
 
-*Expected:* every application `Synced` and `Healthy`, and the issuer `True`, usually within a minute. `False` harms nothing: go to
+*Expected:* `clusterissuer.cert-manager.io/orrery-ca condition met` twice, usually within a few minutes, and every application `Synced` and
+`Healthy`. A wait that times out harms nothing: go to
 [troubleshooting](troubleshooting.md#a-certificate-is-not-ready).
 
 **3. Export, then make the certificate again.** The export first, so curl and the probe already know the root:
@@ -730,6 +744,8 @@ leaf gateway-system/orrery-gateway-tls: from 2026-12-25 14:55:01Z, ends 2027-03-
 ✓ 2 checks passed (1s)
 ```
 
+**Read the signer.** `signed by CN=orrery lab CA` means that the issuer had not changed yet, although the run is green: go back to step 2.
+
 The Gateway serves the old certificate until the new one is there. The command is safe to run again: each run makes one more. It stops
 before it changes anything when the issuer is not Ready.
 
@@ -739,11 +755,16 @@ before it changes anything when the issuer is not Ready.
 make ca-export
 make openbao-ca-status
 make probe-run DURATION_SECONDS=10
+curl --cacert ~/.local/state/orrery/local/orrery-ca.crt --resolve app.orrery.test:443:10.231.0.210 \
+  -sS --max-time 20 -o /dev/null -w '%{http_code}\n' https://app.orrery.test/api/v1/health
 ```
 
 *Expected:* `wrote 1 CA certificate (orrery OpenBao root CA (local))`; the status as below, with `it comes from OpenBao`; ten `✓ ... 5/5`
-lines. Then open `https://app.orrery.test` in the browser: no warning, and the certificate's issuer is
-`orrery OpenBao intermediate CA (local)`.
+lines; `200`. The export now holds the new root alone, so this `200` proves the new chain. A browser can show the same only when
+`app.orrery.test` resolves to 10.231.0.210 on that computer; then it shows no warning, and the issuer `orrery OpenBao intermediate CA (local)`.
+
+**An OVH lab** gets the same change with the same merge. If one is up, run `ORRERY_ENV=ovh make openbao-ca-keygen` and
+`ORRERY_ENV=ovh make openbao-ca-install` before the merge: without them it keeps its certificate and cannot renew it.
 
 **5. Take the lab CA out of the browser**, when you are sure that you will not go [back](#way-back): the same page as for the import,
 `orrery lab CA`, delete. Nothing in the browser needs it any more.
@@ -814,15 +835,18 @@ spec:
     secretName: orrery-ca
 ```
 
-**2.** Wait until the issuer is Ready again (`kubectl get clusterissuer orrery-ca`), then export **first**, so curl and the probe
-know both CAs before the certificate changes:
+**2.** Wait until the issuer is the old one again and Ready, then export **first**, so curl and the probe know both CAs before the
+certificate changes. Too early, the export leaves the lab CA out and the reissue ends green with OpenBao's signer:
 
 ```
+kubectl wait clusterissuer/orrery-ca --timeout=10m \
+  --for=jsonpath='{.spec.ca.secretName}'=orrery-ca
+kubectl wait clusterissuer/orrery-ca --timeout=5m --for=condition=Ready
 make ca-export
 make openbao-ca-reissue
 ```
 
-*Expected:* `wrote 2 CA certificates (orrery lab CA; orrery OpenBao root CA (local))`, then `✓ signed by CN=orrery lab CA` and
+*Expected:* `condition met` twice, `wrote 2 CA certificates (orrery lab CA; orrery OpenBao root CA (local))`, then `✓ signed by CN=orrery lab CA` and
 `✓ it verifies for orrery.test against CN=orrery lab CA`.
 
 **The engine** may go only after that: while `orrery-ca` signs through OpenBao, the next renewal depends on it, and without it the
@@ -833,9 +857,9 @@ key; `install` makes a new one. The weekly check fails from then on: take `gitop
 ### A new root, or a lost root key
 
 The root's key signs only when an intermediate is made. **Lost** (the file or `backup-age.key`): what exists keeps working until the
-intermediate ends, and no new intermediate can be made. Move both root files away, then `make openbao-ca-keygen`,
-`make openbao-ca-install` (it makes a new intermediate under the new root). Import the new root in the browser, then
-`make openbao-ca-reissue` and `make ca-export`. Until the reissue the Gateway shows a certificate of the old root.
+intermediate ends, and no new intermediate can be made. Move both root files away, then `make openbao-ca-keygen`. Import the new root in the browser
+**before** the next step, because every renewal after it comes from the new root. Then `make openbao-ca-install` (it makes a new
+intermediate under the new root), `make openbao-ca-reissue` and `make ca-export`. Until the reissue the Gateway shows a certificate of the old root.
 The same for a root that ends.
 
 **Stolen** (the key file and `backup-age.key` in somebody else's hands): first remove the old root from **every** browser and system

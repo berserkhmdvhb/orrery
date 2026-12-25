@@ -5,6 +5,8 @@
 # The request is what is checked, not the Certificate: cert-manager makes one for every signing, and a person can make one directly. Only
 # its creation: the spec of a request can never change. With Kyverno down no new certificate is signed (failurePolicy Fail); those that
 # exist stay in use, and cert-manager asks again, 30 days before the end.
+#
+# Kyverno's own defaults may leave out the namespaces kube-system and kyverno; who may create requests there is an administrator already.
 apiVersion: policies.kyverno.io/v1
 kind: ValidatingPolicy
 metadata:

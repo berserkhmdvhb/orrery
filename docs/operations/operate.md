@@ -932,7 +932,7 @@ Secret when its Pod starts: restart the instances one at a time (`kubectl cnpg r
 
 ## The app
 
-The template app is the Application `app` (project `apps`), at `https://app.orrery.test` (10.231.0.210). `make ca-export` writes the lab CA; every request names it and the address, because `app.orrery.test` has no DNS entry:
+The template app is the Application `app` (project `apps`), at `https://app.orrery.test` (10.231.0.210). `make ca-export` writes the CA certificates that count; every request names it and the address, because `app.orrery.test` has no DNS entry:
 
 ```
 make ca-export
