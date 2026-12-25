@@ -37,6 +37,7 @@ setup() {
 printf 'kubectl %s\n' "\$*" >>"\${ARGS}"
 case " \$* " in
   *" get --raw /readyz "*) echo ok ;;
+  *" get configmap openbao-ca "*) cat "${BATS_FILE_TMPDIR}/tls.crt" ;;
   *" get secret openbao-tls "*) base64 -w0 "${BATS_FILE_TMPDIR}/tls.crt" ;;
   *" get secret "*)
     all="\$*" ns='' name=''
@@ -56,6 +57,12 @@ case " \$* " in
 esac
 EOS
   chmod +x "${bin}/kubectl"
+  # curl and jq record their arguments too, then run for real
+  local tool
+  for tool in curl jq; do
+    printf '#!/bin/bash\nprintf "%s %%s\\n" "$*" >>"${ARGS}"\nexec %q "$@"\n' "${tool}" "$(command -v "${tool}")" >"${bin}/${tool}"
+    chmod +x "${bin}/${tool}"
+  done
   stub_path "${bin}"
 }
 
@@ -83,10 +90,30 @@ live_secrets() {
   live velero.velero-r2-credentials.cloud "$(printf '[default]\naws_access_key_id=velero-id-%s\naws_secret_access_key=velero-key-%s' "${SENTINEL}" "${SENTINEL}")"
 }
 nothing_written() { [ ! -d "${STUB_BAO_DIR}/kv" ] && [ ! -s "${APPLIED}" ]; }
+# no_leak OUTPUT: no value of a file, a live Secret or the store, plain or base64, in the output, in the arguments of kubectl, curl and
+# jq, in what kubectl got on standard input, or in a file left behind.
 no_leak() {
-  [[ "$1" != *SENTINEL* ]] || { echo "a value in the output"; return 1; }
-  ! grep -q SENTINEL "${ARGS}" || { echo "a value in an argument list"; return 1; }
-  ! grep -qr SENTINEL "${TMPDIR}" "${XDG_RUNTIME_DIR}" || { echo "a value left in a file"; return 1; }
+  local f v i out="${BATS_TEST_TMPDIR}/output" needles="${BATS_TEST_TMPDIR}/needles"
+  printf '%s\n' "$1" >"${out}"
+  {
+    printf '%s\n' "${SENTINEL}"
+    # base64 of the marker at each of the three offsets it can have inside a longer value
+    for i in '' x xx; do
+      v=$(printf '%s%s' "${i}" "${SENTINEL}" | base64 -w0)
+      printf '%s\n' "${v:4:16}"
+    done
+    # every whole value, random ones included, and its base64
+    while IFS= read -r f; do
+      v=$(<"${f}")
+      ((${#v} >= 16)) && [[ "${v}" != *$'\n'* ]] || continue
+      printf '%s\n' "${v}"
+      printf '%s' "${v}" | base64 -w0 | tr -d '=' && echo
+    done < <(find "${STUB_LIVE}" "${STUB_BAO_DIR}/kv" -type f 2>/dev/null)
+  } >"${needles}"
+  ! grep -qF -f "${needles}" "${out}" || { echo "a value in the output"; return 1; }
+  ! grep -qF -f "${needles}" "${ARGS}" || { echo "a value in an argument list"; return 1; }
+  ! grep -qF -f "${needles}" "${APPLIED}" || { echo "a value in an applied manifest"; return 1; }
+  ! grep -rqF -f "${needles}" "${TMPDIR}" "${XDG_RUNTIME_DIR}" "${HOME}" || { echo "a value left in a file"; return 1; }
 }
 
 @test "seed takes the live Secrets' values, one database password, before the files'" {
@@ -115,6 +142,7 @@ no_leak() {
   [ ! -e "${STUB_BAO_DIR}/kv/platform/velero" ]
   [ ! -e "${STUB_BAO_DIR}/kv/apps/app/local/backup-access-key-id" ]
   [[ "${output}" == *"backup-s3.env does not exist"* ]]
+  no_leak "${output}"
 }
 
 @test "seed never replaces a value; a file that differs is named with the command, no value shown; a second run writes nothing" {
@@ -123,7 +151,7 @@ no_leak() {
   run "${S}" seed
   [ "${status}" -eq 0 ] || { echo "${output}"; false; }
   [ "$(stored platform/monitoring/grafana-admin-password)" = "store-grafana-${SENTINEL}" ]
-  [[ "${output}" == *"platform/monitoring/grafana-admin-password"*"differs"*"scripts/openbao.sh put platform/monitoring/grafana-admin-password"* ]]
+  [[ "${output}" == *"platform/monitoring/grafana-admin-password"*"differs"*"scripts/openbao.sh -y put platform/monitoring/grafana-admin-password"* ]]
   [ "$(stored platform/velero/access-key-id)" = "file-id-${SENTINEL}" ]
   no_leak "${output}"
   : >"${STUB_BAO_DIR}/requests"
@@ -131,6 +159,25 @@ no_leak() {
   [ "${status}" -eq 0 ] || { echo "${output}"; false; }
   run ! grep -q '^POST apps/\|^POST platform/' "${STUB_BAO_DIR}/requests"
   [ -z "$(find "${STUB_BAO_DIR}/kv" -type f ! -name 1)" ]
+}
+
+@test "the commands seed prints for a differing file replace the value when they are run without a terminal" {
+  files
+  in_store platform/monitoring/grafana-admin-password "store-grafana-${SENTINEL}"
+  in_store platform/velero/access-key-id "store-id-${SENTINEL}"
+  run "${S}" seed
+  [ "${status}" -eq 0 ] || { echo "${output}"; false; }
+  local seeded="${output}" line cmd
+  line=$(grep 'grafana-admin-password: the file' <<<"${seeded}")
+  cmd=${line#*To replace it: }
+  run bash -c "cd '${ROOT}' && ${cmd}" </dev/null
+  [ "${status}" -eq 0 ] || { echo "${cmd}"; echo "${output}"; false; }
+  [ "$(cat "${STUB_BAO_DIR}/kv/platform/monitoring/grafana-admin-password/2")" = "file-grafana-${SENTINEL}" ]
+  line=$(grep 'platform/velero/access-key-id: the file' <<<"${seeded}")
+  cmd=${line#*To replace it: }
+  run bash -c "cd '${ROOT}' && printf typed-value | ${cmd%%   (*}"
+  [ "${status}" -eq 0 ] || { echo "${cmd}"; echo "${output}"; false; }
+  [ "$(cat "${STUB_BAO_DIR}/kv/platform/velero/access-key-id/2")" = typed-value ]
 }
 
 @test "seed publishes the CA to openbao, monitoring, velero and app, and makes no Secret" {

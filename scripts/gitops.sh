@@ -267,9 +267,13 @@ backup_objectstore() {
   backup_velero
 }
 
-# need_openbao_key: without the kept unseal key OpenBao cannot start, and the lab's own Secrets come from it: up stops before it changes anything.
+# need_openbao_key: without an unseal key OpenBao cannot start, and the lab's own Secrets come from it: up stops before it changes anything.
+# The Secret openbao-unseal in the cluster is enough; else the kept copy is put back later (openbao_key).
 need_openbao_key() {
-  [[ -e "${openbao_copy}" ]] ||
+  local have
+  [[ ! -e "${openbao_copy}" ]] || return 0
+  have="$(k -n openbao get secret openbao-unseal --ignore-not-found -o name)" || die "cannot read the namespace openbao"
+  [[ -n "${have}" ]] ||
     die "OpenBao has no unseal key: the lab's own Secrets come from OpenBao. Make one with make openbao-keygen (or bring back your copy), then run up again (docs/operations/openbao.md). Nothing was applied"
 }
 
@@ -474,7 +478,6 @@ cmd_up() {
   env_lock gitops-up
   banner "gitops up" "Argo CD, then the root Application (revision ${revision})"
   check_key
-  need_openbao_key
   check_grafana_pw
   check_s3_files
   need_kubeconfig
@@ -486,6 +489,7 @@ cmd_up() {
     [[ "${SECONDS}" -lt "${api_deadline}" ]] || die "the API server did not answer /readyz within ${TIMEOUT}s (is the cluster up? see docs/operations/troubleshooting.md)"
     sleep "${POLL}"
   done
+  need_openbao_key
   bootstrap_coredns
   fetch_chart
   step "installing Argo CD $(chart_ref | cut -d' ' -f3), following revision ${revision}"
@@ -504,6 +508,9 @@ cmd_up() {
     .spec.source.helm.parameters = [{"name": "repoURL", "value": strenv(U)}, {"name": "targetRevision", "value": strenv(R)}, {"name": "env", "value": strenv(E)}]' "${GITOPS_DIR}/gitops/root.yaml")"
   apply_ssa <<<"${root}"
   openbao_values
+  # at once: External Secrets backs off after its failed reads, and the later add-ons wait for these Secrets
+  # shellcheck disable=SC2046 # the names hold no space
+  dry || nudge_secrets $(expected_secrets)
   backup_objectstore
   openbao_snapshot_secret
   local deadline=$((SECONDS + TIMEOUT)) bad unread nudged=$((SECONDS - 30))

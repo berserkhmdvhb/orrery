@@ -15,6 +15,12 @@ kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s apply --server-side 
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n openbao get pods -l openbao-active=true -o name
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n openbao get secret openbao-tls --ignore-not-found -o name
 openbao.sh seed
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n monitoring annotate secretstore.external-secrets.io openbao orrery/force-sync=<N> --overwrite
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n monitoring annotate externalsecret.external-secrets.io grafana-admin force-sync=<N> --overwrite
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n app annotate secretstore.external-secrets.io openbao orrery/force-sync=<N> --overwrite
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n app annotate externalsecret.external-secrets.io app-db-credentials force-sync=<N> --overwrite
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n app annotate secretstore.external-secrets.io openbao orrery/force-sync=<N> --overwrite
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n app annotate externalsecret.external-secrets.io app-secrets force-sync=<N> --overwrite
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n argocd get applications -o jsonpath={range .items[*]}{.metadata.name} {.status.sync.status} {.status.health.status}{"\n"}{end}
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s get externalsecrets.external-secrets.io -A --ignore-not-found -o jsonpath={range .items[*]}{.metadata.namespace}/{.metadata.name} {.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n argocd get application root -o jsonpath={.status.sync.revision}

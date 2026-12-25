@@ -496,14 +496,14 @@ new_value() {
     *) ;;
   esac
 }
-# replace_hint PATH: the command that puts the file's value into OpenBao.
+# replace_hint PATH: the command that puts the file's value into OpenBao. -y: without a terminal (a pipe) nothing else answers.
 replace_hint() {
   if [[ "$1" == platform/monitoring/grafana-admin-password ]]; then
-    printf "tr -d '\\\\n' <%s | scripts/openbao.sh put %s" "$(display_path "${grafana_file}")" "$1"
+    printf "tr -d '\\\\n' <%s | scripts/openbao.sh -y put %s" "$(display_path "${grafana_file}")" "$1"
   else
     local name=S3_ACCESS_KEY_ID
     [[ "$1" != *secret-access-key ]] || name=S3_SECRET_ACCESS_KEY
-    printf 'scripts/openbao.sh put %s   (type the value of %s)' "$1" "${name}"
+    printf 'scripts/openbao.sh -y put %s   (type the value of %s)' "$1" "${name}"
   fi
 }
 # publish_ca: the namespaces the stores live in, with the labels their Applications set too, and the CA as a ConfigMap in each.

@@ -26,10 +26,19 @@ kept_key() {
 
 @test "up without the kept unseal key stops before anything is applied: the lab's own Secrets come from OpenBao" {
   rm "${HOME}/.config/orrery/local/openbao-unseal.key.age"
-  run "${GITOPS}" up
+  STUB_UNSEAL_SECRET='' run "${GITOPS}" up
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"make openbao-keygen"* ]]
-  [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
+  run ! grep -qE ' (apply|patch|delete|annotate|create) |^helm ' "${BATS_TEST_TMPDIR}/calls"
+}
+
+@test "up without the kept key file goes on when the unseal Secret is in the cluster" {
+  rm "${HOME}/.config/orrery/local/openbao-unseal.key.age"
+  run "${GITOPS}" up
+  [ "${status}" -eq 0 ] || {
+    echo "${output}"
+    false
+  }
 }
 
 @test "up with a kept key puts the unseal Secret back before the root Application" {
@@ -51,6 +60,11 @@ kept_key() {
   seed=$(calls | grep -n '^openbao.sh seed' | cut -d: -f1)
   [ "$(calls | grep -n 'get applications' | head -1 | cut -d: -f1)" -gt "${seed}" ]
   [ "$(calls | grep -n 'get crd objectstores' | head -1 | cut -d: -f1)" -gt "${seed}" ]
+  # the ExternalSecrets are told to read again at once, before up waits for any later add-on
+  local nudge
+  nudge=$(calls | grep -n 'annotate externalsecret.external-secrets.io grafana-admin' | head -1 | cut -d: -f1)
+  [ "${nudge}" -gt "${seed}" ]
+  [ "${nudge}" -lt "$(calls | grep -n 'get crd objectstores' | head -1 | cut -d: -f1)" ]
   run ! grep -qE 'name: (grafana-admin|app-db-credentials|app-secrets|app-db-backup-s3|velero-r2-credentials)$' <(grep -B3 'namespace:' "${BATS_TEST_TMPDIR}/stdin" | grep -A3 'kind: Secret')
   run ! grep -qE '"?kind"?: Secret' <(grep -v repo-orrery "${BATS_TEST_TMPDIR}/stdin" | grep -A4 'kind: Secret' | grep -E 'grafana|app-db|app-secrets|velero')
 }
