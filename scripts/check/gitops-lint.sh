@@ -47,7 +47,21 @@ CRDS_CATALOG_SHA=b47880ea17febcd167ee477066b2dee882a5c37a
 kube_version="$(tr -d '[:space:]' <image/kubernetes-version)"
 kube_version="${kube_version#v}"
 mkdir -p .tools/kubeconform-cache
+# A schema that did not come is asked for again, 3 tries in all; those that came are in the cache. Only a run that ends with 0 is a pass, so
+# a schema that never comes, and a resource that is wrong, still fail.
 conform() {
+  local out rc try
+  for try in 1 2 3; do
+    rc=0
+    out="$(conform_once "$@" 2>&1)" || rc=$?
+    if [[ "${rc}" -eq 0 || "${try}" -eq 3 || "${out}" != *"failed downloading schema"* ]]; then break; fi
+    info "a schema did not come (try ${try} of 3): again in $((try * 10))s"
+    sleep "$((try * 10))"
+  done
+  printf '%s\n' "${out}"
+  return "${rc}"
+}
+conform_once() {
   kubeconform -strict -summary -cache .tools/kubeconform-cache -kubernetes-version "${kube_version}" -schema-location default \
     -ignore-filename-pattern '/projects\.yaml$' -schema-location "https://raw.githubusercontent.com/datreeio/CRDs-catalog/${CRDS_CATALOG_SHA}/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" "$@"
 }

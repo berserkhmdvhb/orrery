@@ -707,7 +707,8 @@ there says nothing about this CA.
 ### Switch a running lab (once)
 
 For a lab whose Gateway certificate still comes from the lab CA. The change arrives by a merge; Argo CD applies it within minutes, and
-nothing visible changes: cert-manager does not make a certificate again because its issuer changed, so the old one stays in use.
+nothing visible changes: cert-manager does not make a certificate again because its issuer changed, so the old one stays in use. Done on
+the lab on 2026-12-25; the outputs below are from it.
 
 **1. Before the merge:** the root is made and copied, the install ran, and the browser has the root (above). `make openbao-ca-status`
 ends green.
@@ -738,10 +739,10 @@ make openbao-ca-reissue
 
 ```
 ▶ kubectl ... -n gateway-system patch certificates.cert-manager.io orrery-gateway-tls --subresource=status ...
-leaf gateway-system/orrery-gateway-tls: from 2026-12-25 14:55:01Z, ends 2027-03-25 14:55:31Z
+leaf gateway-system/orrery-gateway-tls: from 2026-12-25 16:06:51Z, ends 2027-03-25 16:07:21Z
 ✓ signed by CN=orrery OpenBao intermediate CA (local)
 ✓ it verifies for orrery.test against CN=orrery OpenBao root CA (local)
-✓ 2 checks passed (1s)
+✓ 2 checks passed (2s)
 ```
 
 **Read the signer.** `signed by CN=orrery lab CA` means that the issuer had not changed yet, although the run is green: go back to step 2.
@@ -760,7 +761,7 @@ curl --cacert ~/.local/state/orrery/local/orrery-ca.crt --resolve app.orrery.tes
 ```
 
 *Expected:* `wrote 1 CA certificate (orrery OpenBao root CA (local))`; the status as below, with `it comes from OpenBao`; ten `✓ ... 5/5`
-lines; `200`. The export now holds the new root alone, so this `200` proves the new chain. A browser can show the same only when
+lines and `✓ 50 requests, 0 failed; 200 ×50; longest failed run 0 s`; then `200`. The export now holds the new root alone, so this `200` proves the new chain. A browser can show the same only when
 `app.orrery.test` resolves to 10.231.0.210 on that computer; then it shows no warning, and the issuer `orrery OpenBao intermediate CA (local)`.
 
 **An OVH lab** gets the same change with the same merge. If one is up, run `ORRERY_ENV=ovh make openbao-ca-keygen` and

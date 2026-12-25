@@ -1271,3 +1271,12 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Lesson:** Argo CD retries a sync only when it has ended, and a wave ends only when everything in it is healthy. What a workload needs to start goes in a wave before it.
 - **Record:** [0016-openbao-ca.md](0016-openbao-ca.md).
 - **Lodestar:** applies: any GitOps application that holds a workload and the custom resource it waits for.
+
+### A lint that needs the network turned main red after a good merge
+- **Expected:** what is green on a pull request is green on main, for the same files.
+- **Happened**, on 2026-12-25: `gitops-lint` failed on main with `failed downloading schema` for some 30 resources, `Invalid: 0`. The same tree had passed on the pull request and on the laptop.
+- **Why:** kubeconform fetches each schema once and counts a failed download as an error. Every other download in the scripts is tried 3 times.
+- **Fix:** the check runs kubeconform again, 3 times in all, only when a download failed; a wrong resource still fails at once.
+- **Lesson:** a check that needs the network tells "could not look" from "found a fault", and tries the first again.
+- **Record:** [troubleshooting](../docs/operations/troubleshooting.md).
+- **Lodestar:** applies: the template's and the shared CI's kubeconform step. **Open:** see whether they retry.
