@@ -62,3 +62,11 @@ spec:
     automated:
       prune: true
       selfHeal: true
+    # A sync that fails (an add-on not ready in time) is tried again. Without it Argo CD does not try the same commit twice.
+    # Argo CD reads this file only when `make gitops-up` applies it: merging a change here does not reach a running cluster.
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m
