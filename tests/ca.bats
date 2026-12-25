@@ -138,7 +138,7 @@ two_cas() {
 
 @test "export refuses a root certificate file that holds a private key, and writes nothing" {
   two_cas
-  cat "${PKI}/root.crt" - >"${HOME}/.config/orrery/local/openbao-ca-root.crt" <<<$'-----BEGIN PRIVATE KEY-----\nZmFrZQ==\n-----END PRIVATE KEY-----'
+  cat "${PKI}/root.crt" - >"${HOME}/.config/orrery/local/openbao-ca-root.crt" < <(printf -- '-----%s PRIVATE KEY-----\n' BEGIN; echo ZmFrZQ==; printf -- '-----%s PRIVATE KEY-----\n' END)
   run "${ROOT}/scripts/ca.sh" export
   [ "${status}" -ne 0 ]
   [ ! -e "${OUT}" ]

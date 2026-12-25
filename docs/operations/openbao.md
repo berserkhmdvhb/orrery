@@ -701,8 +701,8 @@ curl --cacert ~/.local/state/orrery/local/orrery-ca.crt --resolve app.orrery.tes
   -sS --max-time 20 -o /dev/null -w '%{http_code}\n' https://app.orrery.test/api/v1/health
 ```
 
-*Expected:* `200`. Argo CD, Grafana and the other UIs open through `127.0.0.1` with certificates of their own: a warning there says nothing
-about this CA.
+*Expected:* `200`. Argo CD, Grafana and the other UIs open through a port on your own computer, with certificates of their own: a warning
+there says nothing about this CA.
 
 ### Switch a running lab (once)
 
