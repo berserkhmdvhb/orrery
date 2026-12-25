@@ -685,6 +685,10 @@ load lib/gitops-fixture
   [ "$(yq '.spec.issuerRef.name' "${ROOT}/gitops/openbao/certificate.yaml")" = orrery-bootstrap-ca ]
 }
 
+@test "OpenBao's certificate is applied before OpenBao, so a refused first try is tried again and not waited for" {
+  [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${ROOT}/gitops/openbao/certificate.yaml")" = "-1" ]
+}
+
 @test "the Gateway and every Certificate keep their names" {
   local got
   got=$(for f in gateway/ca.yaml gateway/gateway.yaml openbao/certificate.yaml; do
