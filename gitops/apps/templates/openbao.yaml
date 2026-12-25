@@ -10,7 +10,7 @@ metadata:
   namespace: argocd
   annotations:
     # Sync wave 0: Grafana, Velero, the database and the app get their Secrets from it, so it cannot come after them. It waits by retry
-    # for cert-manager, the orrery-ca issuer (gateway) and the PodMonitor's CRD (monitoring), all of the same wave.
+    # for cert-manager, the orrery-bootstrap-ca issuer (gateway) and the PodMonitor's CRD (monitoring), all of the same wave.
     argocd.argoproj.io/sync-wave: "0"
   finalizers:
     - resources-finalizer.argocd.argoproj.io

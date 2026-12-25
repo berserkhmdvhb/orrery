@@ -111,10 +111,20 @@ load lib/gitops-fixture
   [[ "${e}" == *images.containers* && "${e}" == *images.initContainers* && "${e}" == *images.ephemeralContainers* ]]
 }
 
+@test "the policy certificate-issuers: each of the two authorities for one namespace, on every request for a certificate, failure policy Fail" {
+  f="${ROOT}/gitops/policies/certificate-issuers.yaml"
+  [ "$(yq '.apiVersion + " " + .kind + " " + .metadata.name' "${f}")" = "policies.kyverno.io/v1 ValidatingPolicy certificate-issuers" ]
+  [ "$(yq '.spec.failurePolicy + " " + (.spec.validationActions | join(","))' "${f}")" = "Fail Deny" ]
+  [ "$(yq '.spec.matchConstraints | to_json(0)' "${f}")" = '{"resourceRules":[{"apiGroups":["cert-manager.io"],"apiVersions":["v1"],"operations":["CREATE"],"resources":["certificaterequests"]}]}' ]
+  # the Certificates of this repository are inside the rule
+  [ "$(yq '.metadata.namespace + " " + .spec.issuerRef.name' "${ROOT}/gitops/openbao/certificate.yaml")" = "openbao orrery-bootstrap-ca" ]
+  [ "$(yq 'select(.kind == "Certificate") | .metadata.namespace + " " + .spec.issuerRef.name' "${ROOT}/gitops/gateway/gateway.yaml")" = "gateway-system orrery-ca" ]
+}
+
 @test "the kyverno test suite passes, with the results the suite expects" {
   run "${ROOT}/.tools/bin/kyverno" test "${ROOT}/gitops/policies/tests"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"10 tests passed and 0 tests failed"* ]]
+  [[ "${output}" == *"16 tests passed and 0 tests failed"* ]]
 }
 
 @test "a Pod in default is not covered: the policy has nothing to say, and without its namespace selector it would refuse it" {

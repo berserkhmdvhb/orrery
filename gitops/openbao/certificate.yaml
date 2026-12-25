@@ -6,6 +6,10 @@ kind: Certificate
 metadata:
   name: openbao-tls
   namespace: openbao
+  annotations:
+    # Before the StatefulSet, whose Pods mount this Secret. On a new cluster the first try is refused (cert-manager's webhook is not up yet).
+    # In one wave with the StatefulSet, Argo CD would wait for Pods that wait for the certificate, and never try again.
+    argocd.argoproj.io/sync-wave: "-1"
 spec:
   secretName: openbao-tls
   duration: 2160h

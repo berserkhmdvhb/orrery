@@ -1263,3 +1263,11 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Lesson:** a runbook section starts in a new terminal: its first block names the cluster.
 - **Record:** [0016-openbao-ca.md](0016-openbao-ca.md).
 - **Lodestar:** applies: every guide's first `kubectl` block names its kubeconfig.
+
+### OpenBao waited for a certificate that its own sync had failed to make
+- **Expected:** on an empty cluster Argo CD applies OpenBao's Certificate and StatefulSet together, and retries what fails.
+- **Happened:** cert-manager's webhook was not up yet, so the Certificate `openbao-tls` failed. The sync did not end and retry: it waited for the StatefulSet, whose Pods waited for that Certificate's Secret. `gitops-up` stood at "waiting for an active OpenBao". Two applications of the same form, `external-secrets` and `monitoring`, came through by themselves, when their Deployments passed the 10 minutes in which they must make progress; this costs an empty cluster about 10 minutes.
+- **Fix:** the Certificate has sync wave -1, so it fails, and is retried, before the StatefulSet exists. The other two are as they were.
+- **Lesson:** Argo CD retries a sync only when it has ended, and a wave ends only when everything in it is healthy. What a workload needs to start goes in a wave before it.
+- **Record:** [0016-openbao-ca.md](0016-openbao-ca.md).
+- **Lodestar:** applies: any GitOps application that holds a workload and the custom resource it waits for.

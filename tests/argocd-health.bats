@@ -16,6 +16,11 @@ setup() {
   done
 }
 
+@test "a ClusterIssuer that asks OpenBao is Healthy for Argo CD, whatever its Ready says; any other one still shows its Ready" {
+  lua="$(yq '.configs.cm["resource.customizations.health.cert-manager.io_ClusterIssuer"]' "${ROOT}/gitops/values/argocd.yaml")"
+  [[ "${lua}" == *'if obj.spec.vault ~= nil then'*'hs.status = "Healthy"'*'return hs'*'if condition.status == "True" then'*'hs.status = "Healthy"'*'elseif condition.status == "False" then'*'hs.status = "Degraded"'* ]]
+}
+
 @test "root retries a failed sync with the newest commit, a bounded number of times, with backoff" {
   r() { yq ".spec.syncPolicy.retry$1" "${ROOT}/gitops/root.yaml"; }
   [ "$(r .limit)" = 10 ]

@@ -42,8 +42,8 @@ Usage: scripts/gitops.sh [-q] keygen | up [--revision REV] | down | status
 Subcommands:
   keygen   write the read-only deploy key pair (ed25519, mode 600) to ~/.config/orrery; never overwrites
   up       (--revision REV: the git revision Argo CD follows, default main) install Argo CD, create the repository Secret, apply the root Application, write
-           into OpenBao the lab's own values it lacks (openbao.sh seed), set up its certificate authority when the root CA's files exist
-           (openbao-ca.sh install), make the ObjectStore when ~/.config/orrery/backup-s3.env exists,
+           into OpenBao the lab's own values it lacks (openbao.sh seed), set up its certificate authority with the root CA of
+           make openbao-ca-keygen (openbao-ca.sh install), make the ObjectStore when ~/.config/orrery/backup-s3.env exists,
            wait for Synced and Healthy and for the ExternalSecrets
   down     ask to confirm, then delete the root Application (cascade), wait for the children, then Argo CD and its namespace
   status   list the Applications
@@ -345,22 +345,21 @@ openbao_snapshot_secret() {
   ok "made the Secret openbao/openbao-snapshot-s3 (not printed): snapshots go to <bucket>/openbao/${build_id}/"
 }
 
-# check_openbao_ca: the root CA's two files, before anything is applied. The key alone stops up. The certificate alone is right for a
-# key that is kept away: install says when it needs it.
+# check_openbao_ca: the root CA's two files, before anything is applied. The Gateway's certificate comes from OpenBao, so without the root
+# the Gateway would never get one: up stops, as it does with the key alone. The certificate alone is right for a key that is kept away:
+# install says when it needs it.
 check_openbao_ca() {
   local half
+  [[ -e "$(orrery_openbao_ca_cert_file)" || -e "$(orrery_openbao_ca_key_file)" ]] ||
+    die "there is no root CA on this computer, and the Gateway's certificate comes from it through OpenBao: make openbao-ca-keygen (or bring back your copies), then run up again (docs/operations/openbao.md). Nothing was applied" 2
   half="$(orrery_openbao_ca_half)" || return 0
   [[ -e "$(orrery_openbao_ca_cert_file)" ]] || die "${half}. Nothing was applied" 2
-  info "${G_WARN} only the root certificate is here. If you keep its key away on purpose, there is nothing to do; else ${half}"
+  info "${G_WARN} only the root certificate is here. If you keep its key away on purpose, a running cluster needs nothing; a new or rebuilt one needs the key now. Else ${half}"
 }
 
-# openbao_authority: scripts/openbao-ca.sh install, so OpenBao can sign the lab's certificates. It needs the root CA's files; without
-# them up goes on and names the command.
+# openbao_authority: scripts/openbao-ca.sh install, so OpenBao can sign the lab's certificates. The issuer orrery-ca becomes Ready with it,
+# and the Gateway gets its certificate.
 openbao_authority() {
-  if [[ ! -e "$(orrery_openbao_ca_cert_file)" && ! -e "$(orrery_openbao_ca_key_file)" ]]; then
-    info "${G_WARN} OpenBao has no certificate authority yet: make openbao-ca-keygen, then make openbao-ca-install (docs/operations/openbao.md)"
-    return 0
-  fi
   if dry; then
     info "DRY_RUN: would set up OpenBao's certificate authority (scripts/openbao-ca.sh install)"
     return 0
@@ -497,7 +496,7 @@ bootstrap_coredns() {
   ok "bootstrapped CoreDNS: ${ready} ready kube-dns endpoint(s); Argo CD adopts the objects through the coredns Application"
 }
 
-# export_ca: the lab CA certificate to the state dir, by scripts/ca.sh export (the same code as make ca-export), once the issuer exists: a rebuild
+# export_ca: the CA certificates to the state dir, by scripts/ca.sh export (the same code as make ca-export), once the issuer exists: a rebuild
 # makes a new CA, so the file from the last build would fail every client. Under DRY_RUN it only says so.
 export_ca() {
   k get clusterissuer orrery-ca >/dev/null 2>&1 || {
@@ -505,7 +504,7 @@ export_ca() {
     return 0
   }
   if dry; then
-    info "DRY_RUN: would write the lab CA certificate (scripts/ca.sh export)"
+    info "DRY_RUN: would write the CA certificates (scripts/ca.sh export)"
     return 0
   fi
   ORRERY_ENV="${ORRERY_ENV}" ORRERY_KUBECONFIG_FILE="${KUBECONFIG_FILE}" "${here}/ca.sh" export || warn "the CA file was not refreshed: run make ca-export"

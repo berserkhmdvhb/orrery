@@ -1372,7 +1372,7 @@ warning). `tcp_log` exists only in the contrib distribution; the `k8s` distribut
 
 ## A certificate is not Ready
 
-**Symptom.** The alert `CertificateExpiringSoon` fires, or `kubectl get certificate -A` shows `READY False`, or the Gateway's `https` listener has no certificate.
+**Symptom.** The alert `CertificateExpiringSoon` or `ClusterIssuerNotReady` fires, or `kubectl get certificate -A` shows `READY False`, or the Gateway's `https` listener has no certificate, or `make openbao-ca-reissue` stops with `the ClusterIssuer orrery-ca is not Ready`.
 
 **Check.**
 
@@ -1384,7 +1384,19 @@ kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n cert-manager logs
 
 **Cause and fix.**
 
-- The issuer `orrery-ca` is not Ready: its Secret `orrery-ca` does not exist yet (the CA Certificate is not Ready). Wait for the `gateway` Application's sync waves, or look at the controller's log.
+- The issuer `orrery-ca` is not Ready. It logs in to OpenBao; `kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig describe clusterissuer orrery-ca` says why. A certificate that exists stays in use meanwhile, and cert-manager tries again by itself, at most 5 minutes apart:
+
+  | The message holds | Cause and fix |
+  |---|---|
+  | `connection refused`, `no route to host`, `i/o timeout` | no active OpenBao ([its alerts](openbao.md#alerts)), or the NetworkPolicy `openbao` no longer lets cert-manager in |
+  | `Code: 403`, `permission denied`, `invalid role name` | the login is missing or changed (a restored snapshot, a new store): `make openbao-ca-install` |
+  | `Code: 503`, `sealed` | OpenBao is sealed: [the unseal problems](openbao.md#unseal-problems) |
+  | `certificate signed by unknown authority` | OpenBao serves a certificate that the lab CA did not sign: the Certificate `openbao/openbao-tls` |
+
+- The reissue timed out and there is no new `certificaterequest` at all: the request itself was refused. The policy `certificate-issuers` fails closed, so with Kyverno down nothing new is signed: `kubectl -n kyverno get pods`, and cert-manager's log above names the webhook. Existing certificates stay in use.
+- The issuer is Ready and the signing is refused: `kubectl -n gateway-system describe certificaterequest` shows OpenBao's answer. The role or the engine changed: `make openbao-ca-install`. Then `make openbao-ca-reissue`; without it cert-manager waits an hour or more after a refusal.
+- `only the namespace ... may use the issuer ...`: the policy `certificate-issuers` (`gitops/policies/`) gives each of the two issuers to one namespace. It is meant to refuse the others.
+- The issuer `orrery-bootstrap-ca` is not Ready: its Secret `orrery-ca` does not exist yet (the CA Certificate is not Ready). Wait for the `gateway` Application's sync waves, or look at the controller's log.
 - The first apply of an Issuer was refused (`failed calling webhook`): the cert-manager webhook had no CA bundle yet. The `gateway` Application retries; a sync after a minute fixes it.
 - The CA was made again (a new install): a client that trusts the old file fails verification. Run `make ca-export` again.
 
@@ -1446,7 +1458,7 @@ kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n kyverno logs depl
 
 **Symptom.** `make probe-run DURATION_SECONDS=N` prints `✗ HH:MM:SS 0/5 (000 ×5: curl 60 ×5)` for every second and ends with `the CA file does not match the cluster's CA (curl 60): run make ca-export`.
 
-**Cause.** `~/.local/state/orrery/local/orrery-ca.crt` (ORRERY_ENV=ovh: `.../ovh/orrery-ca.crt`) is the lab CA of an earlier build. Every install makes a new CA, and the file is not renewed with it. `make gitops-up` now exports the CA when it ends; a file from before that change, or from a `gitops-up` that failed before its end, is stale.
+**Cause.** `~/.local/state/orrery/local/orrery-ca.crt` (ORRERY_ENV=ovh: `.../ovh/orrery-ca.crt`) does not hold the CA that signed the Gateway's certificate. It is from an earlier build (every install makes a new lab CA), or from before a new root or a [way back](openbao.md#way-back). `make gitops-up` now exports the CA when it ends; a file from before that change, or from a `gitops-up` that failed before its end, is stale.
 
 **Fix.**
 
@@ -1455,7 +1467,7 @@ make ca-export
 make probe-run DURATION_SECONDS=10
 ```
 
-*Expected:* `✓ wrote the CA certificate to ~/.local/state/orrery/local/orrery-ca.crt`, then `✓ ... 5/5` lines.
+*Expected:* `✓ wrote 1 CA certificate (orrery OpenBao root CA (local)) to ~/.local/state/orrery/local/orrery-ca.crt`, then `✓ ... 5/5` lines.
 
 ## The probe shows ✗, or a drain blocks
 
@@ -2894,6 +2906,14 @@ replica active?
 
 `there is no intermediate in use: make openbao-ca-install` (from `make openbao-ca-status`): the root exists and OpenBao has no
 intermediate yet. Run the install, then the status again.
+
+`the ClusterIssuer orrery-ca is not Ready` (from `reissue`): nothing was changed; [see above](#a-certificate-is-not-ready).
+`no new certificate after 120s` (also when OpenBao is down but the issuer still shows `True`), or `the certificate could not be made`: the Gateway keeps the old one. Read
+`kubectl -n gateway-system describe certificaterequest`, repair the cause, and run it again. `signed by ..., not by ...`: the
+certificate came from another CA than the issuer names; run it again, then look at who changed the issuer.
+
+`there is no root CA on this computer` (from `make gitops-up`): the Gateway's certificate comes from OpenBao under that root. Bring
+your copies back, or on a new lab make one with `make openbao-ca-keygen`. Nothing was applied.
 
 `... is missing: make openbao-ca-keygen`: put your copy of the certificate back, or create a root. `put back your copy of ...; if
 there never was one, a create was cut off`: exactly one of the two root files is there; do what it says (`gitops-up` with the key

@@ -1,9 +1,11 @@
-# The lab CA. A self-signed issuer signs a CA certificate (ECDSA P-256, 10 years) held in the Secret cert-manager/orrery-ca, and the
-# ClusterIssuer orrery-ca signs with it. The CA lives only in the cluster, so every install makes a new one: `make ca-export` exports
-# the public certificate again after each `gitops-up`. The waves order the creation: issuer, CA certificate, then the issuers that use it.
-# orrery-bootstrap-ca signs with the same CA: it is for OpenBao's own certificate, which can never come from OpenBao. The ServiceAccount
-# openbao-issuer is the login cert-manager will use at OpenBao (scripts/openbao-ca.sh, docs/operations/openbao.md, "The certificate
-# authority"): the controller may ask a token for that one name only.
+# The two authorities. The ClusterIssuer orrery-ca signs what a browser sees (the Gateway's certificate) through OpenBao: its intermediate
+# CA, under a root kept off the cluster (scripts/openbao-ca.sh, docs/operations/openbao.md, "The certificate authority"). cert-manager logs
+# in with a short token of the ServiceAccount openbao-issuer, and may ask a token for that one name only.
+# The lab CA (ECDSA P-256, 10 years, Secret cert-manager/orrery-ca) is made by a self-signed issuer. It lives only in the cluster, so every
+# install makes a new one. orrery-bootstrap-ca signs with it, for OpenBao's own certificate only: that one can never come from OpenBao.
+# Who may use which issuer: gitops/policies/certificate-issuers.yaml.
+# The waves order the creation: issuer, CA certificate, then the issuers that use it. Until OpenBao signs, orrery-ca is not Ready; Argo CD
+# goes on (gitops/values/argocd.yaml), the certificate requests wait, and a certificate that exists stays in use.
 apiVersion: cert-manager.io/v1
 kind: ClusterIssuer
 metadata:
@@ -41,8 +43,19 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "2"
 spec:
-  ca:
-    secretName: orrery-ca
+  vault:
+    server: https://openbao-active.openbao.svc:8200
+    path: pki/sign/orrery-gateway
+    # the lab CA signs OpenBao's listener certificate
+    caBundleSecretRef:
+      name: orrery-ca
+      key: tls.crt
+    auth:
+      kubernetes:
+        mountPath: /v1/auth/kubernetes
+        role: issuer-cert-manager
+        serviceAccountRef:
+          name: openbao-issuer
 ---
 apiVersion: cert-manager.io/v1
 kind: ClusterIssuer

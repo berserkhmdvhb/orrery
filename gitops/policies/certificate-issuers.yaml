@@ -1,0 +1,34 @@
+# Which namespace may ask which of the lab's two authorities for a certificate. A ClusterIssuer answers a request from any namespace, so
+# without this rule everybody who may create a CertificateRequest could get a certificate for OpenBao's own names (orrery-bootstrap-ca),
+# or for the Gateway's (orrery-ca).
+#
+# The request is what is checked, not the Certificate: cert-manager makes one for every signing, and a person can make one directly. Only
+# its creation: the spec of a request can never change. With Kyverno down no new certificate is signed (failurePolicy Fail); those that
+# exist stay in use, and cert-manager asks again, 30 days before the end.
+#
+# Kyverno's own defaults may leave out the namespaces kube-system and kyverno; who may create requests there is an administrator already.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: certificate-issuers
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  validationActions: [Deny]
+  failurePolicy: Fail
+  evaluation:
+    background:
+      enabled: false
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [cert-manager.io]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [certificaterequests]
+  validations:
+    - expression: >-
+        object.spec.issuerRef.name != 'orrery-bootstrap-ca' || object.metadata.namespace == 'openbao'
+      message: only the namespace openbao may use the issuer orrery-bootstrap-ca
+    - expression: >-
+        object.spec.issuerRef.name != 'orrery-ca' || object.metadata.namespace == 'gateway-system'
+      message: only the namespace gateway-system may use the issuer orrery-ca

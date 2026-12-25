@@ -330,21 +330,22 @@ Port-forward Grafana as in the section above and sign in as `admin` with the pas
 
 ## The lab CA and the Gateway: HTTPS on `*.orrery.test`
 
-`gitops-up` installs cert-manager and a lab CA (a self-signed ECDSA CA, 10 years, in the Secret `cert-manager/orrery-ca`), and the
-Gateway `gateway-system/orrery-gateway` on `10.231.0.210`: HTTPS on 443 for `*.orrery.test` (a certificate from the lab CA, 90 days,
-renewed 30 days before expiry) and HTTP on 80, which only redirects to https (301). Only the namespaces `app` and `gateway-system` may
+`gitops-up` installs cert-manager, a lab CA (a self-signed ECDSA CA, 10 years, in the Secret `cert-manager/orrery-ca`, for OpenBao's
+own certificate), and the Gateway `gateway-system/orrery-gateway` on `10.231.0.210`: HTTPS on 443 for `*.orrery.test` (a certificate
+from OpenBao's CA, [openbao.md](openbao.md#the-certificate-authority), 90 days, renewed 30 days before expiry) and HTTP on 80, which only redirects to https (301). Only the namespaces `app` and `gateway-system` may
 attach routes. The address is announced by the `orrery-l2` policy on the nodes' one NIC, which is on `orrery-net`'s bridge: nothing
 outside this computer sees it.
 
-The CA lives only in the cluster, so every install makes a new one. Export its public certificate after each `gitops-up`. With a root
-CA for OpenBao ([openbao.md](openbao.md#the-certificate-authority)) the file holds that root too, and a browser needs it beside the lab CA:
+A client needs the root of OpenBao's CA. The export writes it to a file, with the lab CA beside it as long as that one still signs a
+certificate in use. The lab CA lives only in the cluster, so every install makes a new one: export after each `gitops-up` (it does so
+itself at its end). The browser: [openbao.md](openbao.md#export-and-import-in-the-browser).
 
 ```
 make ca-export
 ```
 
-*Expected:* `✓ wrote the CA certificate to ~/.local/state/orrery/local/orrery-ca.crt` (mode 644, the certificate only; the key stays in the
-cluster). Then curl through the Gateway. `--resolve` stands in for DNS (`*.orrery.test` has no DNS record):
+*Expected:* `✓ wrote 1 CA certificate (orrery OpenBao root CA (local)) to ~/.local/state/orrery/local/orrery-ca.crt` (mode 644,
+certificates only, never a key). Then curl through the Gateway. `--resolve` stands in for DNS (`*.orrery.test` has no DNS record):
 
 ```
 curl --cacert ~/.local/state/orrery/local/orrery-ca.crt --resolve x.orrery.test:443:10.231.0.210 -sS -o /dev/null -w '%{http_code}\n' https://x.orrery.test/
@@ -361,7 +362,7 @@ kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig get certificate -A
 ```
 
 *Expected:* the Gateway is `PROGRAMMED True` with address `10.231.0.210`; the Service `cilium-gateway-orrery-gateway` is a LoadBalancer with
-that external IP; both Certificates are `READY True`. The alert `CertificateExpiringSoon` fires when one expires in under 14 days or
+that external IP; the Certificates are `READY True`. The alert `CertificateExpiringSoon` fires when one expires in under 14 days or
 is not Ready for 15 minutes ([troubleshooting](troubleshooting.md#a-certificate-is-not-ready)).
 
 ## Test a LoadBalancer address and a Gateway
@@ -931,7 +932,7 @@ Secret when its Pod starts: restart the instances one at a time (`kubectl cnpg r
 
 ## The app
 
-The template app is the Application `app` (project `apps`), at `https://app.orrery.test` (10.231.0.210). `make ca-export` writes the lab CA; every request names it and the address, because `app.orrery.test` has no DNS entry:
+The template app is the Application `app` (project `apps`), at `https://app.orrery.test` (10.231.0.210). `make ca-export` writes the CA certificates that count; every request names it and the address, because `app.orrery.test` has no DNS entry:
 
 ```
 make ca-export

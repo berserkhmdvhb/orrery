@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The lab's certificate authority in two levels: a root kept on this computer, and an intermediate whose key OpenBao makes and keeps.
-# Usage: scripts/openbao-ca.sh [-q] [-v] [-n] create | install [--renew] | status
-# Environment: ORRERY_KUBECONFIG_FILE
+# Usage: scripts/openbao-ca.sh [-q] [-v] [-n] create | install [--renew] | status | reissue
+# Environment: ORRERY_KUBECONFIG_FILE, ORRERY_REISSUE_TIMEOUT_SECONDS
 # Exit codes: 0 done, 1 failed or the intermediate ends soon, 2 misuse or a guard refused, 127 a tool is missing
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
@@ -13,9 +13,9 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() {
   cat <<'EOS'
-openbao-ca.sh: the certificate authority of OpenBao (a lab script: it needs the cluster for install and status, and refuses to run in CI).
+openbao-ca.sh: the certificate authority of OpenBao (a lab script: it needs the cluster for all but create, and refuses to run in CI).
 
-Usage: scripts/openbao-ca.sh [-q] [-v] [-n] create | install [--renew] | status
+Usage: scripts/openbao-ca.sh [-q] [-v] [-n] create | install [--renew] | status | reissue
        scripts/openbao-ca.sh -h
 
 create   on this computer only: make the root CA (ECDSA P-256, 10 years, one level below it). Its certificate goes to
@@ -27,8 +27,12 @@ install  set OpenBao up to sign the lab's certificates, and write only what is m
          below it, server use, names under orrery.test only, no IP address, no mailbox); the role orrery-gateway (90 days at
          most); and the policy and login issuer-cert-manager for cert-manager.
          --renew makes a second intermediate and signs with it from now on; the old one stays.
-status   the dates of the root, the intermediates and the Gateway's certificate. It exits 1 when there is no intermediate or the
-         one in use has under 120 days left.
+status   the dates of the root, the intermediates and the Gateway's certificate, who signed that one, and whether it comes from
+         OpenBao. It exits 1 when there is no intermediate or the one in use has under 120 days left.
+reissue  have cert-manager make the Gateway's certificate again, now, with a new key, and check it: the signer is the one the
+         ClusterIssuer orrery-ca names (OpenBao's intermediate; after the way back, the lab CA), and it verifies against that CA.
+         cert-manager does not do this by itself when only the issuer changed. It stops before it changes anything when the issuer
+         is not Ready. The old certificate is served until the new one is there. Running it again makes one more.
 
 The key of the root is needed only when an intermediate is signed: install with nothing to sign, and status, need only the
 root's certificate. So the key and backup-age.key may be kept off this computer.
@@ -38,6 +42,7 @@ status log in as the administrator (scripts/openbao.sh login) and revoke the tok
 
 Environment:
   ORRERY_KUBECONFIG_FILE  the kubeconfig (default ~/.local/state/orrery/<env>/kubeconfig)
+  ORRERY_REISSUE_TIMEOUT_SECONDS  seconds reissue waits for the new certificate (default 120)
 Exit codes:
   0    done
   1    something failed, or status: no intermediate, or it ends within 120 days
@@ -47,6 +52,7 @@ Examples:
   make openbao-ca-keygen
   make openbao-ca-install
   make openbao-ca-status
+  make openbao-ca-reissue
 EOS
   help_common
 }
@@ -60,13 +66,13 @@ if [[ "${1:-}" == session ]]; then
 fi
 renew=''
 case "${1:-}" in
-  create | status) [[ $# -eq 1 ]] || usage_error "$1 takes no argument" ;;
+  create | status | reissue) [[ $# -eq 1 ]] || usage_error "$1 takes no argument" ;;
   install)
     [[ $# -eq 1 || ($# -eq 2 && "$2" == --renew) ]] || usage_error "install takes only --renew"
     [[ $# -eq 1 ]] || renew=1
     ;;
-  '') usage_error "a subcommand is required: create, install or status" ;;
-  *) usage_error "unknown subcommand: $1 (create, install or status)" ;;
+  '') usage_error "a subcommand is required: create, install, status or reissue" ;;
+  *) usage_error "unknown subcommand: $1 (create, install, status or reissue)" ;;
 esac
 cmd=$1
 need_lab cluster
@@ -268,6 +274,77 @@ install() {
   fi
 }
 
+# --- the Gateway's certificate ----------------------------------------------------------------------------------------------------
+# gateway_chain: tls.crt of its Secret: the certificate, then the intermediate when OpenBao signed it. Empty without the Secret.
+gateway_chain() {
+  run_read "${KC[@]}" -n gateway-system get secret orrery-gateway-tls --ignore-not-found -o 'jsonpath={.data.tls\.crt}' | base64 -d ||
+    die "cannot read the Secret gateway-system/orrery-gateway-tls"
+}
+# signer CHAIN: the name of the CA that signed the first certificate of CHAIN.
+signer() { openssl x509 -noout -issuer -nameopt RFC2253 <<<"$1" | sed 's/^issuer=//'; }
+# chains_to CA_FILE CHAIN: a client that trusts only CA_FILE accepts CHAIN for the lab's domain, now.
+chains_to() {
+  openssl verify -no-CApath -no-CAstore -CAfile "$1" -untrusted <(printf '%s\n' "$2") -verify_hostname "${DOMAIN}" \
+    <(printf '%s\n' "$2") >/dev/null 2>&1
+}
+
+# reissue: see the help. The condition Issuing is what cert-manager's own `cmctl renew` sets; its controller does the rest.
+reissue() {
+  local issuer ca want ready chain now before revision issuing failed deadline
+  local cert=(-n gateway-system get certificates.cert-manager.io orrery-gateway-tls -o json)
+  issuer=$(run_read "${KC[@]}" get clusterissuers.cert-manager.io orrery-ca -o json) || die "cannot read the ClusterIssuer orrery-ca"
+  # a Ready that is older than the last change of the issuer says nothing about it
+  ready=$(jq -r '.metadata.generation as $g | [.status.conditions[]? | select(.type == "Ready")][0] |
+    if . == null or (.observedGeneration // 0) != $g then "not looked at yet" elif .status == "True" then "yes" else .message end' <<<"${issuer}")
+  [[ "${ready}" == yes ]] ||
+    die "the ClusterIssuer orrery-ca is not Ready: ${ready}. Nothing was changed; the Gateway keeps its certificate (docs/operations/troubleshooting.md, 'A certificate is not Ready')"
+  if jq -e '.spec.vault' <<<"${issuer}" >/dev/null; then
+    ca=${ROOT_CERT} want="CN=orrery OpenBao intermediate CA (${ORRERY_ENV})"
+  else
+    ca=$(make_private_dir)
+    cleanup_add "${ca}"
+    ca+=/lab-ca.crt
+    run_read "${KC[@]}" -n cert-manager get secret orrery-ca -o 'jsonpath={.data.tls\.crt}' | base64 -d >"${ca}" || die "cannot read the Secret cert-manager/orrery-ca"
+    want=$(openssl x509 -noout -subject -nameopt RFC2253 -in "${ca}" | sed 's/^subject=//') || die "the Secret cert-manager/orrery-ca holds no certificate"
+  fi
+  if dry; then
+    summary "DRY_RUN: would make the Gateway's certificate again, signed by ${want}"
+    exit 0
+  fi
+  env_lock openbao-ca-reissue
+  now=$(run_read "${KC[@]}" "${cert[@]}") || die "cannot read the Certificate gateway-system/orrery-gateway-tls"
+  before=$(jq -r '.status.revision // 0' <<<"${now}")
+  issuing='any(.status.conditions[]?; .type == "Issuing" and .status == "True")'
+  if jq -e "${issuing}" <<<"${now}" >/dev/null; then
+    info "cert-manager is already making a new one: waiting for it"
+  else
+    run "${KC[@]}" -n gateway-system patch certificates.cert-manager.io orrery-gateway-tls --subresource=status --type=merge \
+      --patch-file /dev/stdin >/dev/null < <(jq -c --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
+      {metadata: {resourceVersion: .metadata.resourceVersion}, status: {conditions: ([.status.conditions[]? | select(.type != "Issuing")] + [{type: "Issuing", status: "True",
+        reason: "ManuallyTriggered", message: "asked for by openbao-ca.sh reissue", lastTransitionTime: $at, observedGeneration: .metadata.generation}])}}' <<<"${now}") ||
+      die "cert-manager was not asked for a new certificate; nothing was changed. Run the command again"
+  fi
+  deadline=$((SECONDS + ${ORRERY_REISSUE_TIMEOUT_SECONDS:-120}))
+  while :; do
+    now=$(run_read "${KC[@]}" "${cert[@]}") || now='{}'
+    revision=$(jq -r '.status.revision // 0' <<<"${now}")
+    [[ "${revision}" -le "${before}" ]] || break
+    failed=$(jq -r '[.status.conditions[]? | select(.type == "Issuing" and .status == "False")][0].message // ""' <<<"${now}")
+    [[ -z "${failed}" ]] || die "the certificate could not be made: ${failed}. The Gateway keeps the old one"
+    [[ "${SECONDS}" -lt "${deadline}" ]] ||
+      die "no new certificate after ${ORRERY_REISSUE_TIMEOUT_SECONDS:-120}s. The Gateway keeps the old one: kubectl -n gateway-system describe certificaterequest"
+    sleep 1
+  done
+  chain=$(gateway_chain)
+  dated "leaf gateway-system/orrery-gateway-tls" "${chain}"
+  if [[ "$(signer "${chain}")" == "${want}" ]]; then pass "signed by ${want}"; else fail "signed by $(signer "${chain}"), not by ${want}"; fi
+  if chains_to "${ca}" "${chain}"; then
+    pass "it verifies for ${DOMAIN} against $(openssl x509 -noout -subject -nameopt RFC2253 -in "${ca}" | sed 's/^subject=//')"
+  else
+    fail "it does not verify for ${DOMAIN} against $(display_path "${ca}")"
+  fi
+}
+
 # dated NAME CERT: one line with the certificate's dates.
 dated() {
   local from
@@ -292,11 +369,15 @@ status() {
     bad=no
     openssl x509 -noout -checkend $((WARN_DAYS * 86400)) <<<"${cert}" >/dev/null || bad=soon
   done
-  leaf=$(run_read "${KC[@]}" -n gateway-system get secret orrery-gateway-tls --ignore-not-found -o 'jsonpath={.data.tls\.crt}' | base64 -d) ||
-    die "cannot read the Secret gateway-system/orrery-gateway-tls"
+  leaf=$(gateway_chain)
   if [[ -n "${leaf}" ]]; then
     dated "leaf gateway-system/orrery-gateway-tls" "${leaf}"
-    printf '  signed by %s\n' "$(openssl x509 -noout -issuer -nameopt RFC2253 <<<"${leaf}" | sed 's/^issuer=//')"
+    printf '  signed by %s\n' "$(signer "${leaf}")"
+    if chains_to "${ROOT_CERT}" "${leaf}"; then
+      printf "  it comes from OpenBao\n"
+    else
+      printf "  it does not come from OpenBao\n"
+    fi
   else
     info "no certificate in the Secret gateway-system/orrery-gateway-tls"
   fi
@@ -321,6 +402,14 @@ if [[ ! -f "${ROOT_CERT}" ]]; then
 fi
 need_cmd kubectl curl jq od
 KUBECONFIG_FILE="${ORRERY_KUBECONFIG_FILE:-$(orrery_state_dir)/kubeconfig}"
+if [[ "${cmd}" == reissue ]]; then
+  [[ -z "${inside}" ]] || usage_error "session is not run by hand"
+  need_cluster "${KUBECONFIG_FILE}"
+  use_kubeconfig "${KUBECONFIG_FILE}"
+  reissue
+  summary
+  exit 0
+fi
 if [[ -z "${inside}" ]]; then
   if dry; then
     summary "DRY_RUN: ${cmd} would log in to OpenBao: nothing was called"

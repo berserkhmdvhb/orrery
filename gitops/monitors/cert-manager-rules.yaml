@@ -1,5 +1,5 @@
-# One alert for cert-manager's certificates. Validated by `make rules-check` (promtool), since the operator's admission webhook is off.
-# The metric names are cert-manager's own (certmanager_certificate_expiration_timestamp_seconds, certmanager_certificate_ready_status),
+# Alerts for cert-manager's certificates and issuers. Validated by `make rules-check` (promtool), since the operator's admission webhook is off.
+# The metric names are cert-manager's own (certmanager_certificate_expiration_timestamp_seconds, certmanager_certificate_ready_status, certmanager_clusterissuer_ready_status),
 # scraped through the ServiceMonitor of the cert-manager chart.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
@@ -23,3 +23,14 @@ spec:
           annotations:
             summary: "Certificate {{ $labels.namespace }}/{{ $labels.name }} is expiring or not Ready"
             description: "cert-manager reports the certificate with under 14 days left, or not Ready for 15 minutes. See docs/operations/troubleshooting.md, 'a certificate is not Ready'."
+        # An issuer that is not Ready signs nothing, and no certificate shows it until its renewal fails, 30 days before the end. Argo CD
+        # calls orrery-ca Healthy whatever happens (gitops/values/argocd.yaml), so this is its only signal.
+        - alert: ClusterIssuerNotReady
+          expr: |
+            max by (name) (certmanager_clusterissuer_ready_status{condition="True"}) == 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "ClusterIssuer {{ $labels.name }} is not Ready"
+            description: "cert-manager could not use the issuer for 15 minutes: no certificate is signed or renewed by it; those that exist stay in use. See docs/operations/troubleshooting.md, 'a certificate is not Ready'."

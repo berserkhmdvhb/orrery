@@ -30,6 +30,7 @@ setup() {
   chmod 700 "${XDG_RUNTIME_DIR}"
   : >"${ORRERY_KUBECONFIG_FILE}"
   : >"${ARGS}"
+  export CM="${BATS_TEST_TMPDIR}/cert-manager" LEAF="${BATS_FILE_TMPDIR}/tls.crt"
   printf 'made-up identity\n' >"${HOME}/.config/orrery/backup-age.key"
   chmod 600 "${HOME}/.config/orrery/backup-age.key"
   cat >"${bin}/kubectl" <<EOS
@@ -38,7 +39,13 @@ printf 'kubectl %s\n' "\$*" >>"\${ARGS}"
 case " \$* " in
   *" get --raw /readyz "*) echo ok ;;
   *" get configmap openbao-ca "*) cat "${BATS_FILE_TMPDIR}/tls.crt" ;;
-  *" get secret orrery-gateway-tls "*) base64 -w0 "${BATS_FILE_TMPDIR}/tls.crt" ;;
+  *" get secret orrery-gateway-tls "*) base64 -w0 "\${LEAF}" ;;
+  *" get secret orrery-ca "*) base64 -w0 "\${CM}/lab.crt" ;;
+  *" get clusterissuers.cert-manager.io orrery-ca "*) cat "\${CM}/issuer.json" ;;
+  *" get certificates.cert-manager.io orrery-gateway-tls "*) "\${CM}/controller" >>"\${CM}/log" 2>&1; cat "\${CM}/certificate.json" ;;
+  *" patch certificates.cert-manager.io orrery-gateway-tls "*"--subresource=status"*)
+    [[ -z "\${STUB_PATCH_FAILS:-}" ]] || { echo "stub: conflict" >&2; exit 1; }
+    jq -s '.[0] * .[1] | .metadata.resourceVersion = "2"' "\${CM}/certificate.json" /dev/stdin >"\${CM}/new" && mv "\${CM}/new" "\${CM}/certificate.json" ;;
   *" create token bao-admin "*) echo stub.service-account.jwt ;;
   *" port-forward "*) exec python3 -I "${STUB_SERVER}" ;;
   *) echo "kubectl stub: unexpected: \$*" >&2; exit 1 ;;
@@ -423,4 +430,153 @@ EOF
   DRY_RUN=1 run "${S}" install
   ok
   run ! grep -q '^kubectl' "${ARGS}"
+}
+
+# cert_manager vault|ca: a stand-in for cert-manager's side: the issuer (Ready), the Gateway's certificate from the lab CA (revision 3), and a
+# controller that, one look after Issuing was set, signs a new one with the issuer's CA. STUB_SIGN_FAILS: the signing fails. STUB_SIGN_NEVER:
+# it never ends. STUB_SIGN_WITH=lab|vault: it signs with that one, whatever the issuer says.
+cert_manager() {
+  mkdir -p "${CM}"
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 30 -subj '/CN=orrery lab CA' -addext basicConstraints=critical,CA:TRUE \
+    -keyout "${CM}/lab.key" -out "${CM}/lab.crt" 2>/dev/null
+  if [[ "$1" == vault ]]; then
+    echo '{"metadata":{"generation":2},"spec":{"vault":{}},"status":{"conditions":[{"type":"Ready","status":"True","observedGeneration":2}]}}'
+  else
+    echo '{"metadata":{"generation":2},"spec":{"ca":{}},"status":{"conditions":[{"type":"Ready","status":"True","observedGeneration":2}]}}'
+  fi >"${CM}/issuer.json"
+  echo '{"metadata":{"generation":1,"resourceVersion":"1"},"status":{"revision":3,"conditions":[{"type":"Ready","status":"True"}]}}' >"${CM}/certificate.json"
+  cat >"${CM}/controller" <<'EOS'
+#!/bin/bash
+c="${CM}/certificate.json"
+jq -e 'any(.status.conditions[]; .type == "Issuing" and .status == "True")' "${c}" >/dev/null || exit 0
+[[ -z "${STUB_SIGN_NEVER:-}" ]] || exit 0
+[[ -e "${CM}/looked" ]] || { : >"${CM}/looked"; exit 0; }
+rm "${CM}/looked"
+if [[ -n "${STUB_SIGN_FAILS:-}" ]]; then
+  jq '.status.conditions |= map(if .type == "Issuing" then .status = "False" | .message = "stub: refused by the CA" else . end)' "${c}" >"${c}.new"
+  cat "${c}.new" >"${c}"
+  exit 0
+fi
+with=${STUB_SIGN_WITH:-$(jq -r '.spec | keys[0]' "${CM}/issuer.json")}
+crt="${CM}/lab.crt" key="${CM}/lab.key"
+if [[ "${with}" == vault ]]; then
+  i="${STUB_BAO_DIR}/pki/issuers/$(<"${STUB_BAO_DIR}/pki/default").json"
+  jq -r .certificate "${i}" >"${CM}/int.crt"
+  crt="${CM}/int.crt" key="${STUB_BAO_DIR}/pki/$(jq -r .key_id "${i}")"
+fi
+openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj / -keyout /dev/null -out "${CM}/csr"
+openssl x509 -req -in "${CM}/csr" -CA "${crt}" -CAkey "${key}" -set_serial "$((RANDOM + 1))" -days 89 \
+  -extfile <(echo 'subjectAltName=critical,DNS:orrery.test,DNS:*.orrery.test') -out "${CM}/leaf.new"
+[[ "${with}" != vault ]] || cat "${crt}" >>"${CM}/leaf.new"
+cat "${CM}/leaf.new" >"${LEAF}"
+jq '.status.revision += 1 | .status.conditions |= map(select(.type != "Issuing"))' "${c}" >"${c}.new"
+cat "${c}.new" >"${c}"
+EOS
+  chmod +x "${CM}/controller"
+  export LEAF="${CM}/leaf.crt"
+  cp "${BATS_FILE_TMPDIR}/tls.crt" "${LEAF}"
+}
+
+@test "status names the signer of the Gateway's certificate and says whether it comes from OpenBao" {
+  made
+  cert_manager vault
+  run "${S}" status
+  ok
+  [[ "${output}" == *"signed by CN=stub"*"it does not come from OpenBao"* ]]
+  "${S}" reissue
+  run "${S}" status
+  ok
+  [[ "${output}" == *"signed by CN=orrery OpenBao intermediate CA (local)"*"it comes from OpenBao"* ]]
+}
+
+@test "reissue makes the Gateway's certificate again and checks it: signed by the intermediate, valid under the root; twice is safe" {
+  made
+  cert_manager vault
+  : >"${STUB_BAO_DIR}/requests"
+  run "${S}" reissue
+  ok
+  [[ "${output}" == *"signed by CN=orrery OpenBao intermediate CA (local)"*"it verifies for orrery.test against CN=orrery OpenBao root CA (local)"*"2 checks passed"* ]]
+  first="$(sha256sum <"${LEAF}")"
+  [ "$(jq .status.revision "${CM}/certificate.json")" = 4 ]
+  # the other conditions stay, and nothing is deleted
+  [ "$(jq -c '[.status.conditions[].type]' "${CM}/certificate.json")" = '["Ready"]' ]
+  run ! grep -qE '^kubectl .* (delete|apply|replace) ' "${ARGS}"
+  # it needs no login at OpenBao
+  [ ! -s "${STUB_BAO_DIR}/requests" ]
+  run "${S}" reissue
+  ok
+  [ "$(sha256sum <"${LEAF}")" != "${first}" ]
+  [ "$(jq .status.revision "${CM}/certificate.json")" = 5 ]
+}
+
+@test "reissue stops while another run holds the environment's lock, and asks for nothing" {
+  made
+  cert_manager vault
+  : >"${ARGS}"
+  state="${HOME}/.local/state/orrery/local"
+  mkdir -p "${state}"
+  run flock "${state}/.lock" "${S}" reissue
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"holds the local lock"* ]]
+  run ! grep -q ' patch ' "${ARGS}"
+}
+
+@test "reissue after the way back expects the lab CA" {
+  "${S}" create
+  cert_manager ca
+  run "${S}" reissue
+  ok
+  [[ "${output}" == *"signed by CN=orrery lab CA"*"against CN=orrery lab CA"* ]]
+}
+
+@test "reissue changes nothing while the issuer is not Ready, or was not looked at since its last change" {
+  "${S}" create
+  cert_manager vault
+  cp "${CM}/issuer.json" "${CM}/issuer.good"
+  for change in '.status.conditions[0] |= (.status = "False" | .message = "stub: sealed")' '.metadata.generation = 3' 'del(.status)'; do
+    jq "${change}" "${CM}/issuer.good" >"${CM}/issuer.json"
+    run "${S}" reissue
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *"orrery-ca is not Ready: "*"Nothing was changed"* ]]
+  done
+  run ! grep -q ' patch ' "${ARGS}"
+}
+
+@test "reissue is red when the certificate has another signer, when the signing fails and when it never ends" {
+  made
+  cert_manager vault
+  STUB_SIGN_WITH=lab run "${S}" reissue
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"signed by CN=orrery lab CA, not by CN=orrery OpenBao intermediate CA (local)"*"does not verify"*"2 of 2 checks failed"* ]]
+  before="$(sha256sum <"${LEAF}")"
+  STUB_SIGN_FAILS=1 run "${S}" reissue
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"stub: refused by the CA"*"keeps the old one"* ]]
+  STUB_SIGN_NEVER=1 ORRERY_REISSUE_TIMEOUT_SECONDS=1 run "${S}" reissue
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"no new certificate after 1s"* ]]
+  [ "$(sha256sum <"${LEAF}")" = "${before}" ]
+}
+
+@test "reissue waits for a renewal that is already going, and stops when cert-manager was not asked" {
+  made
+  cert_manager vault
+  STUB_PATCH_FAILS=1 run "${S}" reissue
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"nothing was changed"* ]]
+  jq '.status.conditions += [{type: "Issuing", status: "True"}]' "${CM}/certificate.json" >"${CM}/c" && cat "${CM}/c" >"${CM}/certificate.json"
+  : >"${ARGS}"
+  run "${S}" reissue
+  ok
+  [[ "${output}" == *"already making a new one"* ]]
+  run ! grep -q ' patch ' "${ARGS}"
+}
+
+@test "DRY_RUN=1 reissue asks for nothing" {
+  "${S}" create
+  cert_manager vault
+  : >"${ARGS}"
+  DRY_RUN=1 run "${S}" reissue
+  ok
+  run ! grep -q ' patch ' "${ARGS}"
 }

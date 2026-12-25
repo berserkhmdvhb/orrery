@@ -70,19 +70,80 @@ setup() {
   [ "${status}" -ne 0 ]
 }
 
-@test "the export holds both CAs during the move" {
-  mkdir -p "${HOME}/.config/orrery/local"
-  printf -- '-----BEGIN CERTIFICATE-----\nbmV3IHJvb3Q=\n-----END CERTIFICATE-----\n' >"${HOME}/.config/orrery/local/openbao-ca-root.crt"
+# two_cas: a lab CA the stub kubectl gives and a root in the config folder, each with one leaf: lab.leaf and root.leaf.
+two_cas() {
+  local d="${BATS_TEST_TMPDIR}/pki" ca
+  mkdir -p "${d}" "${HOME}/.config/orrery/local"
+  for ca in lab root; do
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 30 -subj "/CN=${ca} CA" -addext basicConstraints=critical,CA:TRUE \
+      -keyout "${d}/${ca}.key" -out "${d}/${ca}.crt" 2>/dev/null
+    openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=leaf -keyout /dev/null -out "${d}/csr" 2>/dev/null
+    openssl x509 -req -in "${d}/csr" -CA "${d}/${ca}.crt" -CAkey "${d}/${ca}.key" -set_serial 1 -days 3 -out "${d}/${ca}.leaf" 2>/dev/null
+  done
+  cp "${d}/root.crt" "${HOME}/.config/orrery/local/openbao-ca-root.crt"
+  export STUB_CA_FILE="${d}/lab.crt" STUB_LEAF_FILE="${d}/lab.leaf"
+  PKI="${d}"
+}
+
+@test "the export says how many certificates it wrote, and whose" {
   run "${ROOT}/scripts/ca.sh" export
   [ "${status}" -eq 0 ]
-  [ "$(grep -c -- '-----BEGIN CERTIFICATE-----' "${OUT}")" -eq 2 ]
-  grep -qx 'bmV3IHJvb3Q=' "${OUT}"
-  [ "$(head -n 1 "${OUT}")" = "-----BEGIN CERTIFICATE-----" ]
+  [[ "${output}" == *"wrote 1 CA certificate (made-up lab CA) to ${OUT}"* ]]
+  two_cas
+  run "${ROOT}/scripts/ca.sh" export
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"wrote 2 CA certificates (lab CA; root CA) to ${OUT}"* ]]
+}
+
+@test "the export holds both CAs as long as the lab CA signs a certificate in use" {
+  two_cas
+  run "${ROOT}/scripts/ca.sh" export
+  [ "${status}" -eq 0 ]
+  [ "$(cat "${OUT}")" = "$(cat "${PKI}/lab.crt" "${PKI}/root.crt")" ]
+  # one of two is enough, whatever the order
+  STUB_CERTIFICATES='gateway-system orrery-gateway-tls\napp not-made-yet' STUB_LEAF_FILE="${PKI}/root.leaf" run "${ROOT}/scripts/ca.sh" export
+  [ "${status}" -eq 0 ]
+  [ "$(grep -c BEGIN "${OUT}")" = 2 ]
+}
+
+@test "the export leaves the lab CA out when it signs only OpenBao's own certificate, and takes it in again after the way back" {
+  two_cas
+  STUB_LEAF_FILE="${PKI}/root.leaf" run "${ROOT}/scripts/ca.sh" export
+  [ "${status}" -eq 0 ]
+  [ "$(cat "${OUT}")" = "$(cat "${PKI}/root.crt")" ]
+  [[ "${output}" == *"lab CA is left out"*"wrote 1 CA certificate (root CA)"* ]]
+  run "${ROOT}/scripts/ca.sh" export
+  [ "${status}" -eq 0 ]
+  [ "$(grep -c BEGIN "${OUT}")" = 2 ]
+}
+
+@test "on the way back the export takes the lab CA in before it signs: the issuer orrery-ca names it" {
+  two_cas
+  STUB_LEAF_FILE="${PKI}/root.leaf" STUB_ISSUER_CA=orrery-ca run "${ROOT}/scripts/ca.sh" export
+  [ "${status}" -eq 0 ]
+  [ "$(grep -c BEGIN "${OUT}")" = 2 ]
+}
+
+@test "the export keeps both CAs while the Gateway's certificate does not exist, and the old file when the Certificates cannot be listed" {
+  two_cas
+  unset STUB_LEAF_FILE
+  run "${ROOT}/scripts/ca.sh" export
+  [ "${status}" -eq 0 ]
+  [ "$(grep -c BEGIN "${OUT}")" = 2 ]
+  echo old >"${OUT}"
+  STUB_CERTIFICATES_FAIL=1 run "${ROOT}/scripts/ca.sh" export
+  [ "${status}" -ne 0 ]
+  [ "$(cat "${OUT}")" = old ]
 }
 
 @test "export refuses a root certificate file that holds a private key, and writes nothing" {
-  mkdir -p "${HOME}/.config/orrery/local"
-  printf -- '-----BEGIN PRIVATE KEY-----\nZmFrZQ==\n-----END PRIVATE KEY-----\n' >"${HOME}/.config/orrery/local/openbao-ca-root.crt"
+  two_cas
+  cat "${PKI}/root.crt" - >"${HOME}/.config/orrery/local/openbao-ca-root.crt" < <(printf -- '-----%s PRIVATE KEY-----\n' BEGIN; echo ZmFrZQ==; printf -- '-----%s PRIVATE KEY-----\n' END)
+  run "${ROOT}/scripts/ca.sh" export
+  [ "${status}" -ne 0 ]
+  [ ! -e "${OUT}" ]
+  rm "${HOME}/.config/orrery/local/openbao-ca-root.crt"
+  echo rubbish >"${HOME}/.config/orrery/local/openbao-ca-root.crt"
   run "${ROOT}/scripts/ca.sh" export
   [ "${status}" -ne 0 ]
   [ ! -e "${OUT}" ]
