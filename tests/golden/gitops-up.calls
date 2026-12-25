@@ -15,6 +15,7 @@ kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s apply --server-side 
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n openbao get pods -l openbao-active=true -o name
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n openbao get secret openbao-tls --ignore-not-found -o name
 openbao.sh seed
+openbao-ca.sh install
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n monitoring annotate secretstore.external-secrets.io openbao orrery/force-sync=<N> --overwrite
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n monitoring annotate externalsecret.external-secrets.io grafana-admin force-sync=<N> --overwrite
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n app annotate secretstore.external-secrets.io openbao orrery/force-sync=<N> --overwrite
@@ -28,3 +29,5 @@ git ls-remote git@github.com:someone/thing.git main
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s get clusterissuer orrery-ca
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=10s get --raw /readyz
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n cert-manager get secret orrery-ca -o jsonpath={.data.ca\.crt}
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s get certificates.cert-manager.io -A -o jsonpath={range .items[*]}{.metadata.namespace} {.spec.secretName}{"\n"}{end}
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n gateway-system get secret orrery-gateway-tls --ignore-not-found -o jsonpath={.data.tls\.crt}
