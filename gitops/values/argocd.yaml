@@ -28,6 +28,19 @@ configs:
         end
       end
       return hs
+    # An ExternalSecret and a SecretStore are always Healthy. Argo CD calls one that is not ready Degraded, and a Degraded resource
+    # holds root's sync waves: a store that does not answer, or a value not written yet, would stop every later add-on. The Secret
+    # keeps its value meanwhile. The signals are the alerts on a store and an ExternalSecret that are not ready.
+    resource.customizations.health.external-secrets.io_ExternalSecret: |
+      hs = {}
+      hs.status = "Healthy"
+      hs.message = "not ready shows as an alert, not here"
+      return hs
+    resource.customizations.health.external-secrets.io_SecretStore: |
+      hs = {}
+      hs.status = "Healthy"
+      hs.message = "not ready shows as an alert, not here"
+      return hs
     # A CronJob is always Healthy. Argo CD calls one whose last run failed Degraded, and a Degraded resource fails the sync before its
     # PostSync hooks: the weekly comparison of OpenBao (gitops/openbao/config-job.yaml) would block the sync that repairs what it found.
     # The signal of a failed run is the alert KubeJobFailed. This holds for EVERY CronJob in the cluster.
