@@ -228,7 +228,7 @@ made() {
   [ "$(sed -n '/Name Constraints/,/Signature Algorithm/p' "${BATS_TEST_TMPDIR}/text" | grep -E 'DNS:|IP:|email:|DirName' | tr -d ' ' | tr '\n' ' ')" = \
     "DNS:orrery.test email:orrery.invalid IP:0.0.0.0/0.0.0.0 IP:0:0:0:0:0:0:0:0/0:0:0:0:0:0:0:0 " ]
   run ! grep -q 'Extended Key Usage' "${BATS_TEST_TMPDIR}/text"
-  local d="${BATS_TEST_TMPDIR}/nc" san name
+  local d="${BATS_TEST_TMPDIR}/nc" san
   mkdir "${d}"
   root_key >"${d}/root.key"
   openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=free -keyout "${d}/int.key" -out "${d}/int.csr" 2>/dev/null
