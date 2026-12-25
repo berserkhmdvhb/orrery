@@ -590,6 +590,10 @@ restarted() { grep -q 'delete pod -l app.kubernetes.io/name=openbao' "${ARGS}"; 
     rc=0
     wait "${pid}" || rc=$?
     [ "${rc}" -eq "${pair#*:}" ] || { echo "${pair}: ${rc}"; cat "${BATS_TEST_TMPDIR}/out"; false; }
-    no_plaintext || { echo "${pair}: left $(find "${XDG_RUNTIME_DIR}")"; false; }
+    # no copy, encrypted or not, and no answer with a token at the moment the run ends. The rest of the private directory (a log, the
+    # public CA) may still be on its way out: once on GitHub, the removal was seen halfway
+    [ -z "$(find "${XDG_RUNTIME_DIR}" "${TMPDIR}" -type f \( -name '*.snap' -o -name '*.snap.age' -o -name answer \))" ] || { echo "${pair}: left $(find "${XDG_RUNTIME_DIR}")"; false; }
+    for ((i = 0; i < 50; i++)); do no_plaintext && break; sleep 0.1; done
+    no_plaintext || { echo "${pair}: left after 5 s: $(find "${XDG_RUNTIME_DIR}")"; cat "${BATS_TEST_TMPDIR}/out"; false; }
   done
 }
