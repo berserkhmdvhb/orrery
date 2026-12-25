@@ -16,8 +16,9 @@ setup() {
   done
 }
 
-@test "root retries a failed sync, a bounded number of times, with backoff" {
+@test "root retries a failed sync with the newest commit, a bounded number of times, with backoff" {
   r() { yq ".spec.syncPolicy.retry$1" "${ROOT}/gitops/root.yaml"; }
   [ "$(r .limit)" = 10 ]
+  [ "$(r .refresh)" = true ]
   [ "$(r .backoff.duration) $(r .backoff.factor) $(r .backoff.maxDuration)" = "30s 2 5m" ]
 }

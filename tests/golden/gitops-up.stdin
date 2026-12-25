@@ -112,8 +112,10 @@ spec:
     # A sync that fails (an add-on not ready in time) is tried again, 10 times with backoff. Without this block Argo CD tries an
     # automated sync 5 times and then leaves that commit alone.
     # Argo CD reads this file only when `make gitops-up` applies it: merging a change here does not reach a running cluster.
+    # `refresh`: a retry takes the newest commit, so a fix pushed meanwhile is used at once and not after the last attempt.
     retry:
       limit: 10
+      refresh: true
       backoff:
         duration: 30s
         factor: 2
