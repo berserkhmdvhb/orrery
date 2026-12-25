@@ -32,13 +32,17 @@ kept_key() {
   run ! grep -qE ' (apply|patch|delete|annotate|create) |^helm ' "${BATS_TEST_TMPDIR}/calls"
 }
 
-@test "up without the kept key file goes on when the unseal Secret is in the cluster" {
+@test "up without the kept key file goes on when the unseal Secret is in the cluster, and warns that the copy is missing" {
+  run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"no snapshot of OpenBao can be opened"* ]]
   rm "${HOME}/.config/orrery/local/openbao-unseal.key.age"
   run "${GITOPS}" up
   [ "${status}" -eq 0 ] || {
     echo "${output}"
     false
   }
+  [[ "${output}" == *"kept copy"*"is missing"*"no snapshot of OpenBao can be opened"* ]]
 }
 
 @test "up with a kept key puts the unseal Secret back before the root Application" {
@@ -88,6 +92,19 @@ kept_key() {
   [[ "${output}" == *"ExternalSecret app/app-secrets"* ]]
   calls | grep -q 'annotate externalsecret.external-secrets.io app-secrets force-sync='
   calls | grep -q 'annotate secretstore.external-secrets.io openbao orrery/force-sync='
+}
+
+@test "up keeps telling the ExternalSecrets to read again while it waits for a later add-on's CRD" {
+  mkdir -p "$(dirname "${ORRERY_BACKUP_S3_FILE}")"
+  printf 'S3_ENDPOINT=https://e.example.invalid\nS3_BUCKET=b\nS3_ACCESS_KEY_ID=i\nS3_SECRET_ACCESS_KEY=k\n' >"${ORRERY_BACKUP_S3_FILE}"
+  chmod 600 "${ORRERY_BACKUP_S3_FILE}"
+  ORRERY_GITOPS_NUDGE_SECONDS=0 STUB_NO_OBJECTSTORE_CRD=1 STUB_ES_NOT_READY=app/app-secrets run "${GITOPS}" up
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"did not appear within"* ]]
+  local first last
+  first=$(calls | grep -n 'get crd objectstores' | head -1 | cut -d: -f1)
+  last=$(calls | grep -n 'annotate externalsecret.external-secrets.io app-secrets' | tail -1 | cut -d: -f1)
+  [ "${last}" -gt "${first}" ]
 }
 
 @test "down deletes the ExternalSecrets and stores, with Argo CD's sync stopped, before the root Application" {

@@ -21,10 +21,10 @@
 # through that ObjectStore, so archiving fails until the file exists and `up` has run.
 #
 # Usage: scripts/gitops.sh [-q] keygen | up [--revision REV] | down | status
-# Environment: GITOPS_REVISION, ORRERY_GITOPS_TIMEOUT_SECONDS, ORRERY_GITOPS_POLL_SECONDS, ORRERY_GITOPS_DNS_TIMEOUT_SECONDS, ORRERY_GITOPS_DIR, ORRERY_KUBECONFIG_FILE, ORRERY_DEPLOY_KEY_FILE, ORRERY_GRAFANA_PASSWORD_FILE, ORRERY_BACKUP_S3_FILE, ORRERY_OPENBAO_SH
+# Environment: GITOPS_REVISION, ORRERY_GITOPS_TIMEOUT_SECONDS, ORRERY_GITOPS_POLL_SECONDS, ORRERY_GITOPS_NUDGE_SECONDS, ORRERY_GITOPS_DNS_TIMEOUT_SECONDS, ORRERY_GITOPS_DIR, ORRERY_KUBECONFIG_FILE, ORRERY_DEPLOY_KEY_FILE, ORRERY_GRAFANA_PASSWORD_FILE, ORRERY_BACKUP_S3_FILE, ORRERY_OPENBAO_SH
 # Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 124 a wait ran out, 127 a tool is missing
-# OpenBao's unseal key is made by `make openbao-keygen`, never by `up`, which refuses to start without the kept copy: the Secrets above
-# need OpenBao. `up` puts the Secret openbao-unseal back if a rebuild lost it (scripts/openbao-key.sh restore).
+# OpenBao's unseal key is made by `make openbao-keygen`, never by `up`, which refuses to start with neither the Secret openbao-unseal nor the
+# kept copy, and warns when only the copy is missing: the Secrets above need OpenBao. `up` puts the Secret openbao-unseal back if a rebuild lost it (scripts/openbao-key.sh restore).
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
@@ -54,6 +54,7 @@ Environment:
   GITOPS_REVISION   the old name of --revision: works until 2027-01-15, with a ⚠
   ORRERY_GITOPS_TIMEOUT_SECONDS    seconds to wait (default 1200)
   ORRERY_GITOPS_POLL_SECONDS       seconds between checks (default 5)
+  ORRERY_GITOPS_NUDGE_SECONDS      seconds before an ExternalSecret that is not Ready is told to read again (default 30)
   ORRERY_GITOPS_DNS_TIMEOUT_SECONDS  seconds to wait for a ready kube-dns endpoint after gitops/coredns is applied (default 120)
   ORRERY_YES=1      answer the confirmation of `down`
   For the tests: ORRERY_GITOPS_DIR, ORRERY_KUBECONFIG_FILE, ORRERY_DEPLOY_KEY_FILE, ORRERY_GRAFANA_PASSWORD_FILE, ORRERY_BACKUP_S3_FILE, ORRERY_OPENBAO_SH
@@ -79,6 +80,7 @@ KUBECONFIG_FILE="${ORRERY_KUBECONFIG_FILE:-$(orrery_state_dir)/kubeconfig}"
 revision=main
 TIMEOUT="${ORRERY_GITOPS_TIMEOUT_SECONDS:-1200}"
 POLL="${ORRERY_GITOPS_POLL_SECONDS:-5}"
+NUDGE_EVERY="${ORRERY_GITOPS_NUDGE_SECONDS:-30}"
 readonly NAMESPACE=argocd
 FIELD_MANAGER=argocd-controller
 ARGO_APP="${GITOPS_DIR}/gitops/apps/templates/argocd.yaml"
@@ -232,6 +234,7 @@ backup_velero() {
     until [[ -n "$(k get crd "${VELERO_CRD}" --ignore-not-found -o name)" ]]; do
       [[ "${SECONDS}" -lt "${deadline}" ]] ||
         die "the CRD ${VELERO_CRD} did not appear within ${TIMEOUT}s: the velero Application brings it (kubectl -n argocd get application velero); run up again once it is Synced to make the location"
+      nudge_due
       sleep "${POLL}"
     done
     kcw wait --for=condition=Established --timeout="${TIMEOUT}s" "crd/${VELERO_CRD}"
@@ -258,6 +261,7 @@ backup_objectstore() {
     until [[ -n "$(k get crd "${BACKUP_CRD}" --ignore-not-found -o name)" ]]; do
       [[ "${SECONDS}" -lt "${deadline}" ]] ||
         die "the CRD ${BACKUP_CRD} did not appear within ${TIMEOUT}s: the barman-cloud Application brings it (kubectl -n argocd get application barman-cloud). Run up again once the Application is Synced to make the ObjectStore"
+      nudge_due
       sleep "${POLL}"
     done
     kcw wait --for=condition=Established --timeout="${TIMEOUT}s" "crd/${BACKUP_CRD}"
@@ -275,6 +279,7 @@ need_openbao_key() {
   have="$(k -n openbao get secret openbao-unseal --ignore-not-found -o name)" || die "cannot read the namespace openbao"
   [[ -n "${have}" ]] ||
     die "OpenBao has no unseal key: the lab's own Secrets come from OpenBao. Make one with make openbao-keygen (or bring back your copy), then run up again (docs/operations/openbao.md). Nothing was applied"
+  info "${G_WARN} the unseal key is in the cluster, but its kept copy $(display_path "${openbao_copy}") is missing: if this cluster is lost, no snapshot of OpenBao can be opened. Bring your copy back (docs/operations/openbao.md)"
 }
 
 # openbao_key: the unseal Secret, put back from the kept copy when a rebuild lost it (before the root Application, so the Pods start).
@@ -377,6 +382,14 @@ nudge_secrets() {
     kc -n "${n%/*}" annotate secretstore.external-secrets.io openbao "orrery/force-sync=${SECONDS}" --overwrite >/dev/null 2>&1 || true
     kc -n "${n%/*}" annotate externalsecret.external-secrets.io "${n#*/}" "force-sync=${SECONDS}" --overwrite >/dev/null 2>&1 || true
   done
+}
+# nudge_due: at most every NUDGE_EVERY seconds, those that are not Ready again. One nudge can come before its store is Ready, and is then lost.
+nudged=0
+nudge_due() {
+  ((SECONDS - nudged >= NUDGE_EVERY)) || return 0
+  nudged="${SECONDS}"
+  # shellcheck disable=SC2046 # the names hold no space
+  nudge_secrets $(secrets_not_ready)
 }
 
 # Application names we expect: root and one per template.
@@ -511,9 +524,10 @@ cmd_up() {
   # at once: External Secrets backs off after its failed reads, and the later add-ons wait for these Secrets
   # shellcheck disable=SC2046 # the names hold no space
   dry || nudge_secrets $(expected_secrets)
+  nudged="${SECONDS}"
   backup_objectstore
   openbao_snapshot_secret
-  local deadline=$((SECONDS + TIMEOUT)) bad unread nudged=$((SECONDS - 30))
+  local deadline=$((SECONDS + TIMEOUT)) bad unread
   if dry; then
     summary "DRY_RUN: nothing was applied, so nothing to wait for"
     return 0
@@ -522,11 +536,7 @@ cmd_up() {
   while :; do
     bad="$(not_ready)"
     unread="$(secrets_not_ready)"
-    if [[ -n "${unread}" && $((SECONDS - nudged)) -ge 30 ]]; then
-      # shellcheck disable=SC2086 # the names hold no space
-      nudge_secrets ${unread}
-      nudged=${SECONDS}
-    fi
+    [[ -z "${unread}" ]] || nudge_due
     [[ -z "${unread}" ]] || bad+="${bad:+$'\n'}ExternalSecret ${unread//$'\n'/$'\n'ExternalSecret }"
     [[ -n "${bad}" ]] || {
       ok "every Application is Synced and Healthy"

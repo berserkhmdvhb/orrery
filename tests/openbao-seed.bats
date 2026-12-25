@@ -151,7 +151,7 @@ no_leak() {
   run "${S}" seed
   [ "${status}" -eq 0 ] || { echo "${output}"; false; }
   [ "$(stored platform/monitoring/grafana-admin-password)" = "store-grafana-${SENTINEL}" ]
-  [[ "${output}" == *"platform/monitoring/grafana-admin-password"*"differs"*"scripts/openbao.sh -y put platform/monitoring/grafana-admin-password"* ]]
+  [[ "${output}" == *"platform/monitoring/grafana-admin-password"*"differs"*"ORRERY_ENV=local scripts/openbao.sh -y put platform/monitoring/grafana-admin-password"* ]]
   [ "$(stored platform/velero/access-key-id)" = "file-id-${SENTINEL}" ]
   no_leak "${output}"
   : >"${STUB_BAO_DIR}/requests"

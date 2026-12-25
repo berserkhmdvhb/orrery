@@ -40,8 +40,8 @@ make gitops-up
 ```
 
 `gitops-up` puts the Secret back if a rebuild lost it, waits for an active OpenBao, publishes the CA as the ConfigMap `openbao-ca`,
-and writes [the lab's own values](#the-labs-own-secrets) that the store lacks. Without the kept key it stops before it changes
-anything (`OpenBao has no unseal key`).
+and writes [the lab's own values](#the-labs-own-secrets) that the store lacks. With neither that Secret nor the kept key it
+stops before it changes anything (`OpenBao has no unseal key`); if only the kept key is missing, it warns and goes on.
 
 **4. The recovery key** (once for each store, after the install):
 
@@ -236,6 +236,12 @@ certificate is issued by the new CA. The Secrets keep their values, and `SecretS
 
 ### Change one value
 
+The `kubectl` commands here and below need the lab's kubeconfig in this terminal:
+
+```
+export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
+```
+
 1. Write it (the old version stays in OpenBao):
 
 ```
@@ -258,7 +264,7 @@ kubectl -n app annotate externalsecret \
 | Grafana's password | `kubectl -n monitoring rollout restart deployment/monitoring-grafana`; put the same into `grafana-admin-password` |
 | an R2 key | edit `backup-s3.env`, write all of its paths, restart `deployment/velero`; the database sidecar reads it at the next restart |
 | `stats-pass` | restart the app's backend |
-| the database password | label the Secret `cnpg.io/reload=true` once ([a rebuild](#a-rebuild), step 4), so CloudNativePG sets it in PostgreSQL; restart the app's backend |
+| the database password | it is in two Secrets: refresh `app-db-credentials` as well as `app-secrets` in step 2; label the Secret `cnpg.io/reload=true` once ([a rebuild](#a-rebuild), step 4), so CloudNativePG sets it in PostgreSQL; restart the app's backend |
 
 ### A running lab, after the change that moved the Secrets
 
@@ -275,7 +281,14 @@ From the second merge until you run `make gitops-up`:
 - once, for some seconds (3 to 15 seen on kind), the StorageClass `longhorn-single` does not exist while it moves from the
   Application `app-db` to `openbao`. Volumes that exist are not touched.
 
-Then, with `main` pulled:
+The second merge waits until the first is on the lab. It is when this prints `2`:
+
+```
+kubectl -n argocd get configmap argocd-cm -o yaml |
+  grep -c '^  resource.customizations.health.external-secrets.io_'
+```
+
+Start no database restore while the second one syncs. Then, with `main` pulled:
 
 ```
 git pull
@@ -305,8 +318,24 @@ the deploy key. In this order:
 
 1. To keep the values of the lost store, have its snapshot ready first ([restore](#restore-into-a-new-cluster)).
 2. Build the cluster, then `make gitops-up`. The new store is empty, so it gets the files' values and new random passwords.
-3. Restore the snapshot at once. The restored values replace the new ones at the next refresh
-   (`kubectl annotate`, [above](#change-one-value)).
+3. Restore the snapshot at once, then copy the restored values into every Secret:
+
+```
+kubectl -n monitoring annotate externalsecret \
+  --all force-sync=restore-1 --overwrite
+kubectl -n velero annotate externalsecret \
+  --all force-sync=restore-1 --overwrite
+kubectl -n app annotate externalsecret \
+  --all force-sync=restore-1 --overwrite
+```
+
+Go on when all five were read after the restore (the time is in UTC; `date -u` shows now):
+
+```
+kubectl get externalsecrets -A -o custom-columns=\
+NAME:.metadata.name,READ:.status.refreshTime
+```
+
 4. The new database was initialised with the new password, and the restored Secret holds the old one. CloudNativePG does not take a
    changed password from this Secret by itself (tried on kind: the login was refused). Tell it to:
 
@@ -320,11 +349,16 @@ kubectl -n app label secret \
 5. Restart Grafana, Velero and the app:
 
 ```
+kubectl -n monitoring rollout restart \
+  deployment/monitoring-grafana
+kubectl -n velero rollout restart \
+  deployment/velero
 kubectl -n app rollout restart \
   deployment/app-your-service-name-backend
 ```
 
-*Expected:* the rollout ends and `/api/v1/health` answers `{"status":"ok"}`. If the login still fails, check the label of step 4.
+*Expected:* the rollout ends and `/api/v1/health` answers `{"status":"ok"}`. If the login still fails, compare the times of step 3 for
+`app-secrets` and `app-db-credentials` (both after the restore), then the label of step 4.
 
 ## External Secrets
 
