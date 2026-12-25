@@ -9,27 +9,22 @@
 # turns it into the SSH form and hands it to the root Application as a helm parameter.
 #
 #
-# Grafana's admin password lives in ~/.config/orrery/grafana-admin-password: `up` creates it when missing (random, mode 600,
-# never printed) and turns it into the Secret grafana-admin in namespace monitoring, through stdin like the repository Secret.
-#
-# The template app's database credentials are made once per install: `up` ensures the namespace app, then, only when neither
-# exists, makes the Secrets app-db-credentials (basic-auth, for the CloudNativePG Cluster's bootstrap.initdb.secret) and
-# app-secrets (DB_USER, DB_PASSWORD, STATS_PASS, for the template chart's secrets.existingSecret) from the same random values.
-# They go to kubectl on stdin from a mode-600 temp file that is removed at once: never printed, never in argv. When both exist
-# they are kept; when only one does, `up` stops (it never regenerates half a pair).
+# The lab's own Secrets (grafana-admin, app-db-credentials, app-secrets, app-db-backup-s3, velero-r2-credentials) are made by
+# External Secrets from OpenBao. `up` waits for an active OpenBao, then `scripts/openbao.sh seed` publishes OpenBao's CA to the
+# namespaces and writes the values the store lacks, from the live Secrets, else the files, else at random. It never replaces one.
+# The repository Secret, the unseal key and the snapshot job's R2 keys never come from OpenBao.
 #
 # The database's backups go to Cloudflare R2 through the Barman Cloud plugin. Their credentials live in ~/.config/orrery/backup-s3.env
 # (mode 600; NAME=value lines S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY; read as text, never sourced). When it
-# exists, `up` makes the Secret app-db-backup-s3 and the ObjectStore app-db-r2 in namespace app from it, after the root Application (the
-# plugin Application brings the ObjectStore CRD), through stdin, never printed. Without it `up` says so: the Cluster archives WAL
+# exists, `up` makes the ObjectStore app-db-r2 in namespace app and Velero's BackupStorageLocation from it, after the root Application (the
+# plugin Application brings the ObjectStore CRD), through stdin, never printed; its keys reach OpenBao as above. Without it `up` says so: the Cluster archives WAL
 # through that ObjectStore, so archiving fails until the file exists and `up` has run.
 #
 # Usage: scripts/gitops.sh [-q] keygen | up [--revision REV] | down | status
-# Environment: GITOPS_REVISION, ORRERY_GITOPS_TIMEOUT_SECONDS, ORRERY_GITOPS_POLL_SECONDS, ORRERY_GITOPS_DNS_TIMEOUT_SECONDS, ORRERY_GITOPS_DIR, ORRERY_KUBECONFIG_FILE, ORRERY_DEPLOY_KEY_FILE, ORRERY_GRAFANA_PASSWORD_FILE, ORRERY_BACKUP_S3_FILE
+# Environment: GITOPS_REVISION, ORRERY_GITOPS_TIMEOUT_SECONDS, ORRERY_GITOPS_POLL_SECONDS, ORRERY_GITOPS_NUDGE_SECONDS, ORRERY_GITOPS_DNS_TIMEOUT_SECONDS, ORRERY_GITOPS_DIR, ORRERY_KUBECONFIG_FILE, ORRERY_DEPLOY_KEY_FILE, ORRERY_GRAFANA_PASSWORD_FILE, ORRERY_BACKUP_S3_FILE, ORRERY_OPENBAO_SH
 # Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 124 a wait ran out, 127 a tool is missing
-# OpenBao's unseal key is made by `make openbao-keygen`, never by `up`. When the kept copy of it exists, `up` puts the Secret back
-# if a rebuild lost it (scripts/openbao-key.sh restore) and publishes the lab CA for clients as the ConfigMap openbao/openbao-ca. Without
-# the copy `up` says so and does not wait for openbao.
+# OpenBao's unseal key is made by `make openbao-keygen`, never by `up`, which refuses to start with neither the Secret openbao-unseal nor the
+# kept copy, and warns when only the copy is missing: the Secrets above need OpenBao. `up` puts the Secret openbao-unseal back if a rebuild lost it (scripts/openbao-key.sh restore).
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
@@ -46,8 +41,9 @@ Usage: scripts/gitops.sh [-q] keygen | up [--revision REV] | down | status
 
 Subcommands:
   keygen   write the read-only deploy key pair (ed25519, mode 600) to ~/.config/orrery; never overwrites
-  up       (--revision REV: the git revision Argo CD follows, default main) install Argo CD, create the repository Secret, apply the root Application, make the backup Secret and ObjectStore when
-           ~/.config/orrery/backup-s3.env exists, wait for Synced and Healthy
+  up       (--revision REV: the git revision Argo CD follows, default main) install Argo CD, create the repository Secret, apply the root Application, write
+           into OpenBao the lab's own values it lacks (openbao.sh seed), make the ObjectStore when ~/.config/orrery/backup-s3.env exists,
+           wait for Synced and Healthy and for the ExternalSecrets
   down     ask to confirm, then delete the root Application (cascade), wait for the children, then Argo CD and its namespace
   status   list the Applications
 
@@ -58,9 +54,10 @@ Environment:
   GITOPS_REVISION   the old name of --revision: works until 2027-01-15, with a ⚠
   ORRERY_GITOPS_TIMEOUT_SECONDS    seconds to wait (default 1200)
   ORRERY_GITOPS_POLL_SECONDS       seconds between checks (default 5)
+  ORRERY_GITOPS_NUDGE_SECONDS      seconds before an ExternalSecret that is not Ready is told to read again (default 30)
   ORRERY_GITOPS_DNS_TIMEOUT_SECONDS  seconds to wait for a ready kube-dns endpoint after gitops/coredns is applied (default 120)
   ORRERY_YES=1      answer the confirmation of `down`
-  For the tests: ORRERY_GITOPS_DIR, ORRERY_KUBECONFIG_FILE, ORRERY_DEPLOY_KEY_FILE, ORRERY_GRAFANA_PASSWORD_FILE, ORRERY_BACKUP_S3_FILE
+  For the tests: ORRERY_GITOPS_DIR, ORRERY_KUBECONFIG_FILE, ORRERY_DEPLOY_KEY_FILE, ORRERY_GRAFANA_PASSWORD_FILE, ORRERY_BACKUP_S3_FILE, ORRERY_OPENBAO_SH
 Examples:
   make gitops-keygen
   make gitops-up REVISION=my-branch
@@ -83,6 +80,7 @@ KUBECONFIG_FILE="${ORRERY_KUBECONFIG_FILE:-$(orrery_state_dir)/kubeconfig}"
 revision=main
 TIMEOUT="${ORRERY_GITOPS_TIMEOUT_SECONDS:-1200}"
 POLL="${ORRERY_GITOPS_POLL_SECONDS:-5}"
+NUDGE_EVERY="${ORRERY_GITOPS_NUDGE_SECONDS:-30}"
 readonly NAMESPACE=argocd
 FIELD_MANAGER=argocd-controller
 ARGO_APP="${GITOPS_DIR}/gitops/apps/templates/argocd.yaml"
@@ -167,44 +165,9 @@ ssh_url() {
 
 check_key() { need_secret_file "${DEPLOY_KEY_FILE}" "the deploy key; run: make gitops-keygen"; }
 
-# check_grafana_pw: the password file must be mode 600; a missing one is created (random 32 bytes, base64, no newline,
-# never printed). Its directory is made mode 700 when it has to be created.
+# check_grafana_pw: the password file, when it exists, must be mode 600 (openbao.sh seed makes it when it needs a new password).
 check_grafana_pw() {
-  if [[ ! -e "${GRAFANA_PW}" ]]; then
-    if dry; then
-      info "DRY_RUN: would create ${GRAFANA_PW} (random, mode 600)"
-      return 0
-    fi
-    (
-      umask 077
-      mkdir -p "$(dirname "${GRAFANA_PW}")"
-      head -c 32 /dev/urandom | base64 -w0 >"${GRAFANA_PW}"
-    )
-    ok "created ${GRAFANA_PW} (mode 600)"
-  fi
-  need_secret_file "${GRAFANA_PW}" "the Grafana admin password file"
-}
-
-# monitoring_namespace and grafana_secret, built on stdout. The password is base64-encoded straight from the file:
-# never in argv, a variable or a temp file. The namespace carries the label the monitoring Application sets as well
-# (node-exporter needs host access), so the Secret has a place to live before the Application syncs.
-monitoring_namespace() {
-  printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: monitoring\n  labels:\n    pod-security.kubernetes.io/enforce: privileged\n'
-}
-grafana_secret() {
-  cat <<'EOS'
-apiVersion: v1
-kind: Secret
-metadata:
-  name: grafana-admin
-  namespace: monitoring
-type: Opaque
-data:
-  admin-user: YWRtaW4=
-EOS
-  printf '  admin-password: '
-  tr -d '\n' <"${GRAFANA_PW}" | base64 -w0
-  echo
+  [[ ! -e "${GRAFANA_PW}" ]] || need_secret_file "${GRAFANA_PW}" "the Grafana admin password file"
 }
 
 # app_namespace: the namespace app, with the labels the policies Application sets as well (restricted Pod Security), so the Secrets
@@ -212,57 +175,6 @@ EOS
 app_namespace() {
   printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: app\n  labels:\n'
   printf '    pod-security.kubernetes.io/%s: restricted\n' enforce audit warn
-}
-
-# app_secrets: see the header. The values exist only in a subshell and in a mode-600 temp file that is removed after the apply.
-app_secrets() {
-  local have n f
-  have="$(k -n app get secret app-db-credentials app-secrets --ignore-not-found -o name)" ||
-    die "cannot read the database Secrets in namespace app; not creating them"
-  n="$(grep -c . <<<"${have}" || true)"
-  if [[ "${n}" -eq 2 ]]; then
-    ok "database Secrets app-db-credentials and app-secrets kept (they exist)"
-    return 0
-  elif [[ "${n}" -eq 1 ]]; then
-    die "only ${have#*/} exists of app-db-credentials and app-secrets in namespace app; not regenerating half a pair (delete it, or restore the other, then run up again)"
-  fi
-  if dry; then
-    info "DRY_RUN: would create app-db-credentials and app-secrets in namespace app (random, never printed)"
-    return 0
-  fi
-  app_namespace | apply_ssa
-  f="$(umask 077 && mktemp)"
-  cleanup_add "${f}"
-  (
-    umask 077
-    pw="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
-    st="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
-    cat >"${f}" <<EOS
-apiVersion: v1
-kind: Secret
-metadata:
-  name: app-db-credentials
-  namespace: app
-type: kubernetes.io/basic-auth
-stringData:
-  username: app
-  password: ${pw}
----
-apiVersion: v1
-kind: Secret
-metadata:
-  name: app-secrets
-  namespace: app
-type: Opaque
-stringData:
-  DB_USER: app
-  DB_PASSWORD: ${pw}
-  STATS_PASS: ${st}
-EOS
-  )
-  apply_ssa <"${f}"
-  rm -f "${f}"
-  ok "created app-db-credentials and app-secrets in namespace app (not printed)"
 }
 
 # backup_objectstore: see the header. The file is read line by line as NAME=value (an optional pair of quotes around the value is
@@ -276,12 +188,6 @@ apply_masked() {
   for v in "${BK[@]}"; do out="${out//"${v}"/***}"; done
   if [[ "${rc}" -ne 0 ]] || dry; then printf '%s\n' "${out}" >&2; fi
   return "${rc}"
-}
-backup_secret() {
-  S3_ACCESS_KEY_ID="${BK[S3_ACCESS_KEY_ID]}" S3_SECRET_ACCESS_KEY="${BK[S3_SECRET_ACCESS_KEY]}" yq -n '
-    .apiVersion = "v1" | .kind = "Secret" | .metadata.name = "app-db-backup-s3" | .metadata.namespace = "app" | .type = "Opaque" |
-    .stringData.ACCESS_KEY_ID = strenv(S3_ACCESS_KEY_ID) | .stringData.ACCESS_SECRET_KEY = strenv(S3_SECRET_ACCESS_KEY) |
-    .stringData.REGION = "auto"'
 }
 # The ObjectStore, field by field as the CRD of plugin v0.16.0 has them (tests/fixtures/schemas/objectstore_v1.json, kubeconform -strict).
 # The two AWS_* variables are the plugin docs' workaround for S3-compatible stores (web/docs/object_stores.md, "checksum"): without them
@@ -309,17 +215,11 @@ backup_objectstore_yaml() {
       {"name": "AWS_REQUEST_CHECKSUM_CALCULATION", "value": "when_required"},
       {"name": "AWS_RESPONSE_CHECKSUM_VALIDATION", "value": "when_required"}]'
 }
-# backup_velero: Velero's side of the same file (step 7): the Secret velero-r2-credentials (an AWS credentials file under the key cloud) and the
-# BackupStorageLocation r2 in namespace velero, at <bucket>/orrery/<build id>/velero. Not in git (the endpoint holds the account ID, the path the
+# backup_velero: Velero's side of the same file (step 7): the BackupStorageLocation r2 in namespace velero, at <bucket>/orrery/<build id>/velero. Not in git (the endpoint holds the account ID, the path the
 # build id). The Application velero brings the namespace and the CRD, so this waits for the CRD, as backup_objectstore does for its own.
 # checksumAlgorithm "": the AWS plugin (v1.14.5, object_store.go: validChecksumAlg accepts "") defaults to CRC32 and attaches it to every upload,
 # which R2 refuses; an empty value attaches none. Needs BK and build_id.
 VELERO_CRD=backupstoragelocations.velero.io
-velero_secret() {
-  S3_ACCESS_KEY_ID="${BK[S3_ACCESS_KEY_ID]}" S3_SECRET_ACCESS_KEY="${BK[S3_SECRET_ACCESS_KEY]}" yq -n '
-    .apiVersion = "v1" | .kind = "Secret" | .metadata.name = "velero-r2-credentials" | .metadata.namespace = "velero" | .type = "Opaque" |
-    .stringData.cloud = "[default]\naws_access_key_id=" + strenv(S3_ACCESS_KEY_ID) + "\naws_secret_access_key=" + strenv(S3_SECRET_ACCESS_KEY)'
-}
 velero_location_yaml() {
   S3_ENDPOINT="${BK[S3_ENDPOINT]}" S3_BUCKET="${BK[S3_BUCKET]}" BUILD_ID="${build_id}" yq -n '
     .apiVersion = "velero.io/v1" | .kind = "BackupStorageLocation" | .metadata.name = "r2" | .metadata.namespace = "velero" |
@@ -334,18 +234,18 @@ backup_velero() {
     until [[ -n "$(k get crd "${VELERO_CRD}" --ignore-not-found -o name)" ]]; do
       [[ "${SECONDS}" -lt "${deadline}" ]] ||
         die "the CRD ${VELERO_CRD} did not appear within ${TIMEOUT}s: the velero Application brings it (kubectl -n argocd get application velero); run up again once it is Synced to make the location"
+      nudge_due
       sleep "${POLL}"
     done
     kcw wait --for=condition=Established --timeout="${TIMEOUT}s" "crd/${VELERO_CRD}"
   fi
-  step "making the Secret velero-r2-credentials and the BackupStorageLocation r2 in namespace velero from ${backup_s3_file} (not printed)"
-  velero_secret | apply_masked
+  step "making the BackupStorageLocation r2 in namespace velero from ${backup_s3_file} (not printed)"
   velero_location_yaml | apply_masked
-  ok "made the Secret velero-r2-credentials and the BackupStorageLocation r2 (<bucket>/orrery/${build_id}/velero) in namespace velero (not printed)"
+  ok "made the BackupStorageLocation r2 (<bucket>/orrery/${build_id}/velero) in namespace velero (not printed)"
 }
 backup_objectstore() {
   if [[ ! -e "${backup_s3_file}" ]]; then
-    info "${G_WARN} $(display_path "${backup_s3_file}") does not exist: no backup Secret and no ObjectStore are made, so WAL archiving will fail until the file exists and up has run again (docs/operations/build.md)"
+    info "${G_WARN} $(display_path "${backup_s3_file}") does not exist: no ObjectStore is made and no R2 key goes into OpenBao, so WAL archiving will fail until the file exists and up has run again (docs/operations/build.md)"
     return 0
   fi
   need_secret_file "${backup_s3_file}" "the R2 credentials for the database backups"
@@ -354,29 +254,36 @@ backup_objectstore() {
   build_id="${build_id:0:8}"
   [[ -n "${build_id}" ]] || die "the kube-system namespace UID is empty, so there is no build id for the backup path (s3://<bucket>/orrery/<build id>)"
   info "backup build id ${build_id}: WAL and base backups go to <bucket>/orrery/${build_id}"
-  step "making the Secret app-db-backup-s3 and the ObjectStore app-db-r2 from ${backup_s3_file} (not printed)"
+  step "making the ObjectStore app-db-r2 from ${backup_s3_file} (not printed)"
   app_namespace | apply_ssa
-  backup_secret | apply_masked
   if ! dry; then
     local deadline=$((SECONDS + TIMEOUT))
     until [[ -n "$(k get crd "${BACKUP_CRD}" --ignore-not-found -o name)" ]]; do
       [[ "${SECONDS}" -lt "${deadline}" ]] ||
-        die "the CRD ${BACKUP_CRD} did not appear within ${TIMEOUT}s: the barman-cloud Application brings it (kubectl -n argocd get application barman-cloud). The Secret app-db-backup-s3 is made; run up again once the Application is Synced to make the ObjectStore"
+        die "the CRD ${BACKUP_CRD} did not appear within ${TIMEOUT}s: the barman-cloud Application brings it (kubectl -n argocd get application barman-cloud). Run up again once the Application is Synced to make the ObjectStore"
+      nudge_due
       sleep "${POLL}"
     done
     kcw wait --for=condition=Established --timeout="${TIMEOUT}s" "crd/${BACKUP_CRD}"
   fi
   backup_objectstore_yaml | apply_masked
-  ok "made the Secret app-db-backup-s3 and the ObjectStore app-db-r2 in namespace app (not printed)"
+  ok "made the ObjectStore app-db-r2 in namespace app (not printed)"
   backup_velero
+}
+
+# need_openbao_key: without an unseal key OpenBao cannot start, and the lab's own Secrets come from it: up stops before it changes anything.
+# The Secret openbao-unseal in the cluster is enough; else the kept copy is put back later (openbao_key).
+need_openbao_key() {
+  local have
+  [[ ! -e "${openbao_copy}" ]] || return 0
+  have="$(k -n openbao get secret openbao-unseal --ignore-not-found -o name)" || die "cannot read the namespace openbao"
+  [[ -n "${have}" ]] ||
+    die "OpenBao has no unseal key: the lab's own Secrets come from OpenBao. Make one with make openbao-keygen (or bring back your copy), then run up again (docs/operations/openbao.md). Nothing was applied"
+  info "${G_WARN} the unseal key is in the cluster, but its kept copy $(display_path "${openbao_copy}") is missing: if this cluster is lost, no snapshot of OpenBao can be opened. Bring your copy back (docs/operations/openbao.md)"
 }
 
 # openbao_key: the unseal Secret, put back from the kept copy when a rebuild lost it (before the root Application, so the Pods start).
 openbao_key() {
-  if [[ ! -e "${openbao_copy}" ]]; then
-    info "${G_WARN} OpenBao has no unseal key yet: its Pods wait and up does not wait for them. Make one with make openbao-keygen, then run up again (docs/operations/openbao.md)"
-    return 0
-  fi
   local have
   have="$(k -n openbao get secret openbao-unseal --ignore-not-found -o name)" || die "cannot read the namespace openbao"
   [[ -z "${have}" ]] || return 0
@@ -437,16 +344,52 @@ openbao_snapshot_secret() {
   ok "made the Secret openbao/openbao-snapshot-s3 (not printed): snapshots go to <bucket>/openbao/${build_id}/"
 }
 
-# openbao_ca: the lab CA's public certificate for OpenBao's clients, as the ConfigMap openbao/openbao-ca (key ca.crt). A rebuild makes a
-# new CA, so it cannot be in git. Only the ca.crt field of the certificate's Secret is read.
-openbao_ca() {
-  [[ -e "${openbao_copy}" ]] || return 0
-  local ca
-  ca="$(k -n openbao get secret openbao-tls -o 'jsonpath={.data.ca\.crt}' | base64 -d)" || die "cannot read the CA of the Secret openbao/openbao-tls"
-  [[ "${ca}" == "-----BEGIN CERTIFICATE-----"* && "${ca}" != *"PRIVATE KEY"* ]] || die "the ca.crt of openbao/openbao-tls is not a certificate"
-  CA="${ca}" yq -n '.apiVersion = "v1" | .kind = "ConfigMap" | .metadata.name = "openbao-ca" | .metadata.namespace = "openbao" |
-    .data["ca.crt"] = strenv(CA) + "\n"' | apply_ssa
-  ok "published the CA for OpenBao's clients: ConfigMap openbao/openbao-ca"
+# openbao_values: wait for an active OpenBao, then openbao.sh seed publishes its CA and writes what the store lacks. It runs right after
+# the root Application: the Applications that need the Secrets wait for them, and root waits for those Applications.
+openbao_values() {
+  if dry; then
+    info "DRY_RUN: would publish OpenBao's CA and write the values OpenBao lacks (scripts/openbao.sh seed)"
+    return 0
+  fi
+  step "waiting for an active OpenBao (up to ${TIMEOUT}s)"
+  local deadline=$((SECONDS + TIMEOUT))
+  until [[ -n "$(k -n openbao get pods -l openbao-active=true -o name 2>/dev/null)" && -n "$(k -n openbao get secret openbao-tls --ignore-not-found -o name 2>/dev/null)" ]]; do
+    [[ "${SECONDS}" -lt "${deadline}" ]] ||
+      die "no active OpenBao after ${TIMEOUT}s (sealed or absent? kubectl -n openbao get pods): no value was written; run up again once it is active"
+    sleep "${POLL}"
+  done
+  ORRERY_ENV="${ORRERY_ENV}" ORRERY_KUBECONFIG_FILE="${KUBECONFIG_FILE}" ORRERY_GRAFANA_PASSWORD_FILE="${GRAFANA_PW}" ORRERY_BACKUP_S3_FILE="${backup_s3_file}" \
+    "${ORRERY_OPENBAO_SH:-${here}/openbao.sh}" seed || die "the values were not written into OpenBao (see above); the existing Secrets are unchanged"
+}
+
+# The ExternalSecrets up waits for, as namespace/name. The two of R2 only with the file that holds their keys.
+expected_secrets() {
+  printf '%s\n' monitoring/grafana-admin app/app-db-credentials app/app-secrets
+  [[ ! -e "${backup_s3_file}" ]] || printf '%s\n' app/app-db-backup-s3 velero/velero-r2-credentials
+}
+# secrets_not_ready: each expected ExternalSecret that is not Ready, as "namespace/name".
+secrets_not_ready() {
+  local have n
+  have="$(k get externalsecrets.external-secrets.io -A --ignore-not-found -o 'jsonpath={range .items[*]}{.metadata.namespace}/{.metadata.name} {.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}' 2>/dev/null)" || have=''
+  while read -r n; do
+    grep -qxF "${n} True" <<<"${have}" || echo "${n}"
+  done < <(expected_secrets)
+}
+# nudge_secrets NAMESPACE/NAME...: External Secrets backs off for minutes after a failed read; a new annotation makes it read now.
+nudge_secrets() {
+  local n
+  for n in "$@"; do
+    kc -n "${n%/*}" annotate secretstore.external-secrets.io openbao "orrery/force-sync=${SECONDS}" --overwrite >/dev/null 2>&1 || true
+    kc -n "${n%/*}" annotate externalsecret.external-secrets.io "${n#*/}" "force-sync=${SECONDS}" --overwrite >/dev/null 2>&1 || true
+  done
+}
+# nudge_due: at most every NUDGE_EVERY seconds, those that are not Ready again. One nudge can come before its store is Ready, and is then lost.
+nudged=0
+nudge_due() {
+  ((SECONDS - nudged >= NUDGE_EVERY)) || return 0
+  nudged="${SECONDS}"
+  # shellcheck disable=SC2046 # the names hold no space
+  nudge_secrets $(secrets_not_ready)
 }
 
 # Application names we expect: root and one per template.
@@ -463,10 +406,7 @@ not_ready() {
   local have n s h
   have="$(apps)"
   while read -r n; do
-    # without a key openbao cannot start, and it keeps root Progressing: neither is waited for
-    [[ -e "${openbao_copy}" || "${n}" != openbao ]] || continue
     read -r _ s h < <(grep -E "^${n} " <<<"${have}" || echo "${n} missing missing")
-    [[ -e "${openbao_copy}" || "${n}" != root || "${h}" != Progressing ]] || h=Healthy
     [[ "${s}" == Synced && "${h}" == Healthy ]] || echo "${n} (${s:-unknown}/${h:-unknown})"
   done < <(expected_apps)
 }
@@ -562,6 +502,7 @@ cmd_up() {
     [[ "${SECONDS}" -lt "${api_deadline}" ]] || die "the API server did not answer /readyz within ${TIMEOUT}s (is the cluster up? see docs/operations/troubleshooting.md)"
     sleep "${POLL}"
   done
+  need_openbao_key
   bootstrap_coredns
   fetch_chart
   step "installing Argo CD $(chart_ref | cut -d' ' -f3), following revision ${revision}"
@@ -571,9 +512,6 @@ cmd_up() {
   kcw -n "${NAMESPACE}" rollout status statefulset/argocd-application-controller --timeout="${TIMEOUT}s"
   kcw -n "${NAMESPACE}" rollout status deployment --timeout="${TIMEOUT}s" argocd-server argocd-repo-server
   repo_secret "${url}" | apply_ssa
-  monitoring_namespace | apply_ssa
-  grafana_secret | apply_ssa
-  app_secrets
   openbao_key
   # The AppProjects first: the root Application is in the platform project, which must exist before it.
   run_read helm template root "${GITOPS_DIR}/gitops/apps" --show-only templates/projects.yaml \
@@ -582,22 +520,29 @@ cmd_up() {
     .spec.source.repoURL = strenv(U) | .spec.source.targetRevision = strenv(R) |
     .spec.source.helm.parameters = [{"name": "repoURL", "value": strenv(U)}, {"name": "targetRevision", "value": strenv(R)}, {"name": "env", "value": strenv(E)}]' "${GITOPS_DIR}/gitops/root.yaml")"
   apply_ssa <<<"${root}"
+  openbao_values
+  # at once: External Secrets backs off after its failed reads, and the later add-ons wait for these Secrets
+  # shellcheck disable=SC2046 # the names hold no space
+  dry || nudge_secrets $(expected_secrets)
+  nudged="${SECONDS}"
   backup_objectstore
   openbao_snapshot_secret
-  local deadline=$((SECONDS + TIMEOUT)) bad
+  local deadline=$((SECONDS + TIMEOUT)) bad unread
   if dry; then
     summary "DRY_RUN: nothing was applied, so nothing to wait for"
     return 0
   fi
-  step "waiting for every Application to be Synced and Healthy (up to ${TIMEOUT}s)"
+  step "waiting for every Application to be Synced and Healthy and every ExternalSecret Ready (up to ${TIMEOUT}s)"
   while :; do
     bad="$(not_ready)"
+    unread="$(secrets_not_ready)"
+    [[ -z "${unread}" ]] || nudge_due
+    [[ -z "${unread}" ]] || bad+="${bad:+$'\n'}ExternalSecret ${unread//$'\n'/$'\n'ExternalSecret }"
     [[ -n "${bad}" ]] || {
       ok "every Application is Synced and Healthy"
       step "post-check: the root Application synced the revision the remote shows"
       post::gitops_up "${url}" "${revision}" "${DEPLOY_KEY_FILE}" || summary
       export_ca
-      openbao_ca
       summary "Argo CD is up and every Application is Synced and Healthy"
       return 0
     }
@@ -607,6 +552,33 @@ cmd_up() {
   err "not Synced and Healthy after ${TIMEOUT}s:"
   echo "  ${bad//$'\n'/$'\n  '}" >&2
   exit 1
+}
+
+# remove_external_secrets: the ExternalSecrets and stores go first, while the operator that may hold finalizers on them still runs. Their
+# Secrets stay (Orphan, Retain) until their namespaces go. Argo CD would write them again, so root's and its children's automated sync
+# goes first. Every step only warns: the teardown of an unhealthy cluster still ends.
+remove_external_secrets() {
+  local crd app
+  crd="$(k get crd externalsecrets.external-secrets.io --ignore-not-found -o name)" || die "cannot read the CRDs; not deleting anything"
+  [[ -n "${crd}" ]] || return 0
+  for app in root monitoring velero app-db app; do
+    [[ -z "$(k -n "${NAMESPACE}" get application "${app}" --ignore-not-found -o name)" ]] ||
+      kc -n "${NAMESPACE}" patch application "${app}" --type=merge -p '{"spec":{"syncPolicy":{"automated":null}}}' || warn "could not stop the sync of ${app}"
+  done
+  kcw delete externalsecrets.external-secrets.io,secretstores.external-secrets.io --all -A --ignore-not-found --timeout=60s && return 0
+  # The operator or its webhook does not answer: a finalizer would hold the namespace for ever, and the webhook refuses every delete.
+  # The finalizer only deletes Secrets of a deletionPolicy we do not use, so taking it away leaves every Secret as it is.
+  warn "not every ExternalSecret and SecretStore was deleted (is external-secrets running?): removing the webhook and their finalizers"
+  kc delete validatingwebhookconfiguration externalsecret-validate secretstore-validate --ignore-not-found --wait=false || warn "the webhook configurations stay"
+  local left ns kind name
+  left="$(k get externalsecrets.external-secrets.io,secretstores.external-secrets.io -A -o 'jsonpath={range .items[*]}{.metadata.namespace} {.kind} {.metadata.name}{"\n"}{end}')" ||
+    warn "cannot list the ExternalSecrets and SecretStores"
+  while read -r ns kind name; do
+    [[ -n "${name}" ]] || continue
+    kc -n "${ns}" patch "${kind,,}.external-secrets.io" "${name}" --type=merge -p '{"metadata":{"finalizers":null}}' || warn "could not patch ${ns}/${name}"
+  done <<<"${left}"
+  kcw delete externalsecrets.external-secrets.io,secretstores.external-secrets.io --all -A --ignore-not-found --timeout=60s ||
+    warn "some ExternalSecrets or SecretStores are left; they go with their namespaces"
 }
 
 cmd_down() {
@@ -638,6 +610,7 @@ cmd_down() {
   else
     info "longhorn is not installed (no deleting-confirmation-flag setting); skipping the flag"
   fi
+  remove_external_secrets
   kcw -n "${NAMESPACE}" delete application root --ignore-not-found --cascade=foreground --timeout="${TIMEOUT}s"
   # The children go with the root; argocd has no finalizer, so its resources stay.
   local deadline=$((SECONDS + TIMEOUT)) left=""

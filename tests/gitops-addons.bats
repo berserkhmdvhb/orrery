@@ -89,33 +89,12 @@ load lib/gitops-fixture
   [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
 }
 
-@test "up creates the password file with mode 600 when missing, and prints nothing from it" {
+@test "up makes no grafana password file and no Secret of its own: openbao.sh seed does, only when OpenBao needs a new one" {
   rm "${ORRERY_GRAFANA_PASSWORD_FILE}"
-  rmdir "${BATS_TEST_TMPDIR}/grafana"
   run "${GITOPS}" up
   [ "${status}" -eq 0 ]
-  [ "$(stat -c %a "${ORRERY_GRAFANA_PASSWORD_FILE}")" = 600 ]
-  [ "$(stat -c %a "$(dirname "${ORRERY_GRAFANA_PASSWORD_FILE}")")" = 700 ]
-  pw="$(cat "${ORRERY_GRAFANA_PASSWORD_FILE}")"
-  [ "${#pw}" -ge 43 ]
-  b64="$(printf %s "${pw}" | base64 -w0)"
-  [[ "${output}" != *"${pw}"* ]]
-  [[ "${output}" != *"${b64}"* ]]
-  [[ "$(calls)" != *"${pw}"* ]]
-  [[ "$(calls)" != *"${b64}"* ]]
-  # It reaches kubectl only on stdin, in the grafana-admin Secret.
-  grep -qF "${b64}" "${BATS_TEST_TMPDIR}/stdin"
-  grep -q 'name: grafana-admin' "${BATS_TEST_TMPDIR}/stdin"
-}
-
-@test "up applies the monitoring namespace and the grafana Secret before the root Application" {
-  run "${GITOPS}" up
-  [ "${status}" -eq 0 ]
-  ns=$(grep -n 'pod-security.kubernetes.io/enforce: privileged' "${BATS_TEST_TMPDIR}/stdin" | head -1 | cut -d: -f1)
-  sec=$(grep -n 'name: grafana-admin' "${BATS_TEST_TMPDIR}/stdin" | head -1 | cut -d: -f1)
-  root=$(grep -n '^  name: root$' "${BATS_TEST_TMPDIR}/stdin" | head -1 | cut -d: -f1)
-  [ -n "${ns}" ] && [ -n "${sec}" ] && [ -n "${root}" ] && [ "${ns}" -lt "${sec}" ] && [ "${sec}" -lt "${root}" ]
-  grep -q 'admin-user: ' "${BATS_TEST_TMPDIR}/stdin"
+  [ ! -e "${ORRERY_GRAFANA_PASSWORD_FILE}" ]
+  run ! grep -q 'name: grafana-admin' "${BATS_TEST_TMPDIR}/stdin"
 }
 
 @test "argocd polls git every 60 seconds" {
@@ -203,7 +182,7 @@ load lib/gitops-fixture
 }
 
 @test "every Application has an explicit sync wave, and each is the wave its dependencies need" {
-  declare -A want=([longhorn]=-1 [argocd]=0 [cilium-config]=0 [coredns]=-2 [monitoring]=0 [external-secrets]=0 [loki]=0 [tempo]=0 [otel-agent]=0 [otel-cluster]=0 [monitors]=1 [cert-manager]=0 [gateway]=1 [kyverno]=0 [policies]=1 [cnpg]=0 [barman-cloud]=1 [app-db]=2 [velero]=1 [app]=3 [openbao]=4)
+  declare -A want=([longhorn]=-1 [argocd]=0 [cilium-config]=0 [coredns]=-2 [monitoring]=0 [external-secrets]=0 [loki]=0 [tempo]=0 [otel-agent]=0 [otel-cluster]=0 [monitors]=1 [cert-manager]=0 [gateway]=0 [kyverno]=0 [policies]=1 [cnpg]=0 [barman-cloud]=1 [app-db]=2 [velero]=1 [app]=3 [openbao]=0)
   n=0
   for f in "${ROOT}"/gitops/apps/templates/*.yaml; do
     [ "$(yq '.kind' "${f}" | head -1)" = Application ] || continue
@@ -514,7 +493,7 @@ load lib/gitops-fixture
   [ "${l%Mi}" -ge 448 ]
 }
 
-@test "cert-manager is wave 0 from the jetstack OCI chart, with the restricted namespace labels, and the gateway is wave 1" {
+@test "cert-manager is wave 0 from the jetstack OCI chart, with the restricted namespace labels, and the gateway is wave 0, with OpenBao" {
   a="${ROOT}/gitops/apps/templates/cert-manager.yaml"
   [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${a}")" = 0 ]
   [ "$(yq '.spec.sources[] | select(.chart) | .chart + " " + .repoURL + " " + .targetRevision' "${a}")" = "cert-manager quay.io/jetstack/charts v1.21.3" ]
@@ -522,7 +501,7 @@ load lib/gitops-fixture
   [ "$(yq '.spec.syncPolicy.syncOptions | contains(["ServerSideApply=true", "CreateNamespace=true"])' "${a}")" = true ]
   [ "$(yq '.spec.syncPolicy.managedNamespaceMetadata.labels["pod-security.kubernetes.io/enforce"]' "${a}")" = restricted ]
   g="${ROOT}/gitops/apps/templates/gateway.yaml"
-  [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${g}")" = 1 ]
+  [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${g}")" = 0 ]
   [ "$(yq '.spec.source.path' "${g}")" = 'gitops/gateway{{ if eq .Values.env "ovh" }}/ovh{{ end }}' ]
 }
 

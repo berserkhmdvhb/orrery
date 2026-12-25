@@ -49,6 +49,25 @@ case "$*" in
   *"get clusterissuer orrery-ca"*)
     # The lab CA issuer, which gitops.sh up looks for before it exports the CA. STUB_NO_ISSUER: it does not exist.
     [ -z "${STUB_NO_ISSUER:-}" ] || { echo 'Error from server (NotFound): clusterissuers "orrery-ca" not found' >&2; exit 1; } ;;
+  # STUB_OPENBAO=1 (the gitops fixture): OpenBao has an active replica and its certificate, and External Secrets has its CRD and the
+  # five ExternalSecrets. STUB_OPENBAO_SEALED: no active replica. STUB_ES_NOT_READY="namespace/name ...": those are not Ready.
+  *"get pods -l openbao-active=true -o name"*)
+    [ -z "${STUB_OPENBAO:-}" ] || [ -n "${STUB_OPENBAO_SEALED:-}" ] || echo pod/openbao-0 ;;
+  *"get secret openbao-tls --ignore-not-found -o name"*)
+    [ -z "${STUB_OPENBAO:-}" ] || echo secret/openbao-tls ;;
+  *"get secret openbao-unseal"*)
+    [ -z "${STUB_UNSEAL_SECRET:-}" ] || echo secret/openbao-unseal ;;
+  *"get externalsecrets.external-secrets.io -A"*)
+    [ -z "${STUB_OPENBAO:-}" ] || for n in monitoring/grafana-admin app/app-db-credentials app/app-secrets app/app-db-backup-s3 velero/velero-r2-credentials; do
+      case " ${STUB_ES_NOT_READY:-} " in *" ${n} "*) echo "${n} False" ;; *) echo "${n} True" ;; esac
+    done ;;
+  *"get crd externalsecrets.external-secrets.io"*)
+    [ -n "${STUB_NO_ESO:-}" ] || echo customresourcedefinition.apiextensions.k8s.io/externalsecrets.external-secrets.io ;;
+  *"get application root --ignore-not-found -o name"* | *"get application monitoring --ignore-not-found -o name"* | *"get application velero --ignore-not-found -o name"* | *"get application app-db --ignore-not-found -o name"* | *"get application app --ignore-not-found -o name"*)
+    echo application.argoproj.io/x ;;
+  *"get externalsecrets.external-secrets.io,secretstores.external-secrets.io -A"*) printf 'app ExternalSecret app-secrets\napp SecretStore openbao\n' ;;
+  *"delete externalsecrets.external-secrets.io,secretstores.external-secrets.io"*)
+    [ -z "${STUB_ES_DELETE_FAILS:-}" ] || { echo "stub: timed out" >&2; exit 1; } ;;
   *"get secret openbao-tls"*)
     # The certificate Secret of OpenBao; only ca.crt is asked for. STUB_OPENBAO_CA: answer with a made-up certificate.
     [ -z "${STUB_OPENBAO_CA:-}" ] || printf '%b' '-----BEGIN CERTIFICATE-----\nTUlJQmZha2U=\n-----END CERTIFICATE-----\n' | base64 -w0 ;;
@@ -162,7 +181,8 @@ app-db Synced Healthy
 barman-cloud Synced Healthy
 velero Synced Healthy
 app Synced Healthy
-external-secrets Synced Healthy}"
+external-secrets Synced Healthy
+openbao Synced Healthy}"
     fi ;;
 esac
 exit 0

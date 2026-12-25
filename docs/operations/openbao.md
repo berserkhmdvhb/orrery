@@ -13,8 +13,8 @@ replica has a vote, and a node lost in that window can leave the store with no l
 
 ## Set up
 
-**Make the key first,** before this Application reaches the cluster (before the pull request that adds it is merged): without it
-openbao's Pods wait, and node maintenance and `make status` stop at them.
+**Make the key first:** without it openbao's Pods wait, node maintenance and `make status` stop at them, and `make gitops-up`
+refuses to start, because [the lab's own Secrets](#the-labs-own-secrets) come from OpenBao.
 
 **1. The age key** (once, if `~/.config/orrery/backup-age.key` does not exist): `make backup-keygen`.
 
@@ -39,8 +39,9 @@ leaves the cluster.
 make gitops-up
 ```
 
-With a kept key, `gitops-up` puts the Secret back if a rebuild lost it, waits for `openbao`, and publishes the CA as the ConfigMap
-`openbao-ca`. Without one it warns, and `openbao`'s Pods wait (`secret "openbao-unseal" not found`).
+`gitops-up` puts the Secret back if a rebuild lost it, waits for an active OpenBao, publishes the CA as the ConfigMap `openbao-ca`,
+and writes [the lab's own values](#the-labs-own-secrets) that the store lacks. With neither that Secret nor the kept key it
+stops before it changes anything (`OpenBao has no unseal key`); if only the kept key is missing, it warns and goes on.
 
 **4. The recovery key** (once for each store, after the install):
 
@@ -202,11 +203,167 @@ Delete its entry, render, commit and merge. The job removes the roles and polici
 The job removes every policy and role whose name starts with `app-` and has no file, one made by hand too. Name your own ones
 otherwise. It touches nothing else.
 
+## The lab's own Secrets
+
+Five Kubernetes Secrets come from OpenBao. External Secrets makes them; the value lives in OpenBao.
+
+| Secret (namespace) | Keys | Value in OpenBao | ExternalSecret in |
+|---|---|---|---|
+| `grafana-admin` (`monitoring`) | `admin-user` (fixed `admin`), `admin-password` | `platform/monitoring/grafana-admin-password` | `gitops/values/monitoring.yaml` |
+| `velero-r2-credentials` (`velero`) | `cloud` | `platform/velero/access-key-id`, `platform/velero/secret-access-key` | `gitops/velero-extra` |
+| `app-db-credentials` (`app`) | `username` (fixed `app`), `password` | `apps/app/local/db-password` | `gitops/app-db` |
+| `app-secrets` (`app`) | `DB_USER`, `DB_PASSWORD`, `STATS_PASS` | `apps/app/local/db-password`, `apps/app/local/stats-pass` | `gitops/app-extra` |
+| `app-db-backup-s3` (`app`) | `ACCESS_KEY_ID`, `ACCESS_SECRET_KEY`, `REGION` (fixed `auto`) | `apps/app/local/backup-access-key-id`, `apps/app/local/backup-secret-access-key` | `gitops/app-db` |
+
+Never from OpenBao: `repo-orrery` (Argo CD needs it first), `openbao-unseal`, `openbao-snapshot-s3` and the age key.
+
+**Who writes the values:** `make gitops-up`, through `scripts/openbao.sh seed`. For each value OpenBao lacks it takes the live
+Secret's, else the file's (`grafana-admin-password`, `backup-s3.env`), else, for passwords, a new random one. It never replaces a
+value. A file that differs from OpenBao is named, with the command that replaces the value. Without `backup-s3.env` and without
+live Secrets the R2 keys are not written and their two ExternalSecrets stay not ready. You can run it alone:
+
+```
+scripts/openbao.sh seed
+```
+
+**The Secrets stay** when an ExternalSecret, the operator, OpenBao or this setup is removed (`creationPolicy: Orphan`,
+`deletionPolicy: Retain`). Argo CD calls a store or an ExternalSecret `Healthy` even when it is not ready, so that one failed read
+does not hold back every later add-on: look at the alerts and at `kubectl get externalsecrets -A`.
+
+**OpenBao's CA** is the ConfigMap `openbao-ca` in `openbao`, `monitoring`, `velero` and `app`. The CA lasts 10 years. When
+cert-manager renews it (or you replace it), run `make gitops-up` again: until then the stores fail to verify OpenBao once its own
+certificate is issued by the new CA. The Secrets keep their values, and `SecretStoreNotReady` fires.
+
+### Change one value
+
+The `kubectl` commands here and below need the lab's kubeconfig in this terminal:
+
+```
+export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
+```
+
+1. Write it (the old version stays in OpenBao):
+
+```
+scripts/openbao.sh put apps/app/local/stats-pass
+```
+
+2. Copy it into the Secret now (else within an hour):
+
+```
+kubectl -n app annotate externalsecret \
+  app-secrets force-sync=now-1 --overwrite
+```
+
+*Expected:* `externalsecret.external-secrets.io/app-secrets annotated`. A later run needs another word than `now-1`.
+
+3. Restart what reads it at start:
+
+| Value | Also do |
+|---|---|
+| Grafana's password | `kubectl -n monitoring rollout restart deployment/monitoring-grafana`; put the same into `grafana-admin-password` |
+| an R2 key | edit `backup-s3.env`, write all of its paths, restart `deployment/velero`; the database sidecar reads it at the next restart |
+| `stats-pass` | restart the app's backend |
+| the database password | it is in two Secrets: refresh `app-db-credentials` as well as `app-secrets` in step 2; label the Secret `cnpg.io/reload=true` once ([a rebuild](#a-rebuild), step 4), so CloudNativePG sets it in PostgreSQL; restart the app's backend |
+
+### A running lab, after the change that moved the Secrets
+
+The change arrives in two merges: first Argo CD's health setting for stores and ExternalSecrets (its `argocd` Pods restart once),
+then the stores and ExternalSecrets. Argo CD applies both by itself. **You type nothing into OpenBao.**
+
+From the second merge until you run `make gitops-up`:
+
+- every Application stays `Synced` and `Healthy`; the five Secrets keep their values and nothing restarts;
+- each Secret gets the label `reconcile.external-secrets.io/managed`;
+- the three stores and five ExternalSecrets are not `Ready`;
+- after 15 minutes eight warnings fire and stay until `gitops-up` has run: `ExternalSecretNotReady` five times,
+  `SecretStoreNotReady` three times;
+- once, for some seconds (3 to 15 seen on kind), the StorageClass `longhorn-single` does not exist while it moves from the
+  Application `app-db` to `openbao`. Volumes that exist are not touched.
+
+The second merge waits until the first is on the lab. It is when this prints `2`:
+
+```
+kubectl -n argocd get configmap argocd-cm -o yaml |
+  grep -c '^  resource.customizations.health.external-secrets.io_'
+```
+
+Start no database restore while the second one syncs. Then, with `main` pulled:
+
+```
+git pull
+make gitops-up
+```
+
+*Expected, among its lines:* `published OpenBao's CA`, seven lines `taken from the live Secret`, then
+`OpenBao has the lab's own values (7 written now)` and `every Application is Synced and Healthy`.
+
+```
+kubectl get secretstores -A
+kubectl get externalsecrets -A
+```
+
+*Expected:* three stores and five ExternalSecrets, every `READY` is `True`.
+
+```
+scripts/openbao.sh seed
+```
+
+*Expected:* `(0 written now)`.
+
+### A rebuild
+
+What it needs: `backup-age.key`, `openbao-unseal.key.age`, `backup-s3.env` and `grafana-admin-password` in `~/.config/orrery/`, and
+the deploy key. In this order:
+
+1. To keep the values of the lost store, have its snapshot ready first ([restore](#restore-into-a-new-cluster)).
+2. Build the cluster, then `make gitops-up`. The new store is empty, so it gets the files' values and new random passwords.
+3. Restore the snapshot at once, then copy the restored values into every Secret:
+
+```
+kubectl -n monitoring annotate externalsecret \
+  --all force-sync=restore-1 --overwrite
+kubectl -n velero annotate externalsecret \
+  --all force-sync=restore-1 --overwrite
+kubectl -n app annotate externalsecret \
+  --all force-sync=restore-1 --overwrite
+```
+
+Go on when all five were read after the restore (the time is in UTC; `date -u` shows now):
+
+```
+kubectl get externalsecrets -A -o custom-columns=\
+NAME:.metadata.name,READ:.status.refreshTime
+```
+
+4. The new database was initialised with the new password, and the restored Secret holds the old one. CloudNativePG does not take a
+   changed password from this Secret by itself (tried on kind: the login was refused). Tell it to:
+
+```
+kubectl -n app label secret \
+  app-db-credentials cnpg.io/reload=true
+```
+
+*Expected:* `secret/app-db-credentials labeled`. Within a minute the database takes the Secret's password (45 s on kind).
+
+5. Restart Grafana, Velero and the app:
+
+```
+kubectl -n monitoring rollout restart \
+  deployment/monitoring-grafana
+kubectl -n velero rollout restart \
+  deployment/velero
+kubectl -n app rollout restart \
+  deployment/app-your-service-name-backend
+```
+
+*Expected:* the rollout ends and `/api/v1/health` answers `{"status":"ok"}`. If the login still fails, compare the times of step 3 for
+`app-secrets` and `app-db-credentials` (both after the restore), then the label of step 4.
+
 ## External Secrets
 
 The operator that copies a value from OpenBao into a Kubernetes Secret (Application `external-secrets`, chart 2.15.0, namespace
-`external-secrets`: controller and webhook, one replica each). **Nothing uses it yet:** there is no
-SecretStore or ExternalSecret on the lab, and every Secret is still made by `scripts/gitops.sh up`.
+`external-secrets`: controller and webhook, one replica each). It makes [the lab's own Secrets](#the-labs-own-secrets).
 
 A store belongs to one namespace (`SecretStore`): there is no `ClusterSecretStore`, `ClusterExternalSecret`, `PushSecret` or
 `ClusterGenerator`. It logs in with that namespace's ServiceAccount `external-secrets`:
@@ -223,7 +380,7 @@ The app's path says `local`; the same entry applies with `ORRERY_ENV=ovh`, to th
 cannot know beforehand where an ExternalSecret will be). So it can make a token Secret for **any** ServiceAccount and read the token,
 and it can read `openbao/openbao-unseal`. The chart's right to make tokens through the API for any ServiceAccount is switched off and
 each reader namespace grants it for its own `external-secrets` (`gitops/values/monitoring.yaml` and `velero.yaml`,
-`gitops/app-extra/openbao-reader.yaml`): that closes the direct route only. The chart cannot switch off the namespaced generators:
+`gitops/app-db/openbao-reader.yaml`): that closes the direct route only. The chart cannot switch off the namespaced generators:
 their CRDs are installed, and the controller may read them.
 
 **The webhook's certificate** is cert-manager's: the Certificate `external-secrets-webhook` from the self-signed Issuer
@@ -233,8 +390,8 @@ until the kubelet shows the new files to its Pod.
 
 **A new reader** needs three things in one pull request: the entry in `gitops/openbao/projects.yaml` ([Add a service](#add-a-service)),
 the ServiceAccount `external-secrets` with `automountServiceAccountToken: false`, and the Role and RoleBinding
-`external-secrets-token`, as in `gitops/app-extra/openbao-reader.yaml`. Its SecretStore names OpenBao's CA in the namespace
-(`caBundle`, or a ConfigMap of its own namespace).
+`external-secrets-token`, as in `gitops/app-db/openbao-reader.yaml`. Its SecretStore names OpenBao's CA in the namespace
+(the ConfigMap `openbao-ca`: add the namespace to `publish_ca` in `scripts/openbao.sh`).
 
 **Check it:**
 
@@ -244,8 +401,7 @@ kubectl -n external-secrets get pods
 kubectl get secretstores,externalsecrets -A
 ```
 
-*Expected:* `Synced` and `Healthy`; two Pods `Running` and Ready; `No resources found` until something uses it, later every line
-`Ready` `True`.
+*Expected:* `Synced` and `Healthy`; two Pods `Running` and Ready; every store and ExternalSecret `Ready` `True`.
 
 | What you see | Meaning |
 |---|---|
@@ -262,7 +418,8 @@ podbao policy list </dev/null
 podbao list auth/kubernetes/role </dev/null
 ```
 
-*Expected:* no name starting with `app-` that you made by hand (before the first merge: none at all).
+*Expected:* no name starting with `app-` that you made by hand (before the first merge: none at all). `permission denied` on both
+commands means: no login in this shell.
 
 **After the merge:** the webhook itself must refuse a store that borrows another namespace's account. Nothing is created:
 
@@ -287,7 +444,8 @@ match the namespace of the SecretStore`. `failed calling webhook` instead means 
 certificate. A throwaway cluster could not prove the two CiliumNetworkPolicies (`apiserver`, `webhook-apiserver`), Argo CD's sync or
 the alerts in the running Prometheus: check the Application, the two Pods, this command and `ExternalSecretsDown` being quiet.
 
-**Remove it:** delete every ExternalSecret and SecretStore first, while the operator runs (their finalizers need it); then delete
+**Remove it:** delete every ExternalSecret and SecretStore first, while the operator runs (their finalizers need it, and its webhook
+must answer a delete); the Secrets stay. Then delete
 `gitops/apps/templates/external-secrets.yaml` in git and `kubectl delete namespace external-secrets`. The CRDs stay
 (`kubectl get crd -o name | grep external-secrets.io`); `make gitops-down` removes all of it.
 
@@ -735,7 +893,7 @@ What must be kept outside, because it is needed to start the platform or to brin
 | the state passphrase, **copy** | `C/state-passphrase` | cannot be; the OpenTofu state is then rebuilt by import | reading the tofu state |
 | the Talos secrets bundle, **copy** | `C/<env>/talos-secrets.yaml.age` | `make talos-secrets-export`, while a control plane answers | building the same cluster again |
 | Argo CD's deploy key | `C/argocd-deploy-key` | `make gitops-keygen`, then the new public key in the repository | nothing |
-| Grafana's admin password | `C/grafana-admin-password` | delete the file and run `make gitops-up` | the Grafana login until then |
+| Grafana's admin password, a copy of what OpenBao holds | `C/grafana-admin-password` | [change the value](#change-one-value) | nothing while OpenBao holds it |
 | OVHcloud credentials, **copy** | `C/ovh-openstack.env`, `C/ovh.env` | a new OpenStack user in the OVHcloud panel | access to the OVH lab until then |
 
 The Cloudflare account (the buckets) and the GitHub account are needed too: keep their recovery codes outside the computer.
@@ -872,6 +1030,14 @@ NetworkPolicy `controller-metrics`.
 *Means:* one ExternalSecret was not synced for 15 minutes: its Secret is old or missing.
 *First look:* `kubectl -n NAMESPACE describe externalsecret NAME` (the alert names both).
 *Fix:* [an ExternalSecret is not ready](troubleshooting.md#openbao-an-externalsecret-is-not-ready).
+
+### Alert: SecretStoreNotReady
+
+*Means:* a store could not log in to OpenBao or verify it for 15 minutes: the Secrets of its namespace are not refreshed. They keep
+their values.
+*First look:* `kubectl -n NAMESPACE describe secretstore openbao`.
+*Fix:* the ConfigMap `openbao-ca` missing or old: `make gitops-up`. The role: the config job's log. OpenBao sealed or away: its
+alerts.
 
 ### The certificate and the weekly comparison
 

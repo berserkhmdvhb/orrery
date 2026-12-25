@@ -4,6 +4,18 @@ kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s get crd settings.lon
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n longhorn-system get settings.longhorn.io deleting-confirmation-flag --ignore-not-found -o name
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n argocd get application longhorn --ignore-not-found -o jsonpath={.metadata.finalizers}
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n longhorn-system patch settings.longhorn.io deleting-confirmation-flag --type=merge -p {"value":"true"}
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s get crd externalsecrets.external-secrets.io --ignore-not-found -o name
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n argocd get application root --ignore-not-found -o name
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n argocd patch application root --type=merge -p {"spec":{"syncPolicy":{"automated":null}}}
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n argocd get application monitoring --ignore-not-found -o name
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n argocd patch application monitoring --type=merge -p {"spec":{"syncPolicy":{"automated":null}}}
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n argocd get application velero --ignore-not-found -o name
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n argocd patch application velero --type=merge -p {"spec":{"syncPolicy":{"automated":null}}}
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n argocd get application app-db --ignore-not-found -o name
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n argocd patch application app-db --type=merge -p {"spec":{"syncPolicy":{"automated":null}}}
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n argocd get application app --ignore-not-found -o name
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n argocd patch application app --type=merge -p {"spec":{"syncPolicy":{"automated":null}}}
+kubectl --kubeconfig <TMP>/kubeconfig delete externalsecrets.external-secrets.io,secretstores.external-secrets.io --all -A --ignore-not-found --timeout=60s
 kubectl --kubeconfig <TMP>/kubeconfig -n argocd delete application root --ignore-not-found --cascade=foreground --timeout=1s
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n argocd get applications -o jsonpath={range .items[*]}{.metadata.name} {.status.sync.status} {.status.health.status}{"\n"}{end}
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s get pv -o jsonpath={range .items[?(@.spec.csi.driver=="driver.longhorn.io")]}{.metadata.name} claim={.spec.claimRef.namespace}/{.spec.claimRef.name} phase={.status.phase} finalizers={.metadata.finalizers}{"\n"}{end}

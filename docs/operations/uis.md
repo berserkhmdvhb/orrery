@@ -20,7 +20,7 @@ does not work: [troubleshooting.md](troubleshooting.md#a-ui-port-is-in-use-or-a-
 
 | Name | Namespace / Service | Local → remote | Default | What it is for | Sign in |
 |---|---|---|---|---|---|
-| grafana | `monitoring` / `monitoring-grafana` | http 3000 → 80 | yes | logs, traces, dashboards | `admin`; password in `~/.config/orrery/grafana-admin-password` |
+| grafana | `monitoring` / `monitoring-grafana` | http 3000 → 80 | yes | logs, traces, dashboards | `admin`; password in `~/.config/orrery/grafana-admin-password` (a [copy of OpenBao's](openbao.md#the-labs-own-secrets)) |
 | prometheus | `monitoring` / `monitoring-kube-prometheus-prometheus` | http 9090 → 9090 | yes | metrics and targets | none |
 | alertmanager | `monitoring` / `monitoring-kube-prometheus-alertmanager` | http 9093 → 9093 | yes | alerts | none |
 | argocd | `argocd` / `argocd-server` | https 8080 → 443 (self-signed) | yes | apps, sync and health | `admin`; the Secret `argocd-initial-admin-secret` |

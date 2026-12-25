@@ -42,22 +42,20 @@ backup_docs() {
   [ -z "$(grep 'app-db-backup-s3\|ObjectStore' "${BATS_TEST_TMPDIR}/stdin" || true)" ]
 }
 
-@test "up with the backup file creates the Secret app-db-backup-s3 and the ObjectStore app-db-r2 in namespace app, server-side" {
+@test "up with the backup file creates the ObjectStore app-db-r2 in namespace app, server-side, and no Secret of its keys" {
   backup_file
   run "${GITOPS}" up
   [ "${status}" -eq 0 ]
   backup_docs
   d="${BATS_TEST_TMPDIR}/docs.yaml"
-  [ "$(yq 'select(.kind == "Secret" and .metadata.name == "app-db-backup-s3") | .metadata.namespace' "${d}")" = app ]
-  [ "$(yq 'select(.metadata.name == "app-db-backup-s3") | .stringData.ACCESS_KEY_ID' "${d}")" = "${S_KEYID}" ]
-  [ "$(yq 'select(.metadata.name == "app-db-backup-s3") | .stringData.ACCESS_SECRET_KEY' "${d}")" = "${S_SECRET}" ]
-  [ "$(yq 'select(.metadata.name == "app-db-backup-s3") | .stringData.REGION' "${d}")" = auto ]
   [ "$(yq 'select(.kind == "ObjectStore") | .apiVersion + " " + .metadata.name + " " + .metadata.namespace' "${d}")" = "barmancloud.cnpg.io/v1 app-db-r2 app" ]
-  # every apply of the file's values is server-side: no last-applied annotation can hold them
+  run ! grep -qF "${S_SECRET}" "${BATS_TEST_TMPDIR}/stdin"
+  run ! grep -qF "${S_KEYID}" "${BATS_TEST_TMPDIR}/stdin"
+  # every apply is server-side: no last-applied annotation
   [ -z "$(calls | grep ' apply ' | grep -v -- '--server-side' || true)" ]
 }
 
-@test "up with the backup file: not one value of the file in the output or in kubectl's argv (they reach kubectl on stdin only)" {
+@test "up with the backup file: not one value of the file in the output or in kubectl's argv" {
   backup_file
   run "${GITOPS}" up
   [ "${status}" -eq 0 ]
@@ -65,8 +63,7 @@ backup_docs() {
     [[ "${output}" != *"${v}"* ]]
     [[ "$(calls)" != *"${v}"* ]]
   done
-  # and they did reach kubectl, on stdin
-  grep -qF "${S_SECRET}" "${BATS_TEST_TMPDIR}/stdin"
+  # the endpoint did reach kubectl, on stdin, in the ObjectStore
   grep -qF "${S_ENDPOINT}" "${BATS_TEST_TMPDIR}/stdin"
 }
 
@@ -305,14 +302,12 @@ backup_docs() {
 # file as the ObjectStore, after the chart's CRD is there, and are never printed or in argv.
 velero_docs() { sed 's/^--- kubectl.*/---/' "${BATS_TEST_TMPDIR}/stdin" > "${BATS_TEST_TMPDIR}/docs.yaml"; }
 
-@test "up with the backup file makes the Secret velero-r2-credentials (an AWS credentials file under the key cloud) and the BackupStorageLocation r2 in namespace velero" {
+@test "up with the backup file makes the BackupStorageLocation r2 in namespace velero, which reads the Secret velero-r2-credentials" {
   backup_file
   STUB_KS_UID=abcdef12-3456-7890-abcd-ef1234567890 run "${GITOPS}" up
   [ "${status}" -eq 0 ]
   velero_docs
   d="${BATS_TEST_TMPDIR}/docs.yaml"
-  [ "$(yq 'select(.kind == "Secret" and .metadata.name == "velero-r2-credentials") | .metadata.namespace' "${d}")" = velero ]
-  [ "$(yq 'select(.metadata.name == "velero-r2-credentials") | .stringData.cloud' "${d}")" = "$(printf '[default]\naws_access_key_id=%s\naws_secret_access_key=%s' "${S_KEYID}" "${S_SECRET}")" ]
   b="$(yq 'select(.kind == "BackupStorageLocation")' "${d}")"
   [ "$(yq '.apiVersion + " " + .metadata.name + " " + .metadata.namespace + " " + .spec.provider + " " + .spec.default' <<< "${b}")" = "velero.io/v1 r2 velero aws true" ]
   [ "$(yq '.spec.objectStorage.bucket + " " + .spec.objectStorage.prefix' <<< "${b}")" = "${S_BUCKET} orrery/abcdef12/velero" ]
@@ -425,24 +420,4 @@ banner_first() {
   run --separate-stderr make -C "${ROOT}" -n gitops-up GITOPS_REVISION=feat/x
   [[ "${output}" == *'scripts/gitops.sh up --revision "feat/x"'* ]]
   [ "$(grep -cF '⚠ GITOPS_REVISION is now REVISION' <<<"${stderr}")" -eq 1 ]
-}
-
-# The generated database password (the `pw` of the heredoc in create_app_secrets) never reaches a command line: a stub `od` in this test's own
-# directory makes the random bytes a sentinel, and the stubs record every argv in `calls` and every `-f -` stdin in `stdin`.
-@test "gitops.sh up never passes the DB password in argv: no SENTINEL in any stub's recorded argv" {
-  mkdir -p "${BATS_TEST_TMPDIR}/od"
-  printf '#!/bin/bash\ncat >/dev/null\nprintf "%%s\\n" SENTINEL-DB-PASSWORD\n' >"${BATS_TEST_TMPDIR}/od/od"
-  chmod +x "${BATS_TEST_TMPDIR}/od/od"
-  stub_path "${BATS_TEST_TMPDIR}/od" "${BATS_TEST_DIRNAME}/stubs/git" "${BATS_TEST_DIRNAME}/stubs"
-  run "${GITOPS}" up
-  [ "${status}" -eq 0 ] || { echo "${output}"; false; }
-  # the Secrets were created, so the sentinel did go somewhere: to kubectl, on stdin
-  grep -q 'DB_PASSWORD: SENTINEL-DB-PASSWORD' "${BATS_TEST_TMPDIR}/stdin"
-  grep -q 'password: SENTINEL-DB-PASSWORD' "${BATS_TEST_TMPDIR}/stdin"
-  # and never to a command line, nor to the terminal
-  if grep -q 'SENTINEL' "${BATS_TEST_TMPDIR}/calls"; then
-    grep 'SENTINEL' "${BATS_TEST_TMPDIR}/calls"
-    false
-  fi
-  [[ "${output}" != *SENTINEL* ]]
 }

@@ -302,3 +302,46 @@ extraManifests:
       name: external-secrets-token
     subjects:
       - {kind: ServiceAccount, name: external-secrets, namespace: external-secrets}
+  # The store of this namespace and Grafana's admin Secret, from OpenBao (docs/operations/openbao.md, "The lab's own Secrets"). The
+  # password is written there by make gitops-up, only when the store has none. Orphan and Retain keep the Secret whatever goes.
+  - apiVersion: external-secrets.io/v1
+    kind: SecretStore
+    metadata:
+      name: openbao
+      namespace: monitoring
+    spec:
+      provider:
+        vault:
+          server: https://openbao-active.openbao.svc:8200
+          path: platform
+          version: v2
+          # the lab CA's public certificate, put there by scripts/openbao.sh seed (make gitops-up)
+          caProvider: {type: ConfigMap, name: openbao-ca, key: ca.crt}
+          auth:
+            kubernetes:
+              mountPath: kubernetes
+              role: app-monitoring
+              serviceAccountRef: {name: external-secrets, audiences: [openbao]}
+  - apiVersion: external-secrets.io/v1
+    kind: ExternalSecret
+    metadata:
+      name: grafana-admin
+      namespace: monitoring
+    spec:
+      refreshInterval: 1h
+      secretStoreRef: {kind: SecretStore, name: openbao}
+      target:
+        name: grafana-admin
+        # Orphan and Retain: the Secret keeps its value when this object, the operator or OpenBao goes, or this file is reverted
+        creationPolicy: Orphan
+        deletionPolicy: Retain
+        template:
+          engineVersion: v2
+          type: Opaque
+          mergePolicy: Merge
+          metadata: {}
+          data:
+            admin-user: admin
+      data:
+        - secretKey: admin-password
+          remoteRef: {key: monitoring/grafana-admin-password, property: value, conversionStrategy: Default, decodingStrategy: None, metadataPolicy: None}

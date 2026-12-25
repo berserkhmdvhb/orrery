@@ -333,7 +333,7 @@ repository and the Argo CD chart repository, into the listed namespaces; `defaul
 Application is Synced and Healthy, and names any that is not.
 
 The root Application creates the others in sync waves, and each wave must be Healthy before the next is created (Argo CD's `argoproj.io_Application` health check is set in
-`gitops/values/argocd.yaml`; without it the waves order nothing): `coredns` is wave -2 (deleted last: Argo CD needs DNS to reach its repo-server); `longhorn` is wave -1; `argocd`, `cilium-config`, `monitoring`, `loki`, `tempo`, `otel-agent`, `otel-cluster`, `cert-manager`, `cnpg`, `kyverno` and `external-secrets` are wave 0; `monitors`, `gateway`, `policies`, `barman-cloud` and `velero` are wave 1; `app-db` is wave 2, `app` wave 3 and `openbao` wave 4.
+`gitops/values/argocd.yaml`; without it the waves order nothing): `coredns` is wave -2 (deleted last: Argo CD needs DNS to reach its repo-server); `longhorn` is wave -1; `argocd`, `cilium-config`, `monitoring`, `loki`, `tempo`, `otel-agent`, `otel-cluster`, `cert-manager`, `gateway`, `openbao`, `cnpg`, `kyverno` and `external-secrets` are wave 0; `monitors`, `policies`, `barman-cloud` and `velero` are wave 1; `app-db` is wave 2 and `app` wave 3.
 An ExternalSecret and a SecretStore are always `Healthy` to Argo CD: one that cannot read must not hold back later waves, so look at
 `kubectl get externalsecrets -A`. A failed sync of root is tried again 10 times with backoff (5 times without that setting); `make gitops-up` brings it to a running cluster.
 So `gitops-up` takes longer than it did when everything started at once: measured on 2026-12-08 with the monitoring and logging add-ons only, 286 s and 217 s for two builds on the same cluster (the first has to pull the images); with every add-on and the app, a fresh cluster needs about 13 minutes, see [end-to-end.md](end-to-end.md#4-gitops). In the first, `longhorn` turned Healthy 52 s after root was created, the wave-0 Applications were created in the same second, and `monitors` was created at the second `loki` (the slowest of wave 0) turned Healthy, 3 min 15 s later. Allow the whole `ORRERY_GITOPS_TIMEOUT_SECONDS` of 1200 s on a first build.
@@ -381,17 +381,17 @@ Alertmanager, Grafana, the operator, kube-state-metrics and node-exporter into t
 (`gitops/monitors/`) adds the PodMonitors for Cilium and the ServiceMonitor for Longhorn once the chart's CRDs exist; its first
 sync may fail and retry (every 30 s, up to 10 times), which is normal.
 
-**The Grafana password file.** On its first run `make gitops-up` creates `~/.config/orrery/grafana-admin-password`: 32 random
-bytes, base64, mode 600 (the directory is made mode 700 if it did not exist). It prints only the file's path, never the
-password. If the file exists with another mode, `gitops-up` stops and names it:
+**The Grafana password file.** The password lives in OpenBao ([the lab's own Secrets](openbao.md#the-labs-own-secrets));
+`~/.config/orrery/grafana-admin-password` is your copy. When OpenBao, the live Secret and the file all have none, `make gitops-up`
+makes one (32 random bytes, base64, mode 600) in the file and writes it into OpenBao, printing only the path. If the file exists
+with another mode, `gitops-up` stops and names it:
 
 ```
 chmod 600 ~/.config/orrery/grafana-admin-password
 ```
 
-`gitops-up` turns the file into the Secret `grafana-admin` in `monitoring` (through stdin, server-side) before it applies the
-root Application. Back the file up like the other secret files; if you lose it, delete it and run `make gitops-up` again, which
-makes a new one and updates the Secret (Grafana restarts to pick it up: `kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n monitoring rollout restart deployment/monitoring-grafana`).
+External Secrets makes the Secret `grafana-admin` in `monitoring` from OpenBao; Grafana waits for it. Back the file up like the
+other secret files. To set a new password, [change the value](openbao.md#change-one-value).
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
@@ -428,8 +428,8 @@ installs them), so a wrong component name fails the PR check instead of crash-lo
 The database archives its WAL and takes a daily base backup to a Cloudflare R2 bucket, through the Barman Cloud plugin
 (`gitops/apps/templates/barman-cloud.yaml`). The bucket and its credentials are not in Git: `gitops-up` reads
 `~/.config/orrery/backup-s3.env` (mode 600, lines `S3_ENDPOINT=https://<account id>.r2.cloudflarestorage.com`, `S3_BUCKET=...`,
-`S3_ACCESS_KEY_ID=...`, `S3_SECRET_ACCESS_KEY=...`; read as text, never run) and makes the Secret `app-db-backup-s3` and the ObjectStore
-`app-db-r2` in namespace `app` from it, after the plugin's CRD exists. Create the file **before** `make gitops-up` on a fresh build:
+`S3_ACCESS_KEY_ID=...`, `S3_SECRET_ACCESS_KEY=...`; read as text, never run), writes the keys into OpenBao when it has none, and makes
+the ObjectStore `app-db-r2` in namespace `app` after the plugin's CRD exists. External Secrets makes the Secret `app-db-backup-s3`. Create the file **before** `make gitops-up` on a fresh build:
 the Cluster `app-db` names that ObjectStore, so without it `gitops-up` prints `⚠ ... WAL archiving will fail until the file exists` and
 WAL piles up in `pg_wal` until the alert `DatabaseWalArchivingFailing` fires ([troubleshooting.md](troubleshooting.md#wal-archiving-fails-the-objectstore-or-its-secret-is-missing)).
 The bucket and token steps are in [operate.md](operate.md#back-up-and-restore-the-database-cloudflare-r2).

@@ -12,7 +12,7 @@ Run from the repository root, with `~/.config/orrery/backup-s3.env` and `~/.conf
 K=~/.local/state/orrery/kubeconfig
 ```
 
-**0. Check that Velero is installed and its location is usable.** `make gitops-up` makes the Secret `velero-r2-credentials` and the BackupStorageLocation `r2` (prefix `<bucket>/orrery/<build id>/velero`) from `backup-s3.env`; Argo CD installs Velero itself. The Pod must run under the restricted Pod Security level, and the location must be `Available`, which means Velero wrote and read a test object in R2:
+**0. Check that Velero is installed and its location is usable.** External Secrets makes the Secret `velero-r2-credentials` from OpenBao (until 2026-12-25 `make gitops-up` made it), and `make gitops-up` makes the BackupStorageLocation `r2` (prefix `<bucket>/orrery/<build id>/velero`) from `backup-s3.env`; Argo CD installs Velero itself. The Pod must run under the restricted Pod Security level, and the location must be `Available`, which means Velero wrote and read a test object in R2:
 
 ```
 make gitops-status

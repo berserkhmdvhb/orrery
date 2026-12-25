@@ -38,6 +38,13 @@ setup() {
   printf 'FAKE-GRAFANA-PASSWORD-%s' "$(printf 'g%.0s' {1..20})" > "${ORRERY_GRAFANA_PASSWORD_FILE}"
   chmod 600 "${ORRERY_GRAFANA_PASSWORD_FILE}"
   export ORRERY_GITOPS_TIMEOUT_SECONDS=1 ORRERY_GITOPS_POLL_SECONDS=0
+  # gitops up needs the kept unseal key and an active OpenBao; `openbao.sh seed` is a stand-in that records its call
+  mkdir -p "${HOME}/.config/orrery/local"
+  echo 'age-encryption.org/v1 made-up' >"${HOME}/.config/orrery/local/openbao-unseal.key.age"
+  chmod 600 "${HOME}/.config/orrery/local/openbao-unseal.key.age"
+  export STUB_OPENBAO=1 STUB_UNSEAL_SECRET=1 ORRERY_OPENBAO_SH="${BATS_TEST_TMPDIR}/openbao-sh"
+  printf '#!/bin/bash\necho openbao.sh "$*" >>"${BATS_TEST_TMPDIR}/calls"\n' >"${ORRERY_OPENBAO_SH}"
+  chmod +x "${ORRERY_OPENBAO_SH}"
   export ORRERY_VIRSH="${BATS_TEST_DIRNAME}/stubs/virsh"
   export ORRERY_STOP_TIMEOUT_SECONDS=1 ORRERY_STOP_POLL_SECONDS=0.2
   printf '#!/bin/bash\necho preflight "$*" >> "$BATS_TEST_TMPDIR/calls"\n' > "${BATS_TEST_TMPDIR}/preflight"
@@ -52,6 +59,7 @@ setup() {
 norm() {
   sed -e "s#${BATS_TEST_TMPDIR}#<TMP>#g" -e "s#${REPO}#<REPO>#g" -e 's#tmp\.[A-Za-z0-9]\{6,\}#tmp.X#g' \
     -e 's#/orrery-[A-Za-z0-9]\{6\}/#/orrery-X/#g' \
+    -e 's#force-sync=[0-9]\+#force-sync=<N>#g' \
     -e 's#orrery-certs\.[A-Za-z0-9]\{6\}#orrery-certs.X#g' -e 's#\.talos-secrets[a-z.-]*\.[A-Za-z0-9]\{6\}#.talos-secrets.X#g' \
     -e 's#^\(kubectl .* wait --for=condition=Ready node --all --timeout=\)[0-9]\+s$#\1<N>s#' \
     -e 's#^\(  \(sshPrivateKey\|admin-password\|password\|DB_PASSWORD\|STATS_PASS\): \).*#\1<redacted>#'

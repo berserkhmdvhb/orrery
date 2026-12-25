@@ -35,8 +35,8 @@ config:
   # Production's value, kept: the Cluster's server certificate is signed by app-db-ca and names app-db-rw.app.svc.
   DB_SSLMODE: verify-full
 
-# The credentials come from the Secret scripts/gitops.sh up makes (DB_USER, DB_PASSWORD, STATS_PASS; the same password as the
-# database's own Secret). The External Secrets operator is installed, but the app does not use it yet: production's ExternalSecret is off.
+# The credentials come from the Secret app-secrets, which External Secrets makes from OpenBao (DB_USER, DB_PASSWORD, STATS_PASS; the same password as the
+# database's own Secret). The chart's own ExternalSecret is off: app-secrets comes from the one in gitops/app-extra (the chart would own the Secret).
 secrets:
   existingSecret: app-secrets
   externalSecret:

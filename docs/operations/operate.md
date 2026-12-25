@@ -790,8 +790,9 @@ gives Kyverno's answer. See [records/0011-refused-images.md](../../records/0011-
 
 ## The app's database (CloudNativePG)
 
-`gitops-up` creates the credentials once (never printed): the Secrets `app-db-credentials` (for the database's first user) and `app-secrets` (the
-same password, for the app), in namespace `app`. A second `gitops-up` keeps them; with only one of the two present it stops. Argo CD then
+The credentials come from [OpenBao](openbao.md#the-labs-own-secrets): External Secrets makes `app-db-credentials` (for the database's
+first user) and `app-secrets` (the same password, for the app) in namespace `app`; `gitops-up` writes the password once and never
+replaces it. Argo CD then
 installs the operator (`cnpg`, namespace `cnpg-system`) and the Cluster `app-db` (two instances, on two different nodes, 2Gi each on the StorageClass `longhorn-single`).
 CloudNativePG makes the Service `app-db-rw.app.svc:5432` and the Secrets `app-db-ca` and `app-db-server`; with our own credentials Secret it makes no `app-db-app`.
 
@@ -817,8 +818,8 @@ variable `PGPASSWORD` through `secretKeyRef` (name `app-db-credentials`, key `pa
 
 **What runs.** The Cluster `app-db` archives every WAL file continuously, and the ScheduledBackup `app-db-daily` takes a base backup at
 03:17 UTC, both through the Barman Cloud plugin into the bucket named in `~/.config/orrery/backup-s3.env` (path `orrery/<build id>/app-db/`, below). The
-ObjectStore `app-db-r2` keeps 7 days (`retentionPolicy`). `make gitops-up` makes the ObjectStore and the Secret `app-db-backup-s3` from that
-file, never printing a value. The file is the owner's: the bucket, an API token limited to that bucket with object read and write, and the
+ObjectStore `app-db-r2` keeps 7 days (`retentionPolicy`). `make gitops-up` makes the ObjectStore from that
+file and writes its keys into OpenBao when it has none, never printing a value; External Secrets makes the Secret `app-db-backup-s3`. The file is the owner's: the bucket, an API token limited to that bucket with object read and write, and the
 S3 endpoint `https://<account id>.r2.cloudflarestorage.com` (region `auto`). Create it before `make gitops-up`
 (see [build.md](build.md#database-backups-need-a-file-before-make-gitops-up-owner-once)).
 The sidecar's egress is `gitops/app-db/backup-network-policy.yaml`: `*.r2.cloudflarestorage.com` on 443 only.

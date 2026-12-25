@@ -8,15 +8,21 @@ kubectl --kubeconfig <TMP>/kubeconfig wait --for=condition=Established --timeout
 kubectl --kubeconfig <TMP>/kubeconfig -n argocd rollout status statefulset/argocd-application-controller --timeout=1s
 kubectl --kubeconfig <TMP>/kubeconfig -n argocd rollout status deployment --timeout=1s argocd-server argocd-repo-server
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s apply --server-side --field-manager=orrery-gitops -f -
-kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s apply --server-side --field-manager=orrery-gitops -f -
-kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s apply --server-side --field-manager=orrery-gitops -f -
-kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n app get secret app-db-credentials app-secrets --ignore-not-found -o name
-kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s apply --server-side --field-manager=orrery-gitops -f -
-kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s apply --server-side --field-manager=orrery-gitops -f -
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n openbao get secret openbao-unseal --ignore-not-found -o name
 helm template root <TMP>/repo/gitops/apps --show-only templates/projects.yaml --set-string repoURL=git@github.com:someone/thing.git --set-string targetRevision=main
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s apply --server-side --force-conflicts --field-manager=orrery-gitops -f -
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s apply --server-side --field-manager=orrery-gitops -f -
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n openbao get pods -l openbao-active=true -o name
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n openbao get secret openbao-tls --ignore-not-found -o name
+openbao.sh seed
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n monitoring annotate secretstore.external-secrets.io openbao orrery/force-sync=<N> --overwrite
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n monitoring annotate externalsecret.external-secrets.io grafana-admin force-sync=<N> --overwrite
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n app annotate secretstore.external-secrets.io openbao orrery/force-sync=<N> --overwrite
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n app annotate externalsecret.external-secrets.io app-db-credentials force-sync=<N> --overwrite
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n app annotate secretstore.external-secrets.io openbao orrery/force-sync=<N> --overwrite
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n app annotate externalsecret.external-secrets.io app-secrets force-sync=<N> --overwrite
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n argocd get applications -o jsonpath={range .items[*]}{.metadata.name} {.status.sync.status} {.status.health.status}{"\n"}{end}
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s get externalsecrets.external-secrets.io -A --ignore-not-found -o jsonpath={range .items[*]}{.metadata.namespace}/{.metadata.name} {.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s -n argocd get application root -o jsonpath={.status.sync.revision}
 git ls-remote git@github.com:someone/thing.git main
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s get clusterissuer orrery-ca

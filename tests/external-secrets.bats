@@ -117,7 +117,7 @@ reader() {
 @test "each reader namespace has its ServiceAccount without a mounted token, and the controller may make tokens for that one only" {
   reader monitoring "${ROOT}/gitops/values/monitoring.yaml" '.extraManifests[]'
   reader velero "${ROOT}/gitops/values/velero.yaml" '.extraObjects[]'
-  reader app "${ROOT}/gitops/app-extra/openbao-reader.yaml" '.'
+  reader app "${ROOT}/gitops/app-db/openbao-reader.yaml" '.'
 }
 
 @test "the platform project allows the chart repository and the namespace" {

@@ -1022,8 +1022,8 @@ failed), and `status.resources[]` where `status` is `OutOfSync`.
   `kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd patch application monitors --type merge -p '{"operation":{"sync":{}}}'`.
 - *A field the controller or the cluster rewrites* (a webhook's `caBundle`, a defaulted field) shows as a permanent diff.
   The fix is `ignoreDifferences` for that field in the Application, with a comment saying why, not a manual edit.
-- *`secret "grafana-admin" not found`, Grafana in `CreateContainerConfigError`.* `make gitops-up` creates the Secret before the
-  root Application; if the namespace was recreated by hand, run `make gitops-up` again (it is safe to repeat).
+- *`secret "grafana-admin" not found`, Grafana in `CreateContainerConfigError`.* External Secrets makes the Secret from OpenBao, once
+  `make gitops-up` has written the value: `kubectl -n monitoring describe externalsecret grafana-admin`, then run `make gitops-up`.
 - *Not allowed by the project.* `app is not allowed in project` or `destination ... not permitted`: the source repository or the
   namespace is missing from `platform` in `gitops/apps/templates/projects.yaml`.
 
@@ -1407,7 +1407,8 @@ kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n kyverno logs depl
 - `spec.imageName` has a digest and no tag. Write `repository:tag@sha256:...` (the allowlist entry in `gitops/policies/app-images.yaml` is the same string).
 - The status goes through the API server's pod proxy to port 8000, which is not a Pod: the CiliumNetworkPolicy `app-db-apiserver` must allow `kube-apiserver` to port 8000. `kubectl -n app get ciliumnetworkpolicy`.
 - A client Pod cannot connect (`timeout expired`): the NetworkPolicy `app-db` admits only Pods labelled `orrery.io/db-client: "true"` (and the template's backend and migration) in `app`.
-- `gitops-up` says `only app-secrets exists` (or `app-db-credentials`): one of the pair was deleted. Delete the other too (`kubectl -n app delete secret ...`, only on a database you can lose, because the password in the volume stays the old one), then run it again.
+- `gitops-up` says `app-db-credentials and app-secrets in namespace app hold different database passwords`: nothing was written. Set
+  `app-secrets`' `DB_PASSWORD` to the password the database has (the one in `app-db-credentials`), then run it again.
 
 ## The app is not Healthy, answers 503, or the Gateway cannot reach it
 
@@ -1866,7 +1867,7 @@ kubectl --kubeconfig "$K" get pod <pod> -n <ns> -o jsonpath='{.status.containerS
 shows continuous archiving failing or a growing WAL backlog, and `pg_wal` grows on the primary's volume. A Backup ends `failed`.
 
 **Cause.** One of: the file `~/.config/orrery/backup-s3.env` did not exist when `make gitops-up` ran, so the ObjectStore `app-db-r2` or
-the Secret `app-db-backup-s3` was never made (the Cluster names the ObjectStore, git does not hold it); the R2 token expired or was
+the Secret `app-db-backup-s3` was never made (External Secrets, from OpenBao; `kubectl -n app describe externalsecret app-db-backup-s3`); the R2 token expired or was
 revoked; the bucket was deleted; the egress policy `app-db-object-store` is missing or Cilium never saw the DNS lookup; the plugin's
 Deployment is down.
 
@@ -2115,7 +2116,7 @@ ls -l ~/.config/orrery/ovh-openstack.env ~/.config/orrery/ovh.env
 
 **Symptom.** `kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n velero get backupstoragelocations.velero.io` shows no `r2`, or its `PHASE` is `Unavailable`; or the Pod `velero` is `ContainerCreating`; or a backup is `PartiallyFailed` or `FailedValidation`.
 
-**Cause.** One of four. (1) `scripts/gitops.sh up` has not made the location: `backup-s3.env` did not exist, or the `velero` Application was not Synced when `up` waited for its CRD (it names `backupstoragelocations.velero.io` and stops). (2) The Secret `velero-r2-credentials` is missing, so the Pod waits for its volume. (3) The AWS plugin attached its default CRC32 checksum, which R2 refuses; the location's `config.checksumAlgorithm` must be the empty string (`up` sets it). (4) The key is wrong or lacks write access to the bucket.
+**Cause.** One of four. (1) `scripts/gitops.sh up` has not made the location: `backup-s3.env` did not exist, or the `velero` Application was not Synced when `up` waited for its CRD (it names `backupstoragelocations.velero.io` and stops). (2) The Secret `velero-r2-credentials` is missing, so the Pod waits for its volume: `kubectl -n velero describe externalsecret velero-r2-credentials`. (3) The AWS plugin attached its default CRC32 checksum, which R2 refuses; the location's `config.checksumAlgorithm` must be the empty string (`up` sets it). (4) The key is wrong or lacks write access to the bucket.
 
 **Check.**
 
@@ -2129,7 +2130,7 @@ kubectl --kubeconfig "${K}" -n velero logs deployment/velero --tail 50
 
 The message and the log name the S3 error code (`XAmzContentSHA256Mismatch` or `NotImplemented`: the checksum; `InvalidAccessKeyId` or `AccessDenied`: the key). They are the provider's errors; they do not hold the key.
 
-**Fix.** Make `~/.config/orrery/backup-s3.env` (mode 600, [build.md](build.md)) and run `make gitops-up` again once the Application `velero` is Synced: it makes the Secret and the location again, server-side, and prints nothing from the file. For the checksum, `kubectl --kubeconfig "${K}" -n velero get backupstoragelocations.velero.io r2 -o jsonpath='{.spec.config}{"\n"}'` must show `"checksumAlgorithm":""`.
+**Fix.** Make `~/.config/orrery/backup-s3.env` (mode 600, [build.md](build.md)) and run `make gitops-up` again once the Application `velero` is Synced: it makes the location again and writes into OpenBao the keys it lacks, and prints nothing from the file (a changed key: [change the value](openbao.md#change-one-value)). For the checksum, `kubectl --kubeconfig "${K}" -n velero get backupstoragelocations.velero.io r2 -o jsonpath='{.spec.config}{"\n"}'` must show `"checksumAlgorithm":""`.
 
 ## etcd-offsite fails or lists nothing
 

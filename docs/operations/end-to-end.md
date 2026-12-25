@@ -35,7 +35,7 @@ The files under `~/.config/orrery/` (the directory is mode 700). Never `cat` the
 |---|---|---|---|
 | `state-passphrase` | encrypts the OpenTofu state and plans; back it up | 600 | **Owner:** [setup, section 3](setup.md#3-the-state-passphrase) |
 | `argocd-deploy-key`, `argocd-deploy-key.pub` | Argo CD reads this repository, read-only | 600 | `make gitops-keygen`; **Owner:** adds the public key ([setup, section 5](setup.md#5-the-argo-cd-deploy-key)) |
-| `grafana-admin-password` | Grafana's `admin` login | 600 | `make gitops-up` on its first run |
+| `grafana-admin-password` | your copy of Grafana's `admin` password (the value lives in OpenBao) | 600 | `make gitops-up`, when nobody holds one |
 | `backup-age.key` | the age key that encrypts the etcd snapshots and the secrets bundle; keep a copy off this computer | 600 | `make backup-keygen`, once ([operate.md](operate.md#back-up-and-recover-etcd)) |
 | `~/.config/orrery/<env>/openbao-unseal.key.age` | OpenBao's unseal key, encrypted to `backup-age.key`; keep a copy off this computer: without both, the store cannot be opened | 600 | `make openbao-keygen`, once ([openbao.md](openbao.md#set-up)) |
 | `backup-s3.env` | the R2 credentials for the database backups | 600 | **Owner:** writes it ([operate.md](operate.md#back-up-and-restore-the-database-cloudflare-r2)) |
@@ -130,14 +130,14 @@ this step: `make gitops-up` puts the kept key back. Without a key OpenBao's Pods
 make gitops-up
 ```
 
-It checks the key and the Grafana password file, pulls and verifies the Argo CD chart, installs Argo CD, creates the repository
-Secret, applies the root Application, then waits (up to `ORRERY_GITOPS_TIMEOUT_SECONDS`, 1200 s) until every Application is Synced and Healthy.
+It checks the deploy key, OpenBao's kept unseal key and the Grafana password file, pulls and verifies the Argo CD chart, installs Argo CD, creates the repository
+Secret, applies the root Application, waits for an active OpenBao and writes the values it lacks, then waits (up to `ORRERY_GITOPS_TIMEOUT_SECONDS`, 1200 s) until every Application is Synced and Healthy.
 The waves: `coredns` first (-2, and deleted last: Argo CD needs DNS to reach its repo-server); `longhorn` (-1); then `argocd`, `cilium-config`, `monitoring`, `loki`, `tempo`, `otel-agent`, `otel-cluster`,
-`cert-manager`, `cnpg`, `kyverno` and `external-secrets` (0); then `monitors`, `gateway`, `policies`, `barman-cloud` and `velero` (1); `app-db`, the database (2); `app` (3); and `openbao` (4). It
-also creates the two database Secrets `app-db-credentials` and `app-secrets` in namespace `app` (never printed; a second run keeps them), and, from the owner's `~/.config/orrery/backup-s3.env` ([operate.md](operate.md#back-up-and-restore-the-database-cloudflare-r2), [build.md](build.md#database-backups-need-a-file-before-make-gitops-up-owner-once)), the Secret `app-db-backup-s3` and the ObjectStore `app-db-r2`. Detail: [build.md, section 8](build.md#8-argo-cd-installed-once-then-self-managed).
+`cert-manager`, `gateway`, `openbao`, `cnpg`, `kyverno` and `external-secrets` (0); then `monitors`, `policies`, `barman-cloud` and `velero` (1); `app-db`, the database (2); and `app` (3). The
+[lab's own Secrets](openbao.md#the-labs-own-secrets) come from OpenBao, so their users wait until `gitops-up` has written the values. From the owner's `~/.config/orrery/backup-s3.env` ([operate.md](operate.md#back-up-and-restore-the-database-cloudflare-r2), [build.md](build.md#database-backups-need-a-file-before-make-gitops-up-owner-once)) it also makes the ObjectStore `app-db-r2`. Detail: [build.md, section 8](build.md#8-argo-cd-installed-once-then-self-managed).
 
-*Expected:* on a fresh build the first lines include `==> bootstrapping CoreDNS from gitops/coredns` and `✓ bootstrapped CoreDNS: 3 ready kube-dns endpoint(s)` (a cluster that already has CoreDNS prints neither; the step is [build.md, section 8](build.md#8-argo-cd-installed-once-then-self-managed)); then `backup build id <8 hex>: WAL and base backups go to <bucket>/orrery/<id>`, `✓ made the Secret app-db-backup-s3 and the ObjectStore app-db-r2 in namespace app (not printed)`, and `✓ every Application is Synced and Healthy`. A fresh cluster pulls every image and starts Longhorn, so this takes about 13 minutes on this build (775 s measured); the wait allows 20.
-A second run ends in about 10 s (it keeps the database Secrets). See
+*Expected:* on a fresh build the first lines include `==> bootstrapping CoreDNS from gitops/coredns` and `✓ bootstrapped CoreDNS: 3 ready kube-dns endpoint(s)` (a cluster that already has CoreDNS prints neither; the step is [build.md, section 8](build.md#8-argo-cd-installed-once-then-self-managed)); then `backup build id <8 hex>: WAL and base backups go to <bucket>/orrery/<id>`, `✓ OpenBao has the lab's own values (...)`, `✓ made the ObjectStore app-db-r2 in namespace app (not printed)`, and `✓ every Application is Synced and Healthy`. A fresh cluster pulls every image and starts Longhorn, so this takes about 13 minutes on this build (775 s measured); the wait allows 20.
+A second run ends in about 10 s (it writes no value). See
 [troubleshooting](troubleshooting.md#make-gitops-up-times-out-or-gitops-down-leaves-applications).
 
 ```

@@ -16,8 +16,8 @@ setup() {
   I="$(yq 'select(.kind == "ConfigMap") | .data["initialize.hcl"]' "${ROOT}/gitops/openbao/initialize.yaml" 2>/dev/null || true)"
 }
 
-@test "openbao is wave 4 from chart 0.30.9 with its values and gitops/openbao, in a restricted namespace" {
-  [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${A}")" = 4 ]
+@test "openbao is wave 0 from chart 0.30.9 with its values and gitops/openbao, in a restricted namespace" {
+  [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${A}")" = 0 ]
   [ "$(yq '.spec.sources[] | select(.chart) | .chart + " " + .repoURL + " " + .targetRevision' "${A}")" = "openbao https://openbao.github.io/openbao-helm 0.30.9" ]
   [ "$(yq '.spec.sources[] | select(.path) | .path' "${A}")" = gitops/openbao ]
   [ "$(yq '.spec.destination.namespace' "${A}")" = openbao ]

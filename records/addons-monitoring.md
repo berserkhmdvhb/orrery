@@ -19,7 +19,7 @@ What is installed, and why (the files):
     the static Pods by `k8s-app` and scrape over https without verification.
   - etcd: `listen-metrics-urls` on 2381 in the Talos patch, scraped by a static job `kube-etcd` (the chart's Endpoints are excluded by Argo CD).
   - `kubeProxy` off (Cilium replaces it); the operator's admission webhook and TLS off (Argo CD loses the hook Job); Grafana admin password from the
-    Secret `grafana-admin`, which `scripts/gitops.sh up` makes from `~/.config/orrery/grafana-admin-password` (never printed); Grafana without persistence.
+    Secret `grafana-admin`, which External Secrets makes from OpenBao ([openbao.md](../docs/operations/openbao.md#the-labs-own-secrets); until 2026-12-25 `scripts/gitops.sh up` made it from the file); Grafana without persistence.
   - Memory requests and limits on every container, no CPU limits.
 - `scripts/gitops.sh`: Grafana password and Secret; `down` reads and checks first, then deletes root, then lists leftover Longhorn PVs (CSI driver
   `driver.longhorn.io`, any class) and stops if there are any.

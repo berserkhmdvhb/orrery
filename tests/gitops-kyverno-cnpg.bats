@@ -239,7 +239,7 @@ load lib/gitops-fixture
 }
 
 @test "the StorageClass longhorn-single keeps one Longhorn replica (CloudNativePG replicates itself), before the Cluster" {
-  f="${ROOT}/gitops/app-db/storageclass.yaml"
+  f="${ROOT}/gitops/openbao/storageclass.yaml"
   [ "$(yq '.kind + " " + .metadata.name + " " + .provisioner' "${f}")" = "StorageClass longhorn-single driver.longhorn.io" ]
   [ "$(yq '.parameters.numberOfReplicas' "${f}")" = 1 ]
   [ "$(yq '.parameters.dataLocality' "${f}")" = best-effort ]
@@ -334,58 +334,11 @@ load lib/gitops-fixture
   [ "$(yq '.spec.egress[1].ports[].port' <<< "${np}")" = 5432 ]
 }
 
-@test "up creates the database Secrets once: both from the same values, basic-auth for the Cluster, never printed or in argv" {
-  run "${GITOPS}" up
-  [ "${status}" -eq 0 ]
-  sed 's/^--- kubectl.*/---/' "${BATS_TEST_TMPDIR}/stdin" > "${BATS_TEST_TMPDIR}/docs.yaml"
-  s="${BATS_TEST_TMPDIR}/docs.yaml"
-  grep -q 'name: app-db-credentials' "${s}"
-  grep -q 'name: app-secrets' "${s}"
-  grep -q 'kubernetes.io/basic-auth' "${s}"
-  [ "$(yq 'select(.metadata.name == "app-db-credentials") | .stringData.username' "${s}")" = app ]
-  [ "$(yq 'select(.metadata.name == "app-secrets") | .stringData.DB_USER' "${s}")" = app ]
-  pw="$(yq 'select(.metadata.name == "app-db-credentials") | .stringData.password' "${s}")"
-  [ "${#pw}" -ge 32 ]
-  [ "$(yq 'select(.metadata.name == "app-secrets") | .stringData.DB_PASSWORD' "${s}")" = "${pw}" ]
-  st="$(yq 'select(.metadata.name == "app-secrets") | .stringData.STATS_PASS' "${s}")"
-  [ "${#st}" -ge 32 ] && [ "${st}" != "${pw}" ]
-  [[ "${output}" != *"${pw}"* && "${output}" != *"${st}"* ]]
-  [[ "$(calls)" != *"${pw}"* && "$(calls)" != *"${st}"* ]]
-}
-
-@test "up applies the namespace app, then the Secrets, before the root Application" {
-  run "${GITOPS}" up
-  [ "${status}" -eq 0 ]
-  s="${BATS_TEST_TMPDIR}/stdin"
-  ns=$(grep -n '^  name: app$' "${s}" | head -1 | cut -d: -f1)
-  sec=$(grep -n 'name: app-db-credentials' "${s}" | head -1 | cut -d: -f1)
-  root=$(grep -n '^  name: root$' "${s}" | head -1 | cut -d: -f1)
-  [ -n "${ns}" ] && [ "${ns}" -lt "${sec}" ] && [ "${sec}" -lt "${root}" ]
-  grep -q 'pod-security.kubernetes.io/enforce: restricted' "${s}"
-}
-
-@test "up keeps both database Secrets when they exist: no new password, and a message saying so" {
-  STUB_APP_SECRETS=$'secret/app-db-credentials\nsecret/app-secrets' run "${GITOPS}" up
-  [ "${status}" -eq 0 ]
-  [[ "${output}" == *kept* ]]
-  [ "$(grep -c 'name: app-db-credentials' "${BATS_TEST_TMPDIR}/stdin" || true)" = 0 ]
-  [ "$(grep -c 'name: app-secrets' "${BATS_TEST_TMPDIR}/stdin" || true)" = 0 ]
-}
-
-@test "up dies naming the Secret that exists when only one of the two does, and applies nothing for them" {
-  STUB_APP_SECRETS='secret/app-secrets' run "${GITOPS}" up
-  [ "${status}" -ne 0 ]
-  [[ "${output}" == *app-secrets* ]]
-  [ "$(grep -c 'name: root$' "${BATS_TEST_TMPDIR}/stdin" || true)" = 0 ]
-  STUB_APP_SECRETS='secret/app-db-credentials' run "${GITOPS}" up
-  [ "${status}" -ne 0 ]
-  [[ "${output}" == *app-db-credentials* ]]
-}
-
-@test "DRY_RUN=1 generates no password" {
+@test "DRY_RUN=1 writes nothing into OpenBao and says what would be written" {
   DRY_RUN=1 run "${GITOPS}" up
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"DRY_RUN"*"app-db-credentials"* ]]
+  [[ "${output}" == *"DRY_RUN"*"openbao.sh seed"* ]]
+  run ! grep -q '^openbao.sh' "${BATS_TEST_TMPDIR}/calls"
 }
 
 @test "down removes cnpg-system after app and before kyverno, and sweeps the postgresql.cnpg.io CRDs" {

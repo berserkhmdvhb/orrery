@@ -6,8 +6,9 @@ metadata:
   name: gateway
   namespace: argocd
   annotations:
-    # Sync wave 1: waits for wave 0: the Issuers and Certificates need the CRDs and the webhook of the cert-manager Application (Healthy).
-    argocd.argoproj.io/sync-wave: "1"
+    # Sync wave 0: OpenBao's certificate needs the orrery-ca issuer, and OpenBao is in wave 0. The Issuers and Certificates wait for
+    # cert-manager's CRDs and webhook (same wave) by retry.
+    argocd.argoproj.io/sync-wave: "0"
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:
@@ -28,6 +29,7 @@ spec:
       selfHeal: true
     syncOptions:
       - ServerSideApply=true
+      - SkipDryRunOnMissingResource=true
     # The webhook can be Available before its CA bundle is injected: the first apply of an Issuer may be refused once.
     retry:
       limit: 10
