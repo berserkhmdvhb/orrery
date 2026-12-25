@@ -861,6 +861,16 @@ documentation), and every Application has an `argocd.argoproj.io/sync-wave` anno
 
 **Fix.** The script's temp files are `mktemp --suffix=.yaml`, and `step_check` fails when kubeconform found fewer resources than the step's floor or prints no summary. The floors are `FLOOR_APPS=11`, `FLOOR_DIRS=12` and `FLOOR_RENDER=258` in `scripts/check/gitops-lint.sh`. After a deliberate change in the number of resources, read the real counts from the `✓` lines of `make gitops-lint` and set the floors to them.
 
+## `make gitops-lint` fails with `failed downloading schema`
+
+**Symptom.** Lines `... failed validation: failed downloading schema at https://raw.githubusercontent.com/...`, and the summary says `Invalid: 0` with some
+`Errors`. The kinds differ from run to run.
+
+**Cause.** The network, not the manifests: kubeconform fetches a schema for each kind and does not ask twice. The check asks again, 3 times in all.
+
+**Fix.** Run it again; the schemas that came are in `.tools/kubeconform-cache`. On GitHub: rerun the failed job. If it is always the same kind, its
+schema does not exist at that address: a new kind or a new Kubernetes version.
+
 ## `make gitops-lint` or `addons-verify` says `download failed from <url> after 3 tries`, or `not checked, the chart render failed`
 
 **Symptom.** A line such as `addons.sh: argo-cd 10.20.2: download failed from https://argoproj.github.io/argo-helm after 3 tries`, then `✗ every chart-backed Application (locked archive, valueFiles)` and one `✗ <group>: not checked, the chart render failed (see above)` line for each check that reads the render (velero, rendered charts, memory and CPU requests, collector configs and, for ovh, `ovh: render checks`, whose other checks still run). The run fails.

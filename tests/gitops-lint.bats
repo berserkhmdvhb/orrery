@@ -45,6 +45,36 @@ step_check "enough" 11 ok11'
   [[ "${output}" == *"✓ enough: Summary: 11 resources found"* ]]
 }
 
+# conform_script BODY: the script's conform function with a kubeconform that BODY defines; it counts its calls in ${N}.
+conform_script() {
+  {
+    printf '#!/bin/bash\nset -Eeuo pipefail\nsource "%s/scripts/lib/common.sh"\n' "${ROOT}"
+    sed -n '/^conform() {/,/^}/p' "${F}"
+    printf 'N=%q\nsleep() { :; }\nconform_once() { echo x >>"${N}"; %s; }\nconform a.yaml\n' "${BATS_TEST_TMPDIR}/n" "$1"
+  } >"${BATS_TEST_TMPDIR}/c.sh"
+}
+
+@test "a schema that does not come is asked for again, and the good run is the one shown" {
+  conform_script 'if [[ "$(wc -l <"${N}")" -lt 3 ]]; then echo "x failed validation: failed downloading schema at y"; return 1; fi; echo "Summary: 11 resources found"'
+  run bash "${BATS_TEST_TMPDIR}/c.sh"
+  [ "${status}" -eq 0 ]
+  [ "$(wc -l <"${BATS_TEST_TMPDIR}/n")" -eq 3 ]
+  [[ "${output}" == *"Summary: 11 resources found" && "${output}" != *"failed validation"* ]]
+}
+
+@test "a schema that never comes fails after 3 tries, and a wrong resource fails at the first" {
+  conform_script 'echo "failed downloading schema at y"; return 1'
+  run bash "${BATS_TEST_TMPDIR}/c.sh"
+  [ "${status}" -eq 1 ]
+  [ "$(wc -l <"${BATS_TEST_TMPDIR}/n")" -eq 3 ]
+  [[ "${output}" == *"failed downloading schema at y"* ]]
+  rm "${BATS_TEST_TMPDIR}/n"
+  conform_script 'echo "a.yaml - Service x is invalid"; return 1'
+  run bash "${BATS_TEST_TMPDIR}/c.sh"
+  [ "${status}" -eq 1 ]
+  [ "$(wc -l <"${BATS_TEST_TMPDIR}/n")" -eq 1 ]
+}
+
 @test "a summary that cannot be read fails" {
   step_script 'odd() { echo "nothing useful"; }
 step_check "odd" 1 odd'
