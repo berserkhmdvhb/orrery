@@ -258,13 +258,24 @@ kubectl -n app annotate externalsecret \
 | Grafana's password | `kubectl -n monitoring rollout restart deployment/monitoring-grafana`; put the same into `grafana-admin-password` |
 | an R2 key | edit `backup-s3.env`, write all of its paths, restart `deployment/velero`; the database sidecar reads it at the next restart |
 | `stats-pass` | restart the app's backend |
-| the database password | change it in PostgreSQL too: OpenBao and the Secrets alone do not |
+| the database password | label the Secret `cnpg.io/reload=true` once ([a rebuild](#a-rebuild), step 4), so CloudNativePG sets it in PostgreSQL; restart the app's backend |
 
 ### A running lab, after the change that moved the Secrets
 
-Argo CD applies the stores and ExternalSecrets by itself. Until `gitops-up` has run, OpenBao holds none of the values: the Secrets
-keep their values, nothing restarts, the stores and ExternalSecrets are not ready, and after 15 minutes the alerts
-`ExternalSecretNotReady` and `SecretStoreNotReady` show. Then, with `main` pulled:
+The change arrives in two merges: first Argo CD's health setting for stores and ExternalSecrets (its `argocd` Pods restart once),
+then the stores and ExternalSecrets. Argo CD applies both by itself. **You type nothing into OpenBao.**
+
+From the second merge until you run `make gitops-up`:
+
+- every Application stays `Synced` and `Healthy`; the five Secrets keep their values and nothing restarts;
+- each Secret gets the label `reconcile.external-secrets.io/managed`;
+- the three stores and five ExternalSecrets are not `Ready`;
+- after 15 minutes eight warnings fire and stay until `gitops-up` has run: `ExternalSecretNotReady` five times,
+  `SecretStoreNotReady` three times;
+- once, for some seconds (3 to 15 seen on kind), the StorageClass `longhorn-single` does not exist while it moves from the
+  Application `app-db` to `openbao`. Volumes that exist are not touched.
+
+Then, with `main` pulled:
 
 ```
 git pull
@@ -296,8 +307,24 @@ the deploy key. In this order:
 2. Build the cluster, then `make gitops-up`. The new store is empty, so it gets the files' values and new random passwords.
 3. Restore the snapshot at once. The restored values replace the new ones at the next refresh
    (`kubectl annotate`, [above](#change-one-value)).
-4. Restart Grafana, Velero and the app. The new database was initialised with the new password: check that the app still logs in
-   (`/api/v1/health` answers 200). Not tried: whether CloudNativePG takes over a changed password by itself.
+4. The new database was initialised with the new password, and the restored Secret holds the old one. CloudNativePG does not take a
+   changed password from this Secret by itself (tried on kind: the login was refused). Tell it to:
+
+```
+kubectl -n app label secret \
+  app-db-credentials cnpg.io/reload=true
+```
+
+*Expected:* `secret/app-db-credentials labeled`. Within a minute the database takes the Secret's password (45 s on kind).
+
+5. Restart Grafana, Velero and the app:
+
+```
+kubectl -n app rollout restart \
+  deployment/app-your-service-name-backend
+```
+
+*Expected:* the rollout ends and `/api/v1/health` answers `{"status":"ok"}`. If the login still fails, check the label of step 4.
 
 ## External Secrets
 

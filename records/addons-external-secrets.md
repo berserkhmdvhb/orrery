@@ -50,8 +50,17 @@ operator from the rendered chart, the repository's Issuer, NetworkPolicies and r
 - The controller worked with no leader election right.
 - Without the controller's egress policy the sync failed; a Pod without Prometheus' labels could not read the metrics.
 
-**Not proven:** Argo CD's waves and health with the stores, its retries on a fresh build, the alerts `ExternalSecretNotReady` and
-`SecretStoreNotReady` in a running Prometheus, Velero against R2 and the database's backup with the moved keys.
+With Argo CD 3.6.3 on kind (2026-12-25; left out: coredns, longhorn, cilium-config, loki, tempo, the collectors, kyverno,
+barman-cloud; Cilium and Gateway kinds as empty CRDs, `longhorn` classes from kind's provisioner, one database instance):
+
+- From a healthy `main`, the two merges arriving without `gitops-up`: root's sync `Succeeded`, every Application `Synced` and
+  `Healthy`, the five Secrets with the same UID and data, no Pod restarted except Argo CD's own at the first merge, the eight alerts.
+- The same with `app-db` before `openbao` and the reverse; see [findings.md](findings.md) for the StorageClass.
+- The eight alerts fired in Prometheus about 17 minutes after the second merge, and cleared after the seed step (7 values from the
+  live Secrets, no Pod restarted). A changed database password needs the label `cnpg.io/reload=true`.
+
+**Not proven:** a fresh install in the new wave order, `gitops.sh up` and `down` end to end, Cilium, Longhorn, Velero against R2 and
+the database's backup with the moved keys.
 
 ## Time taken
 

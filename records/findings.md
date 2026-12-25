@@ -1176,9 +1176,36 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 
 ### A Secret's user before its store would have blocked an empty cluster
 - **Expected:** moving values into OpenBao only needs OpenBao to start before the add-ons that read them.
-- **Happened**, reading the manifests on 2026-12-25 (not tried with Argo CD): OpenBao needs the lab CA (gateway), a PodMonitor CRD (monitoring) and the class `longhorn-single` (then in `app-db`), all of the same or a later wave than it must now come before; cert-manager, Kyverno and CloudNativePG need the monitoring CRDs, so monitoring cannot move later either.
+- **Happened**, reading the manifests on 2026-12-25 (the change to a running cluster was then tried on kind, a fresh install was not): OpenBao needs the lab CA (gateway), a PodMonitor CRD (monitoring) and the class `longhorn-single` (then in `app-db`), all of the same or a later wave than it must now come before; cert-manager, Kyverno and CloudNativePG need the monitoring CRDs, so monitoring cannot move later either.
 - **Why:** sync waves wait for `Healthy`, so a cycle through them never ends.
 - **Fix:** OpenBao and the gateway join wave 0 with monitoring and wait by retry, the StorageClass moves into `gitops/openbao`, and Argo CD calls a store and an ExternalSecret `Healthy`.
 - **Lesson:** before moving a wave, list what the moved Application needs and what needs what it leaves behind.
 - **Record:** [addons-external-secrets.md](addons-external-secrets.md).
 - **Lodestar:** n/a: the platform's OpenBao does not start in the same sync as its monitoring yet.
+
+### The health setting and the objects that need it must not arrive together
+- **Expected:** one commit can hold both the Argo CD health setting for stores and the first stores.
+- **Happened**, on kind with Argo CD 3.6.3 on 2026-12-25: with `monitoring` synced before the setting was there, its store that was not ready made it `Degraded`, and three attempts of root's sync failed (`one or more synchronization tasks completed unsuccessfully`). The fourth passed, about 105 s later, after the setting had arrived.
+- **Why:** each Application follows the branch by itself. Argo CD retries an automated sync 5 times and then leaves that commit alone, so the margin was two attempts.
+- **Fix:** two merges: the setting first. With it in place root's sync of the second ended at once and every Application stayed `Healthy`.
+- **Lesson:** merge what changes how Argo CD judges an object before the object. `gitops/root.yaml` itself only reaches a cluster through `make gitops-up`.
+- **Record:** [addons-external-secrets.md](addons-external-secrets.md).
+- **Lodestar:** n/a: the platform has no health override yet.
+
+### A StorageClass that moves between two Applications can be gone for a moment
+- **Expected:** moving a manifest from one Application's folder to another is a change of owner.
+- **Happened**, on kind on 2026-12-25: when `app-db` synced first it pruned `longhorn-single`, and `openbao` made it again, 3 to 15 s later. The app's reader account was deleted in that order too (for 43 s), and on every revert. When `openbao` synced first nothing was deleted.
+- **Why:** `prune: true`, and the Applications follow the branch on their own; the sync waves do not order them after the first install.
+- **Fix:** none: bound volumes do not use the class any more, and nothing asks for a new one in those seconds.
+- **Lesson:** look for moved manifests in a change, and ask what happens between the prune and the create.
+- **Record:** [addons-external-secrets.md](addons-external-secrets.md).
+- **Lodestar:** n/a: the platform moves no object between Applications today.
+
+### A changed database password stays in the Secret until CloudNativePG is told
+- **Expected:** the operator that made the database from a Secret follows that Secret.
+- **Happened**, on kind on 2026-12-25 with CloudNativePG: after `app-db-credentials` got a new password, a login with it was refused for more than 2 minutes. With the label `cnpg.io/reload=true` on the Secret it was accepted within 45 s, and the label stayed through the next refresh by External Secrets.
+- **Why:** the operator watches only Secrets that carry that label (and the ones it made).
+- **Fix:** the runbook's rebuild and password steps set the label ([openbao.md](../docs/operations/openbao.md#a-rebuild)).
+- **Lesson:** after moving a password into a store, change it once and log in with it.
+- **Record:** [addons-external-secrets.md](addons-external-secrets.md).
+- **Lodestar:** open: check how the platform's database takes a rotated password (new OPEN item).
