@@ -1245,3 +1245,12 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Lesson:** check what a tool says on the runner's version before trusting its exit code.
 - **Record:** [0016-openbao-ca.md](0016-openbao-ca.md).
 - **Lodestar:** n/a: the platform's scripts verify no certificate requests.
+
+### A restore ended by a signal had left one private directory, once
+- **Expected:** when a restore is ended by a signal, the private directories of its three nested scripts are gone as soon as the command returns.
+- **Happened**, on 2026-12-25: once on GitHub, after a HUP, the directory of the middle one (`openbao.sh`) was still there, with its port-forward log and the public CA. Those of the other two, with the snapshot and the answer that held a token, were gone.
+- **Why:** not known. Either the outer script returned while the middle one was still cleaning up, or the middle one died before its cleanup. The second would also skip revoking the administrator's token, which then ends within the hour. More than 370 runs of the same signal, under load, did not show it again.
+- **Fix:** none yet in the scripts. The test looks for the snapshot and the answer at once and gives the rest 5 seconds: a late cleanup passes, a missing one fails and prints the run's output.
+- **Lesson:** a test of a cleanup must tell "late" from "never", and must print what it needs to be explained.
+- **Record:** [0015-openbao-restore.md](0015-openbao-restore.md).
+- **Lodestar:** applies: a test of a cleanup after a signal waits for the condition with a limit.
