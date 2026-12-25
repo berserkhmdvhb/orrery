@@ -19,53 +19,6 @@ stringData:
   url: "git@github.com:someone/thing.git"
 data:
   sshPrivateKey: <redacted>
---- kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s apply --server-side --field-manager=orrery-gitops -f -
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: monitoring
-  labels:
-    pod-security.kubernetes.io/enforce: privileged
---- kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s apply --server-side --field-manager=orrery-gitops -f -
-apiVersion: v1
-kind: Secret
-metadata:
-  name: grafana-admin
-  namespace: monitoring
-type: Opaque
-data:
-  admin-user: YWRtaW4=
-  admin-password: <redacted>
---- kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s apply --server-side --field-manager=orrery-gitops -f -
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: app
-  labels:
-    pod-security.kubernetes.io/enforce: restricted
-    pod-security.kubernetes.io/audit: restricted
-    pod-security.kubernetes.io/warn: restricted
---- kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s apply --server-side --field-manager=orrery-gitops -f -
-apiVersion: v1
-kind: Secret
-metadata:
-  name: app-db-credentials
-  namespace: app
-type: kubernetes.io/basic-auth
-stringData:
-  username: app
-  password: <redacted>
----
-apiVersion: v1
-kind: Secret
-metadata:
-  name: app-secrets
-  namespace: app
-type: Opaque
-stringData:
-  DB_USER: app
-  DB_PASSWORD: <redacted>
-  STATS_PASS: <redacted>
 --- kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s apply --server-side --force-conflicts --field-manager=orrery-gitops -f -
 # rendered
 kind: AppProject-stub

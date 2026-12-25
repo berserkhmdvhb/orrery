@@ -95,7 +95,7 @@ a="$(mktemp --suffix=.yaml)"
 cleanup_add "${a}"
 apps_chart() { run_read helm template apps gitops/apps --set repoURL=https://example.invalid/repo.git >"${a}" && conform "${a}"; }
 step_check "gitops/apps (rendered)" "${FLOOR_APPS}" apps_chart
-step_check "gitops/cilium-config, gitops/coredns, gitops/gateway, gitops/policies, gitops/app-db, gitops/app-extra, gitops/cnpg-extra, gitops/barman-cloud-extra, gitops/openbao, gitops/external-secrets, gitops/monitors, gitops/root.yaml" "${FLOOR_DIRS}" conform gitops/cilium-config gitops/coredns gitops/gateway/*.yaml gitops/policies/*.yaml gitops/app-db gitops/app-extra gitops/cnpg-extra gitops/barman-cloud-extra gitops/openbao gitops/external-secrets gitops/monitors gitops/root.yaml
+step_check "gitops/cilium-config, gitops/coredns, gitops/gateway, gitops/policies, gitops/app-db, gitops/app-extra, gitops/cnpg-extra, gitops/barman-cloud-extra, gitops/openbao, gitops/external-secrets, gitops/velero-extra, gitops/monitors, gitops/root.yaml" "${FLOOR_DIRS}" conform gitops/cilium-config gitops/coredns gitops/gateway/*.yaml gitops/policies/*.yaml gitops/app-db gitops/app-extra gitops/cnpg-extra gitops/barman-cloud-extra gitops/openbao gitops/external-secrets gitops/velero-extra gitops/monitors gitops/root.yaml
 
 t="$(mktemp --suffix=.yaml)"
 cleanup_add "${t}"
@@ -374,7 +374,7 @@ policy_tests() {
 # static address are not read on ovh (gitops/cilium-config/ovh holds no manifest, gitops/gateway/ovh/gateway.yaml has no spec.addresses).
 ovh_apps_chart() { run_read helm template apps gitops/apps --set repoURL=https://example.invalid/repo.git --set env=ovh >"${a}" && conform "${a}"; }
 step_check "ovh: gitops/apps (rendered)" "${FLOOR_OVH_APPS}" ovh_apps_chart
-step_check "ovh: gitops/coredns, gitops/gateway/ovh, gitops/policies, gitops/app-db, gitops/app-extra, gitops/cnpg-extra, gitops/barman-cloud-extra, gitops/openbao, gitops/external-secrets, gitops/monitors, gitops/root.yaml" "${FLOOR_OVH_DIRS}" conform gitops/coredns gitops/gateway/ovh gitops/policies/*.yaml gitops/app-db gitops/app-extra gitops/cnpg-extra gitops/barman-cloud-extra gitops/openbao gitops/external-secrets gitops/monitors gitops/root.yaml
+step_check "ovh: gitops/coredns, gitops/gateway/ovh, gitops/policies, gitops/app-db, gitops/app-extra, gitops/cnpg-extra, gitops/barman-cloud-extra, gitops/openbao, gitops/external-secrets, gitops/velero-extra, gitops/monitors, gitops/root.yaml" "${FLOOR_OVH_DIRS}" conform gitops/coredns gitops/gateway/ovh gitops/policies/*.yaml gitops/app-db gitops/app-extra gitops/cnpg-extra gitops/barman-cloud-extra gitops/openbao gitops/external-secrets gitops/velero-extra gitops/monitors gitops/root.yaml
 o="$(mktemp --suffix=.yaml)"
 cleanup_add "${o}"
 cleanup_add "${o}.ok"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Writes values into OpenBao without showing them, lists them, and logs a person in: with a short token, or in an emergency with a root token.
-# Usage: scripts/openbao.sh [-q] [-v] [-n] [-y] login | put | list | rotate | copy-from-google | recovery-keygen | recover
-# Environment: ORRERY_KUBECONFIG_FILE, ORRERY_YES, ORRERY_BREAK_GLASS
+# Writes values into OpenBao without showing them, lists them, fills in the lab's own, and logs a person in: with a short token, or in an emergency with a root token.
+# Usage: scripts/openbao.sh [-q] [-v] [-n] [-y] login | put | list | rotate | copy-from-google | seed | recovery-keygen | recover
+# Environment: ORRERY_KUBECONFIG_FILE, ORRERY_YES, ORRERY_BREAK_GLASS, ORRERY_GRAFANA_PASSWORD_FILE, ORRERY_BACKUP_S3_FILE
 # Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 127 a tool is missing; login and recover: the command's own
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
@@ -22,6 +22,7 @@ Usage: scripts/openbao.sh [-q] [-v] [-n] [-y] login [-- CMD...]
        scripts/openbao.sh list PATH
        scripts/openbao.sh [-y] rotate PATH [--length N]
        scripts/openbao.sh [-y] copy-from-google NAME PATH [--project ID]
+       scripts/openbao.sh seed
        scripts/openbao.sh recovery-keygen
        scripts/openbao.sh recover [-- CMD...]
        scripts/openbao.sh -h
@@ -38,6 +39,10 @@ rotate   write a new random value: N characters of A-Z a-z 0-9 (--length, 16 to 
 copy-from-google
          the latest version of the Google Secret Manager secret NAME, through your gcloud, by a pipe; then compared by SHA-256.
          --project names the project (default: gcloud's own).
+seed     what make gitops-up runs: publish OpenBao's CA as the ConfigMap openbao-ca in openbao, monitoring, velero and app, and write
+         the lab's own values (Grafana's password, the database password, STATS_PASS, the R2 keys) where OpenBao has none: the live
+         Secret's, else the file's, else (passwords only) a new random one. A value in OpenBao is never replaced; a file that differs
+         from it is named, with the command that replaces it.
 recovery-keygen
          once, after the first install: make OpenBao's recovery key (one share) and keep it age-encrypted (to the recipient of
          ~/.config/orrery/backup-age.key) in ~/.config/orrery/<env>/openbao-recovery.key.age. It refuses a second time.
@@ -52,6 +57,8 @@ Environment:
   ORRERY_KUBECONFIG_FILE  the kubeconfig (default ~/.local/state/orrery/<env>/kubeconfig)
   ORRERY_YES=1            replace without asking (never answers recover)
   ORRERY_BREAK_GLASS      openbao-recover confirms recover without a terminal
+  ORRERY_GRAFANA_PASSWORD_FILE  seed: Grafana's password (default ~/.config/orrery/grafana-admin-password)
+  ORRERY_BACKUP_S3_FILE         seed: the R2 keys (default ~/.config/orrery/backup-s3.env)
 Examples:
   make openbao-login
   scripts/openbao.sh put apps/shop/dev/api-key
@@ -126,6 +133,9 @@ case "${cmd}" in
     ;;
   recovery-keygen)
     [[ $# -eq 0 ]] || usage_error "recovery-keygen takes no argument"
+    ;;
+  seed)
+    [[ $# -eq 0 ]] || usage_error "seed takes no argument"
     ;;
   '') usage_error "a subcommand is required" ;;
   *) usage_error "unknown subcommand" ;;
@@ -247,9 +257,20 @@ connect() {
   use_kubeconfig "${KUBECONFIG_FILE}"
   orrery_tmpdir work
   exit_hook_add close_session
-  run_read "${KC[@]}" -n "${NAMESPACE}" get configmap openbao-ca -o 'jsonpath={.data.ca\.crt}' >"${work}/ca.crt" ||
-    die "cannot read the ConfigMap ${NAMESPACE}/openbao-ca (make gitops-up publishes it)"
-  start_forward || die "no port-forward to ${NAMESPACE}/openbao-active: is a replica active? (kubectl -n ${NAMESPACE} get pods)"
+  if [[ "${cmd}" == seed ]]; then
+    read_tls_ca >"${work}/ca.crt"
+  else
+    run_read "${KC[@]}" -n "${NAMESPACE}" get configmap openbao-ca -o 'jsonpath={.data.ca\.crt}' >"${work}/ca.crt" ||
+      die "cannot read the ConfigMap ${NAMESPACE}/openbao-ca (make gitops-up publishes it)"
+  fi
+  start_forward || die "no port-forward to ${NAMESPACE}/openbao-active: is a replica active, or is OpenBao sealed or absent? (kubectl -n ${NAMESPACE} get pods)"
+}
+# read_tls_ca: the lab CA's public certificate from OpenBao's certificate Secret; only the ca.crt field is read.
+read_tls_ca() {
+  local ca
+  ca="$(run_read "${KC[@]}" -n "${NAMESPACE}" get secret openbao-tls -o 'jsonpath={.data.ca\.crt}' | base64 -d)" || die "cannot read the CA of the Secret ${NAMESPACE}/openbao-tls"
+  [[ "${ca}" == "-----BEGIN CERTIFICATE-----"* && "${ca}" != *"PRIVATE KEY"* ]] || die "the ca.crt of ${NAMESPACE}/openbao-tls is not a certificate"
+  printf '%s\n' "${ca}"
 }
 
 # revoked: revoke the token and ask OpenBao about it; 0 only when it refuses it.
@@ -408,6 +429,145 @@ list_values() {
   done
 }
 
+# --- seed: the lab's own values ----------------------------------------------------------------------------------------------
+# Every value is base64 from the moment it is read: in a variable of this shell only, never in an argument list or a file (Grafana's
+# password file excepted, which is where its owner reads it).
+# The paths, in the order they are written. The ExternalSecrets of gitops/ read exactly these.
+readonly SEED_PATHS=(platform/monitoring/grafana-admin-password platform/velero/access-key-id platform/velero/secret-access-key
+  apps/app/local/db-password apps/app/local/stats-pass apps/app/local/backup-access-key-id apps/app/local/backup-secret-access-key)
+declare -A live_value=() file_value=() source_of=()
+# live NAMESPACE SECRET KEY: the key of the live Secret as base64, empty when there is none.
+live() {
+  run_read "${KC[@]}" -n "$1" get secret "$2" --ignore-not-found -o "jsonpath={.data.$3}" || die "cannot read the Secret $1/$2; nothing was written"
+}
+b64_of() { printf '%s' "$1" | base64 -w0; }
+# cloud_line NAME: that line of the AWS credentials file in the base64 given on stdin, as base64.
+cloud_line() { base64 -d | sed -n "s/^$1=//p" | tr -d '\n' | base64 -w0; }
+read_sources() {
+  local grafana db app_db cloud
+  live_value['platform/monitoring/grafana-admin-password']=$(live monitoring grafana-admin admin-password)
+  db=$(live app app-db-credentials password)
+  app_db=$(live app app-secrets DB_PASSWORD)
+  [[ -z "${db}" || -z "${app_db}" || "${db}" == "${app_db}" ]] ||
+    die "the Secrets app-db-credentials and app-secrets in namespace app hold different database passwords; nothing was written (make them equal, then run again)"
+  live_value['apps/app/local/db-password']=${db:-${app_db}}
+  live_value['apps/app/local/stats-pass']=$(live app app-secrets STATS_PASS)
+  live_value['apps/app/local/backup-access-key-id']=$(live app app-db-backup-s3 ACCESS_KEY_ID)
+  live_value['apps/app/local/backup-secret-access-key']=$(live app app-db-backup-s3 ACCESS_SECRET_KEY)
+  cloud=$(live velero velero-r2-credentials cloud)
+  live_value['platform/velero/access-key-id']=$(printf '%s' "${cloud}" | cloud_line aws_access_key_id)
+  live_value['platform/velero/secret-access-key']=$(printf '%s' "${cloud}" | cloud_line aws_secret_access_key)
+  if [[ -e "${grafana_file}" ]]; then
+    need_secret_file "${grafana_file}" "the Grafana admin password file"
+    grafana=$(tr -d '\n' <"${grafana_file}" | base64 -w0)
+    file_value['platform/monitoring/grafana-admin-password']=${grafana}
+  fi
+  if [[ -e "${s3_file}" ]]; then
+    backup_read "${s3_file}"
+    file_value['platform/velero/access-key-id']=$(b64_of "${BK[S3_ACCESS_KEY_ID]}")
+    file_value['platform/velero/secret-access-key']=$(b64_of "${BK[S3_SECRET_ACCESS_KEY]}")
+    file_value['apps/app/local/backup-access-key-id']=${file_value['platform/velero/access-key-id']}
+    file_value['apps/app/local/backup-secret-access-key']=${file_value['platform/velero/secret-access-key']}
+    unset BK
+  fi
+}
+# stored_value PATH: sets value_b64 to what OpenBao holds, empty when it holds nothing.
+stored_value() {
+  api GET "${1%%/*}/data/${1#*/}" || die "OpenBao did not answer; nothing was written"
+  case "${reply_code}" in
+    404) value_b64='' ;;
+    200) value_b64=$(printf '%s' "${reply}" | jq -r --arg field "${FIELD}" '.data.data[$field] // "" | @base64') ;;
+    *) refused "cannot read $1" ;;
+  esac
+  reply=''
+}
+# new_value PATH: a random value for a password nobody holds yet; empty for what only its owner can give (the R2 keys).
+new_value() {
+  case $1 in
+    apps/app/local/db-password | apps/app/local/stats-pass) head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n' | base64 -w0 ;;
+    platform/monitoring/grafana-admin-password)
+      (
+        umask 077
+        mkdir -p "$(dirname "${grafana_file}")"
+        head -c 32 /dev/urandom | base64 -w0 >"${grafana_file}"
+      ) || die "cannot write $(display_path "${grafana_file}")"
+      base64 -w0 <"${grafana_file}"
+      ;;
+    *) ;;
+  esac
+}
+# replace_hint PATH: the command that puts the file's value into OpenBao.
+replace_hint() {
+  if [[ "$1" == platform/monitoring/grafana-admin-password ]]; then
+    printf "tr -d '\\\\n' <%s | scripts/openbao.sh put %s" "$(display_path "${grafana_file}")" "$1"
+  else
+    local name=S3_ACCESS_KEY_ID
+    [[ "$1" != *secret-access-key ]] || name=S3_SECRET_ACCESS_KEY
+    printf 'scripts/openbao.sh put %s   (type the value of %s)' "$1" "${name}"
+  fi
+}
+# publish_ca: the namespaces the stores live in, with the labels their Applications set too, and the CA as a ConfigMap in each.
+publish_ca() {
+  local ns ca
+  ca=$(<"${work}/ca.crt")
+  {
+    printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: monitoring\n  labels:\n    pod-security.kubernetes.io/enforce: privileged\n'
+    printf -- '---\napiVersion: v1\nkind: Namespace\nmetadata:\n  name: velero\n  labels:\n    pod-security.kubernetes.io/enforce: restricted\n'
+    printf -- '---\napiVersion: v1\nkind: Namespace\nmetadata:\n  name: app\n  labels:\n'
+    printf '    pod-security.kubernetes.io/%s: restricted\n' enforce audit warn
+    for ns in openbao monitoring velero app; do
+      printf -- '---\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: openbao-ca\n  namespace: %s\ndata:\n  ca.crt: |\n' "${ns}"
+      printf '%s\n' "${ca}" | sed 's/^/    /'
+    done
+  } | run "${KC[@]}" apply --server-side --field-manager=orrery-gitops -f - || die "OpenBao's CA was not published; no value was written"
+  pass "published OpenBao's CA: ConfigMap openbao-ca in openbao, monitoring, velero and app"
+}
+seed() {
+  local path written=0 skipped=()
+  local -a missing=()
+  need_cluster "${KUBECONFIG_FILE}"
+  use_kubeconfig "${KUBECONFIG_FILE}"
+  read_sources
+  connect
+  log_in
+  # every path is read before the first write, so a refusal changes nothing
+  for path in "${SEED_PATHS[@]}"; do
+    stored_value "${path}"
+    if [[ -z "${value_b64}" ]]; then
+      missing+=("${path}")
+    elif [[ -n "${file_value[${path}]:-}" && "${file_value[${path}]}" != "${value_b64}" ]]; then
+      warn "${path}: the file's value differs from OpenBao's, and OpenBao's is used. To replace it: $(replace_hint "${path}")"
+    fi
+  done
+  publish_ca
+  for path in "${missing[@]}"; do
+    value_b64=${live_value[${path}]:-}
+    source_of[${path}]='the live Secret'
+    if [[ -z "${value_b64}" ]]; then
+      value_b64=${file_value[${path}]:-}
+      source_of[${path}]='the file'
+    fi
+    if [[ -z "${value_b64}" ]]; then
+      value_b64=$(new_value "${path}")
+      source_of[${path}]='new, random'
+    fi
+    if [[ -z "${value_b64}" ]]; then
+      skipped+=("${path}")
+      continue
+    fi
+    need_text
+    # check-and-set 0: written only while there is nothing
+    version=0 secret_path=${path} mount=${path%%/*} rel=${path#*/}
+    write_value
+    info "${path}: taken from ${source_of[${path}]}"
+    written=$((written + 1))
+  done
+  value_b64='' live_value=() file_value=()
+  [[ ${#skipped[@]} -eq 0 ]] ||
+    warn "$(display_path "${s3_file}") does not exist and no live Secret holds them: not written: ${skipped[*]}. Their ExternalSecrets stay not ready until the file exists and up has run again"
+  pass "OpenBao has the lab's own values (${written} written now)"
+}
+
 # --- the recovery key -----------------------------------------------------------------------------------------------------
 # recovery_shares: how many recovery keys the store says it has (0: none).
 recovery_shares() {
@@ -515,6 +675,11 @@ case "${cmd}" in
     connect
     make_root_token
     run_with_token ". It is a ROOT token: nothing is refused to it, and it has no end of its own."
+    ;;
+  seed)
+    grafana_file="${ORRERY_GRAFANA_PASSWORD_FILE:-$(orrery_config_dir)/grafana-admin-password}"
+    s3_file="$(orrery_backup_s3_file)"
+    seed
     ;;
   recovery-keygen)
     need_cmd age age-keygen

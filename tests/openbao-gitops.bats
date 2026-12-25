@@ -1,10 +1,10 @@
 #!/usr/bin/env bats
-# shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
+# shellcheck shell=bats disable=SC2154,SC2016,SC2153 # BATS_* are bats's; single quotes hold script text
 
 bats_require_minimum_version 1.5.0
 
-# scripts/gitops.sh and OpenBao: with a kept unseal key, up puts the Secret back, waits for openbao and publishes the CA; without one it says
-# so and does not wait for it. The fixture is tests/lib/gitops-fixture.bash.
+# scripts/gitops.sh and OpenBao: up needs the kept unseal key, waits for an active OpenBao, has openbao.sh seed write what is missing and
+# waits for the ExternalSecrets. The fixture is tests/lib/gitops-fixture.bash.
 
 load lib/stub-path
 load lib/gitops-fixture
@@ -24,44 +24,78 @@ kept_key() {
   stub_path "${BATS_TEST_TMPDIR}/bin" "${BATS_TEST_DIRNAME}/stubs/git" "${BATS_TEST_DIRNAME}/stubs"
 }
 
-@test "up without an unseal key says so, and neither waits for openbao nor touches it" {
-  STUB_APPS="$(printf '%s\n' 'root Synced Progressing' 'openbao Synced Progressing')
-$(sed -n 's/^\([a-z-]*\)\.yaml$/\1 Synced Healthy/p' < <(cd "${ROOT}/gitops/apps/templates" && ls) | grep -vE '^(openbao|projects) ')"
-  export STUB_APPS
-  run "${GITOPS}" up
-  [ "${status}" -eq 0 ] || {
-    echo "${output}"
-    false
-  }
-  [[ "${output}" == *"make openbao-keygen"* ]]
-  run ! grep -q openbao "${BATS_TEST_TMPDIR}/calls"
-}
-
-@test "up with a kept key puts the Secret back before the root Application and publishes the CA" {
-  kept_key
-  export STUB_OPENBAO_CA=1
-  STUB_APPS="root Synced Healthy
-$(cd "${ROOT}/gitops/apps/templates" && printf '%s Synced Healthy\n' *.yaml | sed 's/\.yaml//' | grep -v '^projects ')"
-  export STUB_APPS
-  run "${GITOPS}" up
-  [ "${status}" -eq 0 ] || {
-    echo "${output}"
-    false
-  }
-  calls | grep -q 'create -f -'
-  grep -q 'name: openbao-ca' "${BATS_TEST_TMPDIR}/stdin"
-  grep -q 'BEGIN CERTIFICATE' "${BATS_TEST_TMPDIR}/stdin"
-}
-
-@test "up with a kept key waits for openbao" {
-  kept_key
-  STUB_APPS="root Synced Healthy
-openbao Synced Progressing
-$(cd "${ROOT}/gitops/apps/templates" && printf '%s Synced Healthy\n' *.yaml | sed 's/\.yaml//' | grep -vE '^(openbao|projects) ')"
-  export STUB_APPS
+@test "up without the kept unseal key stops before anything is applied: the lab's own Secrets come from OpenBao" {
+  rm "${HOME}/.config/orrery/local/openbao-unseal.key.age"
   run "${GITOPS}" up
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"openbao (Synced/Progressing)"* ]]
+  [[ "${output}" == *"make openbao-keygen"* ]]
+  [ ! -s "${BATS_TEST_TMPDIR}/calls" ]
+}
+
+@test "up with a kept key puts the unseal Secret back before the root Application" {
+  kept_key
+  STUB_UNSEAL_SECRET='' run "${GITOPS}" up
+  [ "${status}" -eq 0 ] || {
+    echo "${output}"
+    false
+  }
+  [ "$(calls | grep -n 'create -f -' | head -1 | cut -d: -f1)" -lt "$(calls | grep -n '^openbao.sh seed' | cut -d: -f1)" ]
+}
+
+@test "up seeds OpenBao right after the root Application, before it waits for the wave-1 CRDs, and makes none of the five Secrets" {
+  backup_file() { mkdir -p "$(dirname "${ORRERY_BACKUP_S3_FILE}")" && printf 'S3_ENDPOINT=https://e.example.invalid\nS3_BUCKET=b\nS3_ACCESS_KEY_ID=i\nS3_SECRET_ACCESS_KEY=k\n' >"${ORRERY_BACKUP_S3_FILE}" && chmod 600 "${ORRERY_BACKUP_S3_FILE}"; }
+  backup_file
+  run "${GITOPS}" up
+  [ "${status}" -eq 0 ] || { echo "${output}"; false; }
+  local seed
+  seed=$(calls | grep -n '^openbao.sh seed' | cut -d: -f1)
+  [ "$(calls | grep -n 'get applications' | head -1 | cut -d: -f1)" -gt "${seed}" ]
+  [ "$(calls | grep -n 'get crd objectstores' | head -1 | cut -d: -f1)" -gt "${seed}" ]
+  run ! grep -qE 'name: (grafana-admin|app-db-credentials|app-secrets|app-db-backup-s3|velero-r2-credentials)$' <(grep -B3 'namespace:' "${BATS_TEST_TMPDIR}/stdin" | grep -A3 'kind: Secret')
+  run ! grep -qE '"?kind"?: Secret' <(grep -v repo-orrery "${BATS_TEST_TMPDIR}/stdin" | grep -A4 'kind: Secret' | grep -E 'grafana|app-db|app-secrets|velero')
+}
+
+@test "up with no active OpenBao writes nothing and says so" {
+  STUB_OPENBAO_SEALED=1 run "${GITOPS}" up
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"no active OpenBao"*sealed* ]]
+  run ! grep -q '^openbao.sh' "${BATS_TEST_TMPDIR}/calls"
+}
+
+@test "up stops when the values are not written" {
+  STUB_SEED_FAILS=1 run "${GITOPS}" up
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"not written into OpenBao"* ]]
+}
+
+@test "up waits for openbao and for the ExternalSecrets, and makes them read again" {
+  STUB_ES_NOT_READY=app/app-secrets run "${GITOPS}" up
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"ExternalSecret app/app-secrets"* ]]
+  calls | grep -q 'annotate externalsecret.external-secrets.io app-secrets force-sync='
+  calls | grep -q 'annotate secretstore.external-secrets.io openbao orrery/force-sync='
+}
+
+@test "down deletes the ExternalSecrets and stores, with Argo CD's sync stopped, before the root Application" {
+  run "${GITOPS}" down
+  [ "${status}" -eq 0 ] || { echo "${output}"; false; }
+  local stop del root
+  stop=$(calls | grep -n 'patch application root ' | cut -d: -f1)
+  del=$(calls | grep -n 'delete externalsecrets.external-secrets.io,secretstores' | cut -d: -f1)
+  root=$(calls | grep -n 'delete application root' | cut -d: -f1)
+  [ "${stop}" -lt "${del}" ] && [ "${del}" -lt "${root}" ]
+  calls | grep -q 'patch application app-db '
+}
+
+@test "down still ends when the ExternalSecrets cannot be deleted" {
+  STUB_ES_DELETE_FAILS=1 run "${GITOPS}" down
+  [ "${status}" -eq 0 ] || { echo "${output}"; false; }
+  [[ "${output}" == *"not every ExternalSecret"* ]]
+  calls | grep -q 'delete validatingwebhookconfiguration externalsecret-validate secretstore-validate'
+  calls | grep -q -- '-n app patch externalsecret.external-secrets.io app-secrets .*finalizers'
+  calls | grep -q -- '-n app patch secretstore.external-secrets.io openbao .*finalizers'
+  [ "$(calls | grep -c 'delete externalsecrets.external-secrets.io,secretstores')" -eq 2 ] # again, once nothing refuses it
+  calls | grep -q 'delete application root'
 }
 
 @test "down removes the namespace openbao, with a kept key or without one" {

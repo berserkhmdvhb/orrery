@@ -28,6 +28,17 @@ setup() {
   chmod 600 "${ORRERY_GRAFANA_PASSWORD_FILE}"
   # Never the owner's real file: the tests that need one write a fixture here (backup_file below).
   export ORRERY_BACKUP_S3_FILE="${BATS_TEST_TMPDIR}/backup/backup-s3.env"
+  # OpenBao: a kept unseal key (up refuses without one), an active replica and a stand-in for `openbao.sh seed` (tests/openbao-seed.bats
+  # tests the real one) that only records its call.
+  local env
+  for env in local ovh; do
+    mkdir -p "${HOME}/.config/orrery/${env}"
+    echo 'age-encryption.org/v1 made-up' >"${HOME}/.config/orrery/${env}/openbao-unseal.key.age"
+    chmod 600 "${HOME}/.config/orrery/${env}/openbao-unseal.key.age"
+  done
+  export STUB_OPENBAO=1 STUB_UNSEAL_SECRET=1 ORRERY_OPENBAO_SH="${BATS_TEST_TMPDIR}/openbao-sh"
+  printf '#!/bin/bash\nprintf "openbao.sh %%s\\n" "$*" >>"${BATS_TEST_TMPDIR}/calls"\n[ -z "${STUB_SEED_FAILS:-}" ]\n' >"${ORRERY_OPENBAO_SH}"
+  chmod +x "${ORRERY_OPENBAO_SH}"
   export ORRERY_GITOPS_TIMEOUT_SECONDS=1 ORRERY_GITOPS_POLL_SECONDS=0
   unset CI GITHUB_ACTIONS
   export ORRERY_YES=1
