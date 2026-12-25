@@ -55,7 +55,7 @@ setup() {
   [ "$(grep -c 'leader_api_addr *= "https://openbao-[012].openbao-internal:8200"' <<<"${C}")" = 3 ]
   [ "$(grep -c 'leader_ca_cert_file' <<<"${C}")" = 3 ]
   f="${ROOT}/gitops/openbao/certificate.yaml"
-  [ "$(yq '.spec.issuerRef.name + " " + .spec.issuerRef.kind' "${f}")" = "orrery-ca ClusterIssuer" ]
+  [ "$(yq '.spec.issuerRef.name + " " + .spec.issuerRef.kind' "${f}")" = "orrery-bootstrap-ca ClusterIssuer" ]
   for n in openbao.openbao.svc openbao-0.openbao-internal openbao-1.openbao-internal openbao-2.openbao-internal; do
     N="${n}" yq -e '.spec.dnsNames[] | select(. == strenv(N))' "${f}" >/dev/null || {
       echo "${n}"

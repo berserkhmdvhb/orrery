@@ -1209,3 +1209,39 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Lesson:** after moving a password into a store, change it once and log in with it.
 - **Record:** [addons-external-secrets.md](addons-external-secrets.md).
 - **Lodestar:** open: check how the platform's database takes a rotated password (new OPEN item).
+
+### A PKI role's longest lifetime does not bound a request that names its own end
+- **Expected:** `max_ttl` of 90 days on an OpenBao PKI role means no certificate lives longer.
+- **Happened**, on kind with OpenBao 2.7.4 on 2026-12-25: a `sign` request with `not_after` 200 days ahead was signed for 200 days. A `ttl` of 91 days was cut to 90 with a warning, not refused. The engine's own limit (32 days by default) had cut every certificate to 32 days until the mount was tuned.
+- **Why:** the role's `not_after_bound` is `permit` by default.
+- **Fix:** `not_after_bound` and `not_before_bound` `forbid` on the role, `max_lease_ttl` 90 days on the mount (`scripts/openbao-ca.sh`).
+- **Lesson:** test a limit with the request that goes round it, not only with the one it names.
+- **Record:** [0016-openbao-ca.md](0016-openbao-ca.md).
+- **Lodestar:** open: set the same two bounds on any PKI role of the platform.
+
+### An OpenBao PKI role that allows a domain also signs mailboxes of it
+- **Expected:** a server role for `orrery.test` (no e-mail protection) signs DNS names only.
+- **Happened**, on kind with OpenBao 2.7.4 on 2026-12-25: a request with the e-mail name `x@orrery.test` or `x@a.orrery.test` was signed, whatever `cn_validations` said.
+- **Why:** the role checks the domain part of an e-mail name against `allowed_domains`, and has no setting that refuses the kind.
+- **Fix:** both CA certificates permit one mailbox host that does not exist, so a verifier rejects every real one; `cn_validations` `hostname` closes it in the common name (`scripts/openbao-ca.sh`).
+- **Lesson:** a role limits what is asked by name; a name constraint limits what is believed.
+- **Record:** [0016-openbao-ca.md](0016-openbao-ca.md).
+- **Lodestar:** open: constrain the mailbox names of any private CA of the platform.
+
+### A value registered for masking is written to the run log's folder
+- **Expected:** `redaction::add` keeps a secret in memory and hides it.
+- **Happened**, in the security review on 2026-12-25: under a run log it also appends the value to the registrations file (`ORRERY_LOG_REGS`), so the CA's root key and OpenBao's unseal key lay in a plain file until the run ended.
+- **Why:** the log's logger is another process and reads what to mask from that file.
+- **Fix:** neither key is registered: nothing prints them (`scripts/openbao-ca.sh`, `scripts/openbao-key.sh`).
+- **Lesson:** register what may be printed, not every secret.
+- **Record:** [0016-openbao-ca.md](0016-openbao-ca.md).
+- **Lodestar:** n/a: the platform's scripts have no such log.
+
+### OpenSSL 3.0 exits 0 when a request's signature does not verify
+- **Expected:** `openssl req -verify` exits non-zero for a certificate request with a bad signature.
+- **Happened**, on 2026-12-25: OpenSSL 3.0 (Ubuntu 24.04, GitHub's runner) exits 0 and only prints "Certificate request self-signature verify failure". OpenSSL 3.5 exits non-zero. Signing (`openssl x509 -req`) refuses the request on both.
+- **Why:** 3.0 does not put the result of the verification into the exit code.
+- **Fix:** the script reads the words "verify OK", not the exit code (`scripts/openbao-ca.sh`).
+- **Lesson:** check what a tool says on the runner's version before trusting its exit code.
+- **Record:** [0016-openbao-ca.md](0016-openbao-ca.md).
+- **Lodestar:** n/a: the platform's scripts verify no certificate requests.

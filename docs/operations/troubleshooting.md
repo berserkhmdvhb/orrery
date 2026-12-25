@@ -2866,6 +2866,21 @@ keeps its Kubernetes Secret and gets no new value meanwhile.
 Its log has one line per difference (`differs`, `missing`, `has no file`):
 [openbao.md](openbao.md#the-weekly-comparison).
 
+## OpenBao: the CronJob `openbao-pki-check` fails
+
+*Check:* `kubectl -n openbao logs job/<the failed one>`. A `warning` or `critical` line under `ca_validity_period`: an intermediate or
+the root ends soon ([renewal](openbao.md#status-and-renewal); an old intermediate after a renewal counts too). Another error: is a
+replica active?
+
+## `openbao-ca.sh` stops
+
+`... is missing: make openbao-ca-keygen`: put your copy of the certificate back, or create a root. `put back your copy of ...; if
+there never was one, a create was cut off`: exactly one of the two root files is there; do what it says (`gitops-up` with the key
+alone stops before it applies anything). `a new intermediate is needed and the root key is not here`: put the key and
+`backup-age.key` back and run the command it names. `is not the key of`: the two files are from different roots. `OpenBao's request is not the
+one asked for`: nothing was signed; look at the audit log for who changed the engine. `cannot decrypt`: `backup-age.key` is not the
+key the root was made with. A run that stopped half way: run `make openbao-ca-install` again.
+
 ## `the generated files are not up to date: run scripts/openbao-render.sh`
 
 `gitops/openbao/projects.yaml` or `scripts/openbao-apply.sh` changed and `gitops/openbao/generated/` did not. Run the script and commit

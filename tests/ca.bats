@@ -69,3 +69,21 @@ setup() {
   run "${ROOT}/scripts/ca.sh" nope
   [ "${status}" -ne 0 ]
 }
+
+@test "the export holds both CAs during the move" {
+  mkdir -p "${HOME}/.config/orrery/local"
+  printf -- '-----BEGIN CERTIFICATE-----\nbmV3IHJvb3Q=\n-----END CERTIFICATE-----\n' >"${HOME}/.config/orrery/local/openbao-ca-root.crt"
+  run "${ROOT}/scripts/ca.sh" export
+  [ "${status}" -eq 0 ]
+  [ "$(grep -c -- '-----BEGIN CERTIFICATE-----' "${OUT}")" -eq 2 ]
+  grep -qx 'bmV3IHJvb3Q=' "${OUT}"
+  [ "$(head -n 1 "${OUT}")" = "-----BEGIN CERTIFICATE-----" ]
+}
+
+@test "export refuses a root certificate file that holds a private key, and writes nothing" {
+  mkdir -p "${HOME}/.config/orrery/local"
+  printf -- '-----BEGIN PRIVATE KEY-----\nZmFrZQ==\n-----END PRIVATE KEY-----\n' >"${HOME}/.config/orrery/local/openbao-ca-root.crt"
+  run "${ROOT}/scripts/ca.sh" export
+  [ "${status}" -ne 0 ]
+  [ ! -e "${OUT}" ]
+}

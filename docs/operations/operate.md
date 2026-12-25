@@ -336,7 +336,8 @@ renewed 30 days before expiry) and HTTP on 80, which only redirects to https (30
 attach routes. The address is announced by the `orrery-l2` policy on the nodes' one NIC, which is on `orrery-net`'s bridge: nothing
 outside this computer sees it.
 
-The CA lives only in the cluster, so every install makes a new one. Export its public certificate after each `gitops-up`:
+The CA lives only in the cluster, so every install makes a new one. Export its public certificate after each `gitops-up`. With a root
+CA for OpenBao ([openbao.md](openbao.md#the-certificate-authority)) the file holds that root too, and a browser needs it beside the lab CA:
 
 ```
 make ca-export

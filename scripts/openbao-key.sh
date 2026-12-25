@@ -80,7 +80,7 @@ if [[ "${cmd}" == create ]]; then
   recipient=$(age-keygen -y "${IDENTITY}") || die "cannot read the recipient of $(display_path "${IDENTITY}")"
   value=$(head -c 32 /dev/urandom | base64 -w0)
   is_key "${value}" || die "could not read 32 random bytes"
-  redaction::add "${value}"
+  # not registered for masking: nothing prints it, and under a run log the registration would write it to a file
   # the copy first: a Secret without a copy would be a key that a lost cluster takes with it
   (umask 077 && mkdir -p "$(dirname "${COPY}")")
   part="${COPY}.part"
@@ -102,7 +102,6 @@ else
     exit 0
   fi
   value=$(kept_key) || die "cannot decrypt $(display_path "${COPY}") (is backup-age.key the key it was made with?)"
-  redaction::add "${value}"
   is_key "${value}" || die "$(display_path "${COPY}") does not hold 32 bytes; nothing was changed"
   put_secret "${value}" || die "the Secret was not made"
   pass "put the kept key into the Secret ${NAMESPACE}/${SECRET}"

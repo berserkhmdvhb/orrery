@@ -406,3 +406,61 @@ load lib/gitops-fixture
   [[ "${output}" == *"cannot read"* ]]
   [[ "$(calls)" != *"delete application root"* ]]
 }
+
+# The root CA's files, made by `openbao-ca.sh create`: up runs install only when they exist. The script is a stand-in.
+ca_stand_in() {
+  export ORRERY_OPENBAO_CA_SH="${BATS_TEST_TMPDIR}/openbao-ca-sh"
+  printf '#!/bin/bash\nprintf "openbao-ca.sh %%s\\n" "$*" >>"${BATS_TEST_TMPDIR}/calls"\n[ -z "${STUB_CA_INSTALL_FAILS:-}" ]\n' >"${ORRERY_OPENBAO_CA_SH}"
+  chmod +x "${ORRERY_OPENBAO_CA_SH}"
+}
+
+@test "up without the root CA files goes on, with one line that names the command" {
+  ca_stand_in
+  run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  [ "$(grep -c 'make openbao-ca-keygen' <<<"${output}")" -eq 1 ]
+  run ! grep -q '^openbao-ca.sh' "${BATS_TEST_TMPDIR}/calls"
+}
+
+@test "up with the root CA files runs openbao-ca.sh install after the seed and before the wait; a failure ends the run" {
+  ca_stand_in
+  : >"${HOME}/.config/orrery/local/openbao-ca-root.crt"
+  : >"${HOME}/.config/orrery/local/openbao-ca-root.key.age"
+  run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  [ "$(calls | grep -n '^openbao.sh seed' | cut -d: -f1)" -lt "$(calls | grep -n '^openbao-ca.sh install' | cut -d: -f1)" ]
+  [ "$(calls | grep -n '^openbao-ca.sh install' | cut -d: -f1)" -lt "$(calls | grep -n 'get applications' | head -n 1 | cut -d: -f1)" ]
+  STUB_CA_INSTALL_FAILS=1 run "${GITOPS}" up
+  [ "${status}" -ne 0 ]
+  [[ "${output}" != *"Argo CD is up"* ]]
+}
+
+@test "up installs the certificate authority before it waits for the database backups' CRD" {
+  ca_stand_in
+  : >"${HOME}/.config/orrery/local/openbao-ca-root.crt"
+  : >"${HOME}/.config/orrery/local/openbao-ca-root.key.age"
+  mkdir -p "${BATS_TEST_TMPDIR}/backup"
+  printf 'S3_ENDPOINT=https://e.example.invalid\nS3_BUCKET=b\nS3_ACCESS_KEY_ID=made-up-id\nS3_SECRET_ACCESS_KEY=made-up-key\n' >"${ORRERY_BACKUP_S3_FILE}"
+  chmod 600 "${ORRERY_BACKUP_S3_FILE}"
+  run "${GITOPS}" up
+  [ "${status}" -eq 0 ] || { echo "${output}"; false; }
+  [ "$(calls | grep -n '^openbao-ca.sh install' | cut -d: -f1)" -lt "$(calls | grep -n 'get crd objectstores' | head -n 1 | cut -d: -f1)" ]
+}
+
+@test "up with the root's key and no certificate stops before it applies anything" {
+  ca_stand_in
+  : >"${HOME}/.config/orrery/local/openbao-ca-root.key.age"
+  run "${GITOPS}" up
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"put back your copy of"*"openbao-ca-root.crt"*"a create was cut off and nothing was signed: move "*"openbao-ca-root.key.age"* ]]
+  [ -z "$(calls | grep -E ' (apply|create) ' || true)" ]
+}
+
+@test "up with the root's certificate alone says so before it applies anything, and runs install" {
+  ca_stand_in
+  : >"${HOME}/.config/orrery/local/openbao-ca-root.crt"
+  run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"put back your copy of"*"openbao-ca-root.key.age"*"installing Argo CD"* ]]
+  calls | grep -q '^openbao-ca.sh install'
+}

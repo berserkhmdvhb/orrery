@@ -1031,6 +1031,23 @@ orrery_openbao_recovery_file() { printf '%s/%s/openbao-recovery.key.age\n' "$(or
 # The owner's bucket files of OpenBao's snapshots: the upload key, which `gitops.sh up` puts into the cluster, and the read-only one.
 orrery_openbao_snapshot_s3_file() { printf '%s\n' "${ORRERY_OPENBAO_SNAPSHOT_S3_FILE:-$(orrery_config_dir)/openbao-snapshot-s3.env}"; }
 orrery_openbao_restore_s3_file() { printf '%s\n' "${ORRERY_OPENBAO_RESTORE_S3_FILE:-$(orrery_config_dir)/openbao-restore-s3.env}"; }
+# The root CA of scripts/openbao-ca.sh: the age-encrypted key, and the public certificate beside it.
+orrery_openbao_ca_key_file() { printf '%s/%s/openbao-ca-root.key.age\n' "$(orrery_config_dir)" "${ORRERY_ENV}"; }
+orrery_openbao_ca_cert_file() { printf '%s/%s/openbao-ca-root.crt\n' "$(orrery_config_dir)" "${ORRERY_ENV}"; }
+# orrery_openbao_ca_half: when only one of those two files exists, what to do about it, on stdout; status 1 when both or none do.
+orrery_openbao_ca_half() {
+  local cert key have missing
+  cert="$(orrery_openbao_ca_cert_file)" key="$(orrery_openbao_ca_key_file)"
+  if [[ -e "${cert}" && ! -e "${key}" ]]; then
+    have=${cert} missing=${key}
+  elif [[ ! -e "${cert}" && -e "${key}" ]]; then
+    have=${key} missing=${cert}
+  else
+    return 1
+  fi
+  printf 'put back your copy of %s; if there never was one, a create was cut off and nothing was signed: move %s away and run make openbao-ca-keygen again\n' \
+    "$(display_path "${missing}")" "$(display_path "${have}")"
+}
 # The SHA-256 of the canary value of the restore rehearsal (scripts/openbao-rehearsal.sh canary).
 orrery_openbao_canary_file() { printf '%s/openbao-canary.sha256\n' "$(orrery_state_dir)"; }
 orrery_bundle_in() { printf '%s/%s/talos-secrets.yaml.age\n' "$(orrery_config_dir)" "$1"; }

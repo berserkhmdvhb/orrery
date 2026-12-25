@@ -1,6 +1,9 @@
 # The lab CA. A self-signed issuer signs a CA certificate (ECDSA P-256, 10 years) held in the Secret cert-manager/orrery-ca, and the
 # ClusterIssuer orrery-ca signs with it. The CA lives only in the cluster, so every install makes a new one: `make ca-export` exports
-# the public certificate again after each `gitops-up`. The waves order the creation: issuer, CA certificate, then the issuer that uses it.
+# the public certificate again after each `gitops-up`. The waves order the creation: issuer, CA certificate, then the issuers that use it.
+# orrery-bootstrap-ca signs with the same CA: it is for OpenBao's own certificate, which can never come from OpenBao. The ServiceAccount
+# openbao-issuer is the login cert-manager will use at OpenBao (scripts/openbao-ca.sh, docs/operations/openbao.md, "The certificate
+# authority"): the controller may ask a token for that one name only.
 apiVersion: cert-manager.io/v1
 kind: ClusterIssuer
 metadata:
@@ -40,3 +43,45 @@ metadata:
 spec:
   ca:
     secretName: orrery-ca
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: orrery-bootstrap-ca
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  ca:
+    secretName: orrery-ca
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: openbao-issuer
+  namespace: cert-manager
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: openbao-issuer-token
+  namespace: cert-manager
+rules:
+  - apiGroups: [""]
+    resources: [serviceaccounts/token]
+    resourceNames: [openbao-issuer]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: openbao-issuer-token
+  namespace: cert-manager
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: openbao-issuer-token
+subjects:
+  - kind: ServiceAccount
+    name: cert-manager
+    namespace: cert-manager
