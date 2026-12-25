@@ -67,6 +67,10 @@ the backups to R2; one node, other addresses.
 - **The way back:** issuer to the lab CA through git, `ca-export` (two CAs), `reissue`: signed by the lab CA, no refusal.
 - **OpenBao at 0 replicas:** the issuer stayed `True` for over a minute, until something made cert-manager look again. A `reissue`
   timed out, the Secret did not change, and the Gateway served on. With the issuer `False`, `reissue` refused at once.
+  `ClusterIssuerNotReady` fired after 15 minutes. With OpenBao back, the issuer was `True` and the waiting request signed after
+  about 4 minutes, with nothing done by hand.
+- **A role missing in OpenBao:** without the signing role, `reissue` stopped with `unknown role`; without the login role, the issuer
+  went `False` with `invalid role name`. The old certificate stayed in use, and `make openbao-ca-install` wrote each one again.
 - **Who reaches OpenBao on 8200:** Pods labelled as cert-manager's controller, in its namespace. Refused: the labels of its webhook and
   cainjector, the controller's label in another namespace, and `gateway-system`. The cluster ports 8201 and 8202 refused the
   controller too.
