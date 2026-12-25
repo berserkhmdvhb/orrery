@@ -75,6 +75,24 @@ Proof, from the real run: two transient probe domains on the same overlay, one w
 (failed to start) and one with `<disk type='file'>` (ran). Use the [probe recipe](#the-probe-vm-recipe) below
 to repeat it.
 
+## kubectl: `The connection to the server localhost:8080 was refused`
+
+*Symptom:* several lines `Couldn't get current server API group list ... dial tcp [::1]:8080: connect: connection refused`, then
+`The connection to the server localhost:8080 was refused - did you specify the right host or port?`
+
+*Cause:* this terminal does not know the cluster. kubectl found no kubeconfig and tried this computer. orrery never writes
+`~/.kube/config`, and `export` lasts only for the terminal it was typed in. The lab itself is not the reason.
+
+*Fix:* name the kubeconfig, then run the command again:
+
+```
+export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
+kubectl get nodes
+```
+
+*Expected:* the nodes, all `Ready`. A refused connection to another address than `localhost:8080` means that the lab is not up or not
+reachable: `make status`.
+
 ## A node has no IP and talosctl gets no answer
 
 **Symptom.** `talosctl version --insecure` times out, there is no DHCP lease, and ping fails.
@@ -2873,6 +2891,9 @@ the root ends soon ([renewal](openbao.md#status-and-renewal); an old intermediat
 replica active?
 
 ## `openbao-ca.sh` stops
+
+`there is no intermediate in use: make openbao-ca-install` (from `make openbao-ca-status`): the root exists and OpenBao has no
+intermediate yet. Run the install, then the status again.
 
 `... is missing: make openbao-ca-keygen`: put your copy of the certificate back, or create a root. `put back your copy of ...; if
 there never was one, a create was cut off`: exactly one of the two root files is there; do what it says (`gitops-up` with the key
