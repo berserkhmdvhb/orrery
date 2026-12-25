@@ -884,28 +884,50 @@ A snapshot opens with `backup-age.key`, and its data only with the **same unseal
 Once, in the Cloudflare dashboard. R2 has no write-only key: a key that can write can also read and delete, so the copies are
 protected by the bucket's lock, not by the key. Do not reuse the bucket of the database backups: its scripts delete old copies.
 
-The names below are those of the dashboard on 2026-12-24.
+The names below are those of the dashboard on 2026-12-25.
 
-1. **Storage & databases, R2 Object Storage, Create bucket.** A new bucket only for OpenBao, for example `openbao-snapshots`; the name
-   can't be changed later. Location **Automatic**, storage class **Standard** (Infrequent Access charges for every read, and the
-   restore tests read). The bucket is private from the start; leave it so.
-2. Open the bucket, **Settings, Bucket Lock Rules, Add**. Name `keep-30-days`, **All objects in this bucket**. The retention period starts
-   as **Indefinite**: change it to **Days** and enter **30**, or no snapshot can ever be deleted. A locked object can be neither
-   deleted nor overwritten.
-3. In the same settings, **Object Lifecycle Rules, Add**. Name `delete-after-35-days`, the prefix left empty (every object), only **Delete
-   uploaded objects after** ticked, **35 days**. Leave the rule that is already there, `Default Multipart Abort Rule`. 35 is more than 30,
-   so the lock has always ended before the deletion.
-4. **R2 Object Storage, Manage R2 API Tokens, Create Account API token** (a user token stops working when that user leaves). Name
-   `openbao-snapshot-upload`, permission **Object Read & Write**, **this bucket only**, no expiry, no IP filter. This is the upload key.
-   With an expiry the snapshots stop on that day.
-5. A second account token: `openbao-snapshot-restore`, permission **Object Read only**, the same one bucket. This is the restore key.
-6. After each token the page shows the access key ID, the secret access key and the S3 endpoint
-   (`https://<account id>.r2.cloudflarestorage.com`), **once**. Put them into the password manager before you leave the page. The ID (32
-   characters) and the secret (64) belong together, like a name and a password. The token value on the same page is not needed.
-   **Fill and [test](#test-the-two-keys) the file of one token before you create the next:** on the first setup the values were mixed up.
+**Create the bucket**
 
-*Check:* the settings show two lifecycle rules and one lock rule, all **Enabled**. In the list of tokens, look for others with **Admin Read &
-Write** or **All buckets**: such a token can also remove the lock, so the lock does not protect against its loss.
+1. In the menu on the left: **Storage & databases**, then **R2 Object Storage**. Click **Create bucket**.
+2. Name: `openbao-snapshots`. It can't be changed later. A bucket only for OpenBao. Location: **Automatic**. Storage class: **Standard**
+   (Infrequent Access charges for every read, and the restore tests read).
+3. Click **Create bucket**. The dashboard opens the new bucket. It is private from the start; leave it so.
+
+**Lock the copies for 30 days**
+
+4. You are on the bucket's **Objects** tab. Open the **Settings** tab beside it: both rules are made there. (Later: **R2 Object Storage**,
+   click the bucket's name, **Settings**.)
+5. The list on the right of the page jumps to each section. Click **Bucket Lock Rules**, then **Add** in that section.
+6. Name: `keep-30-days`. Scope: **All objects in this bucket**. The retention period starts as **Indefinite**: change it to **Days** and
+   enter **30**, or no snapshot can ever be deleted. Save. A locked copy can be neither deleted nor overwritten.
+
+**Delete them after 35 days**
+
+7. Still in **Settings**: click **Object Lifecycle Rules** in the list on the right, then **Add** in that section.
+8. Fill in the window that opens, then click **Save changes**:
+   - **Object lifecycle rule is enabled:** on.
+   - **Rule name:** `delete-after-35-days`.
+   - **Apply to objects with the following prefix:** empty, which means every object.
+   - **Delete uploaded objects after:** ticked, **35** **Days**. Not 30: the lock must have ended before the deletion starts.
+   - The two other boxes: not ticked.
+9. Leave the rule that is already there, `Default Multipart Abort Rule`.
+
+*Check:* **Settings** shows one lock rule with 30 days and two lifecycle rules, all **Enabled**.
+
+**Create the two keys**
+
+10. Go back to **R2 Object Storage** in the menu on the left, to the page that lists the buckets. Click **Manage R2 API Tokens**, then
+    **Create Account API token** (a user token stops working when that user leaves).
+11. The upload key. Name: `openbao-snapshot-upload`. Permission: **Object Read & Write**. Buckets: **this bucket only**. No expiry: with one the
+    snapshots stop on that day. No IP filter.
+12. The page now shows, **once**, the access key ID, the secret access key and the S3 endpoint
+    (`https://<account id>.r2.cloudflarestorage.com`). Put them into the password manager before you leave the page. The ID (32 characters)
+    and the secret (64) belong together. The token value on the same page is not needed.
+    **Fill and [test](#test-the-two-keys) the file of the first token before you create the second: on the first setup the values were mixed up.**
+13. The restore key, the same way. Name: `openbao-snapshot-restore`. Permission: **Object Read only**. The same one bucket.
+
+*Check:* look in the list of tokens for others with **Admin Read & Write** or **All buckets**: such a token can also remove the lock, so
+the lock does not protect against its loss.
 
 Then the two files, one `NAME=value` a line, mode 600, read and never sourced:
 
