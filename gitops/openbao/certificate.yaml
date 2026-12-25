@@ -1,4 +1,4 @@
-# The listener's certificate, from the lab CA (gitops/gateway/ca.yaml). Clients use openbao.openbao.svc; the replicas join each other by
+# The listener's certificate, from the lab CA (gitops/gateway/ca.yaml), through orrery-bootstrap-ca: never from OpenBao itself. Clients use openbao.openbao.svc; the replicas join each other by
 # their headless names; `bao` inside a Pod and a port-forward use 127.0.0.1. cert-manager renews it, and the container
 # reload-certificate (gitops/values/openbao.yaml) makes OpenBao read the new one. The Secret also holds ca.crt.
 apiVersion: cert-manager.io/v1
@@ -28,6 +28,6 @@ spec:
   ipAddresses:
     - 127.0.0.1
   issuerRef:
-    name: orrery-ca
+    name: orrery-bootstrap-ca
     kind: ClusterIssuer
     group: cert-manager.io

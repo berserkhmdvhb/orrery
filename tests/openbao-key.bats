@@ -36,6 +36,8 @@ EOS
   cat >"${BATS_TEST_TMPDIR}/bin/age" <<'EOS'
 #!/bin/bash
 printf 'age %s\n' "$*" >>"${BATS_TEST_TMPDIR}/calls"
+# what the run log's registrations file and the temporary folders hold while age runs
+[[ -z "${ORRERY_LOG_REGS:-}" ]] || { cat "${ORRERY_LOG_REGS}"; find "${TMPDIR}" "${XDG_RUNTIME_DIR}" -type f -exec cat {} +; echo looked; } >>"${BATS_TEST_TMPDIR}/seen" 2>/dev/null
 out='' mode=enc in=''
 while (($#)); do
   case $1 in -o) out=$2; shift ;; -d) mode=dec ;; -i | -r) shift ;; -*) ;; *) in=$1 ;; esac
@@ -86,6 +88,18 @@ no_leak() {
   k=$(tail -n +2 "${COPY}" | rev)
   [ "${#k}" -eq 44 ]
   no_leak "${k}"
+}
+
+@test "the key reaches no registrations file and no temporary file, in create and in restore" {
+  export ORRERY_LOG_REGS="${BATS_TEST_TMPDIR}/regs"
+  : >"${ORRERY_LOG_REGS}"
+  "${S}" create
+  k=$(key)
+  [ "${#k}" -eq 44 ]
+  rm "${STUB_STORE}/secret"
+  "${S}" restore
+  grep -q looked "${BATS_TEST_TMPDIR}/seen"
+  run ! grep -qF -- "${k}" "${BATS_TEST_TMPDIR}/seen" "${ORRERY_LOG_REGS}"
 }
 
 @test "a second create refuses and changes nothing" {

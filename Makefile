@@ -108,7 +108,7 @@ ifneq ($(call is_on,V),)
 export ORRERY_VERBOSE := 1
 endif
 
-.PHONY: help tools secrets-check actions-check scripts-check scripts-fmt rules-check tofu-check check addons-verify addons-lock addons-scan cilium-render cilium-check gitops-lint gitops-scan openbao-trial openbao-trial-lab openbao-keygen openbao-key-restore openbao-login openbao-recovery-keygen openbao-recover openbao-restore-fetch openbao-restore openbao-canary openbao-rehearsal gitops-keygen gitops-up gitops-down gitops-status backup-keygen etcd-snapshot etcd-offsite-backup etcd-offsite-fetch etcd-recover certs-check talos-secrets-export talos-secrets-check talos-secrets-import certs-rotate certs-restart talosconfig-regain ca-export probe-run writer-run writer-check drill-check-images talos-upgrade k8s-upgrade nodes-reboot capacity-check host-watch host-report image-fetch ovh-image ovh-firewall ovh-allowlist-check ovh-check machines-up machines-down cluster-up cluster-down up down stop start status naming-sync state-move ui-open ui-list
+.PHONY: help tools secrets-check actions-check scripts-check scripts-fmt rules-check tofu-check check addons-verify addons-lock addons-scan cilium-render cilium-check gitops-lint gitops-scan openbao-trial openbao-trial-lab openbao-keygen openbao-key-restore openbao-ca-keygen openbao-ca-install openbao-ca-status openbao-login openbao-recovery-keygen openbao-recover openbao-restore-fetch openbao-restore openbao-canary openbao-rehearsal gitops-keygen gitops-up gitops-down gitops-status backup-keygen etcd-snapshot etcd-offsite-backup etcd-offsite-fetch etcd-recover certs-check talos-secrets-export talos-secrets-check talos-secrets-import certs-rotate certs-restart talosconfig-regain ca-export probe-run writer-run writer-check drill-check-images talos-upgrade k8s-upgrade nodes-reboot capacity-check host-watch host-report image-fetch ovh-image ovh-firewall ovh-allowlist-check ovh-check machines-up machines-down cluster-up cluster-down up down stop start status naming-sync state-move ui-open ui-list
 
 # The names a person typed before task 10c3: each prints the warning and runs the new target.
 $(eval $(call renamed_target,secrets,secrets-check))
@@ -155,6 +155,9 @@ help:
 	  openbao-trial-lab "Runs scripts/openbao-trial.sh --lab: the OpenBao trial in the namespace openbao-trial of the ORRERY_ENV cluster, after a question; node-loss asks you to stop and start a machine" \
 	  openbao-keygen "Runs scripts/openbao-key.sh create: OpenBao's unseal key into the cluster, and an age-encrypted copy in ~/.config/orrery/<env> (never printed, never made twice)" \
 	  openbao-key-restore "Runs scripts/openbao-key.sh restore: the kept unseal key back into the Secret openbao/openbao-unseal, after a rebuild" \
+	  openbao-ca-keygen "Runs scripts/openbao-ca.sh create: once, make the root CA on this computer, its key age-encrypted in ~/.config/orrery/<env> (never made twice; no cluster)" \
+	  openbao-ca-install "Runs scripts/openbao-ca.sh install: the pki engine, an intermediate CA signed by the root, and cert-manager's role and login; writes only what is missing or differs" \
+	  openbao-ca-status "Runs scripts/openbao-ca.sh status: the dates of the root, the intermediate and the Gateway's certificate; exit 1 under 120 days" \
 	  openbao-login "Runs scripts/openbao.sh login: a shell with the OpenBao administrator's short token in its environment, revoked when the shell ends" \
 	  openbao-recovery-keygen "Runs scripts/openbao.sh recovery-keygen: once, make OpenBao's recovery key and keep it age-encrypted in ~/.config/orrery/<env> (never printed, never made twice)" \
 	  openbao-restore-fetch "Runs scripts/openbao-restore.sh fetch [--build-id ID] [--snapshot-name NAME] (BUILD_ID=, SNAPSHOT_NAME=): download, decrypt and check an off-site snapshot of OpenBao; nothing is kept or changed" \
@@ -266,6 +269,15 @@ openbao-keygen:
 
 openbao-key-restore:
 	@scripts/openbao-key.sh restore
+
+openbao-ca-keygen:
+	@scripts/openbao-ca.sh create
+
+openbao-ca-install:
+	@scripts/openbao-ca.sh install
+
+openbao-ca-status:
+	@scripts/openbao-ca.sh status
 
 openbao-login:
 	@scripts/openbao.sh login

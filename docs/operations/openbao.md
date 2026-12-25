@@ -543,9 +543,107 @@ bao write auth/kubernetes/role/bao-config-check bound_service_account_names=bao-
 
 ## The certificate
 
-cert-manager renews `openbao-tls` 30 days before it ends. The kubelet updates the mounted file (within about a minute), and the
+`openbao-tls` is signed by the lab CA through the ClusterIssuer `orrery-bootstrap-ca`: OpenBao's own certificate never comes from
+OpenBao. cert-manager renews it 30 days before it ends. The kubelet updates the mounted file (within about a minute), and the
 container `reload-certificate` sends OpenBao a SIGHUP. No restart. *Check:* `kubectl -n openbao logs openbao-0 -c reload-certificate`
 says `the certificate changed: told OpenBao to reload it`.
+
+## The certificate authority
+
+OpenBao can sign the lab's certificates in two levels. **Nothing uses it yet:** the Gateway's certificate still comes from the lab CA
+in the cluster (the ClusterIssuer `orrery-ca`).
+
+| Level | Key | Lives | Signs |
+|---|---|---|---|
+| root | `~/.config/orrery/<env>/openbao-ca-root.key.age` (age, mode 600), never in the cluster | 10 years | intermediates only (one level) |
+| intermediate | inside OpenBao, mount `pki`, never leaves it | 2 years | server use; names under `orrery.test`, no IP address |
+| role `orrery-gateway` | | certificates of 90 days at most | `orrery.test`, its subdomains and wildcards; server use; EC P-256 |
+
+The root and the intermediate both carry the name constraints (critical): DNS names under `orrery.test` only, no IPv4 or IPv6
+address, no mailbox. So even somebody who holds the root's key can name nothing else to a browser that trusts the root. The role
+alone does not refuse an e-mail name such as `x@orrery.test`: OpenBao signs it, and whoever verifies the certificate rejects it
+(the one permitted mailbox host, `orrery.invalid`, does not exist).
+
+cert-manager's login is the Kubernetes role `issuer-cert-manager` (ServiceAccount `cert-manager/openbao-issuer`, audience
+`vault://orrery-ca`), with the policy `issuer-cert-manager`: `update` on `pki/sign/orrery-gateway` and nothing else. The config job
+does not touch them (they do not start with `app-`). ACME is off. No certificate names a CRL or OCSP address, because nothing serves
+them: a certificate cannot be revoked in a way a client sees; it ends after 90 days.
+
+### Create the root (once for each environment)
+
+No cluster is needed. It needs `~/.config/orrery/backup-age.key` (`make backup-keygen`).
+
+```
+make openbao-ca-keygen
+```
+
+*Expected:* `✓ made the root CA: ~/.config/orrery/local/openbao-ca-root.crt and its encrypted key ...openbao-ca-root.key.age`.
+Copy both files and `backup-age.key` off this computer, and keep `backup-age.key` and the encrypted root key in **separate places**:
+together they are the CA. It refuses when either file exists. With exactly one of the two files, it and `install` say what to do:
+put your copy of the other back; if there never was one, a `create` was cut off and nothing was signed, so move the file away and
+create again.
+
+The key is needed only when an intermediate is signed. So it (and `backup-age.key`) may be kept off this computer: `install` with
+nothing to sign, `status` and `make gitops-up` then work with the certificate alone (`gitops-up` says in one line that the key is
+not there). When a new intermediate is needed, they stop before OpenBao makes a key and name the command to run once the key is back.
+
+### Install
+
+```
+make openbao-ca-install
+```
+
+*Expected:* one `wrote ...` line for each of: the pki engine, its longest lifetime, the intermediate CA, the default issuer, the role,
+the policy, the login; then `✓ OpenBao signs for orrery.test (7 written now)`. A second run: `nothing to write`. The intermediate's
+request is checked (name, key, no extension) before the root signs it, and what OpenBao holds afterwards is verified against the root.
+`make gitops-up` runs the same when the root's files exist, and says so in one line when they do not.
+
+Then `make ca-export`: the file now holds the lab CA and the new root. A browser needs the new root too before anything is signed by
+OpenBao: import `~/.config/orrery/<env>/openbao-ca-root.crt` beside the lab CA.
+
+### Status and renewal
+
+```
+make openbao-ca-status
+```
+
+*Expected:* the dates of the root, of the intermediate and of the Gateway's certificate with its signer, then
+`✓ the intermediate has over 120 days left`. Under 120 days it exits 1. The CronJob `openbao-pki-check` (Mondays) looks at the same
+ends and fails below 120 days (root: a year): alert `KubeJobFailed`. It reads what OpenBao serves without a login.
+
+Renew the intermediate before it has under 90 days left (from then on OpenBao refuses a 90-day certificate):
+
+```
+scripts/openbao-ca.sh install --renew
+```
+
+A second intermediate is made and signs from now on; the old one stays, and its certificates stay valid. As soon as one certificate of the new intermediate has
+verified against the root, the old issuer can go (certificates it signed stay valid: they carry it with them), and it should, or the
+weekly check keeps failing on it: `status` shows its id, then [logged in as the administrator](#log-in-as-the-administrator)
+`bao delete pki/issuer/<id>`.
+
+**After a restore** of a snapshot, run `make openbao-ca-install` and then `make openbao-ca-status`: the store holds the issuers,
+role and login of the snapshot's time.
+
+**After a rebuild** the new store gets a new intermediate (`make gitops-up` asks for the root key). The old cluster's intermediate
+stays valid until it ends: nothing can revoke it, and only its destroyed store held its key.
+
+### Way back
+
+Nothing uses the engine yet, so removing it changes no certificate: logged in as the administrator,
+`bao secrets disable pki`, `bao delete auth/kubernetes/role/issuer-cert-manager` and `bao policy delete issuer-cert-manager`. This
+destroys the intermediate's key; `install` makes a new one.
+
+### A new root, or a lost root key
+
+The root's key signs only when an intermediate is made. **Lost** (the file or `backup-age.key`): what exists keeps working until the
+intermediate ends, and no new intermediate can be made. Move both root files away, then `make openbao-ca-keygen`,
+`make openbao-ca-install` (it makes a new intermediate under the new root), `make ca-export`, and import the new root in the browser.
+The same for a root that ends.
+
+**Stolen** (the key file and `backup-age.key` in somebody else's hands): first remove the old root from **every** browser and system
+that trusts it. Only then make the new one, as above. Until the old root is gone everywhere, the thief can sign any name under
+`orrery.test` for those browsers.
 
 ## Snapshots
 
@@ -894,6 +992,7 @@ What must be kept outside, because it is needed to start the platform or to brin
 | the age key, **copy** | `C/backup-age.key` | `make backup-keygen` (move the old one away) | every snapshot (OpenBao, etcd), the encrypted key copies and bundles |
 | OpenBao's unseal key, **copy** | `C/<env>/openbao-unseal.key.age`; Secret `openbao/openbao-unseal` | `make openbao-keygen`, a new store only | the store and every snapshot of it |
 | OpenBao's recovery key, **copy** | `C/<env>/openbao-recovery.key.age` | `make openbao-recovery-keygen`, needs the old one unless the store is new | [break glass](#break-glass) |
+| the root CA's key, **copy**, kept apart from the age key; its certificate, **copy** | `C/<env>/openbao-ca-root.key.age`, `.crt` | `make openbao-ca-keygen`, a new root that every browser must import | new intermediates under this root ([a new root](#a-new-root-or-a-lost-root-key)) |
 | the upload key of the snapshots, **copy** | `C/openbao-snapshot-s3.env`; Secret `openbao/openbao-snapshot-s3` | a new R2 token, then `make gitops-up` | new snapshots until then |
 | the restore key, **copy** | `C/openbao-restore-s3.env` | a new R2 token | nothing: a new one when needed |
 | the database and Velero backups' R2 key, **copy** | `C/backup-s3.env` | a new R2 token ([setup](build.md)) | new backups until then; the old ones stay in the bucket |
@@ -933,6 +1032,7 @@ export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
 | `ExternalSecretNotReady` | warning | 15 m | the controller's metrics |
 | `CertificateExpiringSoon` (`openbao-tls`) | warning | 15 m | cert-manager |
 | `KubeJobFailed` (`openbao-config-check-...`) | warning | 15 m | [the weekly comparison](#the-weekly-comparison) |
+| `KubeJobFailed` (`openbao-pki-check-...`) | warning | 15 m | [the certificate authority](#status-and-renewal) |
 
 The metrics come from a listener of their own on port 8202 that serves `sys/metrics` and nothing else, without a token; only
 Prometheus may reach it. The audit log hashes values, so the log rules read only the path, the display name and the policies.

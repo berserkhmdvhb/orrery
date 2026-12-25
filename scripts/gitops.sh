@@ -21,7 +21,7 @@
 # through that ObjectStore, so archiving fails until the file exists and `up` has run.
 #
 # Usage: scripts/gitops.sh [-q] keygen | up [--revision REV] | down | status
-# Environment: GITOPS_REVISION, ORRERY_GITOPS_TIMEOUT_SECONDS, ORRERY_GITOPS_POLL_SECONDS, ORRERY_GITOPS_NUDGE_SECONDS, ORRERY_GITOPS_DNS_TIMEOUT_SECONDS, ORRERY_GITOPS_DIR, ORRERY_KUBECONFIG_FILE, ORRERY_DEPLOY_KEY_FILE, ORRERY_GRAFANA_PASSWORD_FILE, ORRERY_BACKUP_S3_FILE, ORRERY_OPENBAO_SH
+# Environment: GITOPS_REVISION, ORRERY_GITOPS_TIMEOUT_SECONDS, ORRERY_GITOPS_POLL_SECONDS, ORRERY_GITOPS_NUDGE_SECONDS, ORRERY_GITOPS_DNS_TIMEOUT_SECONDS, ORRERY_GITOPS_DIR, ORRERY_KUBECONFIG_FILE, ORRERY_DEPLOY_KEY_FILE, ORRERY_GRAFANA_PASSWORD_FILE, ORRERY_BACKUP_S3_FILE, ORRERY_OPENBAO_SH, ORRERY_OPENBAO_CA_SH
 # Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 124 a wait ran out, 127 a tool is missing
 # OpenBao's unseal key is made by `make openbao-keygen`, never by `up`, which refuses to start with neither the Secret openbao-unseal nor the
 # kept copy, and warns when only the copy is missing: the Secrets above need OpenBao. `up` puts the Secret openbao-unseal back if a rebuild lost it (scripts/openbao-key.sh restore).
@@ -42,7 +42,8 @@ Usage: scripts/gitops.sh [-q] keygen | up [--revision REV] | down | status
 Subcommands:
   keygen   write the read-only deploy key pair (ed25519, mode 600) to ~/.config/orrery; never overwrites
   up       (--revision REV: the git revision Argo CD follows, default main) install Argo CD, create the repository Secret, apply the root Application, write
-           into OpenBao the lab's own values it lacks (openbao.sh seed), make the ObjectStore when ~/.config/orrery/backup-s3.env exists,
+           into OpenBao the lab's own values it lacks (openbao.sh seed), set up its certificate authority when the root CA's files exist
+           (openbao-ca.sh install), make the ObjectStore when ~/.config/orrery/backup-s3.env exists,
            wait for Synced and Healthy and for the ExternalSecrets
   down     ask to confirm, then delete the root Application (cascade), wait for the children, then Argo CD and its namespace
   status   list the Applications
@@ -57,7 +58,7 @@ Environment:
   ORRERY_GITOPS_NUDGE_SECONDS      seconds before an ExternalSecret that is not Ready is told to read again (default 30)
   ORRERY_GITOPS_DNS_TIMEOUT_SECONDS  seconds to wait for a ready kube-dns endpoint after gitops/coredns is applied (default 120)
   ORRERY_YES=1      answer the confirmation of `down`
-  For the tests: ORRERY_GITOPS_DIR, ORRERY_KUBECONFIG_FILE, ORRERY_DEPLOY_KEY_FILE, ORRERY_GRAFANA_PASSWORD_FILE, ORRERY_BACKUP_S3_FILE, ORRERY_OPENBAO_SH
+  For the tests: ORRERY_GITOPS_DIR, ORRERY_KUBECONFIG_FILE, ORRERY_DEPLOY_KEY_FILE, ORRERY_GRAFANA_PASSWORD_FILE, ORRERY_BACKUP_S3_FILE, ORRERY_OPENBAO_SH, ORRERY_OPENBAO_CA_SH
 Examples:
   make gitops-keygen
   make gitops-up REVISION=my-branch
@@ -344,6 +345,30 @@ openbao_snapshot_secret() {
   ok "made the Secret openbao/openbao-snapshot-s3 (not printed): snapshots go to <bucket>/openbao/${build_id}/"
 }
 
+# check_openbao_ca: the root CA's two files, before anything is applied. The key alone stops up. The certificate alone is right for a
+# key that is kept away: install says when it needs it.
+check_openbao_ca() {
+  local half
+  half="$(orrery_openbao_ca_half)" || return 0
+  [[ -e "$(orrery_openbao_ca_cert_file)" ]] || die "${half}. Nothing was applied" 2
+  info "${G_WARN} only the root certificate is here. If you keep its key away on purpose, there is nothing to do; else ${half}"
+}
+
+# openbao_authority: scripts/openbao-ca.sh install, so OpenBao can sign the lab's certificates. It needs the root CA's files; without
+# them up goes on and names the command.
+openbao_authority() {
+  if [[ ! -e "$(orrery_openbao_ca_cert_file)" && ! -e "$(orrery_openbao_ca_key_file)" ]]; then
+    info "${G_WARN} OpenBao has no certificate authority yet: make openbao-ca-keygen, then make openbao-ca-install (docs/operations/openbao.md)"
+    return 0
+  fi
+  if dry; then
+    info "DRY_RUN: would set up OpenBao's certificate authority (scripts/openbao-ca.sh install)"
+    return 0
+  fi
+  ORRERY_ENV="${ORRERY_ENV}" ORRERY_KUBECONFIG_FILE="${KUBECONFIG_FILE}" "${ORRERY_OPENBAO_CA_SH:-${here}/openbao-ca.sh}" install ||
+    die "OpenBao's certificate authority was not set up (see above); run make openbao-ca-install after the cause is fixed"
+}
+
 # openbao_values: wait for an active OpenBao, then openbao.sh seed publishes its CA and writes what the store lacks. It runs right after
 # the root Application: the Applications that need the Secrets wait for them, and root waits for those Applications.
 openbao_values() {
@@ -493,6 +518,7 @@ cmd_up() {
   check_key
   check_grafana_pw
   check_s3_files
+  check_openbao_ca
   need_kubeconfig
   local url root
   url="$(ssh_url)"
@@ -521,6 +547,7 @@ cmd_up() {
     .spec.source.helm.parameters = [{"name": "repoURL", "value": strenv(U)}, {"name": "targetRevision", "value": strenv(R)}, {"name": "env", "value": strenv(E)}]' "${GITOPS_DIR}/gitops/root.yaml")"
   apply_ssa <<<"${root}"
   openbao_values
+  openbao_authority
   # at once: External Secrets backs off after its failed reads, and the later add-ons wait for these Secrets
   # shellcheck disable=SC2046 # the names hold no space
   dry || nudge_secrets $(expected_secrets)

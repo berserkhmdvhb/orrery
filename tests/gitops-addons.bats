@@ -660,3 +660,55 @@ load lib/gitops-fixture
   [[ "${line}" == *externalsecrets.external-secrets.io* && "${line}" == *passwords.generators.external-secrets.io* ]]
   [[ "${output}" == *"external-secrets.io, generators.external-secrets.io"* ]]
 }
+
+@test "OpenBao's own certificate doesn't come from OpenBao: a second issuer of the lab CA signs it" {
+  for f in "${ROOT}/gitops/gateway/ca.yaml" "${ROOT}/gitops/gateway/ovh/ca.yaml"; do
+    [ "$(yq 'select(.kind == "ClusterIssuer" and .metadata.name == "orrery-bootstrap-ca") | .spec | to_json(0)' "${f}")" = '{"ca":{"secretName":"orrery-ca"}}' ]
+    # orrery-ca itself stays as it was
+    [ "$(yq 'select(.kind == "ClusterIssuer" and .metadata.name == "orrery-ca") | .spec | to_json(0)' "${f}")" = '{"ca":{"secretName":"orrery-ca"}}' ]
+  done
+  [ "$(yq '.spec.issuerRef.name' "${ROOT}/gitops/openbao/certificate.yaml")" = orrery-bootstrap-ca ]
+}
+
+@test "the Gateway and every Certificate keep their names" {
+  local got
+  got=$(for f in gateway/ca.yaml gateway/gateway.yaml openbao/certificate.yaml; do
+    yq -N 'select(.kind == "Certificate" or .kind == "Gateway") | .kind + " " + .metadata.namespace + "/" + .metadata.name + " " + (.spec.secretName // "-")' "${ROOT}/gitops/${f}"
+  done | sort)
+  [ "${got}" = "Certificate cert-manager/orrery-ca orrery-ca
+Certificate gateway-system/orrery-gateway-tls orrery-gateway-tls
+Certificate openbao/openbao-tls openbao-tls
+Gateway gateway-system/orrery-gateway -" ]
+}
+
+@test "cert-manager may ask a token for the ServiceAccount openbao-issuer, and for no other" {
+  for f in "${ROOT}/gitops/gateway/ca.yaml" "${ROOT}/gitops/gateway/ovh/ca.yaml"; do
+    [ "$(yq -N 'select(.kind == "ServiceAccount") | .metadata.namespace + "/" + .metadata.name + " " + (.automountServiceAccountToken | tostring)' "${f}")" = "cert-manager/openbao-issuer false" ]
+    [ "$(yq -N 'select(.kind == "Role") | .metadata.namespace + " " + (.rules | to_json(0))' "${f}")" = \
+      'cert-manager [{"apiGroups":[""],"resources":["serviceaccounts/token"],"resourceNames":["openbao-issuer"],"verbs":["create"]}]' ]
+    [ "$(yq -N 'select(.kind == "RoleBinding") | .roleRef.name + " " + (.subjects | to_json(0))' "${f}")" = \
+      'openbao-issuer-token [{"kind":"ServiceAccount","name":"cert-manager","namespace":"cert-manager"}]' ]
+  done
+}
+
+@test "the weekly pki check reads without a login, warns 120 days ahead, and passes while there is no engine" {
+  f="${ROOT}/gitops/openbao/pki-check.yaml"
+  [ "$(yq '.kind + " " + .metadata.name + " " + .spec.jobTemplate.spec.template.metadata.labels["app.kubernetes.io/name"]' "${f}")" = "CronJob openbao-pki-check bao-config" ]
+  [ "$(yq '.spec.jobTemplate.spec.template.spec.automountServiceAccountToken' "${f}")" = false ]
+  run ! grep -q 'serviceAccountToken:' "${f}"
+  script="$(yq '.spec.jobTemplate.spec.template.spec.containers[0].args[0]' "${f}")"
+  [[ "${script}" == *'"intermediate_expiry_warning":"120d"'* ]]
+  # the script itself, with a stand-in bao: 0 and 2 pass, 3 and 4 fail, another error fails, a missing engine passes
+  local bin="${BATS_TEST_TMPDIR}/pki-bin" run_it pair
+  mkdir -p "${bin}"
+  printf '#!/bin/sh\necho "${STUB_HC_SAYS:-ok}"\nexit "${STUB_HC_CODE:-0}"\n' >"${bin}/bao"
+  chmod +x "${bin}/bao"
+  run_it="${script//\/tmp\//${BATS_TEST_TMPDIR}/}"
+  for pair in 0:0 2:0 3:1 4:1 1:1; do
+    STUB_HC_CODE=${pair%:*} PATH="${bin}:${PATH}" run sh -c "${run_it}"
+    [ "${status}" -eq "${pair#*:}" ] || { echo "${pair}: ${status} ${output}"; false; }
+  done
+  STUB_HC_CODE=1 STUB_HC_SAYS='detection of PKI mount failed: Code: 403. permission denied' PATH="${bin}:${PATH}" run sh -c "${run_it}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"no pki engine yet"* ]]
+}

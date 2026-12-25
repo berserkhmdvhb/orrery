@@ -1,0 +1,82 @@
+# The weekly look at the certificate authority's ends: `bao pki health-check`, its validity part only. It reads the issuers, which
+# OpenBao serves without a login, so the Job has no token and no role. An intermediate under 120 days, or a root under a year, fails
+# the Job (alert KubeJobFailed). Before `make openbao-ca-install` there is no engine, and the run passes. Every issuer counts, an old
+# one after a renewal too. Its label app.kubernetes.io/name bao-config gives it the config job's NetworkPolicy: DNS and OpenBao only.
+# Runbook: docs/operations/openbao.md, "The certificate authority".
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: openbao-pki-check
+  namespace: openbao
+spec:
+  schedule: "27 6 * * 1"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 300
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: bao-config
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 100
+            runAsGroup: 1000
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: check
+              image: ghcr.io/openbao/openbao:2.7.4@sha256:6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908
+              command: [sh, -c]
+              args:
+                - |
+                  cat >/tmp/health.json <<'JSON'
+                  {"ca_validity_period":{"intermediate_expiry_critical":"30d","intermediate_expiry_warning":"120d","intermediate_expiry_informational":"120d",
+                  "root_expiry_critical":"180d","root_expiry_warning":"365d","root_expiry_informational":"365d"},
+                  "allow_acme_headers":{"enabled":false},"allow_if_modified_since":{"enabled":false},"audit_visibility":{"enabled":false},
+                  "crl_validity_period":{"enabled":false},"enable_acme_issuance":{"enabled":false},"enable_auto_tidy":{"enabled":false},
+                  "hardware_backed_root":{"enabled":false},"role_allows_glob_wildcards":{"enabled":false},"role_allows_localhost":{"enabled":false},
+                  "role_no_store_false":{"enabled":false},"root_issued_leaves":{"enabled":false},"tidy_last_run":{"enabled":false},"too_many_certs":{"enabled":false}}
+                  JSON
+                  out=$(timeout 60 bao pki health-check -health-config=/tmp/health.json pki 2>&1)
+                  rc=$?
+                  echo "$out"
+                  # 0 fine, 2 information; 3 warning and 4 critical fail the Job, as does anything else
+                  case $rc in
+                  0 | 2) exit 0 ;;
+                  1)
+                    case "$out" in
+                    *"detection of PKI mount failed"*"permission denied"*) echo "no pki engine yet"; exit 0 ;;
+                    esac
+                    ;;
+                  esac
+                  exit 1
+              env:
+                - name: BAO_ADDR
+                  value: https://openbao-active.openbao.svc:8200
+                - name: BAO_CACERT
+                  value: /ca/ca.crt
+                - name: HOME
+                  value: /tmp
+              resources:
+                requests: {cpu: 10m, memory: 32Mi}
+                limits: {memory: 128Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              volumeMounts:
+                - {name: ca, mountPath: /ca, readOnly: true}
+                - {name: tmp, mountPath: /tmp}
+          volumes:
+            # the certificate only, never the key
+            - name: ca
+              secret: {secretName: openbao-tls, items: [{key: ca.crt, path: ca.crt}]}
+            - name: tmp
+              emptyDir: {}

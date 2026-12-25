@@ -13,6 +13,9 @@ STUB_CLOSE_503=1: revoke-self and lookup-self of a token of before answer 503 on
 "METHOD path-part" answers 200 with STUB_GARBLE_BODY (a cut-off list). STUB_MOUNTS_WITHOUT=NAME/ leaves a mount out.
 STUB_ENDED_ACCESSOR=1 lists an accessor that the server calls invalid. STUB_RESTORE_KV=DIR: the values a restore brings (DIR
 becomes kv/; tests/openbao-rehearsal.bats).
+For scripts/openbao-ca.sh (tests/openbao-ca.bats): a pki engine under pki/ whose keys and CSRs are made by openssl; STUB_CSR_CN gives
+the CSR another name, STUB_CSR_SAN makes it ask for that subjectAltName, STUB_CSR_CURVE names another curve for it.
+STUB_CSR_BAD_SIGNATURE=1 breaks its signature. STUB_WRONG_READBACK=1 answers a read of an issuer by name with another certificate.
 """
 
 import base64
@@ -20,6 +23,7 @@ import json
 import os
 import shutil
 import ssl
+import subprocess
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -136,6 +140,8 @@ def operator(method: str, path: str, body: dict[str, Any]) -> Answer:
     if path == "sys/mounts":
         kinds = {"apps/": "kv", "platform/": "kv", "sys/": "system", "identity/": "identity", "cubbyhole/": "cubbyhole"}
         kinds.pop(os.environ.get("STUB_MOUNTS_WITHOUT", ""), None)
+        if (DIR / "pki" / "issuers").exists():
+            kinds["pki/"] = "pki"
         return 200, {"data": {name: {"type": kind, "options": {"version": "2"} if kind == "kv" else None} for name, kind in kinds.items()}}
     if path == "sys/storage/raft/configuration":
         servers = [{"node_id": f"openbao-{i}", "voter": True} for i in range(3)]
@@ -150,6 +156,94 @@ def operator(method: str, path: str, body: dict[str, Any]) -> Answer:
         return 200, {"data": {"policies": ["root"] if body["accessor"] == "stub-accessor-root" else ["bao-admin", "default"]}}
     (DIR / "root-revoked").touch()
     return 204, None
+
+
+def make_csr(folder: Path, body: dict[str, Any]) -> Answer:
+    """pki/intermediate/generate/internal: the key stays in the stand-in's folder, only the CSR comes out."""
+    count = len(list(folder.glob("key-*"))) + 1
+    key = folder / f"key-{count}"
+    cn = os.environ.get("STUB_CSR_CN") or body["common_name"]
+    args = ["openssl", "req", "-new", "-newkey", "ec", "-pkeyopt", f"ec_paramgen_curve:{os.environ.get('STUB_CSR_CURVE', 'P-256')}", "-nodes"]
+    args += ["-keyout", str(key), "-subj", f"/CN={cn}"]
+    if os.environ.get("STUB_CSR_SAN"):
+        args += ["-addext", f"subjectAltName={os.environ['STUB_CSR_SAN']}"]
+    csr = subprocess.run(args, check=True, capture_output=True, text=True).stdout  # noqa: S603
+    if os.environ.get("STUB_CSR_BAD_SIGNATURE"):
+        lines_of = csr.strip().split("\n")
+        der = bytearray(base64.b64decode("".join(lines_of[1:-1])))
+        der[-1] ^= 1
+        body_text = base64.encodebytes(bytes(der)).decode()
+        csr = f"{lines_of[0]}\n{body_text}{lines_of[-1]}\n"
+    return 200, {"data": {"csr": csr, "key_id": key.name}}
+
+
+def set_signed(folder: Path, body: dict[str, Any]) -> Answer:
+    """pki/intermediate/set-signed: one issuer per certificate; only the first one, of the last key made, has a key."""
+    end = "-----END CERTIFICATE-----"
+    certificates = [part.strip() + "\n" + end + "\n" for part in body["certificate"].split(end) if part.strip()]
+    keys = sorted(folder.glob("key-*"), key=lambda k: int(k.name[4:]))
+    mapping = {}
+    for i, certificate in enumerate(certificates):
+        known = [f.stem for f in (folder / "issuers").glob("*.json") if json.loads(f.read_text())["certificate"] == certificate]
+        name = known[0] if known else f"issuer-{len(list((folder / 'issuers').glob('*.json'))) + 1}"
+        key_id = keys[-1].name if i == 0 else ""
+        if not known:
+            (folder / "issuers" / f"{name}.json").write_text(json.dumps({"certificate": certificate, "key_id": key_id}))
+            mapping[name] = key_id
+    return 200, {"data": {"mapping": mapping, "imported_issuers": list(mapping)}}
+
+
+def pki(method: str, path: str, query: str, body: dict[str, Any]) -> Answer:
+    folder = DIR / "pki"
+    stored = {
+        "pki/roles/orrery-gateway": "role.json",
+        "sys/policies/acl/issuer-cert-manager": "policy",
+        "auth/kubernetes/role/issuer-cert-manager": "authrole.json",
+    }
+    if path == "sys/mounts/pki" and method == "POST":
+        (folder / "issuers").mkdir(parents=True)
+        return 204, None
+    if path in stored:
+        file = folder / stored[path]
+        if method == "POST":
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(body["policy"] if file.name == "policy" else json.dumps(body))
+            return 204, None
+        if not file.exists():
+            return 404, {"errors": []}
+        return 200, {"data": {"policy": file.read_text()} if file.name == "policy" else json.loads(file.read_text())}
+    if not folder.joinpath("issuers").exists():
+        return 404, {"errors": ["no handler for route"]}
+    if path == "sys/mounts/pki/tune":
+        ttl = folder / "max_lease_ttl"
+        if method == "POST":
+            ttl.write_text(str(body["max_lease_ttl"]))
+            return 204, None
+        return 200, {"data": {"max_lease_ttl": int(ttl.read_text()) if ttl.exists() else 2764800}}
+    if path == "pki/issuers":
+        names = sorted(f.stem for f in (folder / "issuers").glob("*.json"))
+        return (200, {"data": {"keys": names}}) if names else (404, {"errors": []})
+    if path.startswith("pki/issuer/"):
+        name = path.removeprefix("pki/issuer/")
+        if name == "default" and (folder / "default").exists():
+            name = (folder / "default").read_text()
+        file = folder / "issuers" / f"{name}.json"
+        if not file.exists():
+            return 404, {"errors": []}
+        data = json.loads(file.read_text())
+        if os.environ.get("STUB_WRONG_READBACK"):
+            data["certificate"] = Path(os.environ["STUB_BAO_CERT_FILE"]).read_text()
+        return 200, {"data": data}
+    if path == "pki/config/issuers":
+        if method == "POST":
+            (folder / "default").write_text(body["default"])
+            return 200, {"data": {}}
+        return 200, {"data": {"default": (folder / "default").read_text() if (folder / "default").exists() else ""}}
+    if path == "pki/intermediate/generate/internal":
+        return make_csr(folder, body)
+    if path == "pki/intermediate/set-signed":
+        return set_signed(folder, body)
+    return 404, {"errors": ["no handler for route"]}
 
 
 def old_token(path: str) -> Answer | None:
@@ -189,6 +283,8 @@ def route(method: str, path: str, query: str, token: str, body: dict[str, Any]) 
         return 200, {"data": {}}
     if path.startswith("sys/rotate/recovery/"):
         return recovery(method, path, body)
+    if path.startswith(("pki/", "sys/mounts/pki")) or path.endswith("/issuer-cert-manager"):
+        return pki(method, path, query, body)
     if path in ("sys/mounts", "sys/storage/raft/configuration") or path.startswith("auth/token/"):
         return operator(method, path, body)
     return kv(method, path, query, body)

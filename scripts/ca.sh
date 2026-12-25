@@ -17,7 +17,8 @@ Usage: scripts/ca.sh [-q] export
        scripts/ca.sh -h
 
   export   write the public CA certificate (Secret cert-manager/orrery-ca, key ca.crt) to
-           ~/.local/state/orrery/<env>/orrery-ca.crt, mode 644, through a temporary file and a rename; never the key
+           ~/.local/state/orrery/<env>/orrery-ca.crt, mode 644, through a temporary file and a rename; never the key.
+           When ~/.config/orrery/<env>/openbao-ca-root.crt exists (make openbao-ca-keygen), it is in the same file
 
 Environment:
   ORRERY_KUBECONFIG_FILE  the kubeconfig (default ~/.local/state/orrery/<env>/kubeconfig)
@@ -53,6 +54,10 @@ secret_key 'ca\.crt' >"${tmp}" || die "cannot read the Secret cert-manager/orrer
 [[ -s "${tmp}" ]] || secret_key 'tls\.crt' >"${tmp}" || die "cannot read the Secret cert-manager/orrery-ca"
 [[ -s "${tmp}" ]] || die "the Secret cert-manager/orrery-ca holds no certificate yet (is the gateway Application Healthy?)"
 [[ "$(head -n 1 "${tmp}")" == "-----BEGIN CERTIFICATE-----" ]] || die "the Secret's data is not a PEM certificate"
+root="$(orrery_openbao_ca_cert_file)"
+if [[ -f "${root}" ]]; then
+  printf '%s\n' "$(<"${root}")" >>"${tmp}"
+fi
 if grep -q 'PRIVATE KEY' "${tmp}"; then die "the data holds a private key: nothing written"; fi
 chmod 644 "${tmp}"
 mv -f "${tmp}" "${OUT}"
