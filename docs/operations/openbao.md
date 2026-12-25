@@ -713,13 +713,14 @@ kubectl get clusterissuer orrery-ca
 *Expected:* every application `Synced` and `Healthy`, and the issuer `True`, usually within a minute. `False` harms nothing: go to
 [troubleshooting](troubleshooting.md#a-certificate-is-not-ready).
 
-**3. Make the certificate again:**
+**3. Export, then make the certificate again.** The export first, so curl and the probe already know the root:
 
 ```
+make ca-export
 make openbao-ca-reissue
 ```
 
-*Expected*, in a few seconds (the ▶ line is the request to cert-manager):
+*Expected:* `wrote 2 CA certificates`, then in a few seconds (the ▶ line is the request to cert-manager):
 
 ```
 ▶ kubectl ... -n gateway-system patch certificates.cert-manager.io orrery-gateway-tls --subresource=status ...
