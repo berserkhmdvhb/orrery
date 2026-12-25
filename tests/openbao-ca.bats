@@ -273,6 +273,28 @@ made() {
   run ! grep -q 'pki/intermediate/set-signed' "${STUB_BAO_DIR}/requests"
 }
 
+@test "a CSR with a bad signature is not signed with an openssl that exits 0 for it (before 3.1)" {
+  "${S}" create
+  # without the stub dir: setup's own openssl is there, and a wrapper around itself would never end
+  local real
+  real="$(PATH="${PATH#"${BATS_TEST_TMPDIR}/bin:"}" command -v openssl)"
+  [[ -n "${real}" && "${real}" != "${BATS_TEST_TMPDIR}"/* ]]
+  cat >"${BATS_TEST_TMPDIR}/bin/openssl" <<EOF
+#!/usr/bin/env bash
+"${real}" "\$@"
+rc=\$?
+[[ "\$1 \$*" != "req "*" -verify"* ]] || exit 0
+exit "\${rc}"
+EOF
+  chmod +x "${BATS_TEST_TMPDIR}/bin/openssl"
+  STUB_CSR_BAD_SIGNATURE=1 run "${S}" install
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"is not signed"* ]]
+  run ! grep -q 'pki/intermediate/set-signed' "${STUB_BAO_DIR}/requests"
+  # and a good request still passes with it
+  "${S}" install
+}
+
 @test "another certificate read back than the signed one stops the install, and it does not become the default" {
   "${S}" create
   STUB_WRONG_READBACK=1 run "${S}" install

@@ -1236,3 +1236,12 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Lesson:** register what may be printed, not every secret.
 - **Record:** [0016-openbao-ca.md](0016-openbao-ca.md).
 - **Lodestar:** n/a: the platform's scripts have no such log.
+
+### OpenSSL 3.0 exits 0 when a request's signature does not verify
+- **Expected:** `openssl req -verify` exits non-zero for a certificate request with a bad signature.
+- **Happened**, on 2026-12-25: OpenSSL 3.0 (Ubuntu 24.04, GitHub's runner) exits 0 and only prints "Certificate request self-signature verify failure". OpenSSL 3.5 exits non-zero. Signing (`openssl x509 -req`) refuses the request on both.
+- **Why:** 3.0 does not put the result of the verification into the exit code.
+- **Fix:** the script reads the words "verify OK", not the exit code (`scripts/openbao-ca.sh`).
+- **Lesson:** check what a tool says on the runner's version before trusting its exit code.
+- **Record:** [0016-openbao-ca.md](0016-openbao-ca.md).
+- **Lodestar:** n/a: the platform's scripts verify no certificate requests.

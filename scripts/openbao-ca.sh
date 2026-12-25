@@ -186,7 +186,7 @@ our_issuers() {
 # make_intermediate: the key is made inside OpenBao; only its request comes out. It is checked, signed with the root, given back,
 # read again and verified. Sets newest.
 make_intermediate() {
-  local cn="orrery OpenBao intermediate CA (${ORRERY_ENV})" csr key_id subject text cert key extensions serial got
+  local cn="orrery OpenBao intermediate CA (${ORRERY_ENV})" csr key_id subject text signature cert key extensions serial got
   local again='make openbao-ca-install'
   [[ -z "${renew}" ]] || again='scripts/openbao-ca.sh install --renew'
   # the root key, and only now: asked for, decrypted and matched with the certificate before OpenBao makes a key
@@ -205,9 +205,11 @@ make_intermediate() {
   key_id=$(jq -r '.data.key_id' <<<"${reply}")
   subject=$(openssl req -noout -subject -nameopt RFC2253 <<<"${csr}") || die "OpenBao's request is not a CSR; it is not signed"
   text=$(openssl req -noout -text <<<"${csr}")
+  # the words count, not the exit code: openssl 3.0 exits 0 for a bad signature
+  signature=$(openssl req -noout -verify <<<"${csr}" 2>&1) || true
   if [[ "${subject}" != "subject=CN=${cn}" || "${text}" != *'ASN1 OID: prime256v1'* || "${text}" == *'X509v3 '* ||
-    "$(grep -c 'BEGIN CERTIFICATE REQUEST' <<<"${csr}")" != 1 ]] || ! openssl req -noout -verify <<<"${csr}" >/dev/null 2>&1; then
-    die "OpenBao's request is not the one asked for (name, key or extensions): it is not signed"
+    "$(grep -c 'BEGIN CERTIFICATE REQUEST' <<<"${csr}")" != 1 || "${signature}" != *'verify OK'* ]]; then
+    die "OpenBao's request is not the one asked for (name, key, extensions or signature): it is not signed"
   fi
   # every extension comes from here: none is taken from the request
   extensions="basicConstraints=critical,CA:TRUE,pathlen:0
