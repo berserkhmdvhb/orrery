@@ -1164,3 +1164,21 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Lesson:** read the rendered ClusterRoles of a new chart, and ask what each right leads to, not only what it names.
 - **Record:** the pull request that added External Secrets, 2026-12-24 ([addons-external-secrets.md](addons-external-secrets.md)).
 
+
+### A label and a finalizer come with every ExternalSecret, whatever its policies
+- **Expected:** with `creationPolicy: Orphan` and `deletionPolicy: Retain` an ExternalSecret that cannot read its value leaves the Secret alone, and deleting it needs nothing.
+- **Happened**, on kind on 2026-12-25 with External Secrets 2.15.0: the data stayed, but every existing Secret got the label `reconcile.external-secrets.io/managed` at the first failed read. Every ExternalSecret had the finalizer `externalsecrets.external-secrets.io/externalsecret-cleanup`. With the operator gone, `kubectl delete` answered `failed calling webhook "validate.externalsecret.external-secrets.io"`: the webhook checks deletes too, and fails closed.
+- **Why:** the operator marks the Secrets it watches, and it adds its finalizer whatever the deletion policy.
+- **Fix:** `gitops.sh down` deletes ExternalSecrets and stores while the operator runs, and else removes the webhook configurations, then the finalizers. The Secrets stayed equal through every way of undoing.
+- **Lesson:** try the teardown with the operator already dead, not only the install.
+- **Record:** [addons-external-secrets.md](addons-external-secrets.md).
+- **Lodestar:** open: the platform's External Secrets needs the same order in its teardown (new OPEN item).
+
+### A Secret's user before its store would have blocked an empty cluster
+- **Expected:** moving values into OpenBao only needs OpenBao to start before the add-ons that read them.
+- **Happened**, reading the manifests on 2026-12-25 (not tried with Argo CD): OpenBao needs the lab CA (gateway), a PodMonitor CRD (monitoring) and the class `longhorn-single` (then in `app-db`), all of the same or a later wave than it must now come before; cert-manager, Kyverno and CloudNativePG need the monitoring CRDs, so monitoring cannot move later either.
+- **Why:** sync waves wait for `Healthy`, so a cycle through them never ends.
+- **Fix:** OpenBao and the gateway join wave 0 with monitoring and wait by retry, the StorageClass moves into `gitops/openbao`, and Argo CD calls a store and an ExternalSecret `Healthy`.
+- **Lesson:** before moving a wave, list what the moved Application needs and what needs what it leaves behind.
+- **Record:** [addons-external-secrets.md](addons-external-secrets.md).
+- **Lodestar:** n/a: the platform's OpenBao does not start in the same sync as its monitoring yet.
