@@ -6,7 +6,7 @@ metadata:
   name: gateway
   namespace: argocd
   annotations:
-    # Sync wave 0: OpenBao's certificate needs the orrery-ca issuer, and OpenBao is in wave 0. The Issuers and Certificates wait for
+    # Sync wave 0: OpenBao's certificate needs the orrery-bootstrap-ca issuer, and OpenBao is in wave 0. The Issuers and Certificates wait for
     # cert-manager's CRDs and webhook (same wave) by retry.
     argocd.argoproj.io/sync-wave: "0"
   finalizers:

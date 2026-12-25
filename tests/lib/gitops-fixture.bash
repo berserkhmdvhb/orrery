@@ -35,10 +35,15 @@ setup() {
     mkdir -p "${HOME}/.config/orrery/${env}"
     echo 'age-encryption.org/v1 made-up' >"${HOME}/.config/orrery/${env}/openbao-unseal.key.age"
     chmod 600 "${HOME}/.config/orrery/${env}/openbao-unseal.key.age"
+    # and the root CA (up refuses without one), its key kept away
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 30 -subj '/CN=made-up root CA' -keyout /dev/null \
+      -out "${HOME}/.config/orrery/${env}/openbao-ca-root.crt" 2>/dev/null
   done
   export STUB_OPENBAO=1 STUB_UNSEAL_SECRET=1 ORRERY_OPENBAO_SH="${BATS_TEST_TMPDIR}/openbao-sh"
   printf '#!/bin/bash\nprintf "openbao.sh %%s\\n" "$*" >>"${BATS_TEST_TMPDIR}/calls"\n[ -z "${STUB_SEED_FAILS:-}" ]\n' >"${ORRERY_OPENBAO_SH}"
-  chmod +x "${ORRERY_OPENBAO_SH}"
+  export ORRERY_OPENBAO_CA_SH="${BATS_TEST_TMPDIR}/openbao-ca-sh"
+  printf '#!/bin/bash\nprintf "openbao-ca.sh %%s\\n" "$*" >>"${BATS_TEST_TMPDIR}/calls"\n[ -z "${STUB_CA_INSTALL_FAILS:-}" ]\n' >"${ORRERY_OPENBAO_CA_SH}"
+  chmod +x "${ORRERY_OPENBAO_SH}" "${ORRERY_OPENBAO_CA_SH}"
   export ORRERY_GITOPS_TIMEOUT_SECONDS=1 ORRERY_GITOPS_POLL_SECONDS=0
   unset CI GITHUB_ACTIONS
   export ORRERY_YES=1

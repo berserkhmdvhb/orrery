@@ -58,7 +58,7 @@ conform() {
 FLOOR_APPS=22
 FLOOR_DIRS=57
 FLOOR_RENDER=460
-FLOOR_POLICY_TESTS=10
+FLOOR_POLICY_TESTS=16
 # ovh's own floors: the same apps (cilium-config's Application stays, pointing at a directory with no manifest), the directories without gitops/cilium-config (2 resources),
 # and the same chart-backed renders (nothing differs on ovh yet).
 FLOOR_OVH_APPS=22

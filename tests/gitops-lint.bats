@@ -80,7 +80,7 @@ policy_script() {
 @test "a failing kyverno test case fails the gitops-lint step, naming the test output" {
   mkdir -p "${BATS_TEST_TMPDIR}/t"
   cp "${ROOT}"/gitops/policies/tests/*.yaml "${BATS_TEST_TMPDIR}/t/"
-  cp "${ROOT}/gitops/policies/app-images.yaml" "${BATS_TEST_TMPDIR}/"
+  cp "${ROOT}/gitops/policies/"*.yaml "${BATS_TEST_TMPDIR}/"
   # busybox in app is refused: expecting a pass must fail the suite
   sed -i '0,/result: fail/s//result: pass/' "${BATS_TEST_TMPDIR}/t/kyverno-test.yaml"
   policy_script "policy_tests '${BATS_TEST_TMPDIR}/t' 1"
@@ -94,11 +94,11 @@ policy_script() {
   policy_script "policy_tests '${ROOT}/gitops/policies/tests' 10"
   run "${BATS_TEST_TMPDIR}/p.sh"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"✓"*"10 kyverno tests passed"* ]]
+  [[ "${output}" == *"✓"*"16 kyverno tests passed"* ]]
   policy_script "policy_tests '${ROOT}/gitops/policies/tests' 99"
   run "${BATS_TEST_TMPDIR}/p.sh"
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"✗"*": 10 tests ran, at least 99 expected"* ]]
+  [[ "${output}" == *"✗"*": 16 tests ran, at least 99 expected"* ]]
 }
 
 @test "gitops-lint runs the kyverno test step on gitops/policies/tests, with a floor variable, and lints the policy files" {

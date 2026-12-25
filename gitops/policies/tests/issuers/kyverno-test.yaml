@@ -1,0 +1,16 @@
+# Who may use which issuer: each authority from its own namespace, from the other's, and from app.
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: certificate-issuers
+policies:
+  - ../../certificate-issuers.yaml
+resources:
+  - resources.yaml
+results:
+  - {policy: certificate-issuers, rule: certificate-issuers, resources: [gateway-orrery-ca], kind: CertificateRequest, result: pass}
+  - {policy: certificate-issuers, rule: certificate-issuers, resources: [app-orrery-ca], kind: CertificateRequest, result: fail}
+  - {policy: certificate-issuers, rule: certificate-issuers, resources: [openbao-orrery-ca], kind: CertificateRequest, result: fail}
+  - {policy: certificate-issuers, rule: certificate-issuers, resources: [openbao-bootstrap], kind: CertificateRequest, result: pass}
+  - {policy: certificate-issuers, rule: certificate-issuers, resources: [gateway-bootstrap], kind: CertificateRequest, result: fail}
+  - {policy: certificate-issuers, rule: certificate-issuers, resources: [cert-manager-selfsigned], kind: CertificateRequest, result: pass}

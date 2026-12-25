@@ -1,7 +1,7 @@
 # The weekly look at the certificate authority's ends: `bao pki health-check`, its validity part only. It reads the issuers, which
 # OpenBao serves without a login, so the Job has no token and no role. An intermediate under 120 days, or a root under a year, fails
-# the Job (alert KubeJobFailed). Before `make openbao-ca-install` there is no engine, and the run passes. Every issuer counts, an old
-# one after a renewal too. Its label app.kubernetes.io/name bao-config gives it the config job's NetworkPolicy: DNS and OpenBao only.
+# the Job (alert KubeJobFailed), and so does a missing engine: the Gateway's certificate comes from it. Every issuer counts, an old one
+# after a renewal too. Its label app.kubernetes.io/name bao-config gives it the config job's NetworkPolicy: DNS and OpenBao only.
 # Runbook: docs/operations/openbao.md, "The certificate authority".
 apiVersion: batch/v1
 kind: CronJob
@@ -50,11 +50,6 @@ spec:
                   # 0 fine, 2 information; 3 warning and 4 critical fail the Job, as does anything else
                   case $rc in
                   0 | 2) exit 0 ;;
-                  1)
-                    case "$out" in
-                    *"detection of PKI mount failed"*"permission denied"*) echo "no pki engine yet"; exit 0 ;;
-                    esac
-                    ;;
                   esac
                   exit 1
               env:

@@ -41,6 +41,31 @@ configs:
       hs.status = "Healthy"
       hs.message = "not ready shows as an alert, not here"
       return hs
+    # A ClusterIssuer that asks OpenBao (orrery-ca) is always Healthy: it is not Ready while OpenBao is sealed, or not set up yet on a new
+    # cluster, and as Degraded it would hold back the Gateway and root's later waves. A certificate that exists stays in use meanwhile.
+    # The signal is the alert ClusterIssuerNotReady. Every other ClusterIssuer: Argo CD's own check (v3.6.3).
+    resource.customizations.health.cert-manager.io_ClusterIssuer: |
+      hs = {}
+      if obj.spec.vault ~= nil then
+        hs.status = "Healthy"
+        hs.message = "not ready shows as an alert, not here"
+        return hs
+      end
+      hs.status = "Progressing"
+      hs.message = "Initializing ClusterIssuer"
+      if obj.status ~= nil and obj.status.conditions ~= nil then
+        for i, condition in ipairs(obj.status.conditions) do
+          if condition.type == "Ready" then
+            hs.message = condition.message
+            if condition.status == "True" then
+              hs.status = "Healthy"
+            elseif condition.status == "False" then
+              hs.status = "Degraded"
+            end
+          end
+        end
+      end
+      return hs
     # A CronJob is always Healthy. Argo CD calls one whose last run failed Degraded, and a Degraded resource fails the sync before its
     # PostSync hooks: the weekly comparison of OpenBao (gitops/openbao/config-job.yaml) would block the sync that repairs what it found.
     # The signal of a failed run is the alert KubeJobFailed. This holds for EVERY CronJob in the cluster.

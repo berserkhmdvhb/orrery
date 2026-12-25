@@ -60,3 +60,36 @@ tests:
             exp_annotations:
               summary: "Certificate app/b is expiring or not Ready"
               description: "cert-manager reports the certificate with under 14 days left, or not Ready for 15 minutes. See docs/operations/troubleshooting.md, 'a certificate is not Ready'."
+
+  - name: ClusterIssuerNotReady fires for the issuer that is not Ready for 15 minutes, and only for it
+    interval: 1m
+    input_series:
+      - series: 'certmanager_clusterissuer_ready_status{name="orrery-ca",condition="True"}'
+        values: "1x10 0x40"
+      - series: 'certmanager_clusterissuer_ready_status{name="orrery-ca",condition="False"}'
+        values: "0x10 1x40"
+      - series: 'certmanager_clusterissuer_ready_status{name="orrery-bootstrap-ca",condition="True"}'
+        values: "1x50"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ClusterIssuerNotReady
+        exp_alerts: []
+      - eval_time: 27m
+        alertname: ClusterIssuerNotReady
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              name: orrery-ca
+            exp_annotations:
+              summary: "ClusterIssuer orrery-ca is not Ready"
+              description: "cert-manager could not use the issuer for 15 minutes: no certificate is signed or renewed by it; those that exist stay in use. See docs/operations/troubleshooting.md, 'a certificate is not Ready'."
+
+  - name: ClusterIssuerNotReady is quiet when an issuer comes back within 15 minutes
+    interval: 1m
+    input_series:
+      - series: 'certmanager_clusterissuer_ready_status{name="orrery-ca",condition="True"}'
+        values: "1x5 0x12 1x30"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: ClusterIssuerNotReady
+        exp_alerts: []

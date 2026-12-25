@@ -557,7 +557,7 @@ load lib/gitops-fixture
   [ "$(yq 'select(.kind == "HTTPRoute") | .spec.rules[0].filters[0].requestRedirect.statusCode' "${f}")" = 301 ]
 }
 
-@test "the lab CA: a self-signed issuer signs a 10-year ECDSA CA in cert-manager, and the orrery-ca issuer uses it" {
+@test "the lab CA: a self-signed issuer signs a 10-year ECDSA CA in cert-manager" {
   f="${ROOT}/gitops/gateway/ca.yaml"
   [ "$(yq 'select(.kind == "ClusterIssuer" and .metadata.name == "orrery-selfsigned") | .spec | has("selfSigned")' "${f}")" = true ]
   c='select(.kind == "Certificate" and .metadata.name == "orrery-ca")'
@@ -565,7 +565,24 @@ load lib/gitops-fixture
   [ "$(yq "${c} | .spec.privateKey.algorithm + \" \" + .spec.privateKey.size" "${f}")" = "ECDSA 256" ]
   [ "$(yq "${c} | .spec.duration" "${f}")" = 87600h ]
   [ "$(yq "${c} | .spec.issuerRef.name" "${f}")" = orrery-selfsigned ]
-  [ "$(yq 'select(.kind == "ClusterIssuer" and .metadata.name == "orrery-ca") | .spec.ca.secretName' "${f}")" = orrery-ca ]
+}
+
+@test "the issuer orrery-ca signs through OpenBao: one path, a short token of one ServiceAccount, no stored secret, OpenBao's CA checked" {
+  for f in "${ROOT}/gitops/gateway/ca.yaml" "${ROOT}/gitops/gateway/ovh/ca.yaml"; do
+    [ "$(yq 'select(.kind == "ClusterIssuer" and .metadata.name == "orrery-ca") | .spec | to_json(0)' "${f}")" = \
+      '{"vault":{"server":"https://openbao-active.openbao.svc:8200","path":"pki/sign/orrery-gateway","caBundleSecretRef":{"name":"orrery-ca","key":"tls.crt"},"auth":{"kubernetes":{"mountPath":"/v1/auth/kubernetes","role":"issuer-cert-manager","serviceAccountRef":{"name":"openbao-issuer"}}}}}' ]
+  done
+  # the name it calls is in OpenBao's certificate
+  yq '.spec.dnsNames[]' "${ROOT}/gitops/openbao/certificate.yaml" | grep -qx openbao-active.openbao.svc
+  # the path, the role and the ServiceAccount are the ones openbao-ca.sh writes
+  grep -q 'ROLE=orrery-gateway POLICY=issuer-cert-manager' "${ROOT}/scripts/openbao-ca.sh"
+  grep -qF 'bound_service_account_names: ["openbao-issuer"], bound_service_account_namespaces: ["cert-manager"]' "${ROOT}/scripts/openbao-ca.sh"
+}
+
+@test "OpenBao lets cert-manager's controller in on 8200, and no other Pod of its namespace" {
+  got="$(yq 'select(.kind == "NetworkPolicy") | .spec.ingress[] | select(.from[].namespaceSelector.matchLabels["kubernetes.io/metadata.name"] == "cert-manager") |
+    ([.from[] | select(.namespaceSelector.matchLabels["kubernetes.io/metadata.name"] == "cert-manager") | .podSelector.matchLabels] | to_json(0)) + " " + (.ports | to_json(0))' "${ROOT}/gitops/openbao/network-policy.yaml")"
+  [ "${got}" = '[{"app.kubernetes.io/name":"cert-manager"}] [{"protocol":"TCP","port":8200}]' ]
 }
 
 @test "the Gateway's certificate: *.orrery.test and orrery.test from orrery-ca, 90 days, renewed 30 days before expiry" {
@@ -664,8 +681,6 @@ load lib/gitops-fixture
 @test "OpenBao's own certificate doesn't come from OpenBao: a second issuer of the lab CA signs it" {
   for f in "${ROOT}/gitops/gateway/ca.yaml" "${ROOT}/gitops/gateway/ovh/ca.yaml"; do
     [ "$(yq 'select(.kind == "ClusterIssuer" and .metadata.name == "orrery-bootstrap-ca") | .spec | to_json(0)' "${f}")" = '{"ca":{"secretName":"orrery-ca"}}' ]
-    # orrery-ca itself stays as it was
-    [ "$(yq 'select(.kind == "ClusterIssuer" and .metadata.name == "orrery-ca") | .spec | to_json(0)' "${f}")" = '{"ca":{"secretName":"orrery-ca"}}' ]
   done
   [ "$(yq '.spec.issuerRef.name' "${ROOT}/gitops/openbao/certificate.yaml")" = orrery-bootstrap-ca ]
 }
@@ -691,14 +706,14 @@ Gateway gateway-system/orrery-gateway -" ]
   done
 }
 
-@test "the weekly pki check reads without a login, warns 120 days ahead, and passes while there is no engine" {
+@test "the weekly pki check reads without a login, warns 120 days ahead, and fails without an engine" {
   f="${ROOT}/gitops/openbao/pki-check.yaml"
   [ "$(yq '.kind + " " + .metadata.name + " " + .spec.jobTemplate.spec.template.metadata.labels["app.kubernetes.io/name"]' "${f}")" = "CronJob openbao-pki-check bao-config" ]
   [ "$(yq '.spec.jobTemplate.spec.template.spec.automountServiceAccountToken' "${f}")" = false ]
   run ! grep -q 'serviceAccountToken:' "${f}"
   script="$(yq '.spec.jobTemplate.spec.template.spec.containers[0].args[0]' "${f}")"
   [[ "${script}" == *'"intermediate_expiry_warning":"120d"'* ]]
-  # the script itself, with a stand-in bao: 0 and 2 pass, 3 and 4 fail, another error fails, a missing engine passes
+  # the script itself, with a stand-in bao: 0 and 2 pass, 3 and 4 fail, another error fails, a missing engine too
   local bin="${BATS_TEST_TMPDIR}/pki-bin" run_it pair
   mkdir -p "${bin}"
   printf '#!/bin/sh\necho "${STUB_HC_SAYS:-ok}"\nexit "${STUB_HC_CODE:-0}"\n' >"${bin}/bao"
@@ -709,6 +724,5 @@ Gateway gateway-system/orrery-gateway -" ]
     [ "${status}" -eq "${pair#*:}" ] || { echo "${pair}: ${status} ${output}"; false; }
   done
   STUB_HC_CODE=1 STUB_HC_SAYS='detection of PKI mount failed: Code: 403. permission denied' PATH="${bin}:${PATH}" run sh -c "${run_it}"
-  [ "${status}" -eq 0 ]
-  [[ "${output}" == *"no pki engine yet"* ]]
+  [ "${status}" -eq 1 ]
 }

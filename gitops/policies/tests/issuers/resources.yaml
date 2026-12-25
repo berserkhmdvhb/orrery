@@ -1,0 +1,43 @@
+# Made-up requests for kyverno-test.yaml: who may use which issuer.
+---
+apiVersion: cert-manager.io/v1
+kind: CertificateRequest
+metadata: {name: gateway-orrery-ca, namespace: gateway-system}
+spec:
+  request: bWFkZS11cA==
+  issuerRef: {name: orrery-ca, kind: ClusterIssuer, group: cert-manager.io}
+---
+apiVersion: cert-manager.io/v1
+kind: CertificateRequest
+metadata: {name: app-orrery-ca, namespace: app}
+spec:
+  request: bWFkZS11cA==
+  issuerRef: {name: orrery-ca, kind: ClusterIssuer, group: cert-manager.io}
+---
+apiVersion: cert-manager.io/v1
+kind: CertificateRequest
+metadata: {name: openbao-orrery-ca, namespace: openbao}
+spec:
+  request: bWFkZS11cA==
+  issuerRef: {name: orrery-ca, kind: ClusterIssuer, group: cert-manager.io}
+---
+apiVersion: cert-manager.io/v1
+kind: CertificateRequest
+metadata: {name: openbao-bootstrap, namespace: openbao}
+spec:
+  request: bWFkZS11cA==
+  issuerRef: {name: orrery-bootstrap-ca, kind: ClusterIssuer, group: cert-manager.io}
+---
+apiVersion: cert-manager.io/v1
+kind: CertificateRequest
+metadata: {name: gateway-bootstrap, namespace: gateway-system}
+spec:
+  request: bWFkZS11cA==
+  issuerRef: {name: orrery-bootstrap-ca, kind: ClusterIssuer, group: cert-manager.io}
+---
+apiVersion: cert-manager.io/v1
+kind: CertificateRequest
+metadata: {name: cert-manager-selfsigned, namespace: cert-manager}
+spec:
+  request: bWFkZS11cA==
+  issuerRef: {name: orrery-selfsigned, kind: ClusterIssuer, group: cert-manager.io}
