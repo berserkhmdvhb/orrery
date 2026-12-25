@@ -277,7 +277,7 @@ From the second merge until you run `make gitops-up`:
 - each Secret gets the label `reconcile.external-secrets.io/managed`;
 - the three stores and five ExternalSecrets are not `Ready`;
 - after 15 minutes eight warnings fire and stay until `gitops-up` has run: `ExternalSecretNotReady` five times,
-  `SecretStoreNotReady` three times;
+  `SecretStoreNotReady` three times. Run it within that time and none fires;
 - once, for some seconds (3 to 15 seen on kind), the StorageClass `longhorn-single` does not exist while it moves from the
   Application `app-db` to `openbao`. Volumes that exist are not touched.
 
@@ -303,13 +303,20 @@ kubectl get secretstores -A
 kubectl get externalsecrets -A
 ```
 
-*Expected:* three stores and five ExternalSecrets, every `READY` is `True`.
+*Expected:* three stores (`app`, `monitoring`, `velero`) with the status `Valid`, five ExternalSecrets with `SecretSynced`, and every
+`READY` is `True`.
 
 ```
 scripts/openbao.sh seed
 ```
 
-*Expected:* `(0 written now)`.
+*Expected:* `OpenBao has the lab's own values (0 written now)`, `the token is revoked` and `2 checks passed`.
+
+```
+kubectl -n argocd get applications | grep -vc 'Synced.*Healthy'
+```
+
+*Expected:* `1`, the heading of the table. A higher number counts Applications that are not ready.
 
 ### A rebuild
 

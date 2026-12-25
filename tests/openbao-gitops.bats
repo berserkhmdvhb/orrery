@@ -98,7 +98,8 @@ kept_key() {
   mkdir -p "$(dirname "${ORRERY_BACKUP_S3_FILE}")"
   printf 'S3_ENDPOINT=https://e.example.invalid\nS3_BUCKET=b\nS3_ACCESS_KEY_ID=i\nS3_SECRET_ACCESS_KEY=k\n' >"${ORRERY_BACKUP_S3_FILE}"
   chmod 600 "${ORRERY_BACKUP_S3_FILE}"
-  ORRERY_GITOPS_NUDGE_SECONDS=0 STUB_NO_OBJECTSTORE_CRD=1 STUB_ES_NOT_READY=app/app-secrets run "${GITOPS}" up
+  # 5 s, not the fixture's 1 s: up counts whole seconds, so on a slow runner 1 s can be over before the first round tells them again
+  ORRERY_GITOPS_TIMEOUT_SECONDS=5 ORRERY_GITOPS_NUDGE_SECONDS=0 STUB_NO_OBJECTSTORE_CRD=1 STUB_ES_NOT_READY=app/app-secrets run "${GITOPS}" up
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"did not appear within"* ]]
   local first last

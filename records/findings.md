@@ -1160,7 +1160,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Happened:** with the chart's defaults the controller may make a token for every ServiceAccount, and a second Deployment, the certificate controller, reads every Secret of the cluster.
 - **Why:** a store may name any ServiceAccount, and the chart makes its webhook's certificate itself.
 - **Fix:** `rbac.serviceAccountTokenCreate: false` with a Role per reader namespace, and `webhook.certManager.enabled: true`. What stays: the controller creates and reads every Secret, so it can still make a token Secret for any ServiceAccount and read the unseal key. Its Pod is as good as cluster admin.
-- **Proven on kind** (2026-12-24): each reader got only its own path, the webhook refused a store borrowing another account. **Not proven:** the CiliumNetworkPolicies, Argo CD's sync, the alerts in a running Prometheus.
+- **Proven on kind** (2026-12-24): each reader got only its own path, the webhook refused a store borrowing another account. **On the lab** (2026-12-25): the operator reads OpenBao through the CiliumNetworkPolicies, and Argo CD syncs it. **Not proven:** that those policies refuse what they should.
 - **Lesson:** read the rendered ClusterRoles of a new chart, and ask what each right leads to, not only what it names.
 - **Record:** the pull request that added External Secrets, 2026-12-24 ([addons-external-secrets.md](addons-external-secrets.md)).
 
