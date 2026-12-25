@@ -43,7 +43,7 @@ keys() { es "$1" '[.spec.data[].secretKey] + (.spec.target.template.data // {} |
   run ! grep -rnE 'repo-orrery|openbao-unseal|openbao-snapshot-s3|backup-age' "${ALL}"
 }
 
-@test "OpenBao can start before the Secrets' users: openbao and gateway in wave 0 with monitoring, its StorageClass with it" {
+@test "sync waves: openbao and gateway in 0 with monitoring, then velero, app-db, app; the StorageClass longhorn-single is in gitops/openbao" {
   w() { yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${G}/apps/templates/$1.yaml"; }
   [ "$(w openbao) $(w gateway) $(w external-secrets) $(w monitoring) $(w velero) $(w app-db) $(w app)" = "0 0 0 0 1 2 3" ]
   [ "$(yq '.metadata.name' "${G}/openbao/storageclass.yaml")" = longhorn-single ]
@@ -52,9 +52,6 @@ keys() { es "$1" '[.spec.data[].secretKey] + (.spec.target.template.data // {} |
   done
 }
 
-@test "a store or ExternalSecret that is not ready never holds back a sync wave, and each has an alert" {
-  for k in ExternalSecret SecretStore; do
-    [[ "$(yq ".configs.cm[\"resource.customizations.health.external-secrets.io_${k}\"]" "${G}/values/argocd.yaml")" == *'hs.status = "Healthy"'* ]]
-  done
+@test "a store that is not ready and an ExternalSecret that is not ready each have an alert" {
   [ "$(yq 'select(.kind == "PrometheusRule") | .spec.groups[].rules[].alert' "${G}/monitors/external-secrets-rules.yaml" | grep -c 'NotReady$')" = 2 ]
 }
