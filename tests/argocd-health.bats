@@ -1,0 +1,22 @@
+#!/usr/bin/env bats
+# What keeps one store that cannot read from stopping root's sync: the health Argo CD gives it, and root's retry.
+
+bats_require_minimum_version 1.5.0
+
+setup() {
+  ROOT="${BATS_TEST_DIRNAME}/.."
+  PATH="${ROOT}/.tools/bin:${PATH}"
+}
+
+@test "Argo CD calls an ExternalSecret and a SecretStore Healthy, so one that is not ready never holds back a sync wave" {
+  for k in ExternalSecret SecretStore; do
+    lua="$(yq ".configs.cm[\"resource.customizations.health.external-secrets.io_${k}\"]" "${ROOT}/gitops/values/argocd.yaml")"
+    [[ "${lua}" == *'hs.status = "Healthy"'* ]]
+  done
+}
+
+@test "root retries a failed sync, a bounded number of times, with backoff" {
+  r() { yq ".spec.syncPolicy.retry$1" "${ROOT}/gitops/root.yaml"; }
+  [ "$(r .limit)" = 10 ]
+  [ "$(r .backoff.duration) $(r .backoff.factor) $(r .backoff.maxDuration)" = "30s 2 5m" ]
+}
