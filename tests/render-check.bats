@@ -165,10 +165,10 @@ EOS
 
 @test "gitops-lint's kubeconform call is pinned to the cluster's Kubernetes version and caches the schemas" {
   f="${ROOT}/scripts/check/gitops-lint.sh"
-  body="$(sed -n '/^conform() {/,/^}/p' "${f}")"
+  body="$(sed -n '/^conform_once() {/,/^}/p' "${f}")"
   [[ "${body}" == *"-kubernetes-version"* ]]
   [[ "${body}" == *"-cache"* && "${body}" == *".tools/kubeconform-cache"* ]]
   grep -q 'image/kubernetes-version' "${f}"
   # a render is given as a file, never on stdin
-  run ! grep -qE 'conform .* -( |$)|conform -( |$)' "${f}"
+  run ! grep -qE 'conform(_once)? .* -( |$)|conform(_once)? -( |$)' "${f}"
 }
