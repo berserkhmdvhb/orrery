@@ -1246,11 +1246,11 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Record:** [0016-openbao-ca.md](0016-openbao-ca.md).
 - **Lodestar:** n/a: the platform's scripts verify no certificate requests.
 
-### A test saw the private directory halfway through its removal
-- **Expected:** when a restore is ended by a signal, its private directory is gone as soon as the command returns.
-- **Happened**, on 2026-12-25: once on GitHub, after a HUP, the test found the port-forward's log and the public CA still there. The snapshot, its encrypted copy and the answer with the token were already gone.
-- **Why:** the removal was running when the test looked. Why the command had returned by then is not known: more than 370 runs of the same signal, under load, did not show it again.
-- **Fix:** the test looks for the snapshot and the answer at once, gives the rest 5 seconds, and prints the run's output when something stays.
-- **Lesson:** test at once what must be gone at once, and wait for the rest with a limit.
+### A restore ended by a signal had left one private directory, once
+- **Expected:** when a restore is ended by a signal, the private directories of its three nested scripts are gone as soon as the command returns.
+- **Happened**, on 2026-12-25: once on GitHub, after a HUP, the directory of the middle one (`openbao.sh`) was still there, with its port-forward log and the public CA. Those of the other two, with the snapshot and the answer that held a token, were gone.
+- **Why:** not known. Either the outer script returned while the middle one was still cleaning up, or the middle one died before its cleanup. The second would also skip revoking the administrator's token, which then ends within the hour. More than 370 runs of the same signal, under load, did not show it again.
+- **Fix:** none yet in the scripts. The test looks for the snapshot and the answer at once and gives the rest 5 seconds: a late cleanup passes, a missing one fails and prints the run's output.
+- **Lesson:** a test of a cleanup must tell "late" from "never", and must print what it needs to be explained.
 - **Record:** [0015-openbao-restore.md](0015-openbao-restore.md).
 - **Lodestar:** applies: a test of a cleanup after a signal waits for the condition with a limit.
