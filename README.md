@@ -55,7 +55,7 @@ Keep a copy somewhere safe: without it the encrypted state cannot be read.
 | `make gitops-up` | Creates the database credentials once, installs Argo CD and the root Application, then waits until every Application is Synced and Healthy (`ORRERY_GITOPS_TIMEOUT_SECONDS`, default 1200 s; a fresh cluster needs about 13 minutes) |
 | `make gitops-status` | Lists the Argo CD Applications |
 | `make gitops-down` | Asks you to confirm, then removes the Applications, Argo CD, their namespaces, CRDs and webhook configurations |
-| `make ca-export` | Writes the lab CA certificate to `~/.local/state/orrery/local/orrery-ca.crt`, for `curl --cacert` against `https://app.orrery.test` |
+| `make ca-export` | Writes the CA certificates of the Gateway to `~/.local/state/orrery/local/orrery-ca.crt`, for `curl --cacert` against `https://app.orrery.test` |
 | `make probe-run DURATION_SECONDS=30` | Sends five requests a second through the Gateway and prints one line per second; exits 1 on any failure |
 | `make writer-run DURATION_SECONDS=30` | Starts a Pod in `app` that inserts five rows a second into the database and prints one line per second and a result line; saves the acknowledged numbers under `~/.local/state/orrery/local/drills/`; exits 1 on any failed insert |
 | `make writer-check ACKS_FILE=<.acks>` | Read-only: counts the acknowledged writes of a writer run that the table `writer_drill` lacks; exits 1 if any |

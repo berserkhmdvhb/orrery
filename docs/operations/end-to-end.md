@@ -38,6 +38,7 @@ The files under `~/.config/orrery/` (the directory is mode 700). Never `cat` the
 | `grafana-admin-password` | your copy of Grafana's `admin` password (the value lives in OpenBao) | 600 | `make gitops-up`, when nobody holds one |
 | `backup-age.key` | the age key that encrypts the etcd snapshots and the secrets bundle; keep a copy off this computer | 600 | `make backup-keygen`, once ([operate.md](operate.md#back-up-and-recover-etcd)) |
 | `~/.config/orrery/<env>/openbao-unseal.key.age` | OpenBao's unseal key, encrypted to `backup-age.key`; keep a copy off this computer: without both, the store cannot be opened | 600 | `make openbao-keygen`, once ([openbao.md](openbao.md#set-up)) |
+| `~/.config/orrery/<env>/openbao-ca-root.crt`, `openbao-ca-root.key.age` | the root CA above the Gateway's certificate, its key encrypted to `backup-age.key`; keep copies off this computer, the key apart from `backup-age.key` | 644, 600 | `make openbao-ca-keygen`, once ([openbao.md](openbao.md#the-certificate-authority)) |
 | `backup-s3.env` | the R2 credentials for the database backups | 600 | **Owner:** writes it ([operate.md](operate.md#back-up-and-restore-the-database-cloudflare-r2)) |
 | `~/.config/orrery/<env>/talos-secrets.yaml.age`, `talos-secrets.yaml.age.prev` | the environment's encrypted Talos secrets bundle and its previous copy | 600 | `make up` (the bundle step; [operate.md](operate.md#the-encrypted-talos-secrets-bundle)) |
 
@@ -126,12 +127,22 @@ make openbao-keygen
 *Expected:* `✓ made the Secret openbao/openbao-unseal and kept ~/.config/orrery/local/openbao-unseal.key.age`. After a rebuild skip
 this step: `make gitops-up` puts the kept key back. Without a key OpenBao's Pods wait.
 
+**Owner (once for each environment):** the root CA above the Gateway's certificate. It needs no cluster. Then copy both files off this
+computer ([openbao.md](openbao.md#create-the-root-once-for-each-environment)):
+
+```
+make openbao-ca-keygen
+```
+
+*Expected:* `✓ made the root CA: ~/.config/orrery/local/openbao-ca-root.crt and its encrypted key ...; copy both off this computer`.
+After a rebuild skip this step too: the root stays. Without it `make gitops-up` stops before it applies anything.
+
 ```
 make gitops-up
 ```
 
-It checks the deploy key, OpenBao's kept unseal key and the Grafana password file, pulls and verifies the Argo CD chart, installs Argo CD, creates the repository
-Secret, applies the root Application, waits for an active OpenBao and writes the values it lacks, then waits (up to `ORRERY_GITOPS_TIMEOUT_SECONDS`, 1200 s) until every Application is Synced and Healthy.
+It checks the deploy key, OpenBao's kept unseal key, the root CA and the Grafana password file, pulls and verifies the Argo CD chart, installs Argo CD, creates the repository
+Secret, applies the root Application, waits for an active OpenBao, writes the values it lacks and sets up its certificate authority (the Gateway gets its certificate then), then waits (up to `ORRERY_GITOPS_TIMEOUT_SECONDS`, 1200 s) until every Application is Synced and Healthy.
 The waves: `coredns` first (-2, and deleted last: Argo CD needs DNS to reach its repo-server); `longhorn` (-1); then `argocd`, `cilium-config`, `monitoring`, `loki`, `tempo`, `otel-agent`, `otel-cluster`,
 `cert-manager`, `gateway`, `openbao`, `cnpg`, `kyverno` and `external-secrets` (0); then `monitors`, `policies`, `barman-cloud` and `velero` (1); `app-db`, the database (2); and `app` (3). The
 [lab's own Secrets](openbao.md#the-labs-own-secrets) come from OpenBao, so their users wait until `gitops-up` has written the values. From the owner's `~/.config/orrery/backup-s3.env` ([operate.md](operate.md#back-up-and-restore-the-database-cloudflare-r2), [build.md](build.md#database-backups-need-a-file-before-make-gitops-up-owner-once)) it also makes the ObjectStore `app-db-r2`. Detail: [build.md, section 8](build.md#8-argo-cd-installed-once-then-self-managed).

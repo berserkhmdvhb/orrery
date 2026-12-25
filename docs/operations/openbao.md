@@ -33,7 +33,10 @@ it opens. The kept copy is the only way back.
 The buckets and files of the [snapshots](#set-up-the-bucket) come before the install too; without them it works, but no copy
 leaves the cluster.
 
-**3. Install:**
+**3. The root CA** (once for each environment): `make openbao-ca-keygen`, then the copies
+([Create the root](#create-the-root-once-for-each-environment)). The Gateway's certificate comes from OpenBao under this root.
+
+**4. Install:**
 
 ```
 make gitops-up
@@ -41,7 +44,8 @@ make gitops-up
 
 `gitops-up` puts the Secret back if a rebuild lost it, waits for an active OpenBao, publishes the CA as the ConfigMap `openbao-ca`,
 and writes [the lab's own values](#the-labs-own-secrets) that the store lacks. With neither that Secret nor the kept key it
-stops before it changes anything (`OpenBao has no unseal key`); if only the kept key is missing, it warns and goes on.
+stops before it changes anything (`OpenBao has no unseal key`); if only the kept key is missing, it warns and goes on. It stops the
+same way without the root CA (`there is no root CA on this computer`), then sets up [the authority](#install).
 
 **4. The recovery key** (once for each store, after the install):
 
@@ -321,8 +325,9 @@ kubectl -n argocd get applications | grep -vc 'Synced.*Healthy'
 
 ### A rebuild
 
-What it needs: `backup-age.key`, `openbao-unseal.key.age`, `backup-s3.env` and `grafana-admin-password` in `~/.config/orrery/`, and
-the deploy key. In this order:
+What it needs: `backup-age.key`, `openbao-unseal.key.age`, `backup-s3.env` and `grafana-admin-password` in `~/.config/orrery/`, the
+deploy key, and both files of the [root CA](#the-certificate-authority) (`openbao-ca-root.crt` and `openbao-ca-root.key.age`): the new
+store gets a new intermediate, and the Gateway its certificate from it. In this order:
 
 1. To keep the values of the lost store, have its snapshot ready first ([restore](#restore-into-a-new-cluster)).
 2. Build the cluster, then `make gitops-up`. The new store is empty, so it gets the files' values and new random passwords.
@@ -547,14 +552,15 @@ bao write auth/kubernetes/role/bao-config-check bound_service_account_names=bao-
 ## The certificate
 
 `openbao-tls` is signed by the lab CA through the ClusterIssuer `orrery-bootstrap-ca`: OpenBao's own certificate never comes from
-OpenBao. cert-manager renews it 30 days before it ends. The kubelet updates the mounted file (within about a minute), and the
+OpenBao. Only the namespace `openbao` may use that issuer (`gitops/policies/certificate-issuers.yaml`). cert-manager renews it 30 days before it ends. The kubelet updates the mounted file (within about a minute), and the
 container `reload-certificate` sends OpenBao a SIGHUP. No restart. *Check:* `kubectl -n openbao logs openbao-0 -c reload-certificate`
 says `the certificate changed: told OpenBao to reload it`.
 
 ## The certificate authority
 
-OpenBao can sign the lab's certificates in two levels. **Nothing uses it yet:** the Gateway's certificate still comes from the lab CA
-in the cluster (the ClusterIssuer `orrery-ca`).
+The Gateway's certificate (`*.orrery.test`) comes from OpenBao, in two levels. cert-manager asks for it through the ClusterIssuer
+`orrery-ca`, which only the namespace `gateway-system` may use. OpenBao's own certificate comes from the lab CA in the cluster, never
+from here ([The certificate](#the-certificate)). A lab that ran before this change: [the switch](#switch-a-running-lab-once).
 
 | Level | Key | Lives | Signs |
 |---|---|---|---|
@@ -569,13 +575,15 @@ alone does not refuse an e-mail name such as `x@orrery.test`: OpenBao signs it, 
 
 cert-manager's login is the Kubernetes role `issuer-cert-manager` (ServiceAccount `cert-manager/openbao-issuer`, audience
 `vault://orrery-ca`), with the policy `issuer-cert-manager`: `update` on `pki/sign/orrery-gateway` and nothing else. The config job
-does not touch them (they do not start with `app-`). ACME is off. No certificate names a CRL or OCSP address, because nothing serves
+does not touch them (they do not start with `app-`). OpenBao lets cert-manager's controller in on port 8200, and no other Pod of that
+namespace. ACME is off. No certificate names a CRL or OCSP address, because nothing serves
 them: a certificate cannot be revoked in a way a client sees; it ends after 90 days.
 
 ### Create the root (once for each environment)
 
 The whole way, in this order: the lab is healthy, create, copy, install, status, export, import in the browser. It takes a few
-minutes, and no certificate in use changes. Run everything in the orrery folder on `main`, after `git pull`. The outputs are those of
+minutes, and no certificate in use changes. On a new lab, make the root and its copies before `make gitops-up`: it stops without the
+root, and runs the install itself. Run everything in the orrery folder on `main`, after `git pull`. The outputs are those of
 the lab on 2026-12-25; every command first prints the frame with its name, the environment and the commit.
 
 **1. The lab is healthy.** A new terminal does not know the cluster, so it is named first:
@@ -617,7 +625,7 @@ put your copy of the other back; if there never was one, a `create` was cut off 
 create again.
 
 The key is needed only when an intermediate is signed. So it (and `backup-age.key`) may be kept off this computer: `install` with
-nothing to sign, `status` and `make gitops-up` then work with the certificate alone (`gitops-up` says in one line that the key is
+nothing to sign, `status`, `reissue` and `make gitops-up` then work with the certificate alone (`gitops-up` says in one line that the key is
 not there). When a new intermediate is needed, they stop before OpenBao makes a key and name the command to run once the key is back.
 
 ### Install
@@ -646,7 +654,7 @@ The warning is normal here and in `status`: the command works with an administra
 Without that last line, see [troubleshooting](troubleshooting.md#openbao-a-root-token-may-be-left). A second run: `nothing to write`.
 
 The intermediate's request is checked (name, key, no extension, signature) before the root signs it, and what OpenBao holds afterwards
-is verified against the root. `make gitops-up` runs the same when the root's files exist, and says so in one line when they do not.
+is verified against the root. `make gitops-up` runs the same.
 
 ### Export and import in the browser
 
@@ -654,22 +662,90 @@ is verified against the root. `make gitops-up` runs the same when the root's fil
 make ca-export
 ```
 
-*Expected:* `✓ wrote the CA certificate to ~/.local/state/orrery/local/orrery-ca.crt` (printed with the full path). The heading says
-`the lab CA certificate`, but once the root exists the file holds both, the lab CA and the new root. To see it:
+*Expected*, with the full path, as long as the lab CA still signs the Gateway's certificate:
 
 ```
-openssl crl2pkcs7 -nocrl -certfile ~/.local/state/orrery/local/orrery-ca.crt | openssl pkcs7 -print_certs -noout | grep subject
+✓ wrote 2 CA certificates (orrery lab CA; orrery OpenBao root CA (local)) to ~/.local/state/orrery/local/orrery-ca.crt
 ```
 
-*Expected:*
+As soon as the lab CA signs nothing but OpenBao's own certificate, it is left out, and the line says so:
 
 ```
-subject=CN=orrery lab CA
-subject=CN=orrery OpenBao root CA (local)
+ca.sh: orrery lab CA is left out: it signs only OpenBao's own certificate now
+✓ wrote 1 CA certificate (orrery OpenBao root CA (local)) to ~/.local/state/orrery/local/orrery-ca.crt
 ```
 
-The export needs only the root's files, so it may run before or after the install. A browser needs the new root too before anything is
-signed by OpenBao: import `~/.config/orrery/<env>/openbao-ca-root.crt` as an authority, trusted for websites, and keep the lab CA beside it.
+The export needs only the root's files, so it may run before or after the install. A browser needs the root **before** OpenBao signs
+anything it shows. Keep the lab CA beside it until the [switch](#switch-a-running-lab-once) is done.
+
+**Brave, Chrome and Chromium.** The file picker does not show `~/.config`, so copy the certificate first (the `.crt`, never the key):
+
+```
+cp ~/.config/orrery/local/openbao-ca-root.crt ~/Downloads/
+openssl x509 -in ~/.config/orrery/local/openbao-ca-root.crt -noout -fingerprint -sha256
+```
+
+1. Open `brave://certificate-manager` (`chrome://certificate-manager`), then **Local certificates**, **Installed by you**.
+2. Beside **Trusted Certificates**, press **Import** and choose the file in `~/Downloads`.
+
+*Expected:* the list shows `orrery OpenBao root CA (local)` with its SHA-256, the same as the command printed (without the colons).
+The lab CA may be missing from this list: it can be under the certificates imported from the system, or was never imported.
+
+**Firefox** (not tried yet): **Settings**, **Privacy & Security**, **Certificates**, **View Certificates**, **Authorities**, **Import**,
+then tick **Trust this CA to identify websites**.
+
+### Switch a running lab (once)
+
+For a lab whose Gateway certificate still comes from the lab CA. The change arrives by a merge; Argo CD applies it within minutes, and
+nothing visible changes: cert-manager does not make a certificate again because its issuer changed, so the old one stays in use.
+
+**1. Before the merge:** the root is made and copied, the install ran, and the browser has the root (above). `make openbao-ca-status`
+ends green.
+
+**2. After the merge**, wait until the issuer is Ready:
+
+```
+export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
+kubectl -n argocd get applications
+kubectl get clusterissuer orrery-ca
+```
+
+*Expected:* every application `Synced` and `Healthy`, and the issuer `True`, usually within a minute. `False` harms nothing: go to
+[troubleshooting](troubleshooting.md#a-certificate-is-not-ready).
+
+**3. Make the certificate again:**
+
+```
+make openbao-ca-reissue
+```
+
+*Expected*, in a few seconds (the ▶ line is the request to cert-manager):
+
+```
+▶ kubectl ... -n gateway-system patch certificates.cert-manager.io orrery-gateway-tls --subresource=status ...
+leaf gateway-system/orrery-gateway-tls: from 2026-12-25 14:55:01Z, ends 2027-03-25 14:55:31Z
+✓ signed by CN=orrery OpenBao intermediate CA (local)
+✓ it verifies for orrery.test against CN=orrery OpenBao root CA (local)
+✓ 2 checks passed (1s)
+```
+
+The Gateway serves the old certificate until the new one is there. The command is safe to run again: each run makes one more. It stops
+before it changes anything when the issuer is not Ready.
+
+**4. Export and look:**
+
+```
+make ca-export
+make openbao-ca-status
+make probe-run DURATION_SECONDS=10
+```
+
+*Expected:* `wrote 1 CA certificate (orrery OpenBao root CA (local))`; the status as below, with `it comes from OpenBao`; ten `✓ ... 5/5`
+lines. Then open `https://app.orrery.test` in the browser: no warning, and the certificate's issuer is
+`orrery OpenBao intermediate CA (local)`.
+
+**5. Take the lab CA out of the browser**, when you are sure that you will not go [back](#way-back): the same page as for the import,
+`orrery lab CA`, delete. Nothing in the browser needs it any more.
 
 ### Status and renewal
 
@@ -680,19 +756,25 @@ make openbao-ca-status
 *Expected* (between the same two token lines as in `install`):
 
 ```
-root: from 2026-12-25 13:49:26Z, ends 2036-12-22 13:49:26Z
-intermediate (default): from 2026-12-25 13:52:21Z, ends 2028-12-24 13:52:21Z
-leaf gateway-system/orrery-gateway-tls: from 2026-12-11 06:14:22Z, ends 2027-03-11 06:14:22Z
-  signed by CN=orrery lab CA
+root: from 2026-12-25 14:14:48Z, ends 2036-12-22 14:14:48Z
+intermediate (default): from 2026-12-25 14:36:02Z, ends 2028-12-24 14:36:02Z
+leaf gateway-system/orrery-gateway-tls: from 2026-12-25 14:52:45Z, ends 2027-03-25 14:53:15Z
+  signed by CN=orrery OpenBao intermediate CA (local)
+  it comes from OpenBao
 ✓ the intermediate has over 120 days left
-✓ 1 check passed (0s)
 ```
 
-`signed by CN=orrery lab CA` is right as long as nothing uses the new CA. Before the install, the command ends red with
-`✗ there is no intermediate in use: make openbao-ca-install`, and make adds its `Error 1`: nothing is broken, run the install.
+The two lines under `leaf` say who signed the Gateway's certificate, and whether it comes from OpenBao. `it does not come from
+OpenBao` is right before the switch and after the way back; else run `make openbao-ca-reissue`. Before the install, the command ends
+red with `✗ there is no intermediate in use: make openbao-ca-install`, and make adds its `Error 1`: nothing is broken, run the install.
+
+cert-manager renews the Gateway's certificate by itself, 30 days before it ends. While OpenBao is down a request waits, the old
+certificate stays in use, and the request goes on when OpenBao is back. cert-manager does not watch OpenBao: an issuer that was Ready
+stays `True` until cert-manager looks again, so OpenBao's own [alerts](#alerts) report an outage first. The others are
+[`ClusterIssuerNotReady`](#alert-clusterissuernotready), and `CertificateExpiringSoon` 14 days before the end.
 
 Under 120 days it exits 1. The CronJob `openbao-pki-check` (Mondays) looks at the same
-ends and fails below 120 days (root: a year): alert `KubeJobFailed`. It reads what OpenBao serves without a login.
+ends and fails below 120 days (root: a year), and without an engine: alert `KubeJobFailed`. It reads what OpenBao serves without a login.
 
 Renew the intermediate before it has under 90 days left (from then on OpenBao refuses a 90-day certificate):
 
@@ -700,28 +782,59 @@ Renew the intermediate before it has under 90 days left (from then on OpenBao re
 scripts/openbao-ca.sh install --renew
 ```
 
-A second intermediate is made and signs from now on; the old one stays, and its certificates stay valid. As soon as one certificate of the new intermediate has
-verified against the root, the old issuer can go (certificates it signed stay valid: they carry it with them), and it should, or the
-weekly check keeps failing on it: `status` shows its id, then [logged in as the administrator](#log-in-as-the-administrator)
+A second intermediate is made and signs from now on; the old one stays, and its certificates stay valid. Run `make openbao-ca-reissue`:
+it takes a certificate from the new one and verifies it against the root. Then the old issuer can go (certificates it signed stay
+valid: they carry it with them), and it should, or the weekly check keeps failing on it: `status` shows its id, then [logged in as the administrator](#log-in-as-the-administrator)
 `bao delete pki/issuer/<id>`.
 
 **After a restore** of a snapshot, run `make openbao-ca-install` and then `make openbao-ca-status`: the store holds the issuers,
-role and login of the snapshot's time.
+role and login of the snapshot's time, and without the login cert-manager gets no certificate. The one in use stays.
 
 **After a rebuild** the new store gets a new intermediate (`make gitops-up` asks for the root key). The old cluster's intermediate
 stays valid until it ends: nothing can revoke it, and only its destroyed store held its key.
 
 ### Way back
 
-Nothing uses the engine yet, so removing it changes no certificate: logged in as the administrator,
-`bao secrets disable pki`, `bao delete auth/kubernetes/role/issuer-cert-manager` and `bao policy delete issuer-cert-manager`. This
-destroys the intermediate's key; `install` makes a new one.
+To the lab CA, for the Gateway's certificate. Nothing in OpenBao has to be removed for it. The lab CA must be in the browser: export
+it from the cluster and import it as above when you took it out:
+
+```
+export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
+kubectl -n cert-manager get secret orrery-ca \
+  -o jsonpath='{.data.tls\.crt}' | base64 -d > ~/Downloads/orrery-lab-ca.crt
+```
+
+**1.** In `gitops/gateway/ca.yaml` and `gitops/gateway/ovh/ca.yaml`, give the ClusterIssuer `orrery-ca` this `spec` again (in place of
+`vault:` and all below it), and merge it. A change by hand in the cluster would be undone by Argo CD:
+
+```
+spec:
+  ca:
+    secretName: orrery-ca
+```
+
+**2.** Wait until the issuer is Ready again (`kubectl get clusterissuer orrery-ca`), then export **first**, so curl and the probe
+know both CAs before the certificate changes:
+
+```
+make ca-export
+make openbao-ca-reissue
+```
+
+*Expected:* `wrote 2 CA certificates (orrery lab CA; orrery OpenBao root CA (local))`, then `✓ signed by CN=orrery lab CA` and
+`✓ it verifies for orrery.test against CN=orrery lab CA`.
+
+**The engine** may go only after that: while `orrery-ca` signs through OpenBao, the next renewal depends on it, and without it the
+Gateway's certificate ends within 90 days. Logged in as the administrator: `bao secrets disable pki`,
+`bao delete auth/kubernetes/role/issuer-cert-manager` and `bao policy delete issuer-cert-manager`. This destroys the intermediate's
+key; `install` makes a new one. The weekly check fails from then on: take `gitops/openbao/pki-check.yaml` out as well.
 
 ### A new root, or a lost root key
 
 The root's key signs only when an intermediate is made. **Lost** (the file or `backup-age.key`): what exists keeps working until the
 intermediate ends, and no new intermediate can be made. Move both root files away, then `make openbao-ca-keygen`,
-`make openbao-ca-install` (it makes a new intermediate under the new root), `make ca-export`, and import the new root in the browser.
+`make openbao-ca-install` (it makes a new intermediate under the new root). Import the new root in the browser, then
+`make openbao-ca-reissue` and `make ca-export`. Until the reissue the Gateway shows a certificate of the old root.
 The same for a root that ends.
 
 **Stolen** (the key file and `backup-age.key` in somebody else's hands): first remove the old root from **every** browser and system
@@ -1115,7 +1228,8 @@ export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
 | `OpenBaoSnapshotMissing` | critical | 8 h 30 m without a success | the CronJob `openbao-snapshot` |
 | `ExternalSecretsDown` | warning | 5 m | the controller's metrics, the Deployments |
 | `ExternalSecretNotReady` | warning | 15 m | the controller's metrics |
-| `CertificateExpiringSoon` (`openbao-tls`) | warning | 15 m | cert-manager |
+| `CertificateExpiringSoon` (`openbao-tls`, `orrery-gateway-tls`) | warning | 15 m | cert-manager |
+| `ClusterIssuerNotReady` | warning | 15 m | cert-manager |
 | `KubeJobFailed` (`openbao-config-check-...`) | warning | 15 m | [the weekly comparison](#the-weekly-comparison) |
 | `KubeJobFailed` (`openbao-pki-check-...`) | warning | 15 m | [the certificate authority](#status-and-renewal) |
 
@@ -1231,9 +1345,17 @@ their values.
 *Fix:* the ConfigMap `openbao-ca` missing or old: `make gitops-up`. The role: the config job's log. OpenBao sealed or away: its
 alerts.
 
+### Alert: ClusterIssuerNotReady
+
+*Means:* cert-manager looked at the issuer named in the alert, could not use it, and that has lasted 15 minutes. For `orrery-ca`: it could not log in to OpenBao. No
+certificate is signed or renewed; the ones that exist stay in use, so there are weeks to repair it. Argo CD does not show it
+(`gitops/values/argocd.yaml`).
+*First look:* `kubectl describe clusterissuer orrery-ca`, the message of `Ready`.
+*Fix:* [troubleshooting](troubleshooting.md#a-certificate-is-not-ready).
+
 ### The certificate and the weekly comparison
 
-`openbao-tls` under 14 days, or not Ready, is `CertificateExpiringSoon`
+`openbao-tls` or `orrery-gateway-tls` under 14 days, or not Ready, is `CertificateExpiringSoon`
 ([troubleshooting](troubleshooting.md#a-certificate-is-not-ready)): renewal should have happened 30 days before. A failed
 comparison is `KubeJobFailed` with a `job_name` that starts `openbao-config-check`
 ([The weekly comparison](#the-weekly-comparison)).
