@@ -46,10 +46,14 @@ secret_key() {
   run_read "${KC[@]}" -n cert-manager get secret orrery-ca -o "jsonpath={.data.$1}" | base64 -d
 }
 
-# lab_ca_in_use LAB: does the lab CA (the PEM file LAB) sign the certificate of any Certificate but its own and OpenBao's? Also yes for one
-# whose Secret is not there yet: leaving the lab CA out too early breaks clients, keeping it does not.
+# lab_ca_in_use LAB: does the lab CA (the PEM file LAB) sign the certificate of any Certificate but its own and OpenBao's? Also yes when
+# the issuer orrery-ca names it (the next certificate comes from it), and for a Certificate whose Secret is not there yet: leaving the lab
+# CA out too early breaks clients, keeping it does not.
 lab_ca_in_use() {
-  local list namespace secret leaf
+  local list namespace secret leaf issuer
+  issuer=$(run_read "${KC[@]}" get clusterissuer orrery-ca -o 'jsonpath={.spec.ca.secretName}') ||
+    die "cannot read the ClusterIssuer orrery-ca; nothing written"
+  [[ -z "${issuer}" ]] || return 0
   list=$(run_read "${KC[@]}" get certificates.cert-manager.io -A -o 'jsonpath={range .items[*]}{.metadata.namespace} {.spec.secretName}{"\n"}{end}') ||
     die "cannot list the Certificates; nothing written"
   while read -r namespace secret; do

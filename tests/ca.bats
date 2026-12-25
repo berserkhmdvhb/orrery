@@ -117,6 +117,13 @@ two_cas() {
   [ "$(grep -c BEGIN "${OUT}")" = 2 ]
 }
 
+@test "on the way back the export takes the lab CA in before it signs: the issuer orrery-ca names it" {
+  two_cas
+  STUB_LEAF_FILE="${PKI}/root.leaf" STUB_ISSUER_CA=orrery-ca run "${ROOT}/scripts/ca.sh" export
+  [ "${status}" -eq 0 ]
+  [ "$(grep -c BEGIN "${OUT}")" = 2 ]
+}
+
 @test "the export keeps both CAs while the Gateway's certificate does not exist, and the old file when the Certificates cannot be listed" {
   two_cas
   unset STUB_LEAF_FILE
