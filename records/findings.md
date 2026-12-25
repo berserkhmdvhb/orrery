@@ -1254,3 +1254,12 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Lesson:** a test of a cleanup must tell "late" from "never", and must print what it needs to be explained.
 - **Record:** [0015-openbao-restore.md](0015-openbao-restore.md).
 - **Lodestar:** applies: a test of a cleanup after a signal waits for the condition with a limit.
+
+### A step for a new terminal did not name the cluster
+- **Expected:** the first check of the certificate authority's steps lists the applications.
+- **Happened**, on 2026-12-25: kubectl answered `The connection to the server localhost:8080 was refused`, which reads as if the lab were down. It was up.
+- **Why:** the terminal had no `KUBECONFIG`, and orrery never writes `~/.kube/config`. Five sections of the OpenBao page left the line out as well.
+- **Fix:** those sections name the kubeconfig in their first block, and the troubleshooting page has an entry for the message.
+- **Lesson:** a runbook section starts in a new terminal: its first block names the cluster.
+- **Record:** [0016-openbao-ca.md](0016-openbao-ca.md).
+- **Lodestar:** applies: every guide's first `kubectl` block names its kubeconfig.

@@ -284,6 +284,7 @@ From the second merge until you run `make gitops-up`:
 The second merge waits until the first is on the lab. It is when this prints `2`:
 
 ```
+export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
 kubectl -n argocd get configmap argocd-cm -o yaml |
   grep -c '^  resource.customizations.health.external-secrets.io_'
 ```
@@ -328,6 +329,7 @@ the deploy key. In this order:
 3. Restore the snapshot at once, then copy the restored values into every Secret:
 
 ```
+export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
 kubectl -n monitoring annotate externalsecret \
   --all force-sync=restore-1 --overwrite
 kubectl -n velero annotate externalsecret \
@@ -403,6 +405,7 @@ the ServiceAccount `external-secrets` with `automountServiceAccountToken: false`
 **Check it:**
 
 ```
+export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
 kubectl -n argocd get application external-secrets
 kubectl -n external-secrets get pods
 kubectl get secretstores,externalsecrets -A
@@ -571,15 +574,45 @@ them: a certificate cannot be revoked in a way a client sees; it ends after 90 d
 
 ### Create the root (once for each environment)
 
-No cluster is needed. It needs `~/.config/orrery/backup-age.key` (`make backup-keygen`).
+The whole way, in this order: the lab is healthy, create, copy, install, status, export, import in the browser. It takes a few
+minutes, and no certificate in use changes. Run everything in the orrery folder on `main`, after `git pull`. The outputs are those of
+the lab on 2026-12-25; every command first prints the frame with its name, the environment and the commit.
+
+**1. The lab is healthy.** A new terminal does not know the cluster, so it is named first:
+
+```
+export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
+kubectl -n argocd get applications
+kubectl -n openbao get certificate openbao-tls
+```
+
+*Expected:* every application `Synced` and `Healthy` (22 on that day), and the certificate `True`:
+
+```
+NAME          READY   SECRET        AGE
+openbao-tls   True    openbao-tls   29h
+```
+
+`connect: connection refused` on `localhost:8080`: the first line was left out
+([troubleshooting](troubleshooting.md#kubectl-the-connection-to-the-server-localhost8080-was-refused)).
+
+**2. Create.** This step needs no cluster. It needs `~/.config/orrery/backup-age.key` (`make backup-keygen`).
 
 ```
 make openbao-ca-keygen
 ```
 
-*Expected:* `✓ made the root CA: ~/.config/orrery/local/openbao-ca-root.crt and its encrypted key ...openbao-ca-root.key.age`.
-Copy both files and `backup-age.key` off this computer, and keep `backup-age.key` and the encrypted root key in **separate places**:
-together they are the CA. It refuses when either file exists. With exactly one of the two files, it and `install` say what to do:
+*Expected:*
+
+```
+✓ made the root CA: ~/.config/orrery/local/openbao-ca-root.crt and its encrypted key ~/.config/orrery/local/openbao-ca-root.key.age; copy both off this computer
+✓ 1 check passed (0s)
+```
+
+**3. Copy, before the install.** Copy both files and `backup-age.key` off this computer, and keep `backup-age.key` and the encrypted
+root key in **separate places**: together they are the CA.
+
+The command refuses when either file exists. With exactly one of the two files, it and `install` say what to do:
 put your copy of the other back; if there never was one, a `create` was cut off and nothing was signed, so move the file away and
 create again.
 
@@ -593,13 +626,50 @@ not there). When a new intermediate is needed, they stop before OpenBao makes a 
 make openbao-ca-install
 ```
 
-*Expected:* one `wrote ...` line for each of: the pki engine, its longest lifetime, the intermediate CA, the default issuer, the role,
-the policy, the login; then `✓ OpenBao signs for orrery.test (7 written now)`. A second run: `nothing to write`. The intermediate's
-request is checked (name, key, no extension) before the root signs it, and what OpenBao holds afterwards is verified against the root.
-`make gitops-up` runs the same when the root's files exist, and says so in one line when they do not.
+*Expected*, in about a second:
 
-Then `make ca-export`: the file now holds the lab CA and the new root. A browser needs the new root too before anything is signed by
-OpenBao: import `~/.config/orrery/<env>/openbao-ca-root.crt` beside the lab CA.
+```
+openbao.sh: warning: the command has the token in BAO_TOKEN, with BAO_ADDR and BAO_CACERT: every program started there gets it. It is revoked when the command ends (1 hour at most).
+openbao-ca.sh: wrote the pki engine
+openbao-ca.sh: wrote the engine's longest lifetime (90 days)
+openbao-ca.sh: wrote the intermediate CA
+openbao-ca.sh: wrote the default issuer
+openbao-ca.sh: wrote the role orrery-gateway
+openbao-ca.sh: wrote the policy issuer-cert-manager
+openbao-ca.sh: wrote the login issuer-cert-manager
+✓ OpenBao signs for orrery.test (7 written now)
+✓ 1 check passed (1s)
+openbao.sh: the token is revoked (checked: OpenBao refuses it now)
+```
+
+The warning is normal here and in `status`: the command works with an administrator's token, and the last line says that it is gone.
+Without that last line, see [troubleshooting](troubleshooting.md#openbao-a-root-token-may-be-left). A second run: `nothing to write`.
+
+The intermediate's request is checked (name, key, no extension, signature) before the root signs it, and what OpenBao holds afterwards
+is verified against the root. `make gitops-up` runs the same when the root's files exist, and says so in one line when they do not.
+
+### Export and import in the browser
+
+```
+make ca-export
+```
+
+*Expected:* `✓ wrote the CA certificate to ~/.local/state/orrery/local/orrery-ca.crt` (printed with the full path). The heading says
+`the lab CA certificate`, but once the root exists the file holds both, the lab CA and the new root. To see it:
+
+```
+openssl crl2pkcs7 -nocrl -certfile ~/.local/state/orrery/local/orrery-ca.crt | openssl pkcs7 -print_certs -noout | grep subject
+```
+
+*Expected:*
+
+```
+subject=CN=orrery lab CA
+subject=CN=orrery OpenBao root CA (local)
+```
+
+The export needs only the root's files, so it may run before or after the install. A browser needs the new root too before anything is
+signed by OpenBao: import `~/.config/orrery/<env>/openbao-ca-root.crt` as an authority, trusted for websites, and keep the lab CA beside it.
 
 ### Status and renewal
 
@@ -607,8 +677,21 @@ OpenBao: import `~/.config/orrery/<env>/openbao-ca-root.crt` beside the lab CA.
 make openbao-ca-status
 ```
 
-*Expected:* the dates of the root, of the intermediate and of the Gateway's certificate with its signer, then
-`✓ the intermediate has over 120 days left`. Under 120 days it exits 1. The CronJob `openbao-pki-check` (Mondays) looks at the same
+*Expected* (between the same two token lines as in `install`):
+
+```
+root: from 2026-12-25 13:49:26Z, ends 2036-12-22 13:49:26Z
+intermediate (default): from 2026-12-25 13:52:21Z, ends 2028-12-24 13:52:21Z
+leaf gateway-system/orrery-gateway-tls: from 2026-12-11 06:14:22Z, ends 2027-03-11 06:14:22Z
+  signed by CN=orrery lab CA
+✓ the intermediate has over 120 days left
+✓ 1 check passed (0s)
+```
+
+`signed by CN=orrery lab CA` is right as long as nothing uses the new CA. Before the install, the command ends red with
+`✗ there is no intermediate in use: make openbao-ca-install`, and make adds its `Error 1`: nothing is broken, run the install.
+
+Under 120 days it exits 1. The CronJob `openbao-pki-check` (Mondays) looks at the same
 ends and fails below 120 days (root: a year): alert `KubeJobFailed`. It reads what OpenBao serves without a login.
 
 Renew the intermediate before it has under 90 days left (from then on OpenBao refuses a 90-day certificate):
@@ -776,6 +859,7 @@ In this order, the first time the change reaches a cluster that already runs Ope
 5. The job is there:
 
    ```
+   export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
    kubectl -n openbao get cronjobs
    ```
 
@@ -917,6 +1001,7 @@ with; nothing was replaced`. The store is as it was. The restore is never forced
 not need:
 
 ```
+export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
 kubectl delete namespace openbao
 ```
 
