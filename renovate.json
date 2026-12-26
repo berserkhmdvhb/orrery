@@ -12,9 +12,16 @@
     "managerFilePatterns": ["/^gitops/values/(openbao|external-secrets)\\.yaml$/"]
   },
   "kubernetes": {
-    "managerFilePatterns": ["/^gitops/openbao/(config-job|snapshot)\\.yaml$/"]
+    "managerFilePatterns": ["/^gitops/openbao/[^/]+\\.yaml$/"]
   },
   "customManagers": [
+    {
+      "description": "addons/charts.lock: OpenBao's chart, its version and sha256 together",
+      "customType": "regex",
+      "managerFilePatterns": ["/^addons/charts\\.lock$/"],
+      "matchStrings": ["(?<registryUrl>https://openbao\\.github\\.io/openbao-helm) (?<depName>openbao) (?<currentValue>\\S+) (?<currentDigest>[0-9a-f]{64})"],
+      "datasourceTemplate": "helm"
+    },
     {
       "description": "tools/pins.tsv rows on GitHub releases (name, version, platform, url, sha256). Renovate bumps the version; the sha256 must be updated by hand in the same PR.",
       "customType": "regex",
@@ -24,6 +31,19 @@
       ],
       "datasourceTemplate": "github-releases",
       "extractVersionTemplate": "^v?(?<version>.+)$"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "OpenBao: server image and chart in one pull request, at once. No database tells Renovate which image release fixes a security problem, so nothing waits here: the person who merges reads the notes and decides about the 7 days",
+      "matchPackageNames": ["ghcr.io/openbao/**", "openbao"],
+      "groupName": "openbao",
+      "minimumReleaseAge": null,
+      "addLabels": ["openbao"],
+      "prBodyNotes": [
+        "**Security release?** Read the notes at https://github.com/openbao/openbao/releases. A critical or high fix: add the label `security` and apply it within three days. Anything else waits until the release is 7 days old.",
+        "The merge changes no running Pod: follow `docs/operations/openbao.md`, section Update an OpenBao version."
+      ]
     }
   ]
 }

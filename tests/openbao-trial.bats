@@ -29,6 +29,8 @@ setup() {
 # STUB_VOTERS: how many replicas have a vote. STUB_GAP: the seconds without an acknowledged write. STUB_BINDING: the namespace the
 # ClusterRoleBinding points at after the cleanup. STUB_HELM: helm install runs on for this many seconds.
 # STUB_CUT: the copy of the snapshot in this namespace is another file.
+# A replica says 2.7.3 until its Pod is deleted, then 2.7.4; STUB_STUCK: this one stays at 2.7.3. STUB_ACTIVE: the replica that is active
+# at the start; deleting the active one moves it. STUB_RESTARTS: openbao-2 gets a new UID with the upgrade itself.
 # STUB_FAIL: a kubectl call that holds this text fails. STUB_PAUSE: a kubectl call that holds this text makes the marker and takes 1 s.
 stubs() {
   cat >"${BATS_TEST_TMPDIR}/bin/kind" <<'EOS'
@@ -45,6 +47,7 @@ for a in "$@"; do
   [[ "${prev}" != --values ]] || cp "$a" "${BATS_TEST_TMPDIR}/${a##*/}"
   prev=$a
 done
+[[ " $* " != *" upgrade "* ]] || : >"${STUB_STORE}/upgraded"
 if [[ -n "${STUB_HELM:-}" && " $* " == *" install "* ]]; then
   : >"${BATS_TEST_TMPDIR}/marker"
   /usr/bin/sleep "${STUB_HELM}"
@@ -78,6 +81,8 @@ refused() { echo "Code: 403. permission denied" >&2; exit 2; }
 value() { cat "${STUB_STORE}/apps_$1_dev_db-password"; }
 active=openbao-0
 [[ ! -e "${STUB_STORE}/down" ]] || active=openbao-1
+[[ -z "${STUB_ACTIVE:-}" ]] || active=${STUB_ACTIVE}
+[[ ! -e "${STUB_STORE}/active" ]] || active=$(<"${STUB_STORE}/active")
 case "${all}" in
   *"get nodes -o json"*)
     node='{"spec":{},"status":{"conditions":[{"type":"Ready","status":"True"}]}}'
@@ -138,9 +143,22 @@ case "${all}" in
       "policy write "*) cat >/dev/null ;;
     esac
     ;;
-  *"bao status -format=json"*) echo '{"initialized":true,"sealed":false,"cluster_id":"c1"}' ;;
+  *"bao status -format=json"*)
+    pod=${all#* exec }; pod=${pod%% *} version=2.7.3
+    [[ ! -e "${STUB_STORE}/new-${pod}" || "${pod}" == "${STUB_STUCK:-}" ]] || version=2.7.4
+    printf '{"initialized":true,"sealed":false,"cluster_id":"c1","version":"%s","raft_committed_index":10,"raft_applied_index":10}\n' "${version}" ;;
+  *"delete pod openbao-"*)
+    pod=${all#*delete pod }; pod=${pod%% *}
+    : >"${STUB_STORE}/new-${pod}"
+    if [[ "${pod}" == "${active}" ]]; then
+      if [[ "${pod}" == openbao-0 ]]; then echo openbao-1; else echo openbao-0; fi >"${STUB_STORE}/active"
+    fi ;;
+  *"get pods -l component=server -o jsonpath"*)
+    two=u2
+    [[ -z "${STUB_RESTARTS:-}" || ! -e "${STUB_STORE}/upgraded" ]] || two=u9
+    printf 'openbao-0=u0 openbao-1=u1 openbao-2=%s ' "${two}" ;;
   *"exec ${active} -- bao status"*) echo "HA Mode    active" ;;
-  *"bao status"*) echo "HA Mode    standby" ;;
+  *"bao status"*) printf 'HA Mode    standby\nActive Node Address    http://10.0.0.1:8200\n' ;;
   *"get pods -l component=server"*) printf 'openbao-%s   1/1   Running\n' 0 1 2 ;;
   *"logs openbao-"*) echo '{"type":"response"}'; [[ -z "${STUB_LEAK_LOG:-}" ]] || echo "Root Token: s.STUBLEAK" ;;
   *"get secrets -o name"*) printf 'secret/openbao-unseal\nsecret/sh.helm.release.v1.openbao.v1\n' ;;
@@ -166,7 +184,7 @@ created() { grep -c "^kind create cluster --name $1 " "${CALLS}" || true; }
 @test "-h exits 0 and names every check" {
   run "${S}" -h
   [ "${status}" -eq 0 ]
-  for c in first-start recovery-keys restart-all snapshot config-job external-secrets port-forward node-loss audit-blocked; do
+  for c in first-start recovery-keys restart-all snapshot config-job external-secrets port-forward node-loss audit-blocked update; do
     [[ "${output}" == *"  ${c} "* ]] || { echo "no ${c}"; false; }
   done
 }
@@ -203,6 +221,8 @@ created() { grep -c "^kind create cluster --name $1 " "${CALLS}" || true; }
   [ -z "$(grep -E '^(kubectl|helm) ' "${CALLS}" | grep -v -- "--kubeconfig ${XDG_RUNTIME_DIR}/" || true)" ]
   grep -q -- '--version 0.30.9 ' "${CALLS}"
   grep -q -- '--version 2.15.0 ' "${CALLS}"
+  # update is not among them: it starts from the older release
+  run ! grep -qE ' upgrade |0\.30\.8' "${CALLS}"
   [ -z "$(ls -A "${XDG_RUNTIME_DIR}")" ]
 }
 
@@ -329,6 +349,57 @@ created() { grep -c "^kind create cluster --name $1 " "${CALLS}" || true; }
   [ "${status}" -eq 1 ]
   [[ "${stderr}" == *"✗ node-loss: the node lab-worker is not a worker of the cluster openbao-trial; it was not stopped"* ]] || { echo "${stderr}"; false; }
   [ "$(grep -c '^docker ' "${CALLS}" || true)" -eq 0 ]
+}
+
+# --- update --------------------------------------------------------------------------------------------------------------------------
+
+deleted_pods() { grep -o 'delete pod openbao-[0-9]' "${CALLS}" | cut -d' ' -f3 | tr '\n' ' '; }
+
+@test "update: the old release, then the upgrade, then the standbys and the active one last, with writes all the time" {
+  STUB_ACTIVE=openbao-1 run --separate-stderr "${S}" update
+  [ "${status}" -eq 0 ] || { echo "${stderr}"; false; }
+  grep -q '^helm .* install openbao .* --version 0.30.8 ' "${CALLS}"
+  grep -q '^helm .* upgrade openbao .* --version 0.30.9 ' "${CALLS}"
+  grep -q 'tag: "2.7.3@sha256:ba4b133e' "${BATS_TEST_TMPDIR}/values-openbao.yaml"
+  grep -q 'tag: "2.7.4@sha256:6e7c059d' "${BATS_TEST_TMPDIR}/values-update.yaml"
+  [ "$(deleted_pods)" = "openbao-0 openbao-2 openbao-1 " ] || { deleted_pods; false; }
+  grep -q 'exec -i writer -- sh -c .* bao kv put "apps/loss/n$n"' "${CALLS}"
+  [ "$(grep -n ' exec -i writer .* bao kv put' "${CALLS}" | cut -d: -f1)" -lt "$(grep -n ' upgrade openbao ' "${CALLS}" | cut -d: -f1)" ]
+  [[ "${stderr}" == *"update: openbao-0 (standby) replaced: 2.7.3 -> 2.7.4"* ]]
+  [[ "${stderr}" == *"update: openbao-1 (the active one) replaced: 2.7.3 -> 2.7.4"* ]]
+  [[ "${stderr}" == *"✓ update ("*" s at most between two acknowledged writes)"* && "${stderr}" == *"2 checks passed"* ]]
+  [ "$(created openbao-trial-restore)" -eq 0 ]
+  [ "$(deleted openbao-trial)" -eq 1 ]
+}
+
+@test "update runs alone: with another check it is exit 2 and nothing is called" {
+  run --separate-stderr "${S}" update config-job
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"update runs alone"* ]] || { echo "${stderr}"; false; }
+  run --separate-stderr "${S}" --lab update
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"unknown check: update"* ]]
+  [ ! -s "${CALLS}" ]
+}
+
+@test "update: a Pod that the upgrade replaces by itself is named, and none is deleted" {
+  STUB_RESTARTS=1 run --separate-stderr "${S}" update
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"✗ update: openbao-2 was replaced by the upgrade itself"* ]] || { echo "${stderr}"; false; }
+  [ -z "$(deleted_pods)" ]
+}
+
+@test "update: a Pod that comes back with the old version is named with the step, and the next one is not deleted" {
+  STUB_STUCK=openbao-1 run --separate-stderr "${S}" update
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"✗ update: openbao-1: unsealed and says 2.7.4"* ]] || { echo "${stderr}"; false; }
+  [ "$(deleted_pods)" = "openbao-1 " ]
+}
+
+@test "update: an acknowledged value that is gone fails the check" {
+  STUB_LOSE=2 run --separate-stderr "${S}" update
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"✗ update: acknowledged writes are lost: number 2"* ]] || { echo "${stderr}"; false; }
 }
 
 # --- --lab ---------------------------------------------------------------------------------------------------------------------------

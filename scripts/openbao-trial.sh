@@ -16,6 +16,7 @@ The cluster openbao-trial (and openbao-trial-restore, for snapshot) is made for 
 exists already, nothing is touched (exit 2). Its kubeconfig is in a private directory; yours is not read or written.
 
 Usage: scripts/openbao-trial.sh [-q] [-v] [-n] [CHECK...]
+       scripts/openbao-trial.sh [-q] [-v] [-n] update
        scripts/openbao-trial.sh --lab [-y] [first-start] [restart-all] [node-loss]
        scripts/openbao-trial.sh -h
 
@@ -23,7 +24,7 @@ With --lab there is no kind cluster: the trial runs in the namespace openbao-tri
 1Gi volumes of the default storage class. It asks first, stops if the namespace exists, and deletes the namespace at the end.
 It never stops or starts a machine: for node-loss it asks you to.
 
-Checks (none named means all; first-start always runs, the others need it):
+Checks (none named means all but update; first-start always runs, the others need it):
   first-start       three replicas start and set themselves up; no token or key in a log or a Secret
   recovery-keys     the start makes no recovery key; the admin asks for one once
   restart-all       all three Pods deleted: they come back and the value is still there
@@ -33,6 +34,7 @@ Checks (none named means all; first-start always runs, the others need it):
   port-forward      the network policy blocks a Pod in default, admits External Secrets, and a port-forward answers
   node-loss         the active replica's node goes away: a new one takes over, and no acknowledged write is lost
   audit-blocked     a full audit file fails requests, a blocked standard output hangs them; status still says unsealed
+  update            named alone: the release before is updated to the current one, the active replica last; no write is lost
 Examples:
   make openbao-trial
   scripts/openbao-trial.sh config-job
@@ -48,21 +50,37 @@ CHECKS=(first-start recovery-keys restart-all snapshot config-job external-secre
 [[ -z "${lab}" ]] || CHECKS=(first-start restart-all node-loss)
 declare -A wanted=() pids=()
 [[ ${#args[@]} -gt 0 ]] || args=("${CHECKS[@]}")
+# update is not among the default ones: it installs the older release, the others test the current one
+[[ -n "${lab}" ]] || CHECKS+=(update)
 for name in "${args[@]}"; do
   [[ " ${CHECKS[*]} " == *" ${name} "* ]] || usage_error "unknown check: ${name} (the checks${lab:+ with --lab}: ${CHECKS[*]})"
   wanted["${name}"]=1
 done
 wanted["first-start"]=1
+if [[ -n "${wanted["update"]:-}" ]]; then
+  for name in "${!wanted[@]}"; do
+    [[ "${name}" == update || "${name}" == first-start ]] || usage_error "update runs alone: it starts from the older release"
+  done
+fi
 
 CLUSTER=openbao-trial
 RESTORE_CLUSTER=openbao-trial-restore
 OPENBAO_CHART_VERSION=0.30.9
+OPENBAO_IMAGE_TAG=2.7.4@sha256:6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908
+# The release before, which update starts from. To move on: put the two current lines here, then write the new release into them,
+# from addons/charts.lock (the chart) and gitops/values/openbao.yaml (the image).
+OPENBAO_OLD_CHART_VERSION=0.30.8
+OPENBAO_OLD_IMAGE_TAG=2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9
 ESO_CHART_VERSION=2.15.0
 # the namespace of the store the checks use; spread: one replica per node, for the losing of a node
 ns=openbao spread=''
 [[ -z "${lab}" ]] || ns=openbao-trial
 [[ -z "${lab}" && -z "${wanted["node-loss"]:-}" ]] || spread=1
-readonly CHECKS CLUSTER RESTORE_CLUSTER OPENBAO_CHART_VERSION ESO_CHART_VERSION ns spread
+readonly CHECKS CLUSTER RESTORE_CLUSTER OPENBAO_CHART_VERSION OPENBAO_IMAGE_TAG OPENBAO_OLD_CHART_VERSION OPENBAO_OLD_IMAGE_TAG
+readonly ESO_CHART_VERSION ns spread
+# what install_store installs; with no image_tag the chart's own image
+chart=${OPENBAO_CHART_VERSION} image_tag=''
+[[ -z "${wanted["update"]:-}" ]] || chart=${OPENBAO_OLD_CHART_VERSION} image_tag=${OPENBAO_OLD_IMAGE_TAG}
 
 # --- the cluster calls: KC and KCW hold the trial's own kubeconfig; a check in the second cluster calls use_kubeconfig again ----------
 kc() { run_read "${KC[@]}" "$@"; }
@@ -157,10 +175,12 @@ values_file() {
           labelSelector:
             matchLabels: {app.kubernetes.io/name: openbao, app.kubernetes.io/instance: openbao, component: server}'
   fi
+  local image=''
+  [[ -z "${image_tag}" ]] || image="  image: {tag: \"${image_tag}\"}"$'\n'
   cat <<EOS
 injector: {enabled: false}
 server:
-${affinity}
+${image}${affinity}
   networkPolicy: {enabled: false}
   dataStorage: {size: 1Gi}
   extraVolumes: [{type: secret, name: openbao-unseal, path: /openbao/userconfig}]
@@ -232,7 +252,7 @@ install_store() {
   kc_write -n "${namespace}" create secret generic openbao-unseal "--from-file=key=$3"
   kc_write -n "${namespace}" create serviceaccount bao-admin
   run helm --kubeconfig "${kubeconfig}" install openbao openbao --repo https://openbao.github.io/openbao-helm \
-    --version "${OPENBAO_CHART_VERSION}" --namespace "${namespace}" --values "${work}/values-${namespace}.yaml"
+    --version "${chart}" --namespace "${namespace}" --values "${work}/values-${namespace}.yaml"
 }
 
 # --- the checks: each runs in its own subshell; at TEXT names what it is doing, and that is the line's reason when it fails ------------
@@ -581,8 +601,24 @@ acked_at_least() {
   [[ "$(grep -c . <<<"${out}")" -ge "$2" ]]
 }
 
+# longest_gap: the longest time between two acknowledged writes in the copy ${work}/acked.
+longest_gap() { awk 'NR > 1 && $2 - last > gap { gap = $2 - last } { last = $2 } END { print gap + 0 }' "${work}/acked"; }
+# read_back POD TOKEN_FILE: every number in ${work}/acked reads back through POD.
+read_back() {
+  local numbers out n lost=''
+  at "every acknowledged number reads back"
+  mapfile -t numbers < <(cut -d' ' -f1 "${work}/acked")
+  # shellcheck disable=SC2016 # it expands in the Pod's shell
+  out=$(kcw -n "${ns}" exec -i "$1" -- sh -c 'read -r BAO_TOKEN; export BAO_TOKEN
+for n in "$@"; do printf "%s %s\n" "$n" "$(bao kv get -field=value "apps/loss/n$n")"; done' sh "${numbers[@]}" <"$2")
+  for n in "${numbers[@]}"; do
+    grep -qx "${n} ${n}" <<<"${out}" || lost+=" ${n}"
+  done
+  [[ -z "${lost}" ]] || wrong "acknowledged writes are lost: number${lost}"
+}
+
 check_node_loss() {
-  local active old node via='' i count gap numbers lost='' out n
+  local active old node via='' i count gap
   at "find the active replica and its node"
   until_ok 30 find_active || wrong "no replica says it is active"
   old=${active}
@@ -619,20 +655,107 @@ check_node_loss() {
   count=$(acked "${via}" | grep -c .)
   until_ok 60 acked_at_least "${via}" $((count + 1))
   acked "${via}" >"${work}/acked"
-  # the longest time between two acknowledged writes: from the last one before the loss to the first one after it
-  gap=$(awk 'NR > 1 && $2 - last > gap { gap = $2 - last } { last = $2 } END { print gap + 0 }' "${work}/acked")
+  gap=$(longest_gap)
   ((gap <= 60)) || wrong "no write was acknowledged for ${gap} s, want 60 at most"
 
-  at "every acknowledged number reads back"
-  mapfile -t numbers < <(cut -d' ' -f1 "${work}/acked")
-  # shellcheck disable=SC2016 # it expands in the Pod's shell
-  out=$(kcw -n "${ns}" exec -i "${via}" -- sh -c 'read -r BAO_TOKEN; export BAO_TOKEN
-for n in "$@"; do printf "%s %s\n" "$n" "$(bao kv get -field=value "apps/loss/n$n")"; done' sh "${numbers[@]}" <"${work}/admin.loss")
-  for n in "${numbers[@]}"; do
-    grep -qx "${n} ${n}" <<<"${out}" || lost+=" ${n}"
-  done
-  [[ -z "${lost}" ]] || wrong "acknowledged writes are lost: number${lost}"
+  read_back "${via}" "${work}/admin.loss"
   printf ' (%s s without an acknowledged write)' "${gap}" >"${work}/node-loss.note"
+}
+
+# --- update --------------------------------------------------------------------------------------------------------------------------
+status_json() { kcw -n "${ns}" exec "$1" -- bao status -format=json 2>/dev/null; }
+# says POD VERSION: the replica is unsealed and runs VERSION.
+says() {
+  local out
+  out=$(status_json "$1") || return 1
+  jq -e --arg v "$2" '.initialized and (.sealed | not) and .version == $v' <<<"${out}" >/dev/null
+}
+# caught_up POD: the replica has applied all that the active one had committed just before.
+caught_up() {
+  local active want have
+  find_active || return 1
+  want=$(status_json "${active}" | jq -r .raft_committed_index) || return 1
+  have=$(status_json "$1" | jq -r .raft_applied_index) || return 1
+  [[ "${want}" =~ ^[0-9]+$ && "${have}" =~ ^[0-9]+$ ]] && ((have >= want))
+}
+pod_uids() { kc -n "${ns}" get pods -l component=server -o 'jsonpath={range .items[*]}{.metadata.name}={.metadata.uid} {end}'; }
+
+check_update() {
+  local from=${OPENBAO_OLD_IMAGE_TAG%%@*} to=${OPENBAO_IMAGE_TAG%%@*} token="${work}/admin.update"
+  local left=(openbao-0 openbao-1 openbao-2) rest pod role active uids now entry count gap out
+  at "log in as the admin"
+  login "${ns}" bao-admin bao-admin "${token}"
+  for pod in "${left[@]}"; do
+    at "${pod}: says ${from} before the update"
+    until_ok 30 says "${pod}" "${from}"
+  done
+  at "three voters before the update"
+  until_ok 60 three_voters "${token}"
+  # in a Pod of its own: every replica is replaced
+  at "start a Pod that writes"
+  kc_write -n "${ns}" run writer "--image=$(openbao_image)" --restart=Never \
+    --env=BAO_ADDR=http://openbao-active.openbao.svc:8200 --command -- sleep 3600
+  run "${KCW[@]}" -n "${ns}" wait pod/writer --for=condition=Ready --timeout=120s
+  start_writes writer "${token}"
+  until_ok 30 acked_at_least writer 5
+
+  at "upgrade the release from ${from} to ${to}"
+  uids=$(pod_uids)
+  image_tag=${OPENBAO_IMAGE_TAG}
+  values_file "${ns}" 3 >"${work}/values-update.yaml"
+  run helm --kubeconfig "${kubeconfig}" upgrade openbao openbao --repo https://openbao.github.io/openbao-helm \
+    --version "${OPENBAO_CHART_VERSION}" --namespace "${ns}" --values "${work}/values-update.yaml"
+  to_operator "update: the release is upgraded from ${from} to ${to}; waiting 20 s to see that no Pod restarts by itself"
+  at "no Pod restarts by itself after the upgrade"
+  sleep 20
+  now=$(pod_uids)
+  for entry in ${uids}; do
+    [[ " ${now} " == *" ${entry} "* ]] || wrong "${entry%%=*} was replaced by the upgrade itself"
+  done
+
+  while ((${#left[@]})); do
+    at "find the active replica"
+    until_ok 30 find_active
+    pod='' role=standby
+    for entry in "${left[@]}"; do
+      [[ "${entry}" == "${active}" ]] || { pod=${entry} && break; }
+    done
+    [[ -n "${pod}" ]] || pod=${active} role='the active one'
+    at "${pod}: delete it (${role})"
+    kc_write -n "${ns}" delete pod "${pod}" --wait=true
+    at "${pod}: Ready again"
+    until_ok 90 all_ready
+    at "${pod}: unsealed and says ${to}"
+    until_ok 60 says "${pod}" "${to}"
+    at "${pod}: a voter in one cluster"
+    until_ok 60 three_voters "${token}"
+    until_ok 60 one_cluster
+    at "${pod}: caught up with the active replica"
+    until_ok 60 caught_up "${pod}"
+    to_operator "update: ${pod} (${role}) replaced: ${from} -> ${to}"
+    rest=()
+    for entry in "${left[@]}"; do [[ "${entry}" == "${pod}" ]] || rest+=("${entry}"); done
+    left=(${rest[@]+"${rest[@]}"})
+  done
+
+  at "writes are acknowledged after the update"
+  count=$(acked writer | grep -c .)
+  until_ok 60 acked_at_least writer $((count + 1))
+  acked writer >"${work}/acked"
+  gap=$(longest_gap)
+  read_back writer "${token}"
+  count=0
+  for pod in openbao-0 openbao-1 openbao-2; do
+    at "${pod}: says ${to} at the end"
+    says "${pod}" "${to}"
+    out=$(kcw -n "${ns}" exec "${pod}" -- bao status 2>/dev/null) || true
+    ! grep -qE 'HA Mode +active' <<<"${out}" || count=$((count + 1))
+  done
+  at "one replica is active"
+  [[ "${count}" == 1 ]] || wrong "${count} replicas say they are active, want one"
+  at "the first value is still there"
+  value_is "${ns}" "${token}" apps/shop/dev/db-password "${shop_value}" || wrong "the value written before the update is not there"
+  printf ' (%s s at most between two acknowledged writes)' "${gap}" >"${work}/update.note"
 }
 
 # node_back RC: the node of node-loss comes back, also after a failure (RC). With RC 0 the three replicas must be one cluster again.
@@ -888,6 +1011,10 @@ fi
 for name in snapshot config-job external-secrets port-forward; do
   [[ -z "${pids["${name}"]:-}" ]] || finish_check "${name}" || true
 done
+if [[ -n "${wanted["update"]:-}" ]]; then
+  start_check update
+  finish_check update || true
+fi
 if [[ -n "${wanted["node-loss"]:-}" ]]; then
   start_check node-loss
   finish_check node-loss || true

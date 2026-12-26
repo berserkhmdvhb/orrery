@@ -250,3 +250,14 @@ EOS
     }
   done
 }
+
+@test "one OpenBao version everywhere, and Renovate reads every file that names it" {
+  local f re files
+  files="$(cd "${ROOT}" && git grep -lE 'openbao/openbao:[0-9]|openbao-plugin-kms-gcp:v|^    tag: "[0-9.]+@sha256' -- gitops | grep openbao)"
+  [ "$(grep -c . <<<"${files}")" -ge 5 ]
+  [ "$(cd "${ROOT}" && xargs grep -hoE '(openbao/openbao:|^    tag: ")[0-9.]+@sha256:[0-9a-f]{64}' <<<"${files}" | grep -oE '[0-9.]+@.*' | sort -u | wc -l)" -eq 1 ]
+  re="$(yq -p json '[.kubernetes, .helm-values, .customManagers[]] | .[].managerFilePatterns[]' "${ROOT}/renovate.json" | sed -E 's|^/(.*)/$|\1|')"
+  while IFS= read -r f; do
+    grep -qE "${re}" <<<"${f}" || { echo "Renovate does not read ${f}"; false; }
+  done <<<"${files}"
+}
