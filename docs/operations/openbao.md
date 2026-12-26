@@ -1475,6 +1475,44 @@ Not caused on the lab:
   `openbao-unseal` is immutable: causing it means deleting the cluster's copy of the key while the store depends on it.
 - A failing audit device and a certificate near its end (both tried on kind).
 
+## Update an OpenBao version
+
+1. **Which release.** Renovate's settings (`renovate.json`) propose the chart and the image in one pull request, once its app is on.
+   Read the [release notes](https://github.com/openbao/openbao/releases). A critical or high security fix: add the label `security` and
+   apply it within three days. Anything else waits until the release is 7 days old.
+2. **Before:** an off-site snapshot ([Snapshot now](#snapshot-now)), and all three replicas `Sealed false`
+   ([Check the voters](#check-the-voters)):
+
+   ```
+   export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
+   kubectl -n openbao delete job snapshot-now --ignore-not-found
+   kubectl -n openbao create job --from=cronjob/openbao-snapshot snapshot-now
+   kubectl -n openbao wait --for=condition=complete --timeout=120s job/snapshot-now
+   kubectl -n openbao logs job/snapshot-now -c upload
+   for i in 0 1 2; do kubectl -n openbao exec openbao-$i -c openbao -- bao status | grep Sealed; done
+   ```
+
+   *Expected:* `uploaded openbao/<build id>/<UTC time>.snap.age (<bytes> bytes)`, then three times `Sealed false`.
+3. **Merge** the pull request. Argo CD applies it within about a minute. The Pods do not change by themselves.
+4. **Replace the Pods** as in [Change the configuration](#change-the-configuration), steps 2 and 3: the standbys first, the active one
+   last. Then every replica shows the new version:
+
+   ```
+   for i in 0 1 2; do printf 'openbao-%s: ' "$i"; kubectl -n openbao exec "openbao-$i" -c openbao -- bao status | grep '^Version' | tr -s ' '; done
+   ```
+
+   *Expected:* the new version three times. On a throwaway cluster (2.7.3 to 2.7.4, 2026-12-26) at most 2 s passed between two
+   acknowledged writes, and none was lost. The lab itself has not had an update yet.
+   A `permission denied` from the configuration job while old Pods still run is not a fault yet: the older version can judge a policy
+   differently (2.7.4 compares `allowed_parameters` in another way than 2.7.3). Go on with the Pods, then sync `openbao` again.
+5. **The way back.** A store that a newer version has changed may not open with the older one. Within the same patch line, revert the
+   change in git and replace the Pods again. Otherwise [restore the snapshot](#restore-over-an-existing-store) of step 2.
+6. **After it:** run [the rehearsal](#the-quarterly-rehearsal) (`make openbao-rehearsal`). It needs the canary: if it was never written,
+   `make openbao-canary` once, then [a snapshot now](#snapshot-now).
+
+`scripts/openbao-trial.sh update` tries such an update on a throwaway cluster first
+([operate.md](operate.md#try-openbao-on-a-throwaway-cluster)).
+
 ## Change the configuration
 
 The StatefulSet does not replace Pods by itself (`OnDelete`): after a change in `gitops/values/openbao.yaml` you replace them, one at a

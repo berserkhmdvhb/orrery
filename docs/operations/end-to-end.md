@@ -356,7 +356,7 @@ section 5.
 - **A values change** (`gitops/values/*.yaml`, `gitops/apps/templates/*`): edit, `make gitops-lint`, commit, push (a pull request
   to `main`). Argo CD applies it within about a minute (the check of section 4). Never edit the live objects.
 - **A chart or pin bump:** take the newest stable release that is at least 7 days old (check the `created` date in the chart
-  repository's `index.yaml`; orrery has no Renovate, so this is by hand). Edit the version (`addons/cilium/Chart.yaml`, or `targetRevision` in `gitops/apps/templates/<app>.yaml`),
+  repository's `index.yaml`; Renovate's settings are in `renovate.json`, but its app is not switched on yet, so this is by hand). Edit the version (`addons/cilium/Chart.yaml`, or `targetRevision` in `gitops/apps/templates/<app>.yaml`),
   then `make addons-lock` (appends the new sha256; never edit an existing line), `make addons-verify` and `make gitops-lint`.
   On a kube-prometheus-stack (Grafana) bump, compare the Grafana chart's `templates/clusterrole.yaml` rules with `monitoring-grafana-clusterrole` in
   `gitops/values/monitoring.yaml`: a new sidecar may need more than ConfigMaps.

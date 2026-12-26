@@ -1471,7 +1471,7 @@ One check, or a few (`first-start` always runs, the others need it):
 scripts/openbao-trial.sh config-job external-secrets
 ```
 
-*Expected:* one `✓ <check>` line each, then `✓ 9 checks passed`. A `✗ <check>: <reason>` line names the step that failed, followed by the last lines of that check's output. `-v` also prints each read command.
+*Expected:* one `✓ <check>` line each, then `✓ 9 checks passed` when none is named. A `✗ <check>: <reason>` line names the step that failed, followed by the last lines of that check's output. `-v` also prints each read command.
 
 | Line | What a `✓` means |
 |---|---|
@@ -1484,6 +1484,25 @@ scripts/openbao-trial.sh config-job external-secrets
 | `port-forward` | the network policy blocks a Pod in `default`, admits External Secrets' namespace, and a port-forward answers |
 | `node-loss` | the active replica's node is stopped while a Pod on another node writes a value every second: a new replica takes over, at most 60 s pass between two acknowledged writes, every acknowledged one reads back, and the node comes back to the same cluster. The line says how long no write was acknowledged |
 | `audit-blocked` | a full audit file fails requests and a blocked standard output hangs them, while `bao status` says unsealed |
+| `update` | only when named, and alone: three replicas of the release before (chart 0.30.8, OpenBao 2.7.3) are upgraded to the current one (2.7.4). No Pod restarts by itself; then the standbys are deleted one at a time and the active one last, while a Pod writes a value every second. Every acknowledged one reads back. The line says the longest time between two |
+
+The update trial:
+
+```
+scripts/openbao-trial.sh update
+```
+
+*Expected* (2026-12-26, about three minutes; which replica is active can differ):
+
+```text
+✓ first-start
+update: the release is upgraded from 2.7.3 to 2.7.4; waiting 20 s to see that no Pod restarts by itself
+update: openbao-1 (standby) replaced: 2.7.3 -> 2.7.4
+update: openbao-2 (standby) replaced: 2.7.3 -> 2.7.4
+update: openbao-0 (the active one) replaced: 2.7.3 -> 2.7.4
+✓ update (2 s at most between two acknowledged writes)
+✓ 2 checks passed (191s)
+```
 
 **Clean up by hand** (only if the script was killed with `SIGKILL`, or said a cluster was not deleted):
 
