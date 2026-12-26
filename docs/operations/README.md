@@ -7,6 +7,8 @@ what you should see (*Expected:*). All commands are written for zsh and run from
 cd ~/Documents/projects/k8s/repo/orrery
 ```
 
+Why the lab is built this way: the [decision records](../adr/README.md).
+
 ## Before you start
 
 - **libvirt group.** Your user must be in the `libvirt` group (`id -nG`). Until you log in again, the

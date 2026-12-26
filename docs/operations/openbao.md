@@ -1501,9 +1501,10 @@ Not caused on the lab:
    for i in 0 1 2; do printf 'openbao-%s: ' "$i"; kubectl -n openbao exec "openbao-$i" -c openbao -- bao status | grep '^Version' | tr -s ' '; done
    ```
 
-   *Expected:* the new version three times.
-
-   <!-- real output: main session -->
+   *Expected:* the new version three times. On a throwaway cluster (2.7.3 to 2.7.4, 2026-12-26) at most 2 s passed between two
+   acknowledged writes, and none was lost. The lab itself has not had an update yet.
+   A `permission denied` from the configuration job while old Pods still run is not a fault yet: the older version can judge a policy
+   differently (2.7.4 compares `allowed_parameters` in another way than 2.7.3). Go on with the Pods, then sync `openbao` again.
 5. **The way back.** A store that a newer version has changed may not open with the older one. Within the same patch line, revert the
    change in git and replace the Pods again. Otherwise [restore the snapshot](#restore-over-an-existing-store) of step 2.
 6. **After it:** run [the rehearsal](#the-quarterly-rehearsal) (`make openbao-rehearsal`). It needs the canary: if it was never written,

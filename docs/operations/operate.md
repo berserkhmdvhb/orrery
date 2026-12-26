@@ -1492,9 +1492,17 @@ The update trial:
 scripts/openbao-trial.sh update
 ```
 
-*Expected:* `✓ first-start`, one `update: ...` line for the upgrade and one for each replica, `✓ update (<N> s at most between two acknowledged writes)`, `✓ 2 checks passed`.
+*Expected* (2026-12-26, about three minutes; which replica is active can differ):
 
-<!-- real output: main session -->
+```text
+✓ first-start
+update: the release is upgraded from 2.7.3 to 2.7.4; waiting 20 s to see that no Pod restarts by itself
+update: openbao-1 (standby) replaced: 2.7.3 -> 2.7.4
+update: openbao-2 (standby) replaced: 2.7.3 -> 2.7.4
+update: openbao-0 (the active one) replaced: 2.7.3 -> 2.7.4
+✓ update (2 s at most between two acknowledged writes)
+✓ 2 checks passed (191s)
+```
 
 **Clean up by hand** (only if the script was killed with `SIGKILL`, or said a cluster was not deleted):
 
