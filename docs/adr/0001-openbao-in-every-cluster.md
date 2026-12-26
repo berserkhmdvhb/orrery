@@ -34,5 +34,5 @@ ties the apps to that cloud.
 
 ## Links
 
-[The runbook](../operations/openbao.md), [the values](../../gitops/values/openbao.yaml), [the manifests](../../gitops/openbao/),
+[The runbook](../operations/openbao.md), the values (`gitops/values/openbao.yaml`), the manifests (`gitops/openbao/`),
 [the certificate authority](../../records/0016-openbao-ca.md).
