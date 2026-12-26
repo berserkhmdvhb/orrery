@@ -158,7 +158,7 @@ case "${all}" in
     [[ -z "${STUB_RESTARTS:-}" || ! -e "${STUB_STORE}/upgraded" ]] || two=u9
     printf 'openbao-0=u0 openbao-1=u1 openbao-2=%s ' "${two}" ;;
   *"exec ${active} -- bao status"*) echo "HA Mode    active" ;;
-  *"bao status"*) printf 'HA Mode    standby\nActive Node Address    http://10.0.0.1:8200\n' ;;
+  *"bao status"*) printf 'HA Mode    standby\nActive Node Address    http://192.0.2.1:8200\n' ;;
   *"get pods -l component=server"*) printf 'openbao-%s   1/1   Running\n' 0 1 2 ;;
   *"logs openbao-"*) echo '{"type":"response"}'; [[ -z "${STUB_LEAK_LOG:-}" ]] || echo "Root Token: s.STUBLEAK" ;;
   *"get secrets -o name"*) printf 'secret/openbao-unseal\nsecret/sh.helm.release.v1.openbao.v1\n' ;;
