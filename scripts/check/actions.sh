@@ -9,7 +9,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 
 usage() {
   cat <<'EOS'
-actions.sh: actionlint and zizmor (offline) over .github/. A check script (CI runs it through `make actions-check`).
+actions.sh: actionlint and zizmor (offline) over .github/. A check script (part of `make check`; CI runs the shared workflow lint).
 
 Usage: scripts/check/actions.sh [-q]
        scripts/check/actions.sh -h

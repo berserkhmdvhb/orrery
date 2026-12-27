@@ -75,8 +75,9 @@ CI runs the same through `make tools check`. Pins are in `tools/pins.tsv`; `imag
 `image/kubernetes-version` are checked against the `talosctl` and `kubectl` pins. Kubernetes is v1.36.7:
 the newest minor that both Talos v1.14 and Cilium 1.20 list as supported (see `docs/operations/setup.md`).
 
-On GitHub the job `Baseline` adds the checks that every Lodestar repository shares: secrets, workflows and new
-dependencies. They come from [`pipelines`](https://github.com/lodestar-platform/pipelines) at a released version.
+On GitHub the job `Baseline` checks secrets, workflows and new dependencies, as in every Lodestar repository. It
+comes from [`pipelines`](https://github.com/lodestar-platform/pipelines) at a released version. `make secrets-check` and
+`make actions-check` find the same faults before a push.
 
 ## What changed in step 5
 
