@@ -75,6 +75,9 @@ CI runs the same through `make tools check`. Pins are in `tools/pins.tsv`; `imag
 `image/kubernetes-version` are checked against the `talosctl` and `kubectl` pins. Kubernetes is v1.36.7:
 the newest minor that both Talos v1.14 and Cilium 1.20 list as supported (see `docs/operations/setup.md`).
 
+On GitHub the job `Baseline` adds the checks that every Lodestar repository shares: secrets, workflows and new
+dependencies. They come from [`pipelines`](https://github.com/lodestar-platform/pipelines) at a released version.
+
 ## What changed in step 5
 
 The template app now runs on the lab: its chart (4.5.2) is the Application `app`, behind a Gateway at `https://app.orrery.test`, with its

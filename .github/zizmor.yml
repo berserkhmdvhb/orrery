@@ -1,4 +1,12 @@
 # zizmor runs with --offline (make actions-check), so the online audits (impostor-commit, known-vulnerable-actions,
 # ref-version-mismatch) do not run: the SHA pins are NOT network-verified in CI. They were checked by hand when pinned.
-# Nothing to disable: every offline audit passes. Add a documented ignore here only for a false positive.
-rules: {}
+# Every offline audit passes. Add a documented ignore here only for a false positive.
+# Every action is pinned to a full commit. The one shared workflow of our own `pipelines` repository is named by its
+# release tag instead: those tags cannot be moved or deleted. zizmor's ref-pin would take a branch as well, so
+# tests/workflows.bats asks for a final tag.
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        lodestar-platform/pipelines/.github/workflows/reusable-baseline.yml: ref-pin
+        "*": hash-pin
