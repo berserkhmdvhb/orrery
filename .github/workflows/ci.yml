@@ -108,11 +108,19 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # The basic checks that every Lodestar repository has: secrets, workflows, new dependencies
+  # (lodestar-platform/pipelines, docs/README.md, "The baseline"). A pull request cannot weaken them.
+  baseline:
+    name: Baseline
+    permissions:
+      contents: read
+    uses: lodestar-platform/pipelines/.github/workflows/reusable-baseline.yml@v1.2.0
+
   # The single required check: it fails unless every job above succeeded (a skipped or cancelled job fails it).
   ci-ok:
     name: CI OK
     if: always()
-    needs: [repo, workflows, scripts, tofu, addons]
+    needs: [repo, workflows, baseline, scripts, tofu, addons]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
