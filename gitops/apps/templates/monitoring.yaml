@@ -3,9 +3,8 @@
 # The namespace is privileged because node-exporter needs the host network, PID namespace and paths. The Secret
 # grafana-admin is created in it by `scripts/gitops.sh up`, before the root Application.
 # The namespace's store (SecretStore openbao) and its ServiceAccount external-secrets come from the signed chart secret-store (values in
-# gitops/values/monitoring-secret-store.yaml). They are still in the values' extraManifests as well: Argo CD warns about a repeated
-# resource and applies the last source's. The old ones leave in a second pull request, after the live Application has shown this one
-# synced (docs/operations/openbao.md, "Two stores come from a chart"). A new version: `scripts/addons.sh lock`.
+# gitops/values/monitoring-secret-store.yaml; docs/operations/openbao.md, "Two stores come from a chart"). A new version:
+# `scripts/addons.sh lock`.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -31,7 +30,7 @@ spec:
     - repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
       targetRevision: "{{ .Values.targetRevision }}"
       ref: values
-    # Last on purpose: a resource that two sources hold comes from the last one, and the tests read the sources before it by position.
+    # Last on purpose: the tests read the sources before it by position.
     - repoURL: ghcr.io/lodestar-platform/charts
       chart: secret-store
       targetRevision: 1.0.0
