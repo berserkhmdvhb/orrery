@@ -130,3 +130,12 @@ setup() {
   [[ "${stderr}" == *"5 checks passed"* ]]
   [ "$(grep -cF '⚠ images is now check-images; images stops working on 2027-01-15' <<<"${stderr}")" -eq 1 ]
 }
+
+@test "the two refusals the check looks for are stable parts of the policy app-images' own messages" {
+  msgs="$(yq '.spec.validations[].message' "${ROOT}/gitops/policies/app-images.yaml" | tr '\n' ' ')"
+  for v in r_allow r_sig; do
+    m="$(sed -n "s/^${v}=['\"]\(.*\)['\"]\$/\1/p" "${ROOT}/scripts/drill.sh")"
+    [ -n "${m}" ]
+    [[ "${msgs}" == *"${m}"* ]]
+  done
+}

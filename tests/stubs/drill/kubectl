@@ -8,7 +8,7 @@ case " $* " in *" -f - "*) in=$(cat) ;; esac
 printf 'kubectl %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
 [ -z "$in" ] || printf '%s\n' "$in" >> "$BATS_TEST_TMPDIR/stdin"
 allow='Error from server: error when creating "STDIN": admission webhook "ivpol.validate.kyverno.svc-fail" denied the request: Policy app-images failed: an image outside ghcr.io/lodestar-platform/fullstack_template/ must be in the allowlist of the policy app-images, by repository and digest'
-sig='Error from server: error when creating "STDIN": admission webhook "ivpol.validate.kyverno.svc-fail" denied the request: Policy app-images failed: an image of ghcr.io/lodestar-platform/fullstack_template/ must be referenced by digest and carry a valid keyless signature from reusable-build.yml of a release tag; verification details: image "x", attestor "template": failed to verify cosign signatures: no matching attestations'
+sig='Error from server: error when creating "STDIN": admission webhook "ivpol.validate.kyverno.svc-fail" denied the request: Policy app-images failed: an image of ghcr.io/lodestar-platform/fullstack_template/ must be referenced by digest and carry a valid keyless signature of the template'\''s build; verification details: image "x", attestor "template": failed to verify cosign signatures: no matching attestations'
 case "$*" in
   *"get deploy -n app"*)
     [ -z "${STUB_NO_BACKEND:-}" ] || { echo "stub: not found" >&2; exit 1; }
