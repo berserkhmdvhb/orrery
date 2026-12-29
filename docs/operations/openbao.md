@@ -496,7 +496,9 @@ kubectl -n velero get secretstore openbao
 
 3. **Second pull request:** removes the old store and ServiceAccount. Merge it only after step 2.
 
-**Way back:** revert the second pull request, wait until `velero` is `Synced` again, then revert the first. Never both at once.
+**Way back:** revert the second pull request, wait until `velero` is `Synced` again, then revert the first. Never both at once. After
+the first one's revert, `velero` can show `ComparisonError: ... set kind to secret-manager, openbao or infisical` until `root` has
+taken the source out: the values file is already gone from git. Nothing is deleted meanwhile.
 
 ## The weekly comparison
 
