@@ -135,6 +135,23 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Record:** [troubleshooting](../docs/operations/troubleshooting.md#make-gitops-down-times-out-applications-stuck-deleting-with-lookup-argocd-repo-server--io-timeout).
 - **Lodestar:** P3 platform GitOps. If Lodestar's Argo CD manages any cluster-base component, it goes in the lowest wave so a cascade deletes it last; on GKE, kube-dns is Google's, so this applies only to self-managed DNS. Test the platform's teardown path.
 
+### A chart takes over objects that Argo CD already manages in two commits, not one
+- **Expected:** moving an object from a file in git to a chart, in one commit, leaves the object alone.
+- **Happened:** in the proof on a throwaway cluster (2026-12-29), the Application `velero` synced the commit before `root` had given it the new source, and `prune` deleted the SecretStore and the ServiceAccount.
+- **Why:** the Application's spec comes from `root`, its objects from its own sources; both follow `main` and refresh by themselves.
+- **Fix:** one pull request adds the chart as the last source and keeps the old objects (Argo CD warns about the repeated resource and applies the last one); a second removes them, after the live Application shows the first synced ([openbao.md](../docs/operations/openbao.md#veleros-store-comes-from-a-chart)).
+- **Lesson:** an object never leaves one source and arrives in another in the same commit when a parent Application holds the list of sources.
+- **Record:** the pull requests that move `velero`'s store to the chart `secret-store`.
+- **Lodestar:** applies: the deploy repository has the same parent and child shape (P4). **Open:** say so in its runbook.
+
+### The database's store stays a file, not a chart
+- **Expected:** `gitops/app-db` takes the chart `secret-store` like the other namespaces.
+- **Happened:** decided against (2026-12-29).
+- **Why:** the database's Application would then depend on `ghcr.io` for every sync, for about 20 lines.
+- **Lesson:** a chart is worth taking where its dependency costs less than the lines it replaces.
+- **Record:** this entry.
+- **Lodestar:** n/a: a choice about this lab.
+
 ## Policy (Kyverno)
 
 ### A fail-closed webhook blocked the database failover

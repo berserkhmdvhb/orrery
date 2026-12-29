@@ -23,7 +23,8 @@ Usage: scripts/addons.sh [--repo-root DIR] [-q] SUBCOMMAND
        scripts/addons.sh -h
 
 Subcommands:
-  verify         every reference has a lock line whose sha256 matches the pulled archive (needs network; CI runs it)
+  verify         every reference has a lock line whose sha256 matches the pulled archive, and our own charts (the template's and
+                 those of lodestar-platform/charts) carry their release workflow's signature (needs network; CI runs it)
   lock           pull each reference that has no lock line and append its line (never rewrites one)
   fetch URL CHART VERSION DIR
                  pull one chart archive, check it against the lock, copy it to DIR and print its path on stdout
