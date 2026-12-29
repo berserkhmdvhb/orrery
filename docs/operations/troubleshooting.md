@@ -1457,7 +1457,7 @@ kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n kyverno logs depl
 
 **Cause and fix.**
 
-- `kubectl -n app get pods,jobs`, then `kubectl -n app logs job/app-your-service-name-migrate-r1 -c wait-for-db` (and `-c migrate`): the Job waits for the database. `kubectl cnpg status app-db -n app --kubeconfig ~/.local/state/orrery/local/kubeconfig` must be healthy.
+- `kubectl -n app get pods,jobs`, then `kubectl -n app logs job/<the job named app-your-service-name-migrate-c...> -c wait-for-db` (and `-c migrate`): the Job waits for the database. `kubectl cnpg status app-db -n app --kubeconfig ~/.local/state/orrery/local/kubeconfig` must be healthy.
 - A Pod missing with `denied the request` in `kubectl -n app get events`: Kyverno refused an image (see the entry on the policy `app-images`); only the images by digest of the allowlist run in `app`.
 - `certificate verify failed` or `hostname ... doesn't match` in the backend log: `DB_SSLMODE: verify-full` reads the CA from `app-db-ca`; the host must be one of the server certificate's names (`app-db-rw.app.svc`). Do not weaken `DB_SSLMODE`.
 - A timeout through the Gateway while the Pods are Ready: the CiliumNetworkPolicy `app-from-gateway` must exist (`kubectl -n app get ciliumnetworkpolicy`); the Gateway's Envoy is the reserved identity `ingress`, which the chart's NetworkPolicies cannot select. `make ca-export`, and the name and address in `--resolve`, are the other usual causes.

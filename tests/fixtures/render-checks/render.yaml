@@ -117,7 +117,7 @@ metadata:
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: app-your-service-name-migrate-r1
+  name: app-your-service-name-migrate-c0123abcd
 spec:
   template:
     spec:

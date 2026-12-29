@@ -1,6 +1,6 @@
 # The database is isolated from the moment it exists, so the default-deny the template's chart adds later (task 5) changes nothing for it.
 # Ingress to the instance Pods: the other instance (replication), the template's backend and migration Pods (the labels its chart
-# 4.5.2 gives them: app.kubernetes.io/component backend and migration) and any Pod labelled orrery.io/db-client=true (throwaway test
+# gives them: app.kubernetes.io/component backend and migration) and any Pod labelled orrery.io/db-client=true (throwaway test
 # clients), the operator (the instance status port, 8000) and Prometheus (metrics, 9187).
 # Egress: DNS, the other instance, and the Kubernetes API (the instance manager reads and writes the Cluster status there). The API is
 # in the CiliumNetworkPolicy below: a plain NetworkPolicy cannot select the API server reliably (its address is a node address or the
