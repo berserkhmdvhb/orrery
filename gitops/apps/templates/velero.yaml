@@ -2,6 +2,10 @@
 # The chart brings its CRDs (large: ServerSideApply) and keeps them on delete; `scripts/gitops.sh down` sweeps the velero.io group.
 # The BackupStorageLocation and its credentials Secret are not in git (the endpoint holds the account ID): `scripts/gitops.sh up` makes them
 # from ~/.config/orrery/backup-s3.env. The Schedule in the values names that location (r2). The namespace is restricted.
+# The namespace's store (SecretStore openbao) and its ServiceAccount external-secrets come from the signed chart secret-store (values in
+# gitops/values/velero-secret-store.yaml). They are still in gitops/velero-extra and in the values' extraObjects as well: Argo CD warns
+# about a repeated resource and applies the last source's. The old ones leave in a second pull request, after the live Application has
+# shown this one synced (docs/operations/openbao.md, "Velero's store comes from a chart"). A new version: `scripts/addons.sh lock`.
 # Wave 1: after the wave-0 add-ons (cert-manager, the monitoring CRDs), with the other backup add-on.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
@@ -30,6 +34,14 @@ spec:
     - repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
       targetRevision: "{{ .Values.targetRevision }}"
       path: gitops/velero-extra
+    # Last on purpose: a resource that two sources hold comes from the last one, and the tests read the sources before it by position.
+    - repoURL: ghcr.io/lodestar-platform/charts
+      chart: secret-store
+      targetRevision: 1.0.0
+      helm:
+        releaseName: secret-store
+        valueFiles:
+          - $values/gitops/values/velero-secret-store.yaml
   destination:
     server: https://kubernetes.default.svc
     namespace: velero

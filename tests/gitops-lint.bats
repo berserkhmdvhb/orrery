@@ -284,6 +284,67 @@ vc_script() {
   [[ "${output}" == *"no Schedule is rendered"* ]]
 }
 
+# secret_store_checks FILE...: the store and the ServiceAccount of the chart secret-store for velero (offline, on objects as it renders them).
+sc_script() {
+  {
+    printf '#!/bin/bash\nsource "%s/scripts/lib/common.sh"\n' "${ROOT}"
+    sed -n '/^secret_store_checks() {/,/^}/p' "${F}"
+    printf 'secret_store_checks "$@"\nsummary\n'
+  } >"${BATS_TEST_TMPDIR}/s.sh"
+  chmod +x "${BATS_TEST_TMPDIR}/s.sh"
+  cat >"${BATS_TEST_TMPDIR}/store.yaml" <<'YAML'
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: external-secrets
+automountServiceAccountToken: false
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: openbao
+spec:
+  provider:
+    vault:
+      server: https://openbao-active.openbao.svc:8200
+      path: platform
+      caProvider: {type: ConfigMap, name: openbao-ca, key: ca.crt}
+      auth:
+        kubernetes: {role: app-velero}
+---
+# another add-on's store, with its namespace: not the chart's
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: openbao
+  namespace: monitoring
+spec:
+  provider:
+    vault: {path: platform, auth: {kubernetes: {role: app-monitoring}}}
+YAML
+}
+
+@test "secret_store_checks passes on the chart's render and gitops-lint calls it" {
+  sc_script
+  run "${BATS_TEST_TMPDIR}/s.sh" "${BATS_TEST_TMPDIR}/store.yaml"
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓ secret-store (velero)"* ]]
+  grep -q '^when_rendered "${t}.ok" secret-store secret_store_checks "${t}"$' "${F}"
+}
+
+@test "secret_store_checks names a wrong role, another path, no CA, a mounted token and a missing store" {
+  sc_script
+  S="${BATS_TEST_TMPDIR}/store.yaml"
+  for e in 's/role: app-velero/role: app-monitoring/:role' 's/^      path: platform/      path: apps/:path' '/caProvider/d:CA' 's/^automountServiceAccountToken: false/automountServiceAccountToken: true/:automountServiceAccountToken' 's/^  name: openbao$/  name: openbao\n  namespace: x/:SecretStore'; do
+    sed "${e%:*}" "${S}" >"${S}.bad"
+    run "${BATS_TEST_TMPDIR}/s.sh" "${S}.bad"
+    echo "${e}: ${output}"
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *"✗ secret-store (velero)"*"${e##*:}"* ]]
+  done
+}
+
 @test "gitops-lint calls velero_checks on the render of every chart" {
   grep -q '^when_rendered "${t}.ok" velero velero_checks "${t}"$' "${F}"
 }
@@ -351,7 +412,7 @@ when_rendered "'"${BATS_TEST_TMPDIR}"'/ok" velero good'
   [ "${status}" -eq 1 ]
   run grep -E 'when_rendered "\$\{t\}\.ok" .* "\$\{o\}"' "${F}"
   [ "${status}" -eq 1 ]
-  [ "$(grep -c '^when_rendered "${t}.ok" ' "${F}")" -eq 6 ]
+  [ "$(grep -c '^when_rendered "${t}.ok" ' "${F}")" -eq 7 ]
 }
 
 @test "ovh_checks with a failed render still checks the files that need no render, and says once that the render part was not checked" {

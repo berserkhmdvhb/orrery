@@ -142,13 +142,19 @@ locked_sha() { # URL NAME VERSION: the sha256 in the lock, empty when there is n
   awk -v k="$1 $2 $3" '!/^#/ && NF==4 && $1" "$2" "$3==k {print $4; exit}' "${LOCK}"
 }
 
-# Our own template's chart is signed keyless by its release workflow: check the signature of the pulled digest on every verify.
+# Our own charts are signed keyless by their release workflows: check the signature of the pulled digest on every verify.
 TEMPLATE_CHARTS="oci://ghcr.io/lodestar-platform/fullstack_template/charts"
+# The charts of the repository lodestar-platform/charts, released by the shared workflow of pipelines.
+SHARED_CHARTS="oci://ghcr.io/lodestar-platform/charts"
 verify_signature() { # URL NAME VERSION: cosign verify of the digest helm pulled
-  local ref err
+  local ref err signer
   ref="${1#oci://}/$2@$(tr -d '[:space:]' <"${tmp_dir}/$2-$3/digest")"
-  if err=$(cosign verify "${ref}" \
-    --certificate-identity-regexp '^https://github.com/lodestar-platform/fullstack_template/\.github/workflows/reusable-(build|chart-release)\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$' \
+  signer=(--certificate-identity-regexp '^https://github.com/lodestar-platform/fullstack_template/\.github/workflows/reusable-(build|chart-release)\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$')
+  # Every repository that calls the shared workflow signs with the same identity, so the source repository and its tag are named too.
+  [[ "$1" != "${SHARED_CHARTS}" ]] ||
+    signer=(--certificate-identity-regexp '^https://github.com/lodestar-platform/pipelines/\.github/workflows/reusable-chart-release\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$'
+      --certificate-github-workflow-repository lodestar-platform/charts --certificate-github-workflow-ref "refs/tags/$2-v$3")
+  if err=$(cosign verify "${ref}" "${signer[@]}" \
     --certificate-oidc-issuer https://token.actions.githubusercontent.com 2>&1 >/dev/null); then
     pass "$2 $3 signature verifies (${ref##*@})"
   else
@@ -181,7 +187,7 @@ cmd_verify() {
       fail "${name} ${ver} sha256 differs from the lock (lock ${want}, pulled ${got})"
     else
       pass "${name} ${ver} matches the lock"
-      [[ "${url}" != "${TEMPLATE_CHARTS}" ]] || verify_signature "${url}" "${name}" "${ver}"
+      case "${url}" in "${TEMPLATE_CHARTS}" | "${SHARED_CHARTS}") verify_signature "${url}" "${name}" "${ver}" ;; esac
     fi
   done <<<"${list}"
   summary

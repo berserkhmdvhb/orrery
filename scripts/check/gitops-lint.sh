@@ -266,6 +266,26 @@ velero_checks() {
     for v in "${bad[@]}"; do fail "velero: ${v}"; done
   fi
 }
+# secret_store_checks FILE...: what the chart secret-store must give namespace velero (gitops/values/velero-secret-store.yaml). The chart
+# writes no namespace (Argo CD puts its objects into the Application's), which tells its objects from the other add-ons' ones.
+secret_store_checks() {
+  local bad=() v
+  local files=("$@")
+  q() { yq -N "$1" "${files[@]}" 2>/dev/null || true; }
+  local store='select(.kind == "SecretStore" and .metadata.namespace == null)'
+  v="$(q "${store} | .metadata.name + \" \" + .spec.provider.vault.server + \" \" + .spec.provider.vault.path + \" \" + .spec.provider.vault.auth.kubernetes.role")"
+  [[ "${v}" == "openbao https://openbao-active.openbao.svc:8200 platform app-velero" ]] ||
+    bad+=("the SecretStore's name, server, path and role: expected openbao https://openbao-active.openbao.svc:8200 platform app-velero, found ${v:-nothing}")
+  v="$(q "${store} | .spec.provider.vault.caProvider | .type + \" \" + .name + \" \" + .key")"
+  [[ "${v}" == "ConfigMap openbao-ca ca.crt" ]] || bad+=("OpenBao's CA: expected ConfigMap openbao-ca ca.crt, found ${v:-nothing}")
+  v="$(q 'select(.kind == "ServiceAccount" and .metadata.name == "external-secrets" and .metadata.namespace == null) | .automountServiceAccountToken')"
+  [[ "${v}" == false ]] || bad+=("the ServiceAccount external-secrets: expected automountServiceAccountToken false, found ${v:-nothing}")
+  if [[ "${#bad[@]}" -eq 0 ]]; then
+    pass "secret-store (velero): the store openbao with role app-velero on platform, OpenBao's CA checked, the ServiceAccount without a mounted token"
+  else
+    for v in "${bad[@]}"; do fail "secret-store (velero): ${v}"; done
+  fi
+}
 # openbao_checks FILE...: what the rendered OpenBao chart and gitops/openbao must hold. Each wrong thing is named.
 openbao_checks() {
   local bad=() v img n=0
@@ -432,6 +452,7 @@ openbao_files_check() {
 }
 openbao_files_check
 when_rendered "${t}.ok" velero velero_checks "${t}"
+when_rendered "${t}.ok" secret-store secret_store_checks "${t}"
 when_rendered "${t}.ok" openbao openbao_checks "${t}" gitops/openbao/*.yaml
 when_rendered "${t}.ok" external-secrets external_secrets_checks "${t}"
 when_rendered "${t}.ok" "rendered charts" render_checks "${t}" gitops/cilium-config/*.yaml gitops/coredns/*.yaml gitops/cnpg-extra/*.yaml gitops/barman-cloud-extra/*.yaml
