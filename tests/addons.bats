@@ -351,6 +351,60 @@ template_fixture() { # a gitops app that uses the template chart, locked
   [ "${status}" -ne 0 ]
 }
 
+SHARED=oci://ghcr.io/lodestar-platform/charts
+SIGNER=https://github.com/lodestar-platform/pipelines/.github/workflows/reusable-chart-release.yml@refs/tags/v1.4.1
+
+shared_fixture() { # a gitops app that uses the chart secret-store, locked, and the certificate its release signs with
+  rm "${ADDONS_ROOT}/addons/cilium/Chart.yaml"
+  mkdir -p "${ADDONS_ROOT}/gitops/apps"
+  printf 'spec:\n  source:\n    repoURL: ghcr.io/lodestar-platform/charts\n    chart: secret-store\n    targetRevision: 1.0.0\n' > "${ADDONS_ROOT}/gitops/apps/app.yaml"
+  printf '%s secret-store 1.0.0 %s\n' "${SHARED}" "${SUM}" > "${LOCK}"
+  export STUB_COSIGN_CERT_IDENTITY="${SIGNER}" STUB_COSIGN_CERT_REPOSITORY=lodestar-platform/charts STUB_COSIGN_CERT_REF=refs/tags/secret-store-v1.0.0
+}
+
+refused() { # STATUS OUTPUT: the run failed with a cross that names the chart
+  [ "$1" -eq 1 ]
+  [[ "$2" == *"✗"*"secret-store 1.0.0 cosign verify failed"* ]]
+}
+
+@test "verify cosign-verifies a shared chart by its digest: the shared release workflow at a final tag, the repository charts, the chart's tag" {
+  shared_fixture
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
+  [ "${status}" -eq 0 ]
+  grep -q "^cosign verify ${SHARED#oci://}/secret-store@sha256:" "${BATS_TEST_TMPDIR}/calls"
+  grep -qF -- '--certificate-identity-regexp ^https://github.com/lodestar-platform/pipelines/\.github/workflows/reusable-chart-release\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ' "${BATS_TEST_TMPDIR}/calls"
+  grep -qF -- '--certificate-github-workflow-repository lodestar-platform/charts --certificate-github-workflow-ref refs/tags/secret-store-v1.0.0 ' "${BATS_TEST_TMPDIR}/calls"
+  grep -q -- '--certificate-oidc-issuer https://token.actions.githubusercontent.com' "${BATS_TEST_TMPDIR}/calls"
+}
+
+@test "verify refuses a shared chart signed by another workflow, or by the shared one at no final tag" {
+  shared_fixture
+  for s in "${SIGNER/pipelines/other}" "${SIGNER/reusable-chart-release/reusable-build}" "${SIGNER/v1.4.1/v1.4.1-rc.1}" "${SIGNER/refs\/tags\/v1.4.1/refs\/heads\/main}"; do
+    STUB_COSIGN_CERT_IDENTITY="${s}" run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
+    refused "${status}" "${output}"
+  done
+}
+
+@test "verify refuses a shared chart from another source repository" {
+  shared_fixture
+  STUB_COSIGN_CERT_REPOSITORY=lodestar-platform/fullstack_template run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
+  refused "${status}" "${output}"
+}
+
+@test "verify refuses a shared chart released from another tag" {
+  shared_fixture
+  for r in refs/tags/secret-store-v1.0.1 refs/tags/tenant-v1.0.0 refs/heads/main; do
+    STUB_COSIGN_CERT_REF="${r}" run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
+    refused "${status}" "${output}"
+  done
+}
+
+@test "verify refuses an unsigned shared chart" {
+  shared_fixture
+  STUB_COSIGN_UNSIGNED=1 run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
+  refused "${status}" "${output}"
+}
+
 @test "Hubble Relay is enabled in the values and rendered in the Cilium manifest, with no new exposed Service" {
   [ "$(yq '.cilium.hubble.relay.enabled' "${VALUES}")" = true ]
   [ "$(yq -N 'select(.kind == "Deployment" and .metadata.name == "hubble-relay") | .metadata.name' "${RENDER}")" = hubble-relay ]

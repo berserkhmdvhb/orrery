@@ -1,5 +1,21 @@
 #!/bin/bash
-# cosign stub: records argv; exits 1 when STUB_COSIGN_FAIL is set.
+# cosign stub: records argv; exits 1 when STUB_COSIGN_FAIL is set, or for a certificate the flags refuse (below).
 printf 'cosign %s\n' "$*" >> "$BATS_TEST_TMPDIR/calls"
+# STUB_COSIGN_CERT_IDENTITY, _REPOSITORY, _REF (off by default): the certificate of the signature. When one is set, the flag that
+# asks for it must accept it, or the call fails; STUB_COSIGN_UNSIGNED: there is no signature at all.
+[ -z "${STUB_COSIGN_UNSIGNED:-}" ] || { echo "Error: no signatures found" >&2; exit 1; }
+identity="" repository="" ref="" prev=""
+for a in "$@"; do
+  case "$prev" in
+    --certificate-identity-regexp) identity=$a ;;
+    --certificate-github-workflow-repository) repository=$a ;;
+    --certificate-github-workflow-ref) ref=$a ;;
+  esac
+  prev=$a
+done
+refuse() { echo "Error: none of the expected identities matched" >&2; exit 1; }
+if [ -n "${STUB_COSIGN_CERT_IDENTITY:-}" ]; then [[ "$STUB_COSIGN_CERT_IDENTITY" =~ $identity ]] || refuse; fi
+if [ -n "${STUB_COSIGN_CERT_REPOSITORY:-}" ] && [ -n "$repository" ]; then [ "$STUB_COSIGN_CERT_REPOSITORY" = "$repository" ] || refuse; fi
+if [ -n "${STUB_COSIGN_CERT_REF:-}" ] && [ -n "$ref" ]; then [ "$STUB_COSIGN_CERT_REF" = "$ref" ] || refuse; fi
 [ -z "${STUB_COSIGN_FAIL:-}" ] || { echo "Error: no matching signatures" >&2; exit 1; }
 echo '[{"critical":{}}]'
