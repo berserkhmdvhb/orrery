@@ -137,7 +137,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 
 ### A chart takes over objects that Argo CD already manages in two commits, not one
 - **Expected:** moving an object from a file in git to a chart, in one commit, leaves the object alone.
-- **Happened:** in the proof on a throwaway cluster (2026-12-29), the Application `velero` synced the commit before `root` had given it the new source, and `prune` deleted the SecretStore and the ServiceAccount. With `root` first, with the two steps in either order, and with both reverts, nothing was deleted.
+- **Happened:** in the proof on a throwaway cluster (2026-12-29), the Application `velero` synced the commit before `root` had given it the new source, and `prune` deleted the SecretStore and the ServiceAccount. With `root` first, with the two steps in either order, and with both reverts, nothing was deleted. The same proof for `monitoring` showed the same.
 - **Why:** the Application's spec comes from `root`, its objects from its own sources; both follow `main` and refresh by themselves.
 - **Fix:** one pull request adds the chart as the last source and keeps the old objects (Argo CD warns about the repeated resource and applies the last one); a second removes them, after the live Application shows the first synced ([openbao.md](../docs/operations/openbao.md#two-stores-come-from-a-chart)).
 - **Lesson:** an object never leaves one source and arrives in another in the same commit when a parent Application holds the list of sources.
