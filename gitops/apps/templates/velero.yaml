@@ -5,7 +5,7 @@
 # The namespace's store (SecretStore openbao) and its ServiceAccount external-secrets come from the signed chart secret-store (values in
 # gitops/values/velero-secret-store.yaml). They are still in gitops/velero-extra and in the values' extraObjects as well: Argo CD warns
 # about a repeated resource and applies the last source's. The old ones leave in a second pull request, after the live Application has
-# shown this one synced (docs/operations/openbao.md, "Velero's store comes from a chart"). A new version: `scripts/addons.sh lock`.
+# shown this one synced (docs/operations/openbao.md, "Two stores come from a chart"). A new version: `scripts/addons.sh lock`.
 # Wave 1: after the wave-0 add-ons (cert-manager, the monitoring CRDs), with the other backup add-on.
 apiVersion: argoproj.io/v1alpha1
 kind: Application

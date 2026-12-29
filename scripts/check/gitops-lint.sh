@@ -266,24 +266,26 @@ velero_checks() {
     for v in "${bad[@]}"; do fail "velero: ${v}"; done
   fi
 }
-# secret_store_checks FILE...: what the chart secret-store must give namespace velero (gitops/values/velero-secret-store.yaml). The chart
-# writes no namespace (Argo CD puts its objects into the Application's), which tells its objects from the other add-ons' ones.
+# secret_store_checks FILE...: what the chart secret-store must give namespaces monitoring and velero (gitops/values/*-secret-store.yaml).
+# The chart writes no namespace (Argo CD puts its objects into the Application's), which tells its objects from the other add-ons' ones
+# but not the two apart: both are read together, sorted.
 secret_store_checks() {
   local bad=() v
   local files=("$@")
-  q() { yq -N "$1" "${files[@]}" 2>/dev/null || true; }
+  q() { yq -N "$1" "${files[@]}" 2>/dev/null | LC_ALL=C sort | paste -sd, - || true; }
   local store='select(.kind == "SecretStore" and .metadata.namespace == null)'
+  local want='openbao https://openbao-active.openbao.svc:8200 platform app-'
   v="$(q "${store} | .metadata.name + \" \" + .spec.provider.vault.server + \" \" + .spec.provider.vault.path + \" \" + .spec.provider.vault.auth.kubernetes.role")"
-  [[ "${v}" == "openbao https://openbao-active.openbao.svc:8200 platform app-velero" ]] ||
-    bad+=("the SecretStore's name, server, path and role: expected openbao https://openbao-active.openbao.svc:8200 platform app-velero, found ${v:-nothing}")
+  [[ "${v}" == "${want}monitoring,${want}velero" ]] ||
+    bad+=("each SecretStore's name, server, path and role: expected ${want}monitoring,${want}velero, found ${v:-nothing}")
   v="$(q "${store} | .spec.provider.vault.caProvider | .type + \" \" + .name + \" \" + .key")"
-  [[ "${v}" == "ConfigMap openbao-ca ca.crt" ]] || bad+=("OpenBao's CA: expected ConfigMap openbao-ca ca.crt, found ${v:-nothing}")
+  [[ "${v}" == "ConfigMap openbao-ca ca.crt,ConfigMap openbao-ca ca.crt" ]] || bad+=("OpenBao's CA: expected ConfigMap openbao-ca ca.crt in both stores, found ${v:-nothing}")
   v="$(q 'select(.kind == "ServiceAccount" and .metadata.name == "external-secrets" and .metadata.namespace == null) | .automountServiceAccountToken')"
-  [[ "${v}" == false ]] || bad+=("the ServiceAccount external-secrets: expected automountServiceAccountToken false, found ${v:-nothing}")
+  [[ "${v}" == false,false ]] || bad+=("the ServiceAccounts external-secrets: expected two with automountServiceAccountToken false, found ${v:-nothing}")
   if [[ "${#bad[@]}" -eq 0 ]]; then
-    pass "secret-store (velero): the store openbao with role app-velero on platform, OpenBao's CA checked, the ServiceAccount without a mounted token"
+    pass "secret-store: the stores openbao with roles app-monitoring and app-velero on platform, OpenBao's CA checked, the ServiceAccounts without a mounted token"
   else
-    for v in "${bad[@]}"; do fail "secret-store (velero): ${v}"; done
+    for v in "${bad[@]}"; do fail "secret-store: ${v}"; done
   fi
 }
 # openbao_checks FILE...: what the rendered OpenBao chart and gitops/openbao must hold. Each wrong thing is named.
