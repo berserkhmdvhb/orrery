@@ -3099,15 +3099,16 @@ restarted alone before all three had restarted together (the restore script does
 
 The Secret written before stays with its old value until the next good sync.
 
-## Argo CD shows `RepeatedResourceWarning` on `velero`
+## Argo CD shows `RepeatedResourceWarning` on `monitoring` or `velero`
 
-**Symptom.** The Application `velero` carries conditions like `Resource /ServiceAccount/velero/external-secrets appeared 2 times among application resources.` and the same for the SecretStore `openbao`.
+**Symptom.** The Application `monitoring` or `velero` carries conditions like `Resource /ServiceAccount/velero/external-secrets appeared 2 times among application resources.` and the same for the SecretStore `openbao`.
 
 **Check.**
 
 ```
 export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
-kubectl -n argocd get application velero \
+APP=monitoring   # or velero
+kubectl -n argocd get application "${APP}" \
   -o jsonpath='{.status.sync.status}{"\n"}{range .status.conditions[*]}{.type}{": "}{.message}{"\n"}{end}'
 ```
 
@@ -3115,20 +3116,20 @@ kubectl -n argocd get application velero \
 
 **Cause.** Between the two pull requests of the switch to the chart `secret-store`, two sources hold the same object. Argo CD applies the last source's.
 
-**Fix.** Nothing while the switch is in progress; the second pull request ends it ([openbao.md](openbao.md#veleros-store-comes-from-a-chart)). The warning for any other object, or after that, means two sources define it: remove one.
+**Fix.** Nothing while the switch is in progress; the second pull request ends it ([openbao.md](openbao.md#two-stores-come-from-a-chart)). The warning for any other object, or after that, means two sources define it: remove one.
 
-## `secret-store (velero): ...` in `make gitops-lint`
+## `secret-store: ...` in `make gitops-lint`
 
-**Symptom.** `gitops-lint.sh` fails a line starting `secret-store (velero):` (the store's role or path, OpenBao's CA, or the ServiceAccount's token).
+**Symptom.** `gitops-lint.sh` fails a line starting `secret-store:` (a store's role or path, OpenBao's CA, or a ServiceAccount's token).
 
 **Check.**
 
 ```
-cat gitops/values/velero-secret-store.yaml
+cat gitops/values/monitoring-secret-store.yaml gitops/values/velero-secret-store.yaml
 scripts/addons.sh render-apps | grep -B3 -A30 '^kind: SecretStore'
 ```
 
-**Cause.** The values file or a new chart version changes what namespace `velero` gets.
+**Cause.** A values file or a new chart version changes what namespace `monitoring` or `velero` gets.
 
-**Fix.** Put the value back in `gitops/values/velero-secret-store.yaml`; after a chart update read the chart's `values.yaml` for renamed keys.
+**Fix.** Put the value back in the namespace's `*-secret-store.yaml`; after a chart update read the chart's `values.yaml` for renamed keys.
 
