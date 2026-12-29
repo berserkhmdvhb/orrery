@@ -42,6 +42,8 @@ spec:
         releaseName: secret-store
         valueFiles:
           - $values/gitops/values/velero-secret-store.yaml
+          - "$values/gitops/values/{{ .Values.env }}/velero-secret-store.yaml"
+        ignoreMissingValueFiles: true
   destination:
     server: https://kubernetes.default.svc
     namespace: velero
