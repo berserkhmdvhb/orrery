@@ -106,8 +106,8 @@ EOS
 # reader NAMESPACE FILE QUERY: the objects of the reader in that namespace, from the manifests QUERY selects in FILE.
 reader() {
   local objects account='[false]'
-  # monitoring's ServiceAccount is the chart secret-store's (gitops-lint reads it in the render), so none is in git
-  [ "$1" != monitoring ] || account='[]'
+  # the ServiceAccounts of monitoring and velero are the chart secret-store's (gitops-lint reads them in the render), so none is in git
+  [[ "$1" != monitoring && "$1" != velero ]] || account='[]'
   objects="$(yq -o=json "$3" "$2" | jq -s --arg ns "$1" 'flatten | map(select(.metadata.namespace == $ns))')"
   [ "$(jq -c '[.[] | select(.kind == "ServiceAccount" and .metadata.name == "external-secrets") | .automountServiceAccountToken]' <<<"${objects}")" = "${account}" ] || { echo "$1: ServiceAccount"; return 1; }
   [ "$(jq -cS '[.[] | select(.kind == "Role" and .metadata.name == "external-secrets-token") | .rules[]]' <<<"${objects}")" = \
