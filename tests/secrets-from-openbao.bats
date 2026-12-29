@@ -34,9 +34,10 @@ keys() { es "$1" '[.spec.data[].secretKey] + (.spec.target.template.data // {} |
 }
 
 @test "each namespace has one store per mount, with its own role and OpenBao's CA from the ConfigMap openbao-ca" {
-  [ "$(yq 'select(.kind == "SecretStore") | .metadata.namespace + " " + .spec.provider.vault.path + " " + .spec.provider.vault.auth.kubernetes.role' "${ALL}" | grep -v '^---' | sort | tr '\n' ,)" = "app apps app-app-local,monitoring platform app-monitoring," ]
-  [ "$(yq 'select(.kind == "SecretStore") | .spec.provider.vault.caProvider | .type + " " + .name + " " + .key' "${ALL}" | grep -c '^ConfigMap openbao-ca ca.crt$')" = 2 ]
-  # velero's store is the chart secret-store's, from these values: the CA and the server are its defaults (gitops-lint reads the render)
+  [ "$(yq 'select(.kind == "SecretStore") | .metadata.namespace + " " + .spec.provider.vault.path + " " + .spec.provider.vault.auth.kubernetes.role' "${ALL}" | grep -v '^---' | sort | tr '\n' ,)" = "app apps app-app-local," ]
+  [ "$(yq 'select(.kind == "SecretStore") | .spec.provider.vault.caProvider | .type + " " + .name + " " + .key' "${ALL}" | grep -c '^ConfigMap openbao-ca ca.crt$')" = 1 ]
+  # the stores of monitoring and velero are the chart secret-store's, from these values: the CA and the server are its defaults (gitops-lint reads the render)
+  [ "$(yq -o=json -I=0 '.' "${G}/values/monitoring-secret-store.yaml")" = '{"kind":"openbao","openbao":{"path":"platform","role":"app-monitoring"}}' ]
   [ "$(yq -o=json -I=0 '.' "${G}/values/velero-secret-store.yaml")" = '{"kind":"openbao","openbao":{"path":"platform","role":"app-velero"}}' ]
 }
 
