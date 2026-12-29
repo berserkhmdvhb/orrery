@@ -14,8 +14,8 @@ load lib/gitops-fixture
   [ "$(yq '.spec.syncPolicy.syncOptions | contains(["ServerSideApply=true", "CreateNamespace=true"])' "${a}")" = true ]
   [ "$(yq '.spec.syncPolicy.managedNamespaceMetadata.labels["pod-security.kubernetes.io/enforce"]' "${a}")" = privileged ]
   [ "$(yq '.spec.destination.namespace' "${a}")" = monitoring ]
-  [ "$(yq '.spec.sources[] | select(.chart) | .chart + " " + .repoURL' "${a}")" = "kube-prometheus-stack https://prometheus-community.github.io/helm-charts" ]
-  [ "$(yq '.spec.sources[] | select(.chart) | .chart + " " + .targetRevision' "${a}")" = "kube-prometheus-stack 94.3.0" ]
+  [ "$(yq '.spec.sources[0] | .chart + " " + .repoURL' "${a}")" = "kube-prometheus-stack https://prometheus-community.github.io/helm-charts" ]
+  [ "$(yq '.spec.sources[0] | .chart + " " + .targetRevision' "${a}")" = "kube-prometheus-stack 94.3.0" ]
 }
 
 @test "monitors waits for the CRDs: skips the dry run and retries" {
@@ -29,6 +29,14 @@ load lib/gitops-fixture
   out="$("${ROOT}/.tools/bin/helm" template root "${ROOT}/gitops/apps" --show-only templates/projects.yaml --set-string repoURL=x)"
   [ "$(yq 'select(.metadata.name == "platform") | .spec.sourceRepos | contains(["https://prometheus-community.github.io/helm-charts"])' <<< "${out}")" = true ]
   [ "$(yq 'select(.metadata.name == "platform") | .spec.destinations[].namespace | select(. == "monitoring")' <<< "${out}")" = monitoring ]
+}
+
+@test "monitoring's store comes from the chart secret-store 1.0.0: the last source, locked, its own values file" {
+  a="${ROOT}/gitops/apps/templates/monitoring.yaml"
+  [ "$(yq '.spec.sources[-1] | .repoURL + " " + .chart + " " + .targetRevision + " " + .helm.releaseName' "${a}")" = "ghcr.io/lodestar-platform/charts secret-store 1.0.0 secret-store" ]
+  [ "$(yq '.spec.sources[-1].helm.valueFiles[0]' "${a}")" = '$values/gitops/values/monitoring-secret-store.yaml' ]
+  [ "$(yq -o=json -I=0 '.' "${ROOT}/gitops/values/monitoring-secret-store.yaml")" = '{"kind":"openbao","openbao":{"path":"platform","role":"app-monitoring"}}' ]
+  grep -qE '^oci://ghcr\.io/lodestar-platform/charts secret-store 1\.0\.0 [0-9a-f]{64}$' "${ROOT}/addons/charts.lock"
 }
 
 @test "etcd is scraped by a static job at the control plane IPs in nodes.json (Argo CD excludes Endpoints)" {

@@ -388,7 +388,7 @@ A store belongs to one namespace (`SecretStore`): there is no `ClusterSecretStor
 | `velero` | `app-velero` | `platform/data/velero/*` |
 | `app` | `app-app-local` | `apps/data/app/local/*` |
 
-The store and the ServiceAccount of `velero` come from the chart `secret-store`: [Velero's store comes from a chart](#veleros-store-comes-from-a-chart).
+The stores and ServiceAccounts of `monitoring` and `velero` come from the chart `secret-store`: [Two stores come from a chart](#two-stores-come-from-a-chart).
 
 The app's path says `local`; the same entry applies with `ORRERY_ENV=ovh`, to that cluster's own store.
 
@@ -466,38 +466,41 @@ must answer a delete); the Secrets stay. Then delete
 `gitops/apps/templates/external-secrets.yaml` in git and `kubectl delete namespace external-secrets`. The CRDs stay
 (`kubectl get crd -o name | grep external-secrets.io`); `make gitops-down` removes all of it.
 
-### Velero's store comes from a chart
+### Two stores come from a chart
 
-The Application `velero` takes `secret-store` from `ghcr.io/lodestar-platform/charts` as its last source
-(values in `gitops/values/velero-secret-store.yaml`): the SecretStore `openbao` and the ServiceAccount `external-secrets`. The
-ExternalSecret (`gitops/velero-extra`) and the Role and RoleBinding `external-secrets-token` (`gitops/values/velero.yaml`) stay here.
-`scripts/addons.sh verify` checks the chart's signature and its lock line. For a new version change `targetRevision`, then:
+The Applications `monitoring` and `velero` each take `secret-store` from `ghcr.io/lodestar-platform/charts` as their last source
+(values in `gitops/values/monitoring-secret-store.yaml` and `velero-secret-store.yaml`): the SecretStore `openbao` and the
+ServiceAccount `external-secrets`. The ExternalSecrets and the Roles and RoleBindings `external-secrets-token` stay here
+(`gitops/values/monitoring.yaml`, `gitops/values/velero.yaml`, `gitops/velero-extra`). `scripts/addons.sh verify` checks the chart's
+signature and its lock line. For a new version change `targetRevision` in both Applications, then:
 
 ```
 scripts/addons.sh lock
 ```
 
-**The switch takes two pull requests, never one.** `root` changes the Application's sources, the Application reads its files from git
-itself, and both follow `main`. In one commit, `velero` can see the old objects gone before it has the new source, and `prune` deletes
-the store and the ServiceAccount. So:
+**The switch of an Application takes two pull requests, never one.** `root` changes the Application's sources, the Application reads
+its files from git itself, and both follow `main`. In one commit, the Application can see the old objects gone before it has the new
+source, and `prune` deletes the store and the ServiceAccount. So:
 
 1. **First pull request:** adds the source and keeps the old objects. Argo CD shows the warning `RepeatedResourceWarning` for both and
    applies the last source's.
-2. **Read the live Application** (the lab must be running; not around 03:00 UTC, when Velero backs up):
+2. **Read the live Application** (the lab must be running; not around 03:00 UTC, when Velero backs up). `APP` is `monitoring` or
+   `velero`, and the namespace has the same name:
 
 ```
 export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
-kubectl -n argocd get application velero \
+APP=monitoring
+kubectl -n argocd get application "${APP}" \
   -o jsonpath='{.status.sync.status}{"\n"}{.spec.sources[*].chart}{"\n"}{range .status.conditions[*]}{.type}{": "}{.message}{"\n"}{end}'
-kubectl -n velero get secretstore openbao
+kubectl -n "${APP}" get secretstore openbao
 ```
 
-*Expected:* `Synced`, `velero secret-store`, two `RepeatedResourceWarning` lines, and the store `Valid`.
+*Expected:* `Synced`, the Application's own chart and `secret-store`, two `RepeatedResourceWarning` lines, and the store `Valid`.
 
 3. **Second pull request:** removes the old store and ServiceAccount. Merge it only after step 2.
 
-**Way back:** revert the second pull request, wait until `velero` is `Synced` again, then revert the first. Never both at once. After
-the first one's revert, `velero` can show `ComparisonError: ... set kind to secret-manager, openbao or infisical` until `root` has
+**Way back:** revert the second pull request, wait until the Application is `Synced` again, then revert the first. Never both at once.
+After the first one's revert, it can show `ComparisonError: ... set kind to secret-manager, openbao or infisical` until `root` has
 taken the source out: the values file is already gone from git. Nothing is deleted meanwhile.
 
 ## The weekly comparison

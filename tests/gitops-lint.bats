@@ -284,7 +284,8 @@ vc_script() {
   [[ "${output}" == *"no Schedule is rendered"* ]]
 }
 
-# secret_store_checks FILE...: the store and the ServiceAccount of the chart secret-store for velero (offline, on objects as it renders them).
+# secret_store_checks FILE...: the stores and the ServiceAccounts of the chart secret-store for monitoring and velero (offline, on objects as it
+# renders them).
 sc_script() {
   {
     printf '#!/bin/bash\nsource "%s/scripts/lib/common.sh"\n' "${ROOT}"
@@ -312,15 +313,34 @@ spec:
       auth:
         kubernetes: {role: app-velero}
 ---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: external-secrets
+automountServiceAccountToken: false
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: openbao
+spec:
+  provider:
+    vault:
+      server: https://openbao-active.openbao.svc:8200
+      path: platform
+      caProvider: {type: ConfigMap, name: openbao-ca, key: ca.crt}
+      auth:
+        kubernetes: {role: app-monitoring}
+---
 # another add-on's store, with its namespace: not the chart's
 apiVersion: external-secrets.io/v1
 kind: SecretStore
 metadata:
   name: openbao
-  namespace: monitoring
+  namespace: app
 spec:
   provider:
-    vault: {path: platform, auth: {kubernetes: {role: app-monitoring}}}
+    vault: {path: apps, auth: {kubernetes: {role: app-app-local}}}
 YAML
 }
 
@@ -329,20 +349,25 @@ YAML
   run "${BATS_TEST_TMPDIR}/s.sh" "${BATS_TEST_TMPDIR}/store.yaml"
   echo "${output}"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"✓ secret-store (velero)"* ]]
+  [[ "${output}" == *"✓ secret-store:"* ]]
   grep -q '^when_rendered "${t}.ok" secret-store secret_store_checks "${t}"$' "${F}"
 }
 
 @test "secret_store_checks names a wrong role, another path, no CA, a mounted token and a missing store" {
   sc_script
   S="${BATS_TEST_TMPDIR}/store.yaml"
-  for e in 's/role: app-velero/role: app-monitoring/:role' 's/^      path: platform/      path: apps/:path' '/caProvider/d:CA' 's/^automountServiceAccountToken: false/automountServiceAccountToken: true/:automountServiceAccountToken' 's/^  name: openbao$/  name: openbao\n  namespace: x/:SecretStore'; do
+  for e in 's/role: app-velero/role: app-monitoring/:role' 's/role: app-monitoring/role: app-velero/:role' 's/^      path: platform/      path: apps/:path' '/caProvider/d:CA' 's/^automountServiceAccountToken: false/automountServiceAccountToken: true/:automountServiceAccountToken' 's/^  name: openbao$/  name: openbao\n  namespace: x/:SecretStore'; do
     sed "${e%:*}" "${S}" >"${S}.bad"
     run "${BATS_TEST_TMPDIR}/s.sh" "${S}.bad"
     echo "${e}: ${output}"
     [ "${status}" -eq 1 ]
-    [[ "${output}" == *"✗ secret-store (velero)"*"${e##*:}"* ]]
+    [[ "${output}" == *"✗ secret-store:"*"${e##*:}"* ]]
   done
+  # one of the two stores is gone
+  yq 'select(.kind != "SecretStore" or .spec.provider.vault.auth.kubernetes.role != "app-monitoring")' "${S}" >"${S}.bad"
+  run "${BATS_TEST_TMPDIR}/s.sh" "${S}.bad"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗ secret-store:"*"SecretStore"* ]]
 }
 
 @test "gitops-lint calls velero_checks on the render of every chart" {
