@@ -362,9 +362,9 @@ shared_fixture() { # a gitops app that uses the chart secret-store, locked, and 
   export STUB_COSIGN_CERT_IDENTITY="${SIGNER}" STUB_COSIGN_CERT_REPOSITORY=lodestar-platform/charts STUB_COSIGN_CERT_REF=refs/tags/secret-store-v1.0.0
 }
 
-refused() { # the last run failed with a cross that names the chart
-  [ "${status}" -eq 1 ]
-  [[ "${output}" == *"✗"*"secret-store 1.0.0 cosign verify failed"* ]]
+refused() { # STATUS OUTPUT: the run failed with a cross that names the chart
+  [ "$1" -eq 1 ]
+  [[ "$2" == *"✗"*"secret-store 1.0.0 cosign verify failed"* ]]
 }
 
 @test "verify cosign-verifies a shared chart by its digest: the shared release workflow at a final tag, the repository charts, the chart's tag" {
@@ -381,28 +381,28 @@ refused() { # the last run failed with a cross that names the chart
   shared_fixture
   for s in "${SIGNER/pipelines/other}" "${SIGNER/reusable-chart-release/reusable-build}" "${SIGNER/v1.4.1/v1.4.1-rc.1}" "${SIGNER/refs\/tags\/v1.4.1/refs\/heads\/main}"; do
     STUB_COSIGN_CERT_IDENTITY="${s}" run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
-    refused
+    refused "${status}" "${output}"
   done
 }
 
 @test "verify refuses a shared chart from another source repository" {
   shared_fixture
   STUB_COSIGN_CERT_REPOSITORY=lodestar-platform/fullstack_template run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
-  refused
+  refused "${status}" "${output}"
 }
 
 @test "verify refuses a shared chart released from another tag" {
   shared_fixture
   for r in refs/tags/secret-store-v1.0.1 refs/tags/tenant-v1.0.0 refs/heads/main; do
     STUB_COSIGN_CERT_REF="${r}" run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
-    refused
+    refused "${status}" "${output}"
   done
 }
 
 @test "verify refuses an unsigned shared chart" {
   shared_fixture
   STUB_COSIGN_UNSIGNED=1 run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
-  refused
+  refused "${status}" "${output}"
 }
 
 @test "Hubble Relay is enabled in the values and rendered in the Cilium manifest, with no new exposed Service" {

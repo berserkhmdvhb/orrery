@@ -52,11 +52,18 @@ apps() { helm template apps "${ROOT}/gitops/apps" --set repoURL=https://example.
     for f in "${ROOT}"/gitops/apps/templates/*.yaml; do
       a="$(yq 'select(.kind == "Application") | .metadata.name' "${f}")"
       [ -n "${a}" ] && [ "${a}" != '---' ] || continue
-      last="$(yq 'select(.metadata.name == "'"${a}"'") | (.spec.sources // [.spec.source])[] | select(.helm.valueFiles) | .helm.valueFiles[-1]' <<<"${out}")"
-      [ -n "${last}" ] || continue
+      # one line for each source with value files: its last two files and whether a missing one is ignored
+      sources="$(yq 'select(.metadata.name == "'"${a}"'") | (.spec.sources // [.spec.source])[] | select(.helm.valueFiles) | [.helm.valueFiles[-2], .helm.valueFiles[-1], .helm.ignoreMissingValueFiles] | join(" ")' <<<"${out}" | sed '/^---$/d; /^$/d')"
+      [ -n "${sources}" ] || continue
       n=$((n + 1))
-      [ "${last}" = "\$values/gitops/values/${e}/${f##*/}" ]
-      [ "$(yq 'select(.metadata.name == "'"${a}"'") | (.spec.sources // [.spec.source]) | .[] | select(.helm.valueFiles) | .helm.ignoreMissingValueFiles' <<<"${out}")" = true ]
+      i=0
+      while read -r base last ignore; do
+        # the first such source's files have the Application's file name, a later one's begin with it (velero-secret-store.yaml)
+        if [ "${i}" -eq 0 ]; then [ "${base##*/}" = "${f##*/}" ]; else [[ "${base##*/}" == "$(basename "${f}" .yaml)"-*.yaml ]]; fi
+        [ "${last}" = "\$values/gitops/values/${e}/${base##*/}" ]
+        [ "${ignore}" = true ]
+        i=$((i + 1))
+      done <<<"${sources}"
     done
     [ "${n}" -ge 12 ]
   done

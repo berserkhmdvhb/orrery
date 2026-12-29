@@ -360,7 +360,7 @@ velero_docs() { sed 's/^--- kubectl.*/---/' "${BATS_TEST_TMPDIR}/stdin" > "${BAT
 @test "velero's store comes from the chart secret-store 1.0.0: the last source, locked, its own values file, in the platform project" {
   a="${ROOT}/gitops/apps/templates/velero.yaml"
   [ "$(yq '.spec.sources[-1] | .repoURL + " " + .chart + " " + .targetRevision + " " + .helm.releaseName' "${a}")" = "ghcr.io/lodestar-platform/charts secret-store 1.0.0 secret-store" ]
-  [ "$(yq '.spec.sources[-1].helm.valueFiles | join(",")' "${a}")" = '$values/gitops/values/velero-secret-store.yaml' ]
+  [ "$(yq '.spec.sources[-1].helm.valueFiles[0]' "${a}")" = '$values/gitops/values/velero-secret-store.yaml' ]
   [ "$(yq -o=json -I=0 '.' "${ROOT}/gitops/values/velero-secret-store.yaml")" = '{"kind":"openbao","openbao":{"path":"platform","role":"app-velero"}}' ]
   grep -qE '^oci://ghcr\.io/lodestar-platform/charts secret-store 1\.0\.0 [0-9a-f]{64}$' "${ROOT}/addons/charts.lock"
   # platform is the first project of the file
