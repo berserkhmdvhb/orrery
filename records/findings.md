@@ -1306,3 +1306,12 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Record:** [alerts](../docs/operations/alerts.md), PR #188.
 - **Lodestar:** applies: any Alertmanager run by the operator.
 
+
+### Two alerts of the first evening were about the way in, and one counted wrongly
+- **Expected:** a message on Telegram means that something needs a look.
+- **Happened**, on 2026-12-30, in the first minutes with the bot: `KubeMemoryOvercommit` fired, while `make capacity-check` says that everything fits with any node down; `AlertmanagerClusterFailedToSendAlerts` fired for the messages that failed before the token was there; and one message was lost because its text arrived half a minute before the address of the runbooks.
+- **Why:** the chart's alert compares the requests of all Pods with the room of two nodes, and so also counts the lost node's own DaemonSet and static Pods. The two parts of a message come from two Applications.
+- **Fix:** `MemoryDoesNotFitWithOneNodeDown` counts as the check does, and the chart's alert is off. The other two ended by themselves and are in the troubleshooting page.
+- **Lesson:** before alerts go to a person, read each one that already fires, and compare it with the rule you live by.
+- **Record:** [troubleshooting](../docs/operations/troubleshooting.md#the-memory-requests-do-not-fit-with-one-node-down).
+- **Lodestar:** applies: any three-node cluster with the kube-prometheus-stack.

@@ -3173,6 +3173,34 @@ kubectl -n monitoring logs alertmanager-monitoring-kube-prometheus-alertmanager-
   network, then `kubectl -n monitoring get cnp alertmanager-egress`, and in `make ui-open UI=hubble` the dropped flows of
   `monitoring`.
 
+- `template: no such template "orrery.runbooks"`, once, right after the first merge of the alerts: harmless. The message's text and the address of
+  the runbooks come from two Applications, and the first was synced half a minute before the second (2026-12-30). Later messages
+  go out. When it keeps coming, the root Application is not synced: `make status`.
+
+**After the first `make gitops-up` with the bot's values** the bot writes `AlertmanagerClusterFailedToSendAlerts`: the messages that failed while
+the token was missing. It ends by itself.
+
+## The memory requests do not fit with one node down
+
+**Symptom.** The alert `MemoryDoesNotFitWithOneNodeDown` fires. While the three nodes run, nothing is wrong. When one fails, some Pods stay
+`Pending` until it is back.
+
+**Check.** Read-only:
+
+```
+cd ~/Documents/projects/k8s/repo/orrery
+make capacity-check
+```
+
+*Expected:* three `✓ all requests fit with orrery-cpN down` lines, each with the sum of the requests and the room. With the alert, one or more say `✗`.
+The alert reads the same numbers from Prometheus, without the requests of init containers.
+
+**Fix.** Lower the requests that the check's warnings call far above the use, or give the nodes more memory
+([the rule](operate.md#capacity-do-the-requests-fit-with-one-node-down)). A new application may be what no longer fits.
+
+**`KubeMemoryOvercommit`,** the chart's own alert, is off. It also counts the lost node's own DaemonSet and static Pods, which go with their
+node: on 2026-12-30 it fired (21,913 MiB of requests, room for 19,112) while 18,855 MiB at most had to fit.
+
 ## Every ready CoreDNS Pod is on one node
 
 **Symptom.** The alert `CoreDNSReplicasColocated` fires: that node going down takes cluster DNS with it. Talos's anti-affinity is

@@ -1,0 +1,60 @@
+# promtool unit tests for gitops/monitors/capacity-rules.yaml (run by scripts/check/rules.sh, so by make check). Three nodes with room for 100
+# each; every node runs one DaemonSet Pod of 30 and one static Pod of 10, and one Deployment Pod moves.
+rule_files: [capacity-rules.yaml]
+evaluation_interval: 1m
+tests:
+  # All requests (120 + 80 = 200, and a finished Job of 50) are what the chart's alert compares with 200. With a node down 160 of 200 is asked.
+  - name: the lost node's own Pods and finished Pods are not counted
+    interval: 1m
+    input_series: &nodes
+      - {series: 'kube_node_status_allocatable{job="kube-state-metrics", resource="memory", node="a"}', values: 100x60}
+      - {series: 'kube_node_status_allocatable{job="kube-state-metrics", resource="memory", node="b"}', values: 100x60}
+      - {series: 'kube_node_status_allocatable{job="kube-state-metrics", resource="memory", node="c"}', values: 100x60}
+      - {series: 'kube_pod_container_resource_requests{job="kube-state-metrics", resource="memory", namespace="s", pod="ds-a", node="a", container="x"}', values: 20x60}
+      - {series: 'kube_pod_container_resource_requests{job="kube-state-metrics", resource="memory", namespace="s", pod="ds-a", node="a", container="y"}', values: 10x60}
+      - {series: 'kube_pod_container_resource_requests{job="kube-state-metrics", resource="memory", namespace="s", pod="ds-b", node="b", container="x"}', values: 30x60}
+      - {series: 'kube_pod_container_resource_requests{job="kube-state-metrics", resource="memory", namespace="s", pod="ds-c", node="c", container="x"}', values: 30x60}
+      - {series: 'kube_pod_container_resource_requests{job="kube-state-metrics", resource="memory", namespace="s", pod="api-a", node="a", container="x"}', values: 10x60}
+      - {series: 'kube_pod_container_resource_requests{job="kube-state-metrics", resource="memory", namespace="s", pod="api-b", node="b", container="x"}', values: 10x60}
+      - {series: 'kube_pod_container_resource_requests{job="kube-state-metrics", resource="memory", namespace="s", pod="api-c", node="c", container="x"}', values: 10x60}
+      - {series: 'kube_pod_container_resource_requests{job="kube-state-metrics", resource="memory", namespace="s", pod="job", node="c", container="x"}', values: 50x60}
+      - {series: 'kube_pod_container_resource_requests{job="kube-state-metrics", resource="memory", namespace="s", pod="app", node="c", container="x"}', values: 80x20 125x40}
+      - {series: 'kube_pod_owner{job="kube-state-metrics", namespace="s", pod="ds-a", owner_kind="DaemonSet"}', values: 1x60}
+      - {series: 'kube_pod_owner{job="kube-state-metrics", namespace="s", pod="ds-b", owner_kind="DaemonSet"}', values: 1x60}
+      - {series: 'kube_pod_owner{job="kube-state-metrics", namespace="s", pod="ds-c", owner_kind="DaemonSet"}', values: 1x60}
+      - {series: 'kube_pod_owner{job="kube-state-metrics", namespace="s", pod="api-a", owner_kind="Node"}', values: 1x60}
+      - {series: 'kube_pod_owner{job="kube-state-metrics", namespace="s", pod="api-b", owner_kind="Node"}', values: 1x60}
+      - {series: 'kube_pod_owner{job="kube-state-metrics", namespace="s", pod="api-c", owner_kind="Node"}', values: 1x60}
+      - {series: 'kube_pod_owner{job="kube-state-metrics", namespace="s", pod="app", owner_kind="ReplicaSet"}', values: 1x60}
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="s", pod="ds-a", phase="Running"}', values: 1x60}
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="s", pod="ds-b", phase="Running"}', values: 1x60}
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="s", pod="ds-c", phase="Running"}', values: 1x60}
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="s", pod="api-a", phase="Running"}', values: 1x60}
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="s", pod="api-b", phase="Running"}', values: 1x60}
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="s", pod="api-c", phase="Running"}', values: 1x60}
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="s", pod="job", phase="Running"}', values: 0x60}
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="s", pod="job", phase="Succeeded"}', values: 1x60}
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="s", pod="app", phase="Running"}', values: 1x60}
+    promql_expr_test:
+      - expr: node:orrery_memory_short_when_down:bytes
+        eval_time: 10m
+        exp_samples:
+          - {labels: 'node:orrery_memory_short_when_down:bytes{node="a"}', value: -40}
+          - {labels: 'node:orrery_memory_short_when_down:bytes{node="b"}', value: -40}
+          - {labels: 'node:orrery_memory_short_when_down:bytes{node="c"}', value: -40}
+    alert_rule_test:
+      - {eval_time: 20m, alertname: MemoryDoesNotFitWithOneNodeDown, exp_alerts: []}
+  # From minute 21 the app asks for 125: 205 of 200 with a node down.
+  - name: it fires after half an hour when a Pod would find no place
+    interval: 1m
+    input_series: *nodes
+    alert_rule_test:
+      - {eval_time: 45m, alertname: MemoryDoesNotFitWithOneNodeDown, exp_alerts: []}
+      - eval_time: 55m
+        alertname: MemoryDoesNotFitWithOneNodeDown
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "The memory requests no longer fit on two nodes"
+              runbook_url: docs/operations/troubleshooting.md#the-memory-requests-do-not-fit-with-one-node-down
+              description: "With one node down, Pods that ask for 5B would find no place. All is well while the three nodes run. See docs/operations/troubleshooting.md, 'The memory requests do not fit with one node down'."

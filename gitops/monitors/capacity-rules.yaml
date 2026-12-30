@@ -1,0 +1,38 @@
+# The rule of records/0004-sizing.md as an alert: with any one node down, all memory requests fit on the other two. It replaces the chart's
+# KubeMemoryOvercommit (off in gitops/values/monitoring.yaml), which also counts the lost node's own DaemonSet and static Pods: those go
+# with their node and need no new place, so that alert fired while `make capacity-check` was green. Validated by `make rules-check`.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: capacity
+  namespace: monitoring
+spec:
+  groups:
+    - name: capacity
+      rules:
+        # Requests of running and waiting Pods, in bytes. Init containers are not in this metric.
+        - record: namespace_pod_node:orrery_memory_requests:sum
+          expr: |
+            sum by (namespace, pod, node) (kube_pod_container_resource_requests{job="kube-state-metrics", resource="memory"})
+            and on (namespace, pod) (kube_pod_status_phase{job="kube-state-metrics", phase=~"Pending|Running"} == 1)
+        # Per node, how much too much is asked for when that node is down: all requests, less those that go with it, less the room of the others.
+        - record: node:orrery_memory_short_when_down:bytes
+          expr: |
+            scalar(sum(namespace_pod_node:orrery_memory_requests:sum))
+            - sum by (node) (
+                namespace_pod_node:orrery_memory_requests:sum
+                and on (namespace, pod) kube_pod_owner{job="kube-state-metrics", owner_kind=~"DaemonSet|Node"}
+              )
+            - (
+                scalar(sum(kube_node_status_allocatable{job="kube-state-metrics", resource="memory"}))
+                - sum by (node) (kube_node_status_allocatable{job="kube-state-metrics", resource="memory"})
+              )
+        - alert: MemoryDoesNotFitWithOneNodeDown
+          expr: max(node:orrery_memory_short_when_down:bytes) > 0
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The memory requests no longer fit on two nodes"
+            runbook_url: docs/operations/troubleshooting.md#the-memory-requests-do-not-fit-with-one-node-down
+            description: "With one node down, Pods that ask for {{ $value | humanize1024 }}B would find no place. All is well while the three nodes run. See docs/operations/troubleshooting.md, 'The memory requests do not fit with one node down'."
