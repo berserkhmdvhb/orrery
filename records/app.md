@@ -105,3 +105,18 @@ instances, the Gateway, Argo CD reading a Git server in the cluster. A request a
 
 Not rehearsed: Talos, netkit and BPF host routing (the laptop's kind nodes need veth and the node's own rules), OpenBao and External
 Secrets (Secrets made by hand), the lab CA through OpenBao, Longhorn, the database's backups and plugin, monitoring, traces, drains.
+
+### In the lab (2026-12-30)
+
+The signer was merged first, then a database backup taken, then the chart. A probe of five requests a second ran through the Gateway.
+
+- Argo CD took the chart 60 s after the merge; the first new Pods came 90 s after it, the last old Pod was gone 80 s later.
+- No request failed. The migration Job ran once (22 s). No old backend restarted.
+- Afterwards all 22 Applications were Synced and Healthy and `make status` passed its 6 checks.
+- The new Pods were admitted by the shared signer's rule, with Talos, OpenBao, External Secrets and Longhorn as the lab has them.
+
+- The data: no rows were counted before the update, so the database's own counters answer afterwards. `pg_stat_user_tables` shows 0 rows
+  inserted, changed or deleted in both tables since the server started a day earlier (`items` 0 rows, `alembic_version` 1 row, revision
+  `0001`). These counters do not show a TRUNCATE. Next time: count the rows of each table before the merge and after it.
+
+Not checked here: the way back.
