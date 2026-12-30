@@ -81,7 +81,7 @@ comes from [`pipelines`](https://github.com/lodestar-platform/pipelines) at a re
 
 ## What changed in step 5
 
-The template app now runs on the lab: its chart (8.0.0) is the Application `app`, behind a Gateway at `https://app.orrery.test`, with its
+The template app now runs on the lab: its chart (4.5.2) is the Application `app`, behind a Gateway at `https://app.orrery.test`, with its
 database in CloudNativePG (`app-db`, two instances), cert-manager for the lab CA, and Kyverno allowing only signed or allowlisted images in
 `app`. `make gitops-up` makes the database credentials once; `make probe-run` measures the app, and a worker drain proves it
 ([records/app-disruption.md](records/app-disruption.md)). `make gitops-up` installs 22 Applications.

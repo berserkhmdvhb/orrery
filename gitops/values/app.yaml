@@ -1,4 +1,4 @@
-# The template app (app-chart-8.yaml comes after this file), read after the chart's own production values: only the lab's differences
+# The template app (chart your-service-name 4.5.2), read after the chart's own values.production.yaml: only the lab's differences
 # from production are here, each with its reason. Production's shape is kept: 2 replicas, PodDisruptionBudgets, verify-full, no
 # anonymous-by-default image tags, default-deny NetworkPolicies.
 

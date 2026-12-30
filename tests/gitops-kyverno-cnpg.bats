@@ -400,23 +400,18 @@ load lib/gitops-fixture
   [[ "${output}" == *clusters.postgresql.cnpg.io* ]]
 }
 
-@test "app is wave 3 from the template's OCI chart app 8.0.0 with the chart's production values first, then ours, in the existing namespace app, project apps" {
+@test "app is wave 3 from the template's OCI chart 4.5.2 with production's values first, then ours, in the existing namespace app, project apps" {
   a="${ROOT}/gitops/apps/templates/app.yaml"
   [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${a}")" = 3 ]
   [ "$(yq '.spec.project' "${a}")" = apps ]
-  [ "$(yq '.spec.sources[] | select(.chart) | .chart + " " + .repoURL + " " + .targetRevision' "${a}")" = "app ghcr.io/lodestar-platform/fullstack_template/charts 8.0.0" ]
-  [ "$(yq '.spec.sources[] | select(.chart) | .helm.valueFiles | join(",")' "${a}")" = 'values.prod.yaml,$values/gitops/values/app.yaml,$values/gitops/values/app-chart-8.yaml,$values/gitops/values/{{ .Values.env }}/app.yaml' ]
+  [ "$(yq '.spec.sources[] | select(.chart) | .chart + " " + .repoURL + " " + .targetRevision' "${a}")" = "your-service-name ghcr.io/lodestar-platform/fullstack_template/charts 4.5.2" ]
+  [ "$(yq '.spec.sources[] | select(.chart) | .helm.valueFiles | join(",")' "${a}")" = 'values.production.yaml,$values/gitops/values/app.yaml,$values/gitops/values/{{ .Values.env }}/app.yaml' ]
   [ "$(yq '.spec.sources[] | select(.ref) | .ref' "${a}")" = values ]
   [ "$(yq '.spec.sources[] | select(.path) | .path' "${a}")" = gitops/app-extra ]
   [ "$(yq '.spec.destination.namespace' "${a}")" = app ]
   [ "$(yq '.spec.syncPolicy.syncOptions | contains(["ServerSideApply=true"])' "${a}")" = true ]
   [ "$(yq '.spec.syncPolicy.syncOptions | contains(["CreateNamespace=true"])' "${a}")" = false ]
   [ "$(yq '.spec.syncPolicy.automated.prune + " " + .spec.syncPolicy.automated.selfHeal' "${a}")" = "true true" ]
-}
-
-@test "app.yaml sets nothing that only chart 8.0.0 needs: the old spec reads it too, on the way back" {
-  v="${ROOT}/gitops/values/app.yaml"
-  [ "$(yq 'has("fullnameOverride") or has("nameOverride") or has("migration") or has("serviceAccount")' "${v}")" = false ]
 }
 
 @test "the project apps: the template chart and this repository only, namespace app only, no cluster-scoped kinds" {

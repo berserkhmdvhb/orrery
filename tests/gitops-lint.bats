@@ -227,20 +227,12 @@ rc_script() {
   [[ "${output}" == *"app.kubernetes.io/instance of the plugin Pods"* ]]
 }
 
-@test "render_checks fails on a migration Job named by the release revision, which never moves under Argo CD" {
+@test "render_checks fails on a renamed migration Job and says it is a recorded fact tied to migration.jobName: checksum" {
   rc_script
-  sed -i 's/app-your-service-name-migrate-c0123abcd/app-your-service-name-migrate-r1/' "${BATS_TEST_TMPDIR}/render.yaml"
+  sed -i 's/app-your-service-name-migrate-r1/app-your-service-name-migrate-abc123/' "${BATS_TEST_TMPDIR}/render.yaml"
   run "${BATS_TEST_TMPDIR}/r.sh" "${BATS_TEST_TMPDIR}/render.yaml" "${BATS_TEST_TMPDIR}/pdbs.yaml"
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"the app's migration Job is named by its content (migration.jobName: checksum): expected true, found false"* ]]
-}
-
-@test "render_checks fails on a migration Job that a time limit removes: Argo CD would make it again" {
-  rc_script
-  sed -i 's/^  name: app-your-service-name-migrate-c0123abcd$/&\nspec:\n  ttlSecondsAfterFinished: 86400\n---\napiVersion: batch\/v1\nkind: Job\nmetadata:\n  name: other/' "${BATS_TEST_TMPDIR}/render.yaml"
-  run "${BATS_TEST_TMPDIR}/r.sh" "${BATS_TEST_TMPDIR}/render.yaml" "${BATS_TEST_TMPDIR}/pdbs.yaml"
-  [ "${status}" -eq 1 ]
-  [[ "${output}" == *"the app's migration Job has no time limit: expected nothing, found 86400"* ]]
+  [[ "${output}" == *"the app's migration Job name (a recorded fact"*"migration.jobName: checksum"*"expected app-your-service-name-migrate-r1, found app-your-service-name-migrate-abc123"* ]]
 }
 
 @test "gitops-lint runs the memory-request check over the render of every chart, the Cilium manifest and the directory manifests, strictly" {

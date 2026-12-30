@@ -286,7 +286,7 @@ Events of a deleted namespace, and a test trace: run the two exercises in
 
 ### The app: through the Gateway, a request, its log and its trace
 
-Details and real output: [records/app.md](../../records/app.md). The template's chart (8.0.0) is the Application `app` (wave 3, project `apps`, namespace `app`); its migration Job runs first, then two backends and two frontends.
+Details and real output: [records/app.md](../../records/app.md). The template's chart (4.5.2) is the Application `app` (wave 3, project `apps`, namespace `app`); its migration Job runs first, then two backends and two frontends.
 
 ```
 kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd get applications
@@ -295,7 +295,7 @@ make ca-export
 curl --cacert ~/.local/state/orrery/local/orrery-ca.crt --resolve app.orrery.test:443:10.231.0.210 https://app.orrery.test/api/v1/health
 ```
 
-*Expected:* `app` Synced and Healthy, the Job `app-your-service-name-migrate-c<8 hex>` Complete, and `{"status":"ok"}`. Create and read an item (the smoke flow), then find its request in Loki and its trace in Tempo ([operate.md](operate.md#the-app)). The upgrade from chart 4.5.2 to 8.0.0 has not been run on the lab yet ([operate.md](operate.md#the-app)).
+*Expected:* `app` Synced and Healthy, the Job `app-your-service-name-migrate-r1` Complete, and `{"status":"ok"}`. Create and read an item (the smoke flow), then find its request in Loki and its trace in Tempo ([operate.md](operate.md#the-app)). The upgrade to a newer template release is not run yet: it waits for the template release with `migration.jobName: checksum` and `migration.ttlSecondsAfterFinished` (orrery then sets `checksum` and `null`).
 
 The probe: `make probe-run DURATION_SECONDS=30` prints thirty `✓ HH:MM:SS 5/5` lines and `✓ 150 requests, 0 failed; 200 ×150; longest failed run 0 s`. To prove the app under a worker drain, run it for 300 s and drain the worker that holds the database primary ([operate.md](operate.md#the-request-probe-and-draining-a-worker-safely), measured in [records/app-disruption.md](../../records/app-disruption.md)).
 

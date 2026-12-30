@@ -28,6 +28,5 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-# STUB_CHART_FILE (off by default): a real archive to hand out instead of the bytes.
-if [ -n "${STUB_CHART_FILE:-}" ]; then cp "$STUB_CHART_FILE" "$dest/$chart-$ver.tgz"; else printf '%s' "${STUB_CHART_BYTES:-chart-bytes}" > "$dest/$chart-$ver.tgz"; fi
+printf '%s' "${STUB_CHART_BYTES:-chart-bytes}" > "$dest/$chart-$ver.tgz"
 printf 'Pulled: %s:%s\nDigest: sha256:%s\n' "$2" "$ver" "$(printf 'd%.0s' {1..64})"

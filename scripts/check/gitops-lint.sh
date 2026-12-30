@@ -250,11 +250,10 @@ ROWS
   for d in HorizontalPodAutoscaler ExternalSecret; do
     want "the app's ${d} (none expected)" nothing "${app} | select(.kind == \"${d}\") | .kind"
   done
-  # Under Argo CD the release revision never moves, so a Job named by it (<release>-migrate-r1) could not be changed by an upgrade.
-  want "the app's migration Job is named by its content (migration.jobName: checksum)" true "${app} | select(.kind == \"Job\") | .metadata.name | test(\"^app-your-service-name-migrate-c[0-9a-f]{8}$\")"
-  want "the app's migration Job has no time limit" nothing "${app} | select(.kind == \"Job\") | .spec.ttlSecondsAfterFinished // \"\""
+  # A recorded fact, not a rule: under Argo CD the release revision never moves, so the chart names the migration Job <release>-migrate-r1.
+  want "the app's migration Job name (a recorded fact: it changes when the template release with migration.jobName: checksum is pinned, and then this check, gitops/values/app.yaml and docs/operations/operate.md change with it)" app-your-service-name-migrate-r1 "${app} | select(.kind == \"Job\") | .metadata.name"
   if [[ "${#bad[@]}" -eq 0 ]]; then
-    pass "rendered charts: Kyverno admission 3 replicas with a PDB, the other controllers 1, the operator 2 replicas, the coredns and operator PDBs, and the app: images by digest, 2 and 2 replicas, a PDB each, the route, the migration Job's name and no time limit"
+    pass "rendered charts: Kyverno admission 3 replicas with a PDB, the other controllers 1, the operator 2 replicas, the coredns and operator PDBs, and the app: images by digest, 2 and 2 replicas, a PDB each, the route, the Job name"
   else
     for d in "${bad[@]}"; do fail "rendered charts: ${d}"; done
   fi

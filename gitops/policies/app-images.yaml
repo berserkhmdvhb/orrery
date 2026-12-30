@@ -71,7 +71,7 @@ spec:
         [
         {'repository': 'postgres',
         'digest': 'sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d',
-        'reason': 'the template chart 8.0.0 postgresql.clientImage: the wait-for-db init container of the migration'},
+        'reason': 'the template chart 4.5.2 postgresql.clientImage: the wait-for-db init container of the migration'},
         {'repository': 'ghcr.io/cloudnative-pg/postgresql:16.16-202611300810-minimal-trixie',
         'digest': 'sha256:6b2642e8a327036affcd89b5844a774621131b346119634b777bc49dc329c716',
         'reason': 'the PostgreSQL 16.16 minimal image of the Cluster app-db (cosign-verified, build of 2026-11-30)'},
