@@ -411,11 +411,12 @@ need_cluster() {
 # backup_read [FILE]: the owner's R2 file (default orrery_backup_s3_file: ORRERY_BACKUP_S3_FILE), checked with need_secret_file, into the array BK, read line by line as NAME=value
 # (an optional pair of quotes around the value is dropped), never sourced, so nothing in it runs. Used by gitops.sh and etcd-offsite.sh.
 declare -A BK=()
-backup_read() {
-  local line key val n=0 k file shown
-  file="${1:-$(orrery_backup_s3_file)}"
-  shown="$(display_path "${file}")"
-  need_secret_file "${file}"
+# _pairs_read FILE: FILE, checked with need_secret_file, into the array BK, read line by line as NAME=value (an optional pair of quotes around
+# the value is dropped), never sourced, so nothing in it runs.
+_pairs_read() {
+  local line key val n=0 shown
+  shown="$(display_path "$1")"
+  need_secret_file "$1"
   declare -gA BK=() # nothing of a file read before may fill a gap in this one
   while IFS= read -r line || [[ -n "${line}" ]]; do
     n=$((n + 1))
@@ -426,13 +427,29 @@ backup_read() {
     val="${BASH_REMATCH[2]}"
     [[ "${val}" =~ ^\"(.*)\"$ || "${val}" =~ ^\'(.*)\'$ ]] && val="${BASH_REMATCH[1]}"
     BK["${key}"]="${val}"
-  done <"${file}"
+  done <"$1"
+}
+backup_read() {
+  local k file shown
+  file="${1:-$(orrery_backup_s3_file)}"
+  shown="$(display_path "${file}")"
+  _pairs_read "${file}"
   k="${BK[S3_ENDPOINT]:-}"
   redaction::add "${k}" "${k#https://}" "${BK[S3_BUCKET]:-}" "${BK[S3_ACCESS_KEY_ID]:-}" "${BK[S3_SECRET_ACCESS_KEY]:-}"
   for k in S3_ENDPOINT S3_BUCKET S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY; do
     [[ -n "${BK[${k}]:-}" ]] || die "${shown} has no value for ${k}"
   done
   [[ "${BK[S3_ENDPOINT]}" == https://* ]] || die "S3_ENDPOINT in ${shown} must start with https:// (the value is not shown)"
+}
+# telegram_read: the alert bot's file (orrery_telegram_file), into BK like backup_read.
+telegram_read() {
+  local k file
+  file="$(orrery_telegram_file)"
+  _pairs_read "${file}"
+  redaction::add "${BK[TELEGRAM_BOT_TOKEN]:-}" "${BK[TELEGRAM_CHAT_ID]:-}"
+  for k in TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do
+    [[ -n "${BK[${k}]:-}" ]] || die "$(display_path "${file}") has no value for ${k}"
+  done
 }
 # _prompt TEXT: a prompt (no newline). While the output is stamped (start_output) it goes to /dev/tty: the line filter holds back a partial line.
 _prompt() {
@@ -1105,10 +1122,11 @@ make_private_dir() {
 }
 orrery_endpoints_file() { printf '%s/endpoints.json\n' "$(orrery_state_dir)"; }
 # The owner's three credential files, each with its override (the tests and other paths): the OVHcloud OpenStack credentials, the owner file
-# (OWNER_CIDRS) and the R2 file. One place, so scripts/redact.sh loads exactly what the other scripts load.
+# (OWNER_CIDRS) and the R2 file, and the Telegram bot's file. One place, so scripts/redact.sh loads exactly what the other scripts load.
 orrery_ovh_openstack_env_file() { printf '%s\n' "${ORRERY_OVH_OPENSTACK_ENV_FILE:-${HOME}/.config/orrery/ovh-openstack.env}"; }
 orrery_ovh_owner_file() { printf '%s\n' "${ORRERY_OVH_ENV_FILE:-${HOME}/.config/orrery/ovh.env}"; }
 orrery_backup_s3_file() { printf '%s\n' "${ORRERY_BACKUP_S3_FILE:-${HOME}/.config/orrery/backup-s3.env}"; }
+orrery_telegram_file() { printf '%s\n' "${ORRERY_TELEGRAM_FILE:-${HOME}/.config/orrery/telegram.env}"; }
 # renamed in task 10c: the old names work until RENAMES_END, with a ⚠
 env_rename ORRERY_OVH_OPENSTACK_ENV ORRERY_OVH_OPENSTACK_ENV_FILE
 env_rename ORRERY_OVH_ENV ORRERY_OVH_ENV_FILE

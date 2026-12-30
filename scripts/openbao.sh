@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Writes values into OpenBao without showing them, lists them, fills in the lab's own, and logs a person in: with a short token, or in an emergency with a root token.
 # Usage: scripts/openbao.sh [-q] [-v] [-n] [-y] login | put | list | rotate | copy-from-google | seed | recovery-keygen | recover
-# Environment: ORRERY_KUBECONFIG_FILE, ORRERY_YES, ORRERY_BREAK_GLASS, ORRERY_GRAFANA_PASSWORD_FILE, ORRERY_BACKUP_S3_FILE
+# Environment: ORRERY_KUBECONFIG_FILE, ORRERY_YES, ORRERY_BREAK_GLASS, ORRERY_GRAFANA_PASSWORD_FILE, ORRERY_BACKUP_S3_FILE, ORRERY_TELEGRAM_FILE
 # Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 127 a tool is missing; login and recover: the command's own
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
@@ -40,7 +40,8 @@ copy-from-google
          the latest version of the Google Secret Manager secret NAME, through your gcloud, by a pipe; then compared by SHA-256.
          --project names the project (default: gcloud's own).
 seed     what make gitops-up runs: publish OpenBao's CA as the ConfigMap openbao-ca in openbao, monitoring, velero and app, and write
-         the lab's own values (Grafana's password, the database password, STATS_PASS, the R2 keys) where OpenBao has none: the live
+         the lab's own values (Grafana's password, the database password, STATS_PASS, the R2 keys, the alert bot's token and chat
+         number) where OpenBao has none: the live
          Secret's, else the file's, else (passwords only) a new random one. A value in OpenBao is never replaced; a file that differs
          from it is named, with the command that replaces it.
 recovery-keygen
@@ -59,6 +60,7 @@ Environment:
   ORRERY_BREAK_GLASS      openbao-recover confirms recover without a terminal
   ORRERY_GRAFANA_PASSWORD_FILE  seed: Grafana's password (default ~/.config/orrery/grafana-admin-password)
   ORRERY_BACKUP_S3_FILE         seed: the R2 keys (default ~/.config/orrery/backup-s3.env)
+  ORRERY_TELEGRAM_FILE          seed: the alert bot's token and chat number (default ~/.config/orrery/telegram.env)
 Examples:
   make openbao-login
   scripts/openbao.sh put apps/shop/dev/api-key
@@ -434,6 +436,7 @@ list_values() {
 # password file excepted, which is where its owner reads it).
 # The paths, in the order they are written. The ExternalSecrets of gitops/ read exactly these.
 readonly SEED_PATHS=(platform/monitoring/grafana-admin-password platform/velero/access-key-id platform/velero/secret-access-key
+  platform/monitoring/telegram-bot-token platform/monitoring/telegram-chat-id
   apps/app/local/db-password apps/app/local/stats-pass apps/app/local/backup-access-key-id apps/app/local/backup-secret-access-key)
 declare -A live_value=() file_value=() source_of=()
 # live NAMESPACE SECRET KEY: the key of the live Secret as base64, empty when there is none.
@@ -454,6 +457,8 @@ read_sources() {
   live_value['apps/app/local/stats-pass']=$(live app app-secrets STATS_PASS)
   live_value['apps/app/local/backup-access-key-id']=$(live app app-db-backup-s3 ACCESS_KEY_ID)
   live_value['apps/app/local/backup-secret-access-key']=$(live app app-db-backup-s3 ACCESS_SECRET_KEY)
+  live_value['platform/monitoring/telegram-bot-token']=$(live monitoring alertmanager-telegram bot-token)
+  live_value['platform/monitoring/telegram-chat-id']=$(live monitoring alertmanager-telegram chat-id)
   cloud=$(live velero velero-r2-credentials cloud)
   live_value['platform/velero/access-key-id']=$(printf '%s' "${cloud}" | cloud_line aws_access_key_id)
   live_value['platform/velero/secret-access-key']=$(printf '%s' "${cloud}" | cloud_line aws_secret_access_key)
@@ -468,6 +473,12 @@ read_sources() {
     file_value['platform/velero/secret-access-key']=$(b64_of "${BK[S3_SECRET_ACCESS_KEY]}")
     file_value['apps/app/local/backup-access-key-id']=${file_value['platform/velero/access-key-id']}
     file_value['apps/app/local/backup-secret-access-key']=${file_value['platform/velero/secret-access-key']}
+    unset BK
+  fi
+  if [[ -e "${telegram_file}" ]]; then
+    telegram_read
+    file_value['platform/monitoring/telegram-bot-token']=$(b64_of "${BK[TELEGRAM_BOT_TOKEN]}")
+    file_value['platform/monitoring/telegram-chat-id']=$(b64_of "${BK[TELEGRAM_CHAT_ID]}")
     unset BK
   fi
 }
@@ -503,7 +514,11 @@ replace_hint() {
     printf "tr -d '\\\\n' <%s | ORRERY_ENV=%s scripts/openbao.sh -y put %s" "$(display_path "${grafana_file}")" "${ORRERY_ENV}" "$1"
   else
     local name=S3_ACCESS_KEY_ID
-    [[ "$1" != *secret-access-key ]] || name=S3_SECRET_ACCESS_KEY
+    case $1 in
+      *secret-access-key) name=S3_SECRET_ACCESS_KEY ;;
+      */telegram-bot-token) name=TELEGRAM_BOT_TOKEN ;;
+      */telegram-chat-id) name=TELEGRAM_CHAT_ID ;;
+    esac
     printf 'ORRERY_ENV=%s scripts/openbao.sh -y put %s   (type the value of %s)' "${ORRERY_ENV}" "$1" "${name}"
   fi
 }
@@ -524,7 +539,7 @@ publish_ca() {
   pass "published OpenBao's CA: ConfigMap openbao-ca in openbao, monitoring, velero and app"
 }
 seed() {
-  local path written=0 skipped=()
+  local path written=0 skipped=() no_bot=()
   local -a missing=()
   need_cluster "${KUBECONFIG_FILE}"
   use_kubeconfig "${KUBECONFIG_FILE}"
@@ -553,7 +568,7 @@ seed() {
       source_of[${path}]='new, random'
     fi
     if [[ -z "${value_b64}" ]]; then
-      skipped+=("${path}")
+      if [[ "${path}" == */telegram-* ]]; then no_bot+=("${path}"); else skipped+=("${path}"); fi
       continue
     fi
     need_text
@@ -566,6 +581,8 @@ seed() {
   value_b64='' live_value=() file_value=()
   [[ ${#skipped[@]} -eq 0 ]] ||
     warn "$(display_path "${s3_file}") does not exist and no live Secret holds them: not written: ${skipped[*]}. Their ExternalSecrets stay not ready until the file exists and up has run again"
+  [[ ${#no_bot[@]} -eq 0 ]] ||
+    info "$(display_path "${telegram_file}") does not exist: not written: ${no_bot[*]}. Alerts are not sent to Telegram (docs/operations/alerts.md)"
   pass "OpenBao has the lab's own values (${written} written now)"
 }
 
@@ -680,6 +697,7 @@ case "${cmd}" in
   seed)
     grafana_file="${ORRERY_GRAFANA_PASSWORD_FILE:-$(orrery_config_dir)/grafana-admin-password}"
     s3_file="$(orrery_backup_s3_file)"
+    telegram_file="$(orrery_telegram_file)"
     seed
     ;;
   recovery-keygen)

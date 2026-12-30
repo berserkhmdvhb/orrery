@@ -52,7 +52,7 @@ case "$*" in
     [ -z "${STUB_NO_ISSUER:-}" ] || { echo 'Error from server (NotFound): clusterissuers "orrery-ca" not found' >&2; exit 1; }
     case "$*" in *spec.ca.secretName*) printf %s "${STUB_ISSUER_CA:-}" ;; esac ;;
   # STUB_OPENBAO=1 (the gitops fixture): OpenBao has an active replica and its certificate, and External Secrets has its CRD and the
-  # five ExternalSecrets. STUB_OPENBAO_SEALED: no active replica. STUB_ES_NOT_READY="namespace/name ...": those are not Ready.
+  # ExternalSecrets. STUB_OPENBAO_SEALED: no active replica. STUB_ES_NOT_READY="namespace/name ...": those are not Ready.
   *"get pods -l openbao-active=true -o name"*)
     [ -z "${STUB_OPENBAO:-}" ] || [ -n "${STUB_OPENBAO_SEALED:-}" ] || echo pod/openbao-0 ;;
   *"get secret openbao-tls --ignore-not-found -o name"*)
@@ -60,7 +60,7 @@ case "$*" in
   *"get secret openbao-unseal"*)
     [ -z "${STUB_UNSEAL_SECRET:-}" ] || echo secret/openbao-unseal ;;
   *"get externalsecrets.external-secrets.io -A"*)
-    [ -z "${STUB_OPENBAO:-}" ] || for n in monitoring/grafana-admin app/app-db-credentials app/app-secrets app/app-db-backup-s3 velero/velero-r2-credentials; do
+    [ -z "${STUB_OPENBAO:-}" ] || for n in monitoring/grafana-admin app/app-db-credentials app/app-secrets app/app-db-backup-s3 velero/velero-r2-credentials monitoring/alertmanager-telegram; do
       case " ${STUB_ES_NOT_READY:-} " in *" ${n} "*) echo "${n} False" ;; *) echo "${n} True" ;; esac
     done ;;
   *"get crd externalsecrets.external-secrets.io"*)

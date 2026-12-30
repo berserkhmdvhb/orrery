@@ -9,10 +9,13 @@
 # turns it into the SSH form and hands it to the root Application as a helm parameter.
 #
 #
-# The lab's own Secrets (grafana-admin, app-db-credentials, app-secrets, app-db-backup-s3, velero-r2-credentials) are made by
+# The lab's own Secrets (grafana-admin, app-db-credentials, app-secrets, app-db-backup-s3, velero-r2-credentials,
+# alertmanager-telegram) are made by
 # External Secrets from OpenBao. `up` waits for an active OpenBao, then `scripts/openbao.sh seed` publishes OpenBao's CA to the
 # namespaces and writes the values the store lacks, from the live Secrets, else the files, else at random. It never replaces one.
 # The repository Secret, the unseal key and the snapshot job's R2 keys never come from OpenBao.
+# The alert bot's token and chat number live in ~/.config/orrery/telegram.env, the same kind of file (docs/operations/alerts.md): optional, and
+# without it no alert is sent to Telegram.
 #
 # The database's backups go to Cloudflare R2 through the Barman Cloud plugin. Their credentials live in ~/.config/orrery/backup-s3.env
 # (mode 600; NAME=value lines S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY; read as text, never sourced). When it
@@ -21,7 +24,7 @@
 # through that ObjectStore, so archiving fails until the file exists and `up` has run.
 #
 # Usage: scripts/gitops.sh [-q] keygen | up [--revision REV] | down | status
-# Environment: GITOPS_REVISION, ORRERY_GITOPS_TIMEOUT_SECONDS, ORRERY_GITOPS_POLL_SECONDS, ORRERY_GITOPS_NUDGE_SECONDS, ORRERY_GITOPS_DNS_TIMEOUT_SECONDS, ORRERY_GITOPS_DIR, ORRERY_KUBECONFIG_FILE, ORRERY_DEPLOY_KEY_FILE, ORRERY_GRAFANA_PASSWORD_FILE, ORRERY_BACKUP_S3_FILE, ORRERY_OPENBAO_SH, ORRERY_OPENBAO_CA_SH
+# Environment: GITOPS_REVISION, ORRERY_GITOPS_TIMEOUT_SECONDS, ORRERY_GITOPS_POLL_SECONDS, ORRERY_GITOPS_NUDGE_SECONDS, ORRERY_GITOPS_DNS_TIMEOUT_SECONDS, ORRERY_GITOPS_DIR, ORRERY_KUBECONFIG_FILE, ORRERY_DEPLOY_KEY_FILE, ORRERY_GRAFANA_PASSWORD_FILE, ORRERY_BACKUP_S3_FILE, ORRERY_TELEGRAM_FILE, ORRERY_OPENBAO_SH, ORRERY_OPENBAO_CA_SH
 # Exit codes: 0 done, 1 failed, 2 misuse or a guard refused, 124 a wait ran out, 127 a tool is missing
 # OpenBao's unseal key is made by `make openbao-keygen`, never by `up`, which refuses to start with neither the Secret openbao-unseal nor the
 # kept copy, and warns when only the copy is missing: the Secrets above need OpenBao. `up` puts the Secret openbao-unseal back if a rebuild lost it (scripts/openbao-key.sh restore).
@@ -58,7 +61,7 @@ Environment:
   ORRERY_GITOPS_NUDGE_SECONDS      seconds before an ExternalSecret that is not Ready is told to read again (default 30)
   ORRERY_GITOPS_DNS_TIMEOUT_SECONDS  seconds to wait for a ready kube-dns endpoint after gitops/coredns is applied (default 120)
   ORRERY_YES=1      answer the confirmation of `down`
-  For the tests: ORRERY_GITOPS_DIR, ORRERY_KUBECONFIG_FILE, ORRERY_DEPLOY_KEY_FILE, ORRERY_GRAFANA_PASSWORD_FILE, ORRERY_BACKUP_S3_FILE, ORRERY_OPENBAO_SH, ORRERY_OPENBAO_CA_SH
+  For the tests: ORRERY_GITOPS_DIR, ORRERY_KUBECONFIG_FILE, ORRERY_DEPLOY_KEY_FILE, ORRERY_GRAFANA_PASSWORD_FILE, ORRERY_BACKUP_S3_FILE, ORRERY_TELEGRAM_FILE, ORRERY_OPENBAO_SH, ORRERY_OPENBAO_CA_SH
 Examples:
   make gitops-keygen
   make gitops-up REVISION=my-branch
@@ -77,6 +80,8 @@ readonly DEPLOY_KEY_FILE="${ORRERY_DEPLOY_KEY_FILE:-${HOME}/.config/orrery/argoc
 GRAFANA_PW="${ORRERY_GRAFANA_PASSWORD_FILE:-${HOME}/.config/orrery/grafana-admin-password}"
 backup_s3_file="$(orrery_backup_s3_file)"
 readonly backup_s3_file
+telegram_file="$(orrery_telegram_file)"
+readonly telegram_file
 KUBECONFIG_FILE="${ORRERY_KUBECONFIG_FILE:-$(orrery_state_dir)/kubeconfig}"
 revision=main
 TIMEOUT="${ORRERY_GITOPS_TIMEOUT_SECONDS:-1200}"
@@ -382,14 +387,15 @@ openbao_values() {
       die "no active OpenBao after ${TIMEOUT}s (sealed or absent? kubectl -n openbao get pods): no value was written; run up again once it is active"
     sleep "${POLL}"
   done
-  ORRERY_ENV="${ORRERY_ENV}" ORRERY_KUBECONFIG_FILE="${KUBECONFIG_FILE}" ORRERY_GRAFANA_PASSWORD_FILE="${GRAFANA_PW}" ORRERY_BACKUP_S3_FILE="${backup_s3_file}" \
+  ORRERY_ENV="${ORRERY_ENV}" ORRERY_KUBECONFIG_FILE="${KUBECONFIG_FILE}" ORRERY_GRAFANA_PASSWORD_FILE="${GRAFANA_PW}" ORRERY_BACKUP_S3_FILE="${backup_s3_file}" ORRERY_TELEGRAM_FILE="${telegram_file}" \
     "${ORRERY_OPENBAO_SH:-${here}/openbao.sh}" seed || die "the values were not written into OpenBao (see above); the existing Secrets are unchanged"
 }
 
-# The ExternalSecrets up waits for, as namespace/name. The two of R2 only with the file that holds their keys.
+# The ExternalSecrets up waits for, as namespace/name. The two of R2 and the alert bot's only with the file that holds their values.
 expected_secrets() {
   printf '%s\n' monitoring/grafana-admin app/app-db-credentials app/app-secrets
   [[ ! -e "${backup_s3_file}" ]] || printf '%s\n' app/app-db-backup-s3 velero/velero-r2-credentials
+  [[ ! -e "${telegram_file}" ]] || printf '%s\n' monitoring/alertmanager-telegram
 }
 # secrets_not_ready: each expected ExternalSecret that is not Ready, as "namespace/name".
 secrets_not_ready() {
