@@ -150,7 +150,10 @@ SHARED_CHARTS="oci://ghcr.io/lodestar-platform/charts"
 verify_signature() { # URL NAME VERSION: cosign verify of the digest helm pulled
   local ref err signer
   ref="${1#oci://}/$2@$(tr -d '[:space:]' <"${tmp_dir}/$2-$3/digest")"
-  signer=(--certificate-identity-regexp '^https://github.com/lodestar-platform/fullstack_template/\.github/workflows/reusable-(build|chart-release)\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$')
+  # Since template 6.0.0 the shared workflow of pipelines releases its chart, before that the template's own did. The source
+  # repository and its tag are named for both.
+  signer=(--certificate-identity-regexp '^https://github.com/lodestar-platform/(fullstack_template/\.github/workflows/reusable-(build|chart-release)|pipelines/\.github/workflows/reusable-chart-release)\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$'
+    --certificate-github-workflow-repository lodestar-platform/fullstack_template --certificate-github-workflow-ref "refs/tags/v$3")
   # Every repository that calls the shared workflow signs with the same identity, so the source repository and its tag are named too.
   [[ "$1" != "${SHARED_CHARTS}" ]] ||
     signer=(--certificate-identity-regexp '^https://github.com/lodestar-platform/pipelines/\.github/workflows/reusable-chart-release\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$'

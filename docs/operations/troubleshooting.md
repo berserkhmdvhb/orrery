@@ -1420,7 +1420,7 @@ kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n cert-manager logs
 
 ## An app Pod is refused
 
-**Symptom.** Creating a Pod (or a Deployment's Pods, or `kubectl debug`) in the namespace `app` fails with `admission webhook "ivpol.validate.kyverno.svc-fail" denied the request: Policy app-images failed: ...`. For a Deployment the message is in the ReplicaSet's events.
+**Symptom.** Creating a Pod (or a Deployment's Pods, or `kubectl debug`) in the namespace `app` fails with `admission webhook "ivpol.validate.kyverno.svc-fail-finegrained-app-images" denied the request: Policy app-images failed: ...`. For a Deployment the message is in the ReplicaSet's events.
 
 **Check.** Read the message after `Policy app-images`: it is one of the two rules' messages, or an error from the mutating step.
 
@@ -1433,8 +1433,9 @@ kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n kyverno logs depl
 **Cause and fix.**
 
 - `an image outside ghcr.io/lodestar-platform/fullstack_template/ must be in the allowlist ...`: the wrong repository, or the right repository at another digest. Pin the image by digest, and add repository and digest to `allowed` in `gitops/policies/app-images.yaml` if it must run in `app`. The allowlist matches the image string exactly, as `repository@digest`.
-- `... must be referenced by digest and carry a valid keyless signature ...` followed by `verification details`: a template image. `no matching CertificateIdentity found, ... got "<the signer>"` is a signature from the wrong workflow or tag (only `reusable-build.yml` on a `vX.Y.Z` tag passes); `no signatures found` or a missing attestation means the image is unsigned; no `@sha256:` means the tag was not rewritten (is the policy `mutateDigest` on?).
+- `... must be referenced by digest and carry a valid keyless signature ...` followed by `verification details`: a template image. The policy tries the shared signer first and then the template's own, so both are named. `no matching CertificateIdentity found, ... got "<the signer>"` is a signature from the wrong workflow or tag; `expected GithubWorkflowRepository to be ...` is the shared workflow run by another repository; `no signatures found` or `required predicate type https://sigstore.dev/cosign/sign/v1 not found` means the image is unsigned; no `@sha256:` means the tag was not rewritten (is the policy `mutateDigest` on?).
 - `Policy app-images error: failed to update digest: ... MANIFEST_UNKNOWN`: from the mutating step: the tag does not exist in the registry.
+- `failed calling webhook ... context deadline exceeded`: verifying took longer than the policy's 30 s (an 8.0.0 image took up to 16 s when refused, on kind). Try again; then look for slow access to ghcr.io.
 - A registry or TUF error (timeouts, `dial tcp`) in the message: Kyverno cannot reach ghcr.io or the Sigstore TUF mirror from the cluster. A Rekor outage is not one of them for bundle-signed images (the proof is in the bundle).
 - `failed calling webhook` on every Pod in `app`: the Kyverno admission controller is down and the policy has `failurePolicy: Fail`. Only `app` is affected. `kubectl -n kyverno get pods`, then its logs.
 

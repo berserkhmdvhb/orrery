@@ -94,6 +94,33 @@ load lib/gitops-fixture
   [ "$(yq '.spec.variables[] | select(.name == "template") | .expression' "${f}")" = "'ghcr.io/lodestar-platform/fullstack_template/'" ]
 }
 
+@test "the second signer: the shared build workflow at a final tag, only with the template's repository in the certificate" {
+  f="${ROOT}/gitops/policies/app-images.yaml"
+  k='.spec.attestors[] | select(.name == "shared") | .cosign.keyless'
+  [ "$(yq "${k}.identities | length" "${f}")" = 1 ]
+  [ "$(yq "${k}.identities[0].issuer" "${f}")" = https://token.actions.githubusercontent.com ]
+  [ "$(yq "${k}.identities[0].subjectRegExp" "${f}")" = '^https://github\.com/lodestar-platform/pipelines/\.github/workflows/reusable-build-sign-attest\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$' ]
+  [ "$(yq "${k}.additionalExtensions.githubWorkflowRepository" "${f}")" = lodestar-platform/fullstack_template ]
+  [ "$(yq "${k}.additionalExtensions.githubWorkflowRef" "${f}")" = refs/tags/v8.0.0 ]
+  [ "$(yq '.spec.attestors[] | select(.name == "shared") | .cosign.ctlog.url' "${f}")" = https://rekor.sigstore.dev ]
+}
+
+@test "the second signer must have signed the image: cosign's signature statement, not any statement of the workflow" {
+  f="${ROOT}/gitops/policies/app-images.yaml"
+  [ "$(yq '.spec.attestations[] | select(.name == "signature") | .intoto.type' "${f}")" = https://sigstore.dev/cosign/sign/v1 ]
+  run ! grep -qE 'verifyImageSignatures\([^)]*attestors\.shared' "${f}"
+}
+
+@test "the policy app-images allows 30 seconds: an image with several statements takes more than the default 10" {
+  [ "$(yq '.spec.webhookConfiguration.timeoutSeconds' "${ROOT}/gitops/policies/app-images.yaml")" = 30 ]
+}
+
+@test "no signer of the policy takes the shared workflows without a repository" {
+  f="${ROOT}/gitops/policies/app-images.yaml"
+  [ "$(yq '[.spec.attestors[] | select((.cosign.keyless.identities[].subjectRegExp | test("pipelines")) and (.cosign.keyless.additionalExtensions.githubWorkflowRepository // "") == "") ] | length' "${f}")" = 0 ]
+  [ "$(yq '.spec.attestors | map(.name) | join(",")' "${f}")" = template,shared ]
+}
+
 @test "the allowlist: the database client image, the operator image, the PostgreSQL image and the Barman Cloud sidecar, by repository and digest, each with a reason, and nothing else" {
   f="${ROOT}/gitops/policies/app-images.yaml"
   e="$(yq '.spec.variables[] | select(.name == "allowed") | .expression' "${f}")"
@@ -163,7 +190,7 @@ load lib/gitops-fixture
 
 @test "the policy app-images requires a digest before it verifies a template image's signature" {
   f="${ROOT}/gitops/policies/app-images.yaml"
-  [ "$(yq '.spec.validations[0].expression' "${f}" | grep -c "i.contains('@sha256:') && verifyImageSignatures(i, \[attestors.template\]) > 0")" -eq 1 ]
+  [ "$(yq '.spec.validations[0].expression' "${f}" | tr '\n' ' ' | tr -s ' ' | grep -cF "i.contains('@sha256:') && (verifyAttestationSignatures(i, attestations.signature, [attestors.shared]) > 0 || verifyImageSignatures(i, [attestors.template]) > 0))")" -eq 1 ]
 }
 
 @test "the policy app-images is admission only: background scanning cannot list pods/ephemeralcontainers and leaves it not Ready" {
@@ -424,4 +451,15 @@ load lib/gitops-fixture
   v="${ROOT}/gitops/values/otel-agent.yaml"
   [ "$(yq '.service.enabled' "${v}")" = true ]
   [ "$(yq '.observability.tracing.endpoint' "${ROOT}/gitops/values/app.yaml")" = http://otel-agent.monitoring.svc:4318 ]
+}
+
+@test "what chart 8.0.0 adds to the app's values is a file of its own: its names, the Job's, the images by digest" {
+  v="${ROOT}/gitops/values/app-chart-8.yaml"
+  [ "$(yq '.fullnameOverride + " " + .nameOverride + " " + .serviceAccount.name' "${v}")" = "app-your-service-name your-service-name your-service-name" ]
+  [ "$(yq '.migration.jobName' "${v}")" = checksum ]
+  [ "$(yq '.migration.ttlSecondsAfterFinished | type' "${v}")" = '!!null' ]
+  [ "$(yq '.migration | has("ttlSecondsAfterFinished")' "${v}")" = true ]
+  [ "$(yq '.images.backend.digest' "${v}")" = sha256:65f202ffb76bbb3afc04b41630473e9c37a01c9d84e68ce0ed48257f15a4008b ]
+  [ "$(yq '.images.frontend.digest' "${v}")" = sha256:56e204e00469e9092f2b887ce7b4039c31d2a0059cda3a891af837c39259e70a ]
+  [ "$(yq '.observability.tracing.serviceName' "${v}")" = your_service_name ]
 }

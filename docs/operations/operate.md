@@ -767,8 +767,11 @@ A move that stopped half way (Ctrl-C, a full disk) is finished by running `make 
 ## Kyverno: only signed or allowlisted images run in `app`
 
 `gitops-up` installs Kyverno and the policy `app-images` (an `ImageValidatingPolicy`) for the namespace `app` only. An image of
-`ghcr.io/lodestar-platform/fullstack_template/` must be referenced by tag or digest and carry a keyless signature from the template's
-`reusable-build.yml` on a release tag; Kyverno rewrites the tag to its digest. Any other image must be in the allowlist (the variable
+`ghcr.io/lodestar-platform/fullstack_template/` must be referenced by tag or digest and carry a keyless signature of one of two
+signers: the template's own `reusable-build.yml` on a release tag (releases before 6.0.0), or the shared
+`reusable-build-sign-attest.yml` of `lodestar-platform/pipelines` on a release tag, run by the template's repository for a release
+tag the policy names (since 6.0.0; a build of the template's main branch is refused). Before the chart of a new release, add that
+release's attestor to the policy and keep the old one while its Pods may run or the way back is wanted. Kyverno rewrites the tag to its digest. Any other image must be in the allowlist (the variable
 `allowed` in `gitops/policies/app-images.yaml`), by repository and digest. See the policy and the webhooks:
 
 ```

@@ -1,0 +1,32 @@
+# What chart app 8.0.0 needs on top of app.yaml. Only the Application of that chart reads this file (gitops/apps/templates/app.yaml).
+#
+# It is a file of its own, committed before the chart, because Argo CD can render an Application's old spec with the new commit's
+# value files: the app reads Git and the root Application rewrites the spec, in no fixed order. When the names below were in app.yaml,
+# going back gave the chart 8.0.0 the old values for a moment: it named everything app-*, Argo CD made that second set, removed the
+# first, the HTTPRoute included, and the app answered 404 and 503 for 39 s (seen on kind). So: a change of chart switches the list of
+# value files and never changes a file both charts read, and the way back reverts that switch only, never this file.
+
+# The names the objects got from chart 4.5.2 (release app, chart your-service-name). Without them chart 8.0.0 names everything
+# app-*. nameOverride is the label app.kubernetes.io/name, which is part of every Deployment's selector and can't be changed.
+fullnameOverride: app-your-service-name
+nameOverride: your-service-name
+serviceAccount:
+  name: your-service-name
+
+# Under Argo CD the release revision is always 1, so the migration Job is named by a checksum of its spec: a change of image or
+# settings gets a new Job (a Job's spec is immutable). No time limit removes it: Argo CD would make it again.
+migration:
+  jobName: checksum
+  ttlSecondsAfterFinished: null
+
+# The signed images of the template's release 8.0.0, by digest.
+images:
+  backend:
+    digest: sha256:65f202ffb76bbb3afc04b41630473e9c37a01c9d84e68ce0ed48257f15a4008b
+  frontend:
+    digest: sha256:56e204e00469e9092f2b887ce7b4039c31d2a0059cda3a891af837c39259e70a
+
+# The service.name of the traces as it was with 4.5.2; 8.0.0 would take the objects' name.
+observability:
+  tracing:
+    serviceName: your_service_name

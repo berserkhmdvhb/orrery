@@ -330,7 +330,7 @@ template_fixture() { # a gitops app that uses the template chart, locked
   run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
   [ "${status}" -eq 0 ]
   grep -q "^cosign verify ${TPL#oci://}/your-service-name@sha256:" "${BATS_TEST_TMPDIR}/calls"
-  grep -q -- "--certificate-identity-regexp ^https://github.com/lodestar-platform/fullstack_template/" "${BATS_TEST_TMPDIR}/calls"
+  grep -qF -- "--certificate-identity-regexp ^https://github.com/lodestar-platform/(fullstack_template/" "${BATS_TEST_TMPDIR}/calls"
   grep -q -- '--certificate-oidc-issuer https://token.actions.githubusercontent.com' "${BATS_TEST_TMPDIR}/calls"
 }
 
@@ -341,6 +341,36 @@ template_fixture() { # a gitops app that uses the template chart, locked
   [[ "${output}" == *"✗"* ]]
   [[ "${output}" == *your-service-name* ]]
   [[ "${output}" == *"no matching signatures"* ]]
+}
+
+TPL_SIGNER=https://github.com/lodestar-platform/pipelines/.github/workflows/reusable-chart-release.yml@refs/tags/v1.4.3
+TPL_OLD_SIGNER=https://github.com/lodestar-platform/fullstack_template/.github/workflows/reusable-build.yml@refs/tags/v4.5.2
+
+template_certificate() { # the certificate of the locked template chart; $1: the signer
+  template_fixture
+  export STUB_COSIGN_CERT_IDENTITY="$1" STUB_COSIGN_CERT_REPOSITORY=lodestar-platform/fullstack_template STUB_COSIGN_CERT_REF=refs/tags/v4.5.2
+}
+
+@test "verify takes the template chart from the template's own workflow or the shared one, naming the repository and the tag" {
+  template_certificate "${TPL_OLD_SIGNER}"
+  for s in "${TPL_OLD_SIGNER}" "${TPL_SIGNER}"; do
+    STUB_COSIGN_CERT_IDENTITY="${s}" run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
+    [ "${status}" -eq 0 ]
+  done
+  grep -qF -- '--certificate-github-workflow-repository lodestar-platform/fullstack_template --certificate-github-workflow-ref refs/tags/v4.5.2 ' "${BATS_TEST_TMPDIR}/calls"
+}
+
+@test "verify refuses a template chart of the shared workflow from another repository or tag, or from another shared workflow" {
+  template_certificate "${TPL_SIGNER}"
+  STUB_COSIGN_CERT_REPOSITORY=lodestar-platform/charts run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗"*"your-service-name 4.5.2 cosign verify failed"* ]]
+  STUB_COSIGN_CERT_REF=refs/heads/main run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
+  [ "${status}" -eq 1 ]
+  for s in "${TPL_SIGNER/reusable-chart-release/reusable-build-sign-attest}" "${TPL_SIGNER/pipelines/other}" "${TPL_SIGNER/v1.4.3/v1.4.3-rc.1}"; do
+    STUB_COSIGN_CERT_IDENTITY="${s}" run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" verify
+    [ "${status}" -eq 1 ]
+  done
 }
 
 @test "verify does not run cosign for third-party charts" {

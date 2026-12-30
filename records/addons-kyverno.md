@@ -106,3 +106,28 @@ scripts/status.sh --check
 - The webhook scope is the namespace selector; keep it, so a Kyverno outage stays inside `app`.
 - Do not count on Rekor being down to stop a bundle-signed image: the proof travels with the signature.
 - The admission controller needs two replicas on two nodes: its Fail webhook sits in the path of every Pod update in `app`, including CloudNativePG's label patch after a switchover.
+
+## The second signer (2026-12-29, tried on kind only)
+
+Since template 6.0.0 the images and the chart are signed by the shared workflows of `lodestar-platform/pipelines`. The sections above
+describe the policy before that. Read from the certificates of 8.0.0 with cosign and openssl: images by
+`reusable-build-sign-attest.yml@refs/tags/v1.4.3`, the chart by `reusable-chart-release.yml@refs/tags/v1.4.3`, both with source
+repository `lodestar-platform/fullstack_template` and ref `refs/tags/v8.0.0`.
+
+- The policy accepts the old signer as before, or the shared build workflow together with `githubWorkflowRepository` (the field
+  `attestors[].cosign.keyless.additionalExtensions`, which Kyverno 1.20 enforces).
+- For the shared signer the policy asks for cosign's signature statement by name. `verifyImageSignatures` counts any signed bundle: it
+  admitted the platform manifest inside the 8.0.0 index, which has an SBOM and no signature. The old signer is checked as before, so
+  there an image with only a signed statement of that workflow still passes.
+- `webhookConfiguration.timeoutSeconds: 30`. With the default 10 s the 8.0.0 images (seven bundles each) were never admitted. This
+  also renames the webhooks to `ivpol.*.kyverno.svc-fail-finegrained-app-images`.
+- The attestor also asks for `githubWorkflowRef: refs/tags/v8.0.0`, so a build of the template's main branch is refused, as before
+  only releases passed. Kyverno compares the ref exactly, not by a pattern: each release that may run has its own attestor. To
+  update, add one for the new tag (to `attestors` and to the first validation) before or with the chart; remove the old one when
+  no Pod of that release is left and the way back is no longer wanted. `gitops-lint` compares the chart version with the refs.
+- Not taken: reading the ref from the signed build provenance in CEL, which needs no line per release. That the value read
+  can only come from the verified statement could not be shown here (no forged statement can be signed to try it).
+
+On kind (Kubernetes 1.35.8, Kyverno 1.20.0, server-side dry runs): 8.0.0 and 4.5.2 images admitted; with the repository changed in a
+copy of the policy, 8.0.0 refused and 4.5.2 admitted; an image in the template's path with nothing attached refused. A first look at an
+8.0.0 image took 6 to 9 s. Not tried: the lab.

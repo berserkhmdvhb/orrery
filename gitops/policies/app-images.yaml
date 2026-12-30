@@ -3,8 +3,15 @@
 # image signatures of the template are Sigstore bundles stored as OCI referrers, which this API verifies (records/addons-kyverno.md).
 #
 # Two rules, the two validations below:
-#   1. an image of ghcr.io/lodestar-platform/fullstack_template/ must carry a keyless signature from reusable-build.yml of a
-#      release tag (GitHub Actions' OIDC issuer), logged in the public Rekor; its tag is rewritten to its digest (mutateDigest);
+#   1. an image of ghcr.io/lodestar-platform/fullstack_template/ must carry a keyless signature (GitHub Actions' OIDC issuer),
+#      logged in the public Rekor, of one of two signers; its tag is rewritten to its digest (mutateDigest):
+#      - template (before template 6.0.0): the template's own reusable-build.yml of a release tag;
+#      - shared (since 6.0.0): reusable-build-sign-attest.yml of pipelines at a release tag, AND the template as the repository
+#        that ran it. Every project that calls the shared workflow signs with the same identity, so the repository is what
+#        binds an image to the template: never without it. It names the release tag too, so a build of the template's main
+#        branch is refused. A certificate's ref can only be compared exactly, so each release that may run has its own
+#        attestor: before a chart of a new release, add one for its tag to the attestors and to the first validation (keep
+#        the old one until no Pod of that release is left, the way back included). `make gitops-lint` fails without it;
 #   2. any other image is refused unless it is in the allowlist below, by repository and pinned digest.
 # Init and ephemeral containers are covered too: an init container is code that runs in the Pod.
 #
@@ -42,6 +49,10 @@ spec:
   evaluation:
     background:
       enabled: false
+  # An image of 8.0.0 carries seven bundles, and fetching and checking them took more than the API server's default 10 s:
+  # its Pods were never admitted (seen on kind). 30 s is the most a webhook may take.
+  webhookConfiguration:
+    timeoutSeconds: 30
   validationConfigurations:
     mutateDigest: true
     required: false
@@ -80,13 +91,34 @@ spec:
               subjectRegExp: '^https://github\.com/lodestar-platform/fullstack_template/\.github/workflows/reusable-build\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$'
         ctlog:
           url: https://rekor.sigstore.dev
+    - name: shared
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              subjectRegExp: '^https://github\.com/lodestar-platform/pipelines/\.github/workflows/reusable-build-sign-attest\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$'
+          additionalExtensions:
+            githubWorkflowRepository: lodestar-platform/fullstack_template
+            githubWorkflowRef: refs/tags/v8.0.0
+        ctlog:
+          url: https://rekor.sigstore.dev
+  # What the second signer must have signed: cosign's own signature statement. verifyImageSignatures counts any signed Sigstore
+  # bundle of the image, an SBOM or a provenance too, so it admitted a platform manifest of 8.0.0 that has an SBOM of the shared
+  # workflow and no signature (seen on kind).
+  attestations:
+    - name: signature
+      intoto:
+        type: https://sigstore.dev/cosign/sign/v1
   validations:
     - expression: >-
         variables.all.filter(i, i.startsWith(variables.template)).all(i,
-        i.contains('@sha256:') && verifyImageSignatures(i, [attestors.template]) > 0)
+        i.contains('@sha256:') &&
+        (verifyAttestationSignatures(i, attestations.signature, [attestors.shared]) > 0
+        || verifyImageSignatures(i, [attestors.template]) > 0))
       message: >-
         an image of ghcr.io/lodestar-platform/fullstack_template/ must be referenced by digest and carry a valid keyless
-        signature from reusable-build.yml of a release tag
+        signature of the template's build (its own reusable-build.yml, or the shared build workflow run by its repository
+        for a release tag the policy names)
     - expression: >-
         variables.all.filter(i, !i.startsWith(variables.template)).all(i,
         variables.allowed.exists(a, i == a.repository + '@' + a.digest))
