@@ -69,7 +69,7 @@ kubectl $K -n kube-system exec <cilium-pod> -c cilium-agent -- cilium-dbg endpoi
 - The memory limit equals the request in this chart: set requests from the working set with headroom, not from the average.
 - The migration Job's name is `-r1` forever under Argo CD; the upgrade waits for `migration.jobName: checksum`.
 
-## Chart 8.0.0 (2026-12-29, rendered and compared, not yet run)
+## Chart 8.0.0 (2026-12-29 rendered and compared; 2026-12-30 rehearsed on kind)
 
 The sections above describe chart 4.5.2. Changed: chart `app` 8.0.0, `values.prod.yaml`, both digests of 8.0.0, the names kept with
 `fullnameOverride`, `nameOverride` and `serviceAccount.name`, `migration.jobName: checksum` with no time limit, and the traces'
@@ -86,4 +86,22 @@ object with data among them (the database is `gitops/app-db`, not part of the ch
 namespace that orrery does not have; the migration Job is a new object. A server-side dry run of the new objects over the old ones on kind
 was accepted (without the HTTPRoute and the ServiceMonitor). The migration revision is the same (`0001`).
 
-Not tried: Argo CD, the database, the app starting with these values, Cilium, the Gateway.
+### Rehearsal on kind (2026-12-30)
+
+Kubernetes 1.36.1, four nodes, Cilium 1.20.5 with orrery's values, Argo CD, Kyverno with three admission replicas, CloudNativePG with two
+instances, the Gateway, Argo CD reading a Git server in the cluster. A request a second from outside; a checksum of every table.
+
+- The signer commit: no object changed, no Pod restarted, no request failed.
+- The chart commit (twice more after the value file was split off): 40 objects before and after, only the migration Job replaced; the
+  data the same; no request failed. About 60 s from the first new Pod to the last old one, after up to 2.5 minutes until Argo CD acts.
+- **An old backend container that restarts during the update does not come back**: it reads the new ConfigMap (`BACKEND_ENTRY`) and
+  ends with `ModuleNotFoundError: No module named 'app'`. Stopped on purpose, it crash-looped until the rollout removed it; one request
+  got 503 in that second. Should both old backends restart before a new one is ready, the app would be down until then.
+- The way back: 4.5.2 starts on the database 8.0.0 left (the schema revision is the same), the data is the same, no request failed.
+- With Kyverno's admission unreachable, Argo CD can't compare: `app` and `policies` show `Unknown` with `ComparisonError ... failed
+  calling webhook`, nothing is applied and the app keeps running. It goes on by itself when admission is back.
+- Network rules before and after: a client with the database label and the backend reach the database; a Pod without label reaches
+  neither database nor backend, the frontend not the database.
+
+Not rehearsed: Talos, netkit and BPF host routing (the laptop's kind nodes need veth and the node's own rules), OpenBao and External
+Secrets (Secrets made by hand), the lab CA through OpenBao, Longhorn, the database's backups and plugin, monitoring, traces, drains.
