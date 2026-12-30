@@ -1297,3 +1297,12 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Lesson:** a check that needs the network tells "could not look" from "found a fault", and tries the first again.
 - **Record:** [troubleshooting](../docs/operations/troubleshooting.md).
 - **Lodestar:** applies: the template's and the shared CI's kubeconform step. **Open:** see whether they retry.
+
+### The operator dropped an empty setting from Alertmanager's configuration
+- **Expected:** what the chart's values say is what Alertmanager loads, so `parse_mode: ""` turns Telegram's HTML mode off.
+- **Happened**, on a kind cluster: the Prometheus operator reads the configuration into its own types and writes it again; an empty `parse_mode` was gone, and Alertmanager took its default, `HTML`.
+- **Fix:** the setting is not written; the message is made in the default mode, which escapes what it holds.
+- **Lesson:** read the generated Secret, not the values, when an operator sits between them.
+- **Record:** [alerts](../docs/operations/alerts.md).
+- **Lodestar:** applies: any Alertmanager run by the operator.
+

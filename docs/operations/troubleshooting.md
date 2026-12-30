@@ -3145,3 +3145,45 @@ scripts/addons.sh render-apps | grep -B3 -A30 '^kind: SecretStore'
 
 **Fix.** Put the value back in the namespace's `*-secret-store.yaml`; after a chart update read the chart's `values.yaml` for renamed keys.
 
+## No alert message comes on Telegram
+
+**Symptom.** An alert shows in Alertmanager, or you [tested](alerts.md#test-it), and the bot writes nothing.
+
+**Check.**
+
+```
+export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
+kubectl -n monitoring get externalsecret alertmanager-telegram
+kubectl -n monitoring exec alertmanager-monitoring-kube-prometheus-alertmanager-0 -c alertmanager -- ls /etc/alertmanager/telegram
+kubectl -n monitoring logs alertmanager-monitoring-kube-prometheus-alertmanager-0 -c alertmanager --tail=200 | grep telegram
+```
+
+*Expected:* `SecretSynced` and `True`; the files `bot-token` and `chat-id`; no log line. The log never holds the token.
+
+**Cause and fix**, by what you see:
+
+- No line and no message: the alert is not due. A warning waits 30 minutes, then at most one message a day; `info` is never sent
+  ([the table](alerts.md#alerts-on-telegram)).
+- The ExternalSecret not `True`, or `could not read /etc/alertmanager/telegram/bot-token`: the values are not in OpenBao.
+  [Turn it on](alerts.md#turn-it-on).
+- `Unauthorized` or `Not Found`: the token is wrong or revoked ([change the token](alerts.md#change-the-token)).
+- `chat not found` or `bot was blocked by the user`: the number is wrong, or you did not press **Start** in the bot's chat
+  ([make the bot](alerts.md#make-the-bot-owner-once), steps 2 and 4).
+- `i/o timeout`, `context deadline exceeded` or a DNS error: the lab has no way to `api.telegram.org`. Check the laptop's
+  network, then `kubectl -n monitoring get cnp alertmanager-egress`, and in `make ui-open UI=hubble` the dropped flows of
+  `monitoring`.
+
+## Every ready CoreDNS Pod is on one node
+
+**Symptom.** The alert `CoreDNSReplicasColocated` fires: that node going down takes cluster DNS with it. Talos's anti-affinity is
+only a preference.
+
+**Fix.**
+
+```
+export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
+kubectl -n kube-system rollout restart deployment/coredns
+kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide
+```
+
+*Expected:* the two Pods on different nodes.

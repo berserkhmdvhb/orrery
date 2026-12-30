@@ -209,11 +209,12 @@ otherwise. It touches nothing else.
 
 ## The lab's own Secrets
 
-Five Kubernetes Secrets come from OpenBao. External Secrets makes them; the value lives in OpenBao.
+Six Kubernetes Secrets come from OpenBao. External Secrets makes them; the value lives in OpenBao.
 
 | Secret (namespace) | Keys | Value in OpenBao | ExternalSecret in |
 |---|---|---|---|
 | `grafana-admin` (`monitoring`) | `admin-user` (fixed `admin`), `admin-password` | `platform/monitoring/grafana-admin-password` | `gitops/values/monitoring.yaml` |
+| `alertmanager-telegram` (`monitoring`) | `bot-token`, `chat-id` | `platform/monitoring/telegram-bot-token`, `platform/monitoring/telegram-chat-id` | `gitops/values/monitoring.yaml` |
 | `velero-r2-credentials` (`velero`) | `cloud` | `platform/velero/access-key-id`, `platform/velero/secret-access-key` | `gitops/velero-extra` |
 | `app-db-credentials` (`app`) | `username` (fixed `app`), `password` | `apps/app/local/db-password` | `gitops/app-db` |
 | `app-secrets` (`app`) | `DB_USER`, `DB_PASSWORD`, `STATS_PASS` | `apps/app/local/db-password`, `apps/app/local/stats-pass` | `gitops/app-extra` |
@@ -222,9 +223,10 @@ Five Kubernetes Secrets come from OpenBao. External Secrets makes them; the valu
 Never from OpenBao: `repo-orrery` (Argo CD needs it first), `openbao-unseal`, `openbao-snapshot-s3` and the age key.
 
 **Who writes the values:** `make gitops-up`, through `scripts/openbao.sh seed`. For each value OpenBao lacks it takes the live
-Secret's, else the file's (`grafana-admin-password`, `backup-s3.env`), else, for passwords, a new random one. It never replaces a
+Secret's, else the file's (`grafana-admin-password`, `backup-s3.env`, `telegram.env`), else, for passwords, a new random one. It never replaces a
 value. A file that differs from OpenBao is named, with the command that replaces the value. Without `backup-s3.env` and without
-live Secrets the R2 keys are not written and their two ExternalSecrets stay not ready. You can run it alone:
+live Secrets the R2 keys are not written and their two ExternalSecrets stay not ready; the same for the alert bot without
+`telegram.env` ([alerts](alerts.md)). You can run it alone:
 
 ```
 scripts/openbao.sh seed
@@ -325,7 +327,7 @@ kubectl -n argocd get applications | grep -vc 'Synced.*Healthy'
 
 ### A rebuild
 
-What it needs: `backup-age.key`, `openbao-unseal.key.age`, `backup-s3.env` and `grafana-admin-password` in `~/.config/orrery/`, the
+What it needs: `backup-age.key`, `openbao-unseal.key.age`, `backup-s3.env`, `grafana-admin-password` and, for alerts, `telegram.env` in `~/.config/orrery/`, the
 deploy key, and both files of the [root CA](#the-certificate-authority) (`openbao-ca-root.crt` and `openbao-ca-root.key.age`): the new
 store gets a new intermediate, and the Gateway its certificate from it. In this order:
 
@@ -1293,8 +1295,8 @@ The Cloudflare account (the buckets) and the GitHub account are needed too: keep
 
 ## Alerts
 
-**Nobody is sent a message:** Alertmanager has only the receiver `null` (`gitops/values/monitoring.yaml`), so an alert is seen
-only in its UI and in Prometheus or Grafana (`make ui-open UI="prometheus alertmanager"`, [uis.md](uis.md)). Those from metrics are `gitops/monitors/openbao-rules.yaml`, those from the logs
+Critical and warning alerts go to Telegram ([alerts](alerts.md)); all are also in Alertmanager's UI and in Prometheus or Grafana
+(`make ui-open UI="prometheus alertmanager"`, [uis.md](uis.md)). Those from metrics are `gitops/monitors/openbao-rules.yaml`, those from the logs
 `gitops/monitors/openbao-log-rules.yaml` (Loki's ruler; Alertmanager only). The commands below assume:
 
 ```
@@ -1461,8 +1463,8 @@ export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
 1. **Admin login:** `scripts/openbao.sh list apps`. `OpenBaoAdminLogin` within 2 minutes.
 2. **Sealed, replica missing:** `make openbao-login`; in that shell (put the active Pod for `openbao-0`):
    `printf '%s\n' "$BAO_TOKEN" | kubectl -n openbao exec -i openbao-0 -c openbao -- sh -c 'read -r BAO_TOKEN; export BAO_TOKEN; exec bao operator seal'`.
-   `OpenBaoSealed` after 5 minutes, `OpenBaoReplicaMissing` after 10. Undo: `kubectl -n openbao delete pod openbao-0`.
-3. **No leader:** seal the active replica as in step 2, wait for the new one, seal that too. `OpenBaoNoLeader` after 2 minutes.
+   `OpenBaoSealed` after 15 minutes, `OpenBaoReplicaMissing` after 10. Undo: `kubectl -n openbao delete pod openbao-0`.
+3. **No leader:** seal the active replica as in step 2, wait for the new one, seal that too. `OpenBaoNoLeader` after 15 minutes.
    Undo: delete both sealed Pods.
 4. **Root token:** open generate-root as in [Break glass](#break-glass), then
    `scripts/openbao.sh recover -- bash -c 'curl -s --cacert "$BAO_CACERT" -H @<(printf "X-Vault-Token: %s" "$BAO_TOKEN") "$BAO_ADDR/v1/sys/mounts" >/dev/null'`.
