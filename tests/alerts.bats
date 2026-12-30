@@ -76,8 +76,8 @@ FIRING HandMade'
 alerts() {
   local f
   for f in "$1"/*-rules.yaml; do
-    yq 'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | .alert + "	" + (.annotations.runbook_url // "")' "${f}"
-    yq 'select(.kind == "ConfigMap") | .data[] | from_yaml | .groups[].rules[] | .alert + "	" + (.annotations.runbook_url // "")' "${f}"
+    yq 'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(.alert) | .alert + "	" + (.annotations.runbook_url // "")' "${f}"
+    yq 'select(.kind == "ConfigMap") | .data[] | from_yaml | .groups[].rules[] | select(.alert) | .alert + "	" + (.annotations.runbook_url // "")' "${f}"
   done | grep -v '^---$'
 }
 
@@ -95,4 +95,9 @@ alerts() {
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"OpenBaoNoLeader: no runbook_url"* ]]
   [[ "${output}" == *"OpenBaoRootTokenUsed: broken runbook_url"*"#no-such"* ]]
+}
+
+@test "the chart's memory alert is off, and ours takes its place" {
+  [ "$(yq '.defaultRules.disabled.KubeMemoryOvercommit' "${V}")" = true ]
+  [ "$(yq '.spec.groups[].rules[] | select(.alert) | .alert' "${ROOT}/gitops/monitors/capacity-rules.yaml")" = MemoryDoesNotFitWithOneNodeDown ]
 }

@@ -5,6 +5,12 @@
 # Starting points are the chart's own examples and upstream guidance for a 3-node cluster; part 2 of the real run
 # measures the node totals (decision 9) and adjusts.
 
+defaultRules:
+  disabled:
+    # It counts the lost node's own DaemonSet and static Pods too, so it fires while everything still fits. Ours: MemoryDoesNotFitWithOneNodeDown
+    # (gitops/monitors/capacity-rules.yaml).
+    KubeMemoryOvercommit: true
+
 prometheus:
   prometheusSpec:
     # Two days is enough to see a failure and its context in a learning cluster.
