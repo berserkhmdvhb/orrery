@@ -3231,6 +3231,11 @@ kubectl --kubeconfig $K get namespaces,applications,appprojects,persistentvolume
 
 **Cause.** The object carries the label of the [deletion guard](deletion-guard.md), or it is Kyverno's admission controller.
 
+**`make gitops-up` stops with `to remove or change the label` on a CRD.** The checkout, or `REVISION=`, does not have the
+guard's commit. Nothing is deleted and the guard stays; Argo CD's other objects may already be those of the old checkout, and
+what comes after in `up` was not run. Merge `main` into the branch and run `make gitops-up` again from that current checkout:
+it repairs it.
+
 **Fix.** If the deletion is meant, [approve it](deletion-guard.md#delete-a-protected-object) (`make approve-delete`). If the
 approval is refused with `only an approver may set`, your user name is not in `gitops/values/deletion-guard.yaml`
 (`kubectl --kubeconfig $K auth whoami`). If nothing else helps, [remove the guard](deletion-guard.md#emergency-removal).

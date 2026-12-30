@@ -6,6 +6,9 @@ kind: Cluster
 metadata:
   name: app-db
   namespace: app
+  # The deletion guard's label, on the Cluster alone (not inheritedMetadata): its claims and Pods stay free for the operator.
+  labels:
+    lodestar-platform.github.io/protected: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "0"
 spec:

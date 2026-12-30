@@ -20,14 +20,15 @@ K=$HOME/.local/state/orrery/local/kubeconfig
 | every Application and AppProject | their manifests in `gitops/apps/templates/` and `gitops/root.yaml` |
 | the namespaces `app` (with the database) and `openbao` | `gitops/policies/namespace-app.yaml`, the `openbao` Application |
 | the CRDs of Argo CD and Kyverno | `crds.additionalLabels` (Argo CD), `crds.customLabels` and `kyverno-api.labels` (Kyverno) in their values |
+| the database's CloudNativePG Cluster `app-db` | `gitops/app-db/cluster.yaml`; `extraKinds` in the guard's values lets it be approved |
 | OpenBao's three volume claims | `make gitops-up` labels them after OpenBao is active, on every run |
 | Kyverno's admission controller | a switch of the guard: never scaled to 0; setting it to 0 or deleting it needs an approval |
 
 **Not protected,** because the label can't be added without replacing something or restarting Pods:
 
-- **The database's volume claims and its Cluster.** CloudNativePG makes the claims; the only way to give them a label from git
-  (`inheritedMetadata`) labels the Pods too, which the operator must be free to delete. The namespace `app` and the Application
-  `app-db` are protected; the Cluster `app-db` and its claims alone are not.
+- **The database's volume claims.** The operator deletes a replica's claim to rebuild it, and so may you
+  ([operate.md](operate.md)). The Cluster `app-db` is protected, so deleting it, which would take the claims along, is refused;
+  deleting a claim alone is not. A restore's Cluster `app-db-restore` carries no label.
 - **The CRDs of the other charts** (cert-manager, CloudNativePG, External Secrets, Longhorn, Prometheus, Velero): their charts
   have no label value for CRDs alone.
 - **The Longhorn and the monitoring volumes,** and every namespace not named above.
@@ -43,6 +44,9 @@ kubectl --kubeconfig "$K" auth whoami
 
 An approval holds the object's own UID and a time. The CronJob `deletion-guard` (namespace `deletion-guard`) runs every 5 minutes
 and takes back each one older than an hour. No alert watches that job: **while it does not run, approvals do not end.**
+
+**A checkout without the guard.** Once the guard runs, `make gitops-up` from a checkout, or with a `REVISION=`, that lacks its
+commit stops half-way or never turns Synced, since it would remove the labels: merge `main` into the branch first.
 
 ## Delete a protected object
 
@@ -62,7 +66,13 @@ kubectl --kubeconfig "$K" -n argocd delete application tempo
 *Expected:* the first terminal says `... is gone` (or `is being deleted`) and ends. It never deletes anything itself.
 
 **Argo CD's prune** of a protected object (a commit removes an Application or a namespace): the sync of its parent fails with
-`deletion-guard: this object is protected` and retries. Approve the object; the next try prunes it.
+`deletion-guard: this object is protected` and is tried again, a limited number of times (`root`: 10 tries, about 40 minutes).
+Approve the object; the next try prunes it. When the tries are used up, start the sync again after the approval (without
+`prune` it removes nothing):
+
+```zsh
+kubectl --kubeconfig "$K" -n argocd patch application root --type merge -p '{"operation":{"sync":{"prune":true}}}'
+```
 
 **Deleting an Application deletes what it made** (its finalizer). Each protected object among them needs its own approval, or the
 Application stays in `Terminating`.
@@ -129,24 +139,22 @@ kubectl --kubeconfig "$K" wait --for=create validatingadmissionpolicybinding/del
 
 ## Remove the guard for good
 
-Revert the commit that added it. The sync of `root` then fails: it would remove the protected labels, which the guard refuses.
-So delete the guard's Application, which takes its policies with it:
+The order matters. A merged revert alone does not work: the sync of `root` would remove the protected labels, which the guard
+refuses, and so would the syncs of `argocd`, `kyverno`, `policies`, `openbao` and `app-db` (Argo CD gives up on the `argocd`
+Application after 5 tries). The revert also takes `make approve-delete` away. So take the guard off first:
+
+1. Do the two patches and the deletion of the bindings of [Emergency removal](#emergency-removal).
+2. Merge the revert of the commit that added the guard.
+3. Turn the sync of `root` on again:
 
 ```zsh
-make approve-delete KIND=application NAME=deletion-guard NAMESPACE=argocd
+kubectl --kubeconfig "$K" -n argocd patch application root --type merge -p '{"spec":{"syncPolicy":{"automated":{"prune":true,"selfHeal":true}}}}'
 ```
 
-and in a second terminal:
-
-```zsh
-kubectl --kubeconfig "$K" -n argocd delete application deletion-guard
-kubectl --kubeconfig "$K" -n argocd annotate application root argocd.argoproj.io/refresh=normal --overwrite
-```
-
-*Expected:* `kubectl --kubeconfig "$K" get validatingadmissionpolicybindings` lists none of `deletion-guard-*`, and `root` turns
-Synced. The empty namespace `deletion-guard` stays (`kubectl --kubeconfig "$K" delete namespace deletion-guard`), and OpenBao's claims keep a
-label that now does nothing. `root` itself keeps its label until `make gitops-up` applies `gitops/root.yaml` again; without the guard the label does
-nothing.
+*Expected:* `root` prunes the Application `deletion-guard`, which takes its policies with it, and turns Synced;
+`kubectl --kubeconfig "$K" get validatingadmissionpolicybindings` lists none of `deletion-guard-*`. The empty namespace
+`deletion-guard` stays (`kubectl --kubeconfig "$K" delete namespace deletion-guard`), and OpenBao's claims keep a label that
+now does nothing. `root` itself keeps its label until `make gitops-up` applies `gitops/root.yaml` again.
 
 ## What it does not cover
 

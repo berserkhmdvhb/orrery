@@ -15,7 +15,7 @@ expect the same within about 20 %. The summary table is at the end.
 
 **OpenTofu's approval.** Every apply and destroy runs from a saved plan, and orrery asks, not tofu: `make up` asks for the machines plan (the guard has read it), and `make up`'s Talos step, `make down` and their parts print one line per change
 (`+ create`, `~ update`, `- destroy`, `-/+ replace`, then the address; never a value) and a count, then ask "apply these N changes to <root> (<environment>)?": read them, then
-type `yes`. `ORRERY_YES=1` answers all of these: an unattended run is `ORRERY_YES=1 make up` (no `yes |` pipe). It does not answer a break-glass operation (`etcd-recover`, `certs-rotate`, `talos-secrets-import`): those need `ORRERY_BREAK_GLASS=<operation>`.
+type `yes`. `ORRERY_YES=1` answers all of these: an unattended run is `ORRERY_YES=1 make up` (no `yes |` pipe). It does not answer a break-glass operation (`etcd-recover`, `certs-rotate`, `talos-secrets-import`): those need `ORRERY_BREAK_GLASS=<operation>`, and so does `make gitops-down` while the [deletion guard](deletion-guard.md) is installed (`ORRERY_BREAK_GLASS=gitops-down`).
 
 ## 1. Prerequisites
 
@@ -370,12 +370,11 @@ section 5.
 ## 8. Teardown
 
 ```
-make gitops-down
-make down
+make gitops-down && make down
 scripts/status.sh --check
 ```
 
-- `make gitops-down` (asks you to type `yes`): deletes the root Application with cascade (Longhorn's uninstall Job runs after
+- `make gitops-down` (with the [deletion guard](deletion-guard.md) you type `gitops-down`, else `yes`; `make down` runs only when it succeeded): deletes the root Application with cascade (Longhorn's uninstall Job runs after
   every other Application is gone), Argo CD, the namespaces `argocd`, `longhorn-system`, `monitoring`, `cert-manager`,
   `gateway-system`, `app`, `cnpg-system`, `velero`, `kyverno`, `openbao` (with every stored secret) and `external-secrets`, and the CRDs of every add-on. The volumes' data, the database included, is gone. 237 s. Delete your own
   test volumes first. *Expected at the end:* `✓ no CRD of longhorn.io, monitoring.coreos.com, ... or argoproj.io remains`, `✓ no webhook configuration matching cert-manager|longhorn-webhook|kyverno|cnpg|externalsecret-validate|secretstore-validate remains`
@@ -427,8 +426,7 @@ ORRERY_ENV=ovh make ca-export
 ORRERY_ENV=ovh make probe-run DURATION_SECONDS=60   # through the load balancer's floating IP, port 443
 # your address changed: edit OWNER_CIDRS in ovh.env, then
 ORRERY_ENV=ovh make ovh-firewall
-ORRERY_ENV=ovh make gitops-down
-ORRERY_ENV=ovh make down
+ORRERY_ENV=ovh make gitops-down && ORRERY_ENV=ovh make down   # with the deletion guard it asks for gitops-down
 ORRERY_ENV=ovh make ovh-check          # read-only: nothing billable left (KEEP_IMAGE=1 keeps the Talos image)
 ```
 

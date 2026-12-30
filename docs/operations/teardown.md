@@ -17,11 +17,10 @@ volumes or LoadBalancer addresses):
 make gitops-down
 ```
 
-It asks you to type `yes` first (it deletes every Application and the Longhorn volumes, data included). With no terminal it refuses with exit 2
-and changes nothing; unattended, run `ORRERY_YES=1 make gitops-down`. See [the scripts page](scripts.md#confirmations).
-
-With the [deletion guard](deletion-guard.md) installed, the question is break-glass instead: type `gitops-down`, or run
-`ORRERY_BREAK_GLASS=gitops-down make gitops-down`. It removes the guard's bindings before it deletes anything.
+It asks first (it deletes every Application and the Longhorn volumes, data included). With the [deletion guard](deletion-guard.md) installed
+the question is break-glass: type `gitops-down`, or run unattended `ORRERY_BREAK_GLASS=gitops-down make gitops-down`; it removes the
+guard's bindings before it deletes anything. Without the guard type `yes`, or run `ORRERY_YES=1 make gitops-down`. With no terminal and
+neither it refuses with exit 2 and changes nothing. See [the scripts page](scripts.md#confirmations).
 
 First, if Longhorn is installed, it sets Longhorn's `deleting-confirmation-flag` setting to `true`: Longhorn's uninstall
 Job refuses to run unless it is, and the volumes' data is gone after it. When the setting does not exist (Longhorn was
@@ -165,12 +164,11 @@ Billing stops only when the resources are gone, so always finish with the check.
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-ORRERY_ENV=ovh make gitops-down
-ORRERY_ENV=ovh make down
+ORRERY_ENV=ovh make gitops-down && ORRERY_ENV=ovh make down
 ORRERY_ENV=ovh make ovh-check
 ```
 
-- `gitops-down` asks you to type `yes` (it deletes every Application and the Longhorn volumes, data included).
+- `gitops-down` asks you to type `gitops-down` while the [deletion guard](deletion-guard.md) is installed, else `yes` (it deletes every Application and the Longhorn volumes, data included). `make down` runs only when it succeeded.
 - `make down` asks once, then runs `cluster-down` (forgets the Talos state, removes `talosconfig` and `kubeconfig` from `~/.local/state/orrery/ovh`) and `machines-down` (`tofu destroy` of the `ovh/` root, then removes `endpoints.json`). After a `make ovh-allowlist-check` with no servers built, `machines-down` removes what it made (network, router, load balancer, floating IP). Pass the same `ORRERY_OVH_SECURITY_GROUP_ENABLED` you built with. The separate parts are `ORRERY_ENV=ovh make cluster-down` and `ORRERY_ENV=ovh make machines-down`; each runs from a saved plan after a line per change, and tofu never asks.
 - `make ovh-check` is read-only. It reads the project's service catalog once (`openstack catalog list`) and checks the region of `ovh-openstack.env` and GRA11 (override: `ORRERY_OVH_CHECK_REGIONS="UK1 GRA11"`), but only those with a compute endpoint: a region the project has not enabled prints `<region>: not enabled in this project (no compute endpoint), nothing can exist there` and passes. The credentials' own region missing from the catalog, or a catalog call that fails, is a `✗`. It prints one line per region and type with its count (never an address, ID or name), and exits 1 if any server, volume, volume snapshot, floating IP, load balancer, router or private image remains. Networks, ports, security groups other than `default` and server groups cost nothing and are only listed. The Talos image is a private image: to keep it for the next build, `ORRERY_ENV=ovh make ovh-check KEEP_IMAGE=1`.
 

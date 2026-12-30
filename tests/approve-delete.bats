@@ -100,6 +100,21 @@ took_back() { grep -c 'annotate .*delete-approved- .*delete-approved-at-$' "${S}
   run ! grep -E ' delete ' "${S}/log"
 }
 
+@test "DRY_RUN=1 and -n print the annotate line, say that no approval was written and write nothing" {
+  for how in env flag; do
+    : >"${S}/log"
+    if [ "${how}" = env ]; then
+      DRY_RUN=1 approve
+    else
+      run python3 -I "${ROOT}/tests/tty_run.py" -- "${ROOT}/scripts/approve-delete.sh" -n pvc data-openbao-0 openbao
+    fi
+    [ "${status}" -eq 0 ]
+    has "annotate persistentvolumeclaim data-openbao-0 -n openbao"
+    has "no approval was written"
+    run ! grep -q ' annotate ' "${S}/log"
+  done
+}
+
 @test "another name typed writes nothing" {
   approve --when "Type the object's name" --type data-openbao-1
   [ "${status}" -eq 2 ]
@@ -238,6 +253,9 @@ refuse_it() { run python3 -I "${ROOT}/tests/tty_run.py" --when "Type the object'
   grep -qE '^oci://ghcr.io/lodestar-platform/charts deletion-guard 0\.1\.0 [0-9a-f]{64}$' "${ROOT}/addons/charts.lock"
   grep -A1 'namespace: deletion-guard' "${ROOT}/gitops/apps/templates/projects.yaml" >/dev/null
   [ "$(yq '.approvers.users | join(",")' "${ROOT}/gitops/values/deletion-guard.yaml")" = admin ]
+  [ "$(yq '.extraKinds[0] | .group + "/" + .resource' "${ROOT}/gitops/values/deletion-guard.yaml")" = postgresql.cnpg.io/clusters ]
+  [ "$(yq '.metadata.labels["lodestar-platform.github.io/protected"]' "${ROOT}/gitops/app-db/cluster.yaml")" = true ]
+  [ "$(yq '.spec.inheritedMetadata' "${ROOT}/gitops/app-db/cluster.yaml")" = null ]
   [ "$(yq '.switches.deployments[0].namespace + "/" + .switches.deployments[0].name' "${ROOT}/gitops/values/deletion-guard.yaml")" = kyverno/kyverno-admission-controller ]
 }
 

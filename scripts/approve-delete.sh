@@ -84,6 +84,11 @@ case ${shown} in
     printf 'Protected volume claims in it (each needs an approval of its own): %s\n' "$(count persistentvolumeclaims -n "${object}" -l "${prefix}/protected")" >&2
     ;;
 esac
+if dry; then
+  run "${KC[@]}" annotate "${target[@]}" --overwrite "${prefix}/delete-approved=${uid}" "${prefix}/delete-approved-at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  info "DRY_RUN: no approval was written"
+  exit 0
+fi
 _prompt "Type the object's name to approve its deletion: "
 typed=''
 IFS= read -r typed || true

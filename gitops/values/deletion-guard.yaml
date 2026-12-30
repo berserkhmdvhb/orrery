@@ -5,6 +5,10 @@
 approvers:
   users: [admin]
 
+# Kinds of our own that carry the label: an approval is possible only for a kind listed here or known to the chart.
+extraKinds:
+  - {group: postgresql.cnpg.io, version: v1, resource: clusters}
+
 # Kyverno at 0 replicas removes its webhooks, and Pods of the namespace app start with their images unchecked.
 switches:
   deployments:

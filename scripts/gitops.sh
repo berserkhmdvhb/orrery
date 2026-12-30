@@ -54,7 +54,7 @@ Subcommands:
   status   list the Applications
 
 DRY_RUN=1 prints each command that changes the cluster (the ▶ lines) and runs none of them; the reads still run, and `up` and
-`down` do not wait. `down` asks you to type yes (ORRERY_YES=1 answers for an unattended run).
+`down` do not wait. `down` asks you to type yes (ORRERY_YES=1 answers for an unattended run); with the deletion guard it is break-glass (above).
 
 Environment:
   GITOPS_REVISION   the old name of --revision: works until 2027-01-15, with a ⚠
@@ -67,7 +67,7 @@ Environment:
 Examples:
   make gitops-keygen
   make gitops-up REVISION=my-branch
-  ORRERY_YES=1 make gitops-down
+  ORRERY_BREAK_GLASS=gitops-down make gitops-down   (with the deletion guard; without it: ORRERY_YES=1)
 EOS
   help_common
 }
@@ -396,8 +396,14 @@ openbao_values() {
 # protect_openbao_claims: the deletion guard's label on OpenBao's volume claims. The StatefulSet's claim template cannot take it without
 # replacing the StatefulSet, so it goes on the claims themselves, on every run: a claim made since the last one gets it then.
 protect_openbao_claims() {
-  kc -n openbao label persistentvolumeclaims -l app.kubernetes.io/name=openbao lodestar-platform.github.io/protected=true --overwrite ||
+  local out
+  if ! out="$(kc -n openbao label persistentvolumeclaims -l app.kubernetes.io/name=openbao lodestar-platform.github.io/protected=true --overwrite)"; then
     warn "OpenBao's claims are not labelled as protected; run up again (docs/operations/deletion-guard.md)"
+  elif [[ -n "${out}" ]]; then
+    printf '%s\n' "${out}"
+  else
+    dry || warn "no volume claim of OpenBao was found, so none is labelled as protected (docs/operations/deletion-guard.md)"
+  fi
 }
 
 # The ExternalSecrets up waits for, as namespace/name. The two of R2 and the alert bot's only with the file that holds their values.

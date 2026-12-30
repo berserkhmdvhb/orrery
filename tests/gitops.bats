@@ -496,3 +496,11 @@ load lib/gitops-fixture
   [[ "${output}" == *"still refuses"* ]]
   run ! grep -E 'cascade=foreground|delete namespace' <(calls)
 }
+
+@test "up warns, and goes on, when no claim of OpenBao matches" {
+  STUB_NO_OPENBAO_CLAIMS=1 run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"no volume claim of OpenBao"* ]]
+  run "${GITOPS}" up
+  [[ "${output}" != *"no volume claim of OpenBao"* ]]
+}

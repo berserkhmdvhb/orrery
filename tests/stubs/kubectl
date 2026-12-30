@@ -27,6 +27,9 @@ case "$*" in
     # STUB_GUARD: the deletion guard is installed; STUB_GUARD_READ_FAILS: the look for it fails.
     [ -z "${STUB_GUARD_READ_FAILS:-}" ] || { echo "stub: the server is unreachable" >&2; exit 1; }
     [ -z "${STUB_GUARD:-}" ] || echo validatingadmissionpolicybinding.admissionregistration.k8s.io/deletion-guard-protect ;;
+  *"-n openbao label persistentvolumeclaims"*)
+    # STUB_NO_OPENBAO_CLAIMS: the selector matches no claim (kubectl says so on stderr and exits 0).
+    if [ -n "${STUB_NO_OPENBAO_CLAIMS:-}" ]; then echo "No resources found in openbao namespace." >&2; else echo persistentvolumeclaim/data-openbao-0 labeled; fi ;;
   *"get application deletion-guard --ignore-not-found -o name"*)
     [ -z "${STUB_GUARD:-}" ] || echo application.argoproj.io/deletion-guard ;;
   *"delete application root --ignore-not-found --dry-run=server"*)
