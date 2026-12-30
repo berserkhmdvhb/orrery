@@ -465,3 +465,14 @@ load lib/gitops-fixture
   [ "$(yq '.service.enabled' "${v}")" = true ]
   [ "$(yq '.observability.tracing.endpoint' "${ROOT}/gitops/values/app.yaml")" = http://otel-agent.monitoring.svc:4318 ]
 }
+
+@test "what chart 8.0.0 adds to the app's values is a file of its own: its names, the Job's, the images by digest" {
+  v="${ROOT}/gitops/values/app-chart-8.yaml"
+  [ "$(yq '.fullnameOverride + " " + .nameOverride + " " + .serviceAccount.name' "${v}")" = "app-your-service-name your-service-name your-service-name" ]
+  [ "$(yq '.migration.jobName' "${v}")" = checksum ]
+  [ "$(yq '.migration.ttlSecondsAfterFinished | type' "${v}")" = '!!null' ]
+  [ "$(yq '.migration | has("ttlSecondsAfterFinished")' "${v}")" = true ]
+  [ "$(yq '.images.backend.digest' "${v}")" = sha256:65f202ffb76bbb3afc04b41630473e9c37a01c9d84e68ce0ed48257f15a4008b ]
+  [ "$(yq '.images.frontend.digest' "${v}")" = sha256:56e204e00469e9092f2b887ce7b4039c31d2a0059cda3a891af837c39259e70a ]
+  [ "$(yq '.observability.tracing.serviceName' "${v}")" = your_service_name ]
+}
