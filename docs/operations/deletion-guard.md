@@ -67,8 +67,8 @@ kubectl --kubeconfig "$K" -n argocd delete application tempo
 
 **Argo CD's prune** of a protected object (a commit removes an Application or a namespace): the sync of its parent fails with
 `deletion-guard: this object is protected` and is tried again, a limited number of times (`root`: 10 tries, about 40 minutes).
-Approve the object; the next try prunes it. When the tries are used up, start the sync again after the approval (without
-`prune` it removes nothing):
+Approve the object; the next try prunes it. When the tries are used up, start the sync again after the approval, with
+`prune` in the request:
 
 ```zsh
 kubectl --kubeconfig "$K" -n argocd patch application root --type merge -p '{"operation":{"sync":{"prune":true}}}'

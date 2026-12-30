@@ -1321,7 +1321,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Happened**, on 2026-12-30, when the deletion guard came in: a claim template of a StatefulSet can't be changed, CloudNativePG
   gives a claim a label only together with the Pods, and most charts label CRDs only together with the Pods. And the guard refuses
   the repository's own teardown.
-- **Fix:** OpenBao's claims are labelled by `make gitops-up`; the database's claims stay unprotected; `make gitops-down` removes the
+- **Fix:** OpenBao's claims are labelled by `make gitops-up`; the database's Cluster is labelled and its claims stay unprotected; `make gitops-down` removes the
   guard's bindings behind a break-glass question.
 - **Lesson:** before a guard goes in, list who deletes each protected kind: people, controllers, hooks and teardowns.
 - **Record:** [deletion guard](../docs/operations/deletion-guard.md).
