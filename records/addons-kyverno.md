@@ -121,8 +121,12 @@ repository `lodestar-platform/fullstack_template` and ref `refs/tags/v8.0.0`.
   there an image with only a signed statement of that workflow still passes.
 - `webhookConfiguration.timeoutSeconds: 30`. With the default 10 s the 8.0.0 images (seven bundles each) were never admitted. This
   also renames the webhooks to `ivpol.*.kyverno.svc-fail-finegrained-app-images`.
-- The rule does not say which ref of the template ran: an image built from the template's main branch is admitted. The old rule took
-  release tags only. Kyverno compares the ref exactly, not by a pattern, so a ref can only be required one release at a time.
+- The attestor also asks for `githubWorkflowRef: refs/tags/v8.0.0`, so a build of the template's main branch is refused, as before
+  only releases passed. Kyverno compares the ref exactly, not by a pattern: each release that may run has its own attestor. To
+  update, add one for the new tag (to `attestors` and to the first validation) before or with the chart; remove the old one when
+  no Pod of that release is left and the way back is no longer wanted. `gitops-lint` compares the chart version with the refs.
+- Not taken: reading the ref from the signed build provenance in CEL, which needs no line per release. That the value read
+  can only come from the verified statement could not be shown here (no forged statement can be signed to try it).
 
 On kind (Kubernetes 1.35.8, Kyverno 1.20.0, server-side dry runs): 8.0.0 and 4.5.2 images admitted; with the repository changed in a
 copy of the policy, 8.0.0 refused and 4.5.2 admitted; an image in the template's path with nothing attached refused. A first look at an

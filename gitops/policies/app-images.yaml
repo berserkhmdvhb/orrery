@@ -8,8 +8,10 @@
 #      - template (before template 6.0.0): the template's own reusable-build.yml of a release tag;
 #      - shared (since 6.0.0): reusable-build-sign-attest.yml of pipelines at a release tag, AND the template as the repository
 #        that ran it. Every project that calls the shared workflow signs with the same identity, so the repository is what
-#        binds an image to the template: never without it. It does not say which ref of the template ran: an image built from
-#        its main branch is signed the same way and is admitted;
+#        binds an image to the template: never without it. It names the release tag too, so a build of the template's main
+#        branch is refused. A certificate's ref can only be compared exactly, so each release that may run has its own
+#        attestor: before a chart of a new release, add one for its tag to the attestors and to the first validation (keep
+#        the old one until no Pod of that release is left, the way back included). `make gitops-lint` fails without it;
 #   2. any other image is refused unless it is in the allowlist below, by repository and pinned digest.
 # Init and ephemeral containers are covered too: an init container is code that runs in the Pod.
 #
@@ -97,6 +99,7 @@ spec:
               subjectRegExp: '^https://github\.com/lodestar-platform/pipelines/\.github/workflows/reusable-build-sign-attest\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$'
           additionalExtensions:
             githubWorkflowRepository: lodestar-platform/fullstack_template
+            githubWorkflowRef: refs/tags/v8.0.0
         ctlog:
           url: https://rekor.sigstore.dev
   # What the second signer must have signed: cosign's own signature statement. verifyImageSignatures counts any signed Sigstore
@@ -114,7 +117,8 @@ spec:
         || verifyImageSignatures(i, [attestors.template]) > 0))
       message: >-
         an image of ghcr.io/lodestar-platform/fullstack_template/ must be referenced by digest and carry a valid keyless
-        signature of the template's build (its own reusable-build.yml, or the shared build workflow run by its repository)
+        signature of the template's build (its own reusable-build.yml, or the shared build workflow run by its repository
+        for a release tag the policy names)
     - expression: >-
         variables.all.filter(i, !i.startsWith(variables.template)).all(i,
         variables.allowed.exists(a, i == a.repository + '@' + a.digest))

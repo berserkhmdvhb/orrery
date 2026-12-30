@@ -101,6 +101,27 @@ step_check() {
   fi
 }
 
+# signer_check APP POLICY: a release of the template from 6.0.0 on is admitted only if an attestor of the image rule names its
+# tag and the rule uses that attestor; without it the Pods of a new chart version are refused.
+signer_check() {
+  local v name
+  v="$(yq '.spec.sources[] | select(has("chart")) | .targetRevision' "$1")"
+  [[ "${v}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+    fail "image signer: no chart version found in $1"
+    return 0
+  }
+  if [[ "${v%%.*}" -lt 6 ]]; then
+    pass "image signer: chart ${v} is signed by the template's own workflow"
+    return 0
+  fi
+  name="$(v="refs/tags/v${v}" yq '.spec.attestors[] | select(.cosign.keyless.additionalExtensions.githubWorkflowRef == strenv(v)) | .name' "$2")"
+  if [[ -n "${name}" ]] && yq '.spec.validations[0].expression' "$2" | grep -qE "attestors\.${name}([^A-Za-z0-9_]|$)"; then
+    pass "image signer: the rule's attestor ${name} names v${v}, the release of the chart"
+  else
+    fail "image signer: chart ${v}, but no attestor that the image rule uses has githubWorkflowRef refs/tags/v${v} ($2)"
+  fi
+}
+
 run_banner "gitops-lint"
 banner "gitops-lint" "kubeconform and the render checks"
 # The renders go through files with a .yaml suffix, not stdin. Measured on the same render of the 258 resources: kubeconform read
@@ -110,6 +131,8 @@ cleanup_add "${a}"
 apps_chart() { run_read helm template apps gitops/apps --set repoURL=https://example.invalid/repo.git >"${a}" && conform "${a}"; }
 step_check "gitops/apps (rendered)" "${FLOOR_APPS}" apps_chart
 step_check "gitops/cilium-config, gitops/coredns, gitops/gateway, gitops/policies, gitops/app-db, gitops/app-extra, gitops/cnpg-extra, gitops/barman-cloud-extra, gitops/openbao, gitops/external-secrets, gitops/velero-extra, gitops/monitors, gitops/root.yaml" "${FLOOR_DIRS}" conform gitops/cilium-config gitops/coredns gitops/gateway/*.yaml gitops/policies/*.yaml gitops/app-db gitops/app-extra gitops/cnpg-extra gitops/barman-cloud-extra gitops/openbao gitops/external-secrets gitops/velero-extra gitops/monitors gitops/root.yaml
+
+signer_check gitops/apps/templates/app.yaml gitops/policies/app-images.yaml
 
 t="$(mktemp --suffix=.yaml)"
 cleanup_add "${t}"
