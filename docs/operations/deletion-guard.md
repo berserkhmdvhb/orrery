@@ -19,7 +19,7 @@ K=$HOME/.local/state/orrery/local/kubeconfig
 |---|---|
 | every Application and AppProject | their manifests in `gitops/apps/templates/` and `gitops/root.yaml` |
 | the namespaces `app` (with the database) and `openbao` | `gitops/policies/namespace-app.yaml`, the `openbao` Application |
-| the CRDs of Argo CD and Kyverno | `crds.additionalLabels` and `crds.customLabels` in their values |
+| the CRDs of Argo CD and Kyverno | `crds.additionalLabels` (Argo CD), `crds.customLabels` and `kyverno-api.labels` (Kyverno) in their values |
 | OpenBao's three volume claims | `make gitops-up` labels them after OpenBao is active, on every run |
 | Kyverno's admission controller | a switch of the guard: never scaled to 0; setting it to 0 or deleting it needs an approval |
 
@@ -93,7 +93,8 @@ and in a second terminal:
 kubectl --kubeconfig "$K" -n kyverno patch deployment kyverno-admission-controller --type merge -p '{"spec":{"replicas":0}}'
 ```
 
-`make gitops-up` turns the syncs on again. A restart (`rollout restart`) and an upgrade need nothing.
+`make gitops-up` turns the syncs on again. Then press Enter in the first terminal: a scaled Deployment stays, so it waits, and the approval holds until you do. A restart
+(`rollout restart`) and an upgrade need nothing.
 
 **Removing the Kyverno Application** runs the chart's pre-delete hook, which scales its controllers to 0: the guard refuses that,
 and the removal stops there. Take Kyverno out of `switches` in `gitops/values/deletion-guard.yaml` first, in a commit of its own.
@@ -143,7 +144,8 @@ kubectl --kubeconfig "$K" -n argocd annotate application root argocd.argoproj.io
 ```
 
 *Expected:* `kubectl --kubeconfig "$K" get validatingadmissionpolicybindings` lists none of `deletion-guard-*`, and `root` turns
-Synced. `root` itself keeps its label until `make gitops-up` applies `gitops/root.yaml` again; without the guard the label does
+Synced. The empty namespace `deletion-guard` stays (`kubectl --kubeconfig "$K" delete namespace deletion-guard`), and OpenBao's claims keep a
+label that now does nothing. `root` itself keeps its label until `make gitops-up` applies `gitops/root.yaml` again; without the guard the label does
 nothing.
 
 ## What it does not cover

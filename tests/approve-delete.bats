@@ -43,7 +43,7 @@ object() {
     "$1" "$(date -u -d '-1 day' +%Y-%m-%dT%H:%M:%SZ)" >"${S}/object"
   echo 'uid-1 ' >"${S}/now"
 }
-approve() { run python3 -I "${ROOT}/tests/pty.py" "$@" -- "${ROOT}/scripts/approve-delete.sh" pvc data-openbao-0 openbao; }
+approve() { run python3 -I "${ROOT}/tests/tty_run.py" "$@" -- "${ROOT}/scripts/approve-delete.sh" pvc data-openbao-0 openbao; }
 has() { [[ "${output}" == *"$1"* ]] || { echo "no: $1"; echo "${output}"; false; }; }
 wrote() { grep -c 'annotate .*delete-approved=uid-1 .*delete-approved-at=' "${S}/log" || true; }
 took_back() { grep -c 'annotate .*delete-approved- .*delete-approved-at-$' "${S}/log" || true; }
@@ -184,7 +184,7 @@ took_back() { grep -c 'annotate .*delete-approved- .*delete-approved-at-$' "${S}
 cluster_object() {
   printf '{"apiVersion": "%s", "kind": "%s", "metadata": {"labels": {"lodestar-platform.github.io/protected": "true"}, "name": "%s", "uid": "uid-1", "creationTimestamp": "2026-01-01T00:00:00Z"}}\n' "$2" "$1" "$3" >"${S}/object"
 }
-refuse_it() { run python3 -I "${ROOT}/tests/pty.py" --when "Type the object's name" --type no -- "${ROOT}/scripts/approve-delete.sh" "$@"; }
+refuse_it() { run python3 -I "${ROOT}/tests/tty_run.py" --when "Type the object's name" --type no -- "${ROOT}/scripts/approve-delete.sh" "$@"; }
 
 @test "a CRD: before the name is asked, what goes with it and how many" {
   cluster_object CustomResourceDefinition apiextensions.k8s.io/v1 things.made-up.invalid
@@ -252,4 +252,5 @@ refuse_it() { run python3 -I "${ROOT}/tests/pty.py" --when "Type the object's na
   [ "$(yq ".spec.syncPolicy.managedNamespaceMetadata.labels[\"${key}\"]" "${ROOT}/gitops/apps/templates/openbao.yaml")" = true ]
   [ "$(yq ".crds.additionalLabels[\"${key}\"]" "${ROOT}/gitops/values/argocd.yaml")" = true ]
   [ "$(yq ".crds.customLabels[\"${key}\"]" "${ROOT}/gitops/values/kyverno.yaml")" = true ]
+  [ "$(yq ".\"kyverno-api\".labels[\"${key}\"]" "${ROOT}/gitops/values/kyverno.yaml")" = true ]
 }

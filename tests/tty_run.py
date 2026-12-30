@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Runs a command on a terminal of its own: pty.py [--when TEXT (--type LINE | --signal NAME)]... -- COMMAND...
+"""Runs a command on a terminal of its own: tty_run.py [--when TEXT (--type LINE | --signal NAME)]... -- COMMAND...
 
 Each step waits until TEXT is in the output, then types the line or signals the command. Prints the output as it comes; exits as the command does.
 PTY_SECONDS: how long it may run (default 30).
 """
+
 import os
 import pty
 import select
@@ -14,7 +15,8 @@ import time
 args = sys.argv[1:]
 steps = []
 while args[0] != "--":
-    assert args[0] == "--when" and args[2] in ("--type", "--signal")
+    if args[0] != "--when" or args[2] not in ("--type", "--signal"):
+        sys.exit("usage: tty_run.py [--when TEXT (--type LINE | --signal NAME)]... -- COMMAND...")
     steps.append((args[1].encode(), args[2], args[3]))
     args = args[4:]
 pid, master = pty.fork()
@@ -22,7 +24,7 @@ if pid == 0:
     # a caller that ran in the background or in parallel passes INT on as ignored, and Python ignores PIPE
     for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGPIPE"):
         signal.signal(getattr(signal, name), signal.SIG_DFL)
-    os.execvp(args[1], args[1:])
+    os.execvp(args[1], args[1:])  # noqa: S606 (the command under test, from the test's own arguments)
 out = b""
 end = time.monotonic() + float(os.environ.get("PTY_SECONDS", "30"))
 while time.monotonic() < end:
@@ -46,6 +48,6 @@ while time.monotonic() < end:
         sys.stdout.flush()
 else:
     os.kill(pid, signal.SIGKILL)
-    print("\npty.py: timed out", flush=True)
+    print("\ntty_run.py: timed out", flush=True)
 status = os.waitpid(pid, 0)[1]
 sys.exit(os.waitstatus_to_exitcode(status) if os.WIFEXITED(status) else 128 + os.WTERMSIG(status))

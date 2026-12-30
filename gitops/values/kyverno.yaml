@@ -87,6 +87,10 @@ crds:
     lodestar-platform.github.io/protected: "true"
   migration:
     enabled: false
+# The CRDs of policies.kyverno.io come from a subchart with a value of its own.
+kyverno-api:
+  labels:
+    lodestar-platform.github.io/protected: "true"
 upgrade:
   legacyPolicyCheck:
     enabled: false

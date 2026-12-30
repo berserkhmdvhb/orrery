@@ -636,7 +636,7 @@ lift_guard() {
     [[ -z "$(k -n "${NAMESPACE}" get application "${app}" --ignore-not-found -o name)" ]] ||
       kc -n "${NAMESPACE}" patch application "${app}" --type=merge -p '{"spec":{"syncPolicy":{"automated":null}}}' || die "could not stop the sync of ${app}; nothing was deleted"
   done
-  kc delete validatingadmissionpolicybindings "${GUARD_BINDINGS[@]}" --ignore-not-found
+  kcw delete validatingadmissionpolicybindings "${GUARD_BINDINGS[@]}" --ignore-not-found --timeout="${TIMEOUT}s"
   dry && return 0
   local deadline=$((SECONDS + TIMEOUT))
   until k -n "${NAMESPACE}" delete application root --ignore-not-found --dry-run=server >/dev/null 2>&1; do

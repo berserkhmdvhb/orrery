@@ -40,6 +40,7 @@ done
 hold=3600
 [[ "${ORRERY_APPROVE_HOLD_SECONDS:-}" =~ ^[0-9]{1,4}$ ]] && ((ORRERY_APPROVE_HOLD_SECONDS < hold)) && hold=${ORRERY_APPROVE_HOLD_SECONDS}
 poll="${ORRERY_APPROVE_POLL_SECONDS:-5}"
+run_banner "approve delete"
 [[ -t 0 ]] || die "it needs a terminal: the object's name is typed by hand" 2
 KUBECONFIG_FILE="${ORRERY_KUBECONFIG_FILE:-$(orrery_state_dir)/kubeconfig}"
 need_lab cluster
