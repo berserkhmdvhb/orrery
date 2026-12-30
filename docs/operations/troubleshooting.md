@@ -1418,6 +1418,17 @@ kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n cert-manager logs
 
 **Fix.** Delete it by name after reading it: `kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig delete validatingwebhookconfiguration <name>` (or `mutatingwebhookconfiguration`). If the listing itself failed, the API server is unreachable: fix that first.
 
+## The Applications `app` and `policies` are `Unknown`: `failed calling webhook`
+
+**Symptom.** `kubectl -n argocd get applications` shows `Unknown` for `app` and `policies`; their conditions say
+`ComparisonError ... failed calling webhook "ivpol.mutate.kyverno.svc-fail-finegrained-app-images"` (or `validate-policy.kyverno.svc`).
+
+**Cause.** Kyverno's admission does not answer. Argo CD compares with a server-side dry run, which calls Kyverno's webhooks for the
+app's Deployments and Job and for the policy, and they fail closed. Nothing is applied; what runs keeps running.
+
+**Fix.** Make the admission Pods answer (`kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n kyverno get pods`). Argo CD
+compares again by itself and syncs.
+
 ## An app Pod is refused
 
 **Symptom.** Creating a Pod (or a Deployment's Pods, or `kubectl debug`) in the namespace `app` fails with `admission webhook "ivpol.validate.kyverno.svc-fail-finegrained-app-images" denied the request: Policy app-images failed: ...`. For a Deployment the message is in the ReplicaSet's events.
@@ -1457,7 +1468,7 @@ kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n kyverno logs depl
 
 **Cause and fix.**
 
-- `kubectl -n app get pods,jobs`, then `kubectl -n app logs job/app-your-service-name-migrate-r1 -c wait-for-db` (and `-c migrate`): the Job waits for the database. `kubectl cnpg status app-db -n app --kubeconfig ~/.local/state/orrery/local/kubeconfig` must be healthy.
+- `kubectl -n app get pods,jobs`, then `kubectl -n app logs job/<the job named app-your-service-name-migrate-c...> -c wait-for-db` (and `-c migrate`): the Job waits for the database. `kubectl cnpg status app-db -n app --kubeconfig ~/.local/state/orrery/local/kubeconfig` must be healthy.
 - A Pod missing with `denied the request` in `kubectl -n app get events`: Kyverno refused an image (see the entry on the policy `app-images`); only the images by digest of the allowlist run in `app`.
 - `certificate verify failed` or `hostname ... doesn't match` in the backend log: `DB_SSLMODE: verify-full` reads the CA from `app-db-ca`; the host must be one of the server certificate's names (`app-db-rw.app.svc`). Do not weaken `DB_SSLMODE`.
 - A timeout through the Gateway while the Pods are Ready: the CiliumNetworkPolicy `app-from-gateway` must exist (`kubectl -n app get ciliumnetworkpolicy`); the Gateway's Envoy is the reserved identity `ingress`, which the chart's NetworkPolicies cannot select. `make ca-export`, and the name and address in `--resolve`, are the other usual causes.

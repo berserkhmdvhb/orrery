@@ -1,4 +1,4 @@
-# The template app (values in gitops/values/app.yaml on top of the chart's own values.production.yaml), from the template's signed OCI
+# The template app (values in gitops/values/app.yaml and app-chart-8.yaml on top of the chart's own values.prod.yaml), from the template's signed OCI
 # chart. Wave 3: it needs the Gateway (wave 1), the policy app-images (wave 1) and the database app-db (wave 2).
 # Three sources: the chart; this repository (ref: values, for the value file); gitops/app-extra, the Cilium policies the chart's own
 # NetworkPolicies cannot express (a third source rather than its own Application: same project, same wave, one sync, one health).
@@ -17,13 +17,14 @@ spec:
   project: apps
   sources:
     - repoURL: ghcr.io/lodestar-platform/fullstack_template/charts
-      chart: your-service-name
-      targetRevision: 4.5.2
+      chart: app
+      targetRevision: 8.0.0
       helm:
         releaseName: app
         valueFiles:
-          - values.production.yaml
+          - values.prod.yaml
           - $values/gitops/values/app.yaml
+          - $values/gitops/values/app-chart-8.yaml
           - "$values/gitops/values/{{ .Values.env }}/app.yaml"
         ignoreMissingValueFiles: true
     - repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'

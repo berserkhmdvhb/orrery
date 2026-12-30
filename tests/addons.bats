@@ -309,11 +309,11 @@ YAML
 }
 
 @test "the lock has a line for cert-manager, kyverno, cloudnative-pg and the template chart" {
-  for c in cert-manager kyverno cloudnative-pg your-service-name; do
+  for c in cert-manager kyverno cloudnative-pg app; do
     run awk -v c="${c}" '!/^#/ && $2==c && $4 ~ /^[0-9a-f]{64}$/ {n++} END {exit n==1 ? 0 : 1}' "${ROOT}/addons/charts.lock"
     [ "${status}" -eq 0 ]
   done
-  grep -q '^oci://ghcr.io/lodestar-platform/fullstack_template/charts your-service-name 4.5.2 ' "${ROOT}/addons/charts.lock"
+  grep -q '^oci://ghcr.io/lodestar-platform/fullstack_template/charts app 8.0.0 ' "${ROOT}/addons/charts.lock"
 }
 
 TPL=oci://ghcr.io/lodestar-platform/fullstack_template/charts
@@ -529,4 +529,27 @@ refused() { # STATUS OUTPUT: the run failed with a cross that names the chart
   [ "${status}" -ne 0 ]
   [[ "${output}" != *sha256sum* ]]
   [[ "${output}" != *"No such file"* ]]
+}
+
+# ignoreMissingValueFiles in an Application hides a value file that is not in the chart: Argo CD then renders without the chart's
+# production values. render-apps, which gitops-lint runs, must not.
+@test "render-apps fails when a value file that the Application takes from the chart is not in the pulled chart" {
+  rm "${ADDONS_ROOT}/addons/cilium/Chart.yaml"
+  mkdir -p "${ADDONS_ROOT}/gitops/apps" "${ADDONS_ROOT}/image" "${BATS_TEST_TMPDIR}/chart/app"
+  echo v1.36.7 > "${ADDONS_ROOT}/image/kubernetes-version"
+  echo 'name: app' > "${BATS_TEST_TMPDIR}/chart/app/Chart.yaml"
+  echo 'a: 1' > "${BATS_TEST_TMPDIR}/chart/app/values.prod.yaml"
+  tar -czf "${BATS_TEST_TMPDIR}/app.tgz" -C "${BATS_TEST_TMPDIR}/chart" app
+  app() { # the Application, as the helm stub prints the apps chart; $1: the value file
+    printf 'kind: Application\nmetadata:\n  name: app\nspec:\n  destination:\n    namespace: app\n  source:\n    repoURL: ghcr.io/x/charts\n    chart: app\n    targetRevision: 8.0.0\n    helm:\n      ignoreMissingValueFiles: true\n      valueFiles: [%s]\n' "$1" > "${ADDONS_ROOT}/gitops/apps/values.yaml"
+  }
+  printf 'oci://ghcr.io/x/charts app 8.0.0 %s\n' "$(sha256sum "${BATS_TEST_TMPDIR}/app.tgz" | cut -d' ' -f1)" > "${LOCK}"
+  export STUB_CHART_FILE="${BATS_TEST_TMPDIR}/app.tgz"
+  app values.prod.yaml
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" render-apps
+  [ "${status}" -eq 0 ]
+  app values.production.yaml
+  run "${ROOT}/scripts/addons.sh" --repo-root "${ADDONS_ROOT}" render-apps
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"values.production.yaml is not in app 8.0.0"* ]]
 }

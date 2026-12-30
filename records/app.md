@@ -15,7 +15,7 @@ Run the template app the way its own production values describe it (two backend 
 - **Database**: `app-db-rw.app.svc`, database `service_template`, user `app`, `DB_SSLMODE: verify-full` (production's), the CA from `app-db-ca` (`ca.crt`). CloudNativePG's server certificate names `app-db-rw.app.svc` among its SANs (`app-db-rw`, `.app`, `.app.svc`, `.app.svc.cluster.local`, and the `-r` and `-ro` forms). The interface in the plan named `app-db-app`; CloudNativePG makes none when `bootstrap.initdb.secret` is set, so the app reads `app-secrets` (`DB_USER`, `DB_PASSWORD`, `STATS_PASS`).
 - **Network**: the chart's default-deny stays. Cilium's CIDR rules do not match Pod IPs, so the chart's required `externalDatabase.egressCIDR` is `192.0.2.1/32` (TEST-NET-1, matches nothing) and the real allow is by selector (`backend.networkPolicy.extraEgress`, `networkPolicy.migrationExtraEgress`: Pods `cnpg.io/cluster: app-db`, TCP 5432). `gitops/app-extra/cilium-network-policy.yaml` adds `app-from-gateway` (the Gateway's Envoy is the reserved identity `ingress`, which no NetworkPolicy can select) and `app-backend-to-otlp` (`toEntities: [host]`, 4318).
 - **Traces**: the chart cannot pass `HOST_IP`. The node agent gets a Service (`service.enabled: true` in `gitops/values/otel-agent.yaml`; the collector chart defaults to `internalTrafficPolicy: Local` in daemonset mode), so a backend sends to the agent on its own node: `http://otel-agent.monitoring.svc:4318`. The `host` entity alone was enough.
-- **Migration Job name**: `app-your-service-name-migrate-r1`, always `-r1` under Argo CD (the chart names it by `Release.Revision`). An upgrade would collide with the kept Job. **The upgrade is not run here.** It waits for the template release that adds `migration.jobName: checksum` and `migration.ttlSecondsAfterFinished`; orrery will then set `migration.jobName: checksum` and `migration.ttlSecondsAfterFinished: null` in `gitops/values/app.yaml`, and the upgrade test (an old release, a request loop, the new release, zero failures) is done then.
+- **Migration Job name** (chart 4.5.2; see the last section for 8.0.0): `app-your-service-name-migrate-r1`, always `-r1` under Argo CD (the chart names it by `Release.Revision`). An upgrade would collide with the kept Job. **The upgrade is not run here.** It waits for the template release that adds `migration.jobName: checksum` and `migration.ttlSecondsAfterFinished`; orrery will then set `migration.jobName: checksum` and `migration.ttlSecondsAfterFinished: null` in `gitops/values/app.yaml`, and the upgrade test (an old release, a request loop, the new release, zero failures) is done then.
 
 ## Commands
 
@@ -68,3 +68,40 @@ kubectl $K -n kube-system exec <cilium-pod> -c cilium-agent -- cilium-dbg endpoi
 - A Cilium cluster needs the `ingress` entity for the Gateway and the `host` entity for a host-network collector; a chart's namespace selectors reach neither.
 - The memory limit equals the request in this chart: set requests from the working set with headroom, not from the average.
 - The migration Job's name is `-r1` forever under Argo CD; the upgrade waits for `migration.jobName: checksum`.
+
+## Chart 8.0.0 (2026-12-29 rendered and compared; 2026-12-30 rehearsed on kind)
+
+The sections above describe chart 4.5.2. Changed: chart `app` 8.0.0, `values.prod.yaml`, both digests of 8.0.0, the names kept with
+`fullnameOverride`, `nameOverride` and `serviceAccount.name`, `migration.jobName: checksum` with no time limit, and the traces'
+`service.name` kept with `observability.tracing.serviceName`.
+
+What only 8.0.0 needs is in `gitops/values/app-chart-8.yaml`, committed before the chart and read by the new spec alone.
+In one file with the rest, going back failed on kind: Argo CD rendered the old spec (chart 8.0.0) with the reverted values, named
+everything `app-*`, made that second set, removed the first and made it again; the app answered 404 and 503 for 39 s.
+
+Rendered with the old and the new values, for local and ovh: the same objects, no Deployment's name or selector differs, and there is no
+object with data among them (the database is `gitops/app-db`, not part of the chart). Changed: both Deployments roll (images,
+`environment: prod`, `checksum/config`, a topology spread per ReplicaSet, group 10001); the ConfigMap (`ENV: prod`, `BACKEND_ENTRY`,
+`BACKEND_GRACEFUL_TIMEOUT_SECONDS`); the NetworkPolicies also select `app.kubernetes.io/instance` and drop the rule to a database
+namespace that orrery does not have; the migration Job is a new object. A server-side dry run of the new objects over the old ones on kind
+was accepted (without the HTTPRoute and the ServiceMonitor). The migration revision is the same (`0001`).
+
+### Rehearsal on kind (2026-12-30)
+
+Kubernetes 1.36.1, four nodes, Cilium 1.20.5 with orrery's values, Argo CD, Kyverno with three admission replicas, CloudNativePG with two
+instances, the Gateway, Argo CD reading a Git server in the cluster. A request a second from outside; a checksum of every table.
+
+- The signer commit: no object changed, no Pod restarted, no request failed.
+- The chart commit (twice more after the value file was split off): 40 objects before and after, only the migration Job replaced; the
+  data the same; no request failed. About 60 s from the first new Pod to the last old one, after up to 2.5 minutes until Argo CD acts.
+- **An old backend container that restarts during the update does not come back**: it reads the new ConfigMap (`BACKEND_ENTRY`) and
+  ends with `ModuleNotFoundError: No module named 'app'`. Stopped on purpose, it crash-looped until the rollout removed it; one request
+  got 503 in that second. Should both old backends restart before a new one is ready, the app would be down until then.
+- The way back: 4.5.2 starts on the database 8.0.0 left (the schema revision is the same), the data is the same, no request failed.
+- With Kyverno's admission unreachable, Argo CD can't compare: `app` and `policies` show `Unknown` with `ComparisonError ... failed
+  calling webhook`, nothing is applied and the app keeps running. It goes on by itself when admission is back.
+- Network rules before and after: a client with the database label and the backend reach the database; a Pod without label reaches
+  neither database nor backend, the frontend not the database.
+
+Not rehearsed: Talos, netkit and BPF host routing (the laptop's kind nodes need veth and the node's own rules), OpenBao and External
+Secrets (Secrets made by hand), the lab CA through OpenBao, Longhorn, the database's backups and plugin, monitoring, traces, drains.
