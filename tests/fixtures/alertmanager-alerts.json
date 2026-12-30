@@ -1,0 +1,37 @@
+{
+  "receiver": "telegram",
+  "status": "firing",
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": {"alertname": "OpenBaoSealed", "namespace": "openbao", "pod": "openbao-0", "instance": "192.0.2.7:8200", "severity": "critical"},
+      "annotations": {"summary": "OpenBao openbao-0 is sealed", "description": "dial tcp 192.0.2.7:8200: connect: connection refused", "runbook_url": "docs/operations/openbao.md#alert-openbaosealed"},
+      "startsAt": "2026-01-01T00:00:00Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "generatorURL": "http://prometheus.example.invalid:9090/graph",
+      "fingerprint": "a"
+    },
+    {
+      "status": "resolved",
+      "labels": {"alertname": "KubeNodeNotReady", "node": "node-a", "severity": "warning"},
+      "annotations": {"description": "node-a has been unready", "runbook_url": "https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubenodenotready"},
+      "startsAt": "2026-01-01T00:00:00Z",
+      "endsAt": "2026-01-01T01:00:00Z",
+      "generatorURL": "",
+      "fingerprint": "b"
+    },
+    {
+      "status": "firing",
+      "labels": {"alertname": "HandMade", "severity": "warning"},
+      "annotations": {},
+      "startsAt": "2026-01-01T00:00:00Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "generatorURL": "",
+      "fingerprint": "c"
+    }
+  ],
+  "groupLabels": {},
+  "commonLabels": {},
+  "commonAnnotations": {},
+  "externalURL": "http://alertmanager.example.invalid:9093"
+}

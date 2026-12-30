@@ -47,15 +47,58 @@ prometheus:
         memory: 2096Mi
 
 alertmanager:
-  # No receiver yet (decision 6): alerts are read in the UIs. Every alert, Watchdog included, goes to "null".
+  # Critical and warning alerts go to Telegram, through a bot made for this alone; everything else (Watchdog, InfoInhibitor, level info) goes
+  # to "null". The token and the chat's number are files of the optional Secret alertmanager-telegram (from OpenBao, below): without them
+  # Alertmanager runs and every send fails. Runbook: docs/operations/alerts.md. tests/alerts.bats checks the routing and the message.
   config:
     route:
       receiver: "null"
       group_by: [alertname, namespace]
+      routes:
+        - receiver: "null"
+          matchers: ['alertname=~"Watchdog|InfoInhibitor"']
+        # At once, and the end within 5 minutes.
+        - receiver: telegram
+          matchers: ['severity="critical"']
+          group_wait: 10s
+          group_interval: 5m
+          repeat_interval: 12h
+        # One group for all warnings, so at most one message a day while any of them lasts (ended ones are in the next). The 30 minutes before
+        # the first one also drop what starts and ends while the lab starts.
+        - receiver: telegram
+          matchers: ['severity="warning"']
+          group_by: [severity]
+          group_wait: 30m
+          group_interval: 24h
+          repeat_interval: 24h
     receivers:
       - name: "null"
+      - name: telegram
+        telegram_configs:
+          - bot_token_file: /etc/alertmanager/telegram/bot-token
+            chat_id_file: /etc/alertmanager/telegram/chat-id
+            send_resolved: true
+            message: '{{ template "orrery.telegram" . }}'
+  # The message holds the alert's name, the namespace and the runbook's link, never an address or the text of an error. A link that is not
+  # https:// is a page of this repository: its base comes from the root Application's repoURL (gitops/apps/templates/monitoring.yaml).
+  templateFiles:
+    orrery.tmpl: |-
+      {{ define "orrery.telegram" }}{{ range .Alerts }}{{ if eq .Status "firing" }}FIRING{{ else }}ENDED{{ end }} {{ .Labels.alertname }}{{ with .Labels.namespace }} in {{ . }}{{ end }}
+      {{ with .Annotations.runbook_url }}{{ if not (match "^https://" .) }}{{ template "orrery.runbooks" }}{{ end }}{{ . }}
+      {{ end }}{{ end }}{{ end }}
   alertmanagerSpec:
-    # Alertmanager idles with no receivers; its working set is mostly page cache (see the request).
+    # Not `secrets:`, which is not optional: without the Secret the Pod must still start. A changed Secret reaches the files in about a minute,
+    # and Alertmanager reads them at each send.
+    volumes:
+      - name: telegram
+        secret:
+          secretName: alertmanager-telegram
+          optional: true
+    volumeMounts:
+      - name: telegram
+        mountPath: /etc/alertmanager/telegram
+        readOnly: true
+    # Alertmanager sends little; its working set is mostly page cache (see the request).
     resources:
       requests:
         cpu: 10m
@@ -322,3 +365,54 @@ extraManifests:
       data:
         - secretKey: admin-password
           remoteRef: {key: monitoring/grafana-admin-password, property: value, conversionStrategy: Default, decodingStrategy: None, metadataPolicy: None}
+  # Alertmanager's bot token and chat number, from OpenBao like grafana-admin above. Neither is ever in this file: the repository is public.
+  # They are there only when ~/.config/orrery/telegram.env is (docs/operations/alerts.md); until then this object is not ready.
+  - apiVersion: external-secrets.io/v1
+    kind: ExternalSecret
+    metadata:
+      name: alertmanager-telegram
+      namespace: monitoring
+    spec:
+      refreshInterval: 1h
+      secretStoreRef: {kind: SecretStore, name: openbao}
+      target:
+        name: alertmanager-telegram
+        creationPolicy: Orphan
+        deletionPolicy: Retain
+        template:
+          engineVersion: v2
+          type: Opaque
+          mergePolicy: Merge
+          metadata: {}
+      data:
+        - secretKey: bot-token
+          remoteRef: {key: monitoring/telegram-bot-token, property: value, conversionStrategy: Default, decodingStrategy: None, metadataPolicy: None}
+        - secretKey: chat-id
+          remoteRef: {key: monitoring/telegram-chat-id, property: value, conversionStrategy: Default, decodingStrategy: None, metadataPolicy: None}
+  # Alertmanager itself may reach the cluster's DNS and Telegram, nothing else. Egress only: what reaches it is as before, and no other Pod
+  # of monitoring is selected.
+  - apiVersion: cilium.io/v2
+    kind: CiliumNetworkPolicy
+    metadata:
+      name: alertmanager-egress
+      namespace: monitoring
+    spec:
+      endpointSelector:
+        matchLabels:
+          app.kubernetes.io/name: alertmanager
+      egress:
+        - toEndpoints:
+            - matchLabels:
+                k8s:io.kubernetes.pod.namespace: kube-system
+                k8s-app: kube-dns
+          toPorts:
+            - ports:
+                - {port: "53", protocol: ANY}
+              rules:
+                dns:
+                  - matchPattern: "*"
+        - toFQDNs:
+            - matchName: api.telegram.org
+          toPorts:
+            - ports:
+                - {port: "443", protocol: TCP}
