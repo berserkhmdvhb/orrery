@@ -115,4 +115,8 @@ The signer was merged first, then a database backup taken, then the chart. A pro
 - Afterwards all 22 Applications were Synced and Healthy and `make status` passed its 6 checks.
 - The new Pods were admitted by the shared signer's rule, with Talos, OpenBao, External Secrets and Longhorn as the lab has them.
 
-Not checked here: the rows of the database before and after, and the way back.
+- The data: no rows were counted before the update, so the database's own counters answer afterwards. `pg_stat_user_tables` shows 0 rows
+  inserted, changed or deleted in both tables since the server started a day earlier (`items` 0 rows, `alembic_version` 1 row, revision
+  `0001`). These counters do not show a TRUNCATE. Next time: count the rows of each table before the merge and after it.
+
+Not checked here: the way back.
