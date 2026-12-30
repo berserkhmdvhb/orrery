@@ -75,6 +75,10 @@ The sections above describe chart 4.5.2. Changed: chart `app` 8.0.0, `values.pro
 `fullnameOverride`, `nameOverride` and `serviceAccount.name`, `migration.jobName: checksum` with no time limit, and the traces'
 `service.name` kept with `observability.tracing.serviceName`.
 
+What only 8.0.0 needs is in `gitops/values/app-chart-8.yaml`, committed before the chart and read by the new spec alone.
+In one file with the rest, going back failed on kind: Argo CD rendered the old spec (chart 8.0.0) with the reverted values, named
+everything `app-*`, made that second set, removed the first and made it again; the app answered 404 and 503 for 39 s.
+
 Rendered with the old and the new values, for local and ovh: the same objects, no Deployment's name or selector differs, and there is no
 object with data among them (the database is `gitops/app-db`, not part of the chart). Changed: both Deployments roll (images,
 `environment: prod`, `checksum/config`, a topology spread per ReplicaSet, group 10001); the ConfigMap (`ENV: prod`, `BACKEND_ENTRY`,

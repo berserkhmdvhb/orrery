@@ -405,7 +405,7 @@ load lib/gitops-fixture
   [ "$(yq '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "${a}")" = 3 ]
   [ "$(yq '.spec.project' "${a}")" = apps ]
   [ "$(yq '.spec.sources[] | select(.chart) | .chart + " " + .repoURL + " " + .targetRevision' "${a}")" = "app ghcr.io/lodestar-platform/fullstack_template/charts 8.0.0" ]
-  [ "$(yq '.spec.sources[] | select(.chart) | .helm.valueFiles | join(",")' "${a}")" = 'values.prod.yaml,$values/gitops/values/app.yaml,$values/gitops/values/{{ .Values.env }}/app.yaml' ]
+  [ "$(yq '.spec.sources[] | select(.chart) | .helm.valueFiles | join(",")' "${a}")" = 'values.prod.yaml,$values/gitops/values/app.yaml,$values/gitops/values/app-chart-8.yaml,$values/gitops/values/{{ .Values.env }}/app.yaml' ]
   [ "$(yq '.spec.sources[] | select(.ref) | .ref' "${a}")" = values ]
   [ "$(yq '.spec.sources[] | select(.path) | .path' "${a}")" = gitops/app-extra ]
   [ "$(yq '.spec.destination.namespace' "${a}")" = app ]
@@ -414,17 +414,9 @@ load lib/gitops-fixture
   [ "$(yq '.spec.syncPolicy.automated.prune + " " + .spec.syncPolicy.automated.selfHeal' "${a}")" = "true true" ]
 }
 
-@test "the app keeps the object names and the trace name it had with chart 4.5.2" {
+@test "app.yaml sets nothing that only chart 8.0.0 needs: the old spec reads it too, on the way back" {
   v="${ROOT}/gitops/values/app.yaml"
-  [ "$(yq '.fullnameOverride + " " + .nameOverride + " " + .serviceAccount.name' "${v}")" = "app-your-service-name your-service-name your-service-name" ]
-  [ "$(yq '.observability.tracing.serviceName' "${v}")" = your_service_name ]
-}
-
-@test "the app's migration Job is named by its content and is not removed by a time limit" {
-  v="${ROOT}/gitops/values/app.yaml"
-  [ "$(yq '.migration.jobName' "${v}")" = checksum ]
-  [ "$(yq '.migration | has("ttlSecondsAfterFinished")' "${v}")" = true ]
-  [ "$(yq '.migration.ttlSecondsAfterFinished | type' "${v}")" = '!!null' ]
+  [ "$(yq 'has("fullnameOverride") or has("nameOverride") or has("migration") or has("serviceAccount")' "${v}")" = false ]
 }
 
 @test "the project apps: the template chart and this repository only, namespace app only, no cluster-scoped kinds" {
@@ -439,8 +431,8 @@ load lib/gitops-fixture
 
 @test "app values: by-digest images from the public registry, no pull secret, the generated Secret, the CloudNativePG database with verify-full" {
   v="${ROOT}/gitops/values/app.yaml"
-  [ "$(yq '.images.backend.digest' "${v}")" = sha256:65f202ffb76bbb3afc04b41630473e9c37a01c9d84e68ce0ed48257f15a4008b ]
-  [ "$(yq '.images.frontend.digest' "${v}")" = sha256:56e204e00469e9092f2b887ce7b4039c31d2a0059cda3a891af837c39259e70a ]
+  [ "$(yq '.images.backend.digest' "${v}")" = sha256:ee72e2e70bcba86ff35bbed97953459df3891ce11bbe3d06f30321ac4737ddc3 ]
+  [ "$(yq '.images.frontend.digest' "${v}")" = sha256:64cdf0ea9ee4b747553cebaec1e6335c410b4cb214e18ebb40bdf91ce247660a ]
   [ "$(yq '.images.backend.registry + "/" + .images.backend.repository' "${v}")" = ghcr.io/lodestar-platform/fullstack_template/backend ]
   [ "$(yq '.global.imagePullSecrets | length' "${v}")" = 0 ]
   [ "$(yq '.secrets.existingSecret' "${v}")" = app-secrets ]

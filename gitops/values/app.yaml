@@ -1,20 +1,6 @@
-# The template app (chart app 8.0.0), read after the chart's own values.prod.yaml: only the lab's differences
+# The template app (app-chart-8.yaml comes after this file), read after the chart's own production values: only the lab's differences
 # from production are here, each with its reason. Production's shape is kept: 2 replicas, PodDisruptionBudgets, verify-full, no
 # anonymous-by-default image tags, default-deny NetworkPolicies.
-
-# The names the objects got from chart 4.5.2 (release app, chart your-service-name). Without them chart 8.0.0 names everything
-# app-*: Argo CD would make a second set of objects and remove this one. nameOverride is the label app.kubernetes.io/name, which
-# is part of every Deployment's selector and can't be changed.
-fullnameOverride: app-your-service-name
-nameOverride: your-service-name
-serviceAccount:
-  name: your-service-name
-
-# Under Argo CD the release revision is always 1, so the migration Job is named by a checksum of its spec: a change of image or
-# settings gets a new Job (a Job's spec is immutable). No time limit removes it: Argo CD would make it again.
-migration:
-  jobName: checksum
-  ttlSecondsAfterFinished: null
 
 # The chart's own pull secret (registry-credentials) does not exist here: the images are in a public registry.
 global:
@@ -26,11 +12,11 @@ images:
   backend:
     registry: ghcr.io
     repository: lodestar-platform/fullstack_template/backend
-    digest: sha256:65f202ffb76bbb3afc04b41630473e9c37a01c9d84e68ce0ed48257f15a4008b
+    digest: sha256:ee72e2e70bcba86ff35bbed97953459df3891ce11bbe3d06f30321ac4737ddc3
   frontend:
     registry: ghcr.io
     repository: lodestar-platform/fullstack_template/frontend
-    digest: sha256:56e204e00469e9092f2b887ce7b4039c31d2a0059cda3a891af837c39259e70a
+    digest: sha256:64cdf0ea9ee4b747553cebaec1e6335c410b4cb214e18ebb40bdf91ce247660a
 
 config:
   # The lab has no identity provider and is reachable only from the host through the Gateway, so no authentication; production
@@ -119,8 +105,6 @@ observability:
     enabled: true
     endpoint: http://otel-agent.monitoring.svc:4318
     sampleRatio: 1
-    # The service.name of the traces as it was with 4.5.2; 8.0.0 would take the objects' name.
-    serviceName: your_service_name
 
 # Requests, from two live runs (2 minutes of requests as fast as curl goes, about 60 per second, with the rate limiter answering 429 to
 # part of them): maximum working sets 111Mi (backend) and 271Mi (frontend), peak CPU 70m and 90m; the wait-for-db container 3Mi. The
