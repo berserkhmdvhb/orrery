@@ -14,10 +14,10 @@ tests:
       - series: 'vault_core_unsealed{job="openbao",pod="openbao-2"}'
         values: '1x30'
     alert_rule_test:
-      - eval_time: 10m
+      - eval_time: 20m
         alertname: OpenBaoSealed
         exp_alerts: []
-  - name: 'OpenBaoSealed: fires after 5 minutes sealed, also with a stale series that says unsealed'
+  - name: 'OpenBaoSealed: fires after 15 minutes sealed, also with a stale series that says unsealed'
     interval: 1m
     input_series:
       - series: 'vault_core_unsealed{job="openbao",pod="openbao-1",cluster="c"}'
@@ -27,7 +27,7 @@ tests:
       - series: 'vault_core_unsealed{job="openbao",pod="openbao-0"}'
         values: '1x30'
     alert_rule_test:
-      - eval_time: 10m
+      - eval_time: 20m
         alertname: OpenBaoSealed
         exp_alerts:
           - exp_labels:
@@ -35,7 +35,8 @@ tests:
               pod: openbao-1
             exp_annotations:
               summary: 'OpenBao openbao-1 is sealed'
-              description: 'The replica has been sealed for 5 minutes: it serves no request and takes no part in the store. See docs/operations/openbao.md, ''Alert: OpenBaoSealed''.'
+              runbook_url: docs/operations/openbao.md#alert-openbaosealed
+              description: 'The replica has been sealed for 15 minutes: it serves no request and takes no part in the store. See docs/operations/openbao.md, ''Alert: OpenBaoSealed''.'
   - name: 'OpenBaoSealed: quiet on a new store, where a series from before the store existed stays at 0'
     interval: 1m
     input_series:
@@ -44,7 +45,7 @@ tests:
       - series: 'vault_core_unsealed{job="openbao",pod="openbao-0",cluster=""}'
         values: '0x30'
     alert_rule_test:
-      - eval_time: 10m
+      - eval_time: 20m
         alertname: OpenBaoSealed
         exp_alerts: []
   - name: 'OpenBaoSealed: fires for a replica that never unsealed (only the series without the name)'
@@ -53,7 +54,7 @@ tests:
       - series: 'vault_core_unsealed{job="openbao",pod="openbao-1",cluster=""}'
         values: '0x30'
     alert_rule_test:
-      - eval_time: 10m
+      - eval_time: 20m
         alertname: OpenBaoSealed
         exp_alerts:
           - exp_labels:
@@ -61,21 +62,22 @@ tests:
               pod: openbao-1
             exp_annotations:
               summary: 'OpenBao openbao-1 is sealed'
-              description: 'The replica has been sealed for 5 minutes: it serves no request and takes no part in the store. See docs/operations/openbao.md, ''Alert: OpenBaoSealed''.'
-  - name: 'OpenBaoSealed: quiet during the first 4 minutes'
+              runbook_url: docs/operations/openbao.md#alert-openbaosealed
+              description: 'The replica has been sealed for 15 minutes: it serves no request and takes no part in the store. See docs/operations/openbao.md, ''Alert: OpenBaoSealed''.'
+  - name: 'OpenBaoSealed: quiet during the first 14 minutes'
     interval: 1m
     input_series:
       - series: 'vault_core_unsealed{job="openbao",pod="openbao-1"}'
         values: '0x30'
     alert_rule_test:
-      - eval_time: 4m
+      - eval_time: 14m
         alertname: OpenBaoSealed
         exp_alerts: []
   - name: 'OpenBaoSealed: quiet with no metrics (OpenBaoMetricsDown speaks then)'
     interval: 1m
     input_series: []
     alert_rule_test:
-      - eval_time: 10m
+      - eval_time: 20m
         alertname: OpenBaoSealed
         exp_alerts: []
   - name: 'OpenBaoNoLeader: quiet with a leader'
@@ -90,7 +92,7 @@ tests:
       - series: 'vault_core_active{job="openbao",pod="openbao-2"}'
         values: '0x30'
     alert_rule_test:
-      - eval_time: 10m
+      - eval_time: 20m
         alertname: OpenBaoNoLeader
         exp_alerts: []
   - name: 'OpenBaoNoLeader: fires when all are standby'
@@ -103,19 +105,20 @@ tests:
       - series: 'vault_core_active{job="openbao",pod="openbao-2"}'
         values: '0x30'
     alert_rule_test:
-      - eval_time: 5m
+      - eval_time: 20m
         alertname: OpenBaoNoLeader
         exp_alerts:
           - exp_labels:
               severity: critical
             exp_annotations:
               summary: 'OpenBao has no leader'
-              description: 'No replica says it is the active one, for 2 minutes: no request is answered. See docs/operations/openbao.md, ''Alert: OpenBaoNoLeader''.'
+              runbook_url: docs/operations/openbao.md#alert-openbaonoleader
+              description: 'No replica says it is the active one, for 15 minutes: no request is answered. See docs/operations/openbao.md, ''Alert: OpenBaoNoLeader''.'
   - name: 'OpenBaoNoLeader: fires when the metric is gone'
     interval: 1m
     input_series: []
     alert_rule_test:
-      - eval_time: 5m
+      - eval_time: 20m
         alertname: OpenBaoNoLeader
         exp_alerts:
           - exp_labels:
@@ -123,7 +126,8 @@ tests:
               job: openbao
             exp_annotations:
               summary: 'OpenBao has no leader'
-              description: 'No replica says it is the active one, for 2 minutes: no request is answered. See docs/operations/openbao.md, ''Alert: OpenBaoNoLeader''.'
+              runbook_url: docs/operations/openbao.md#alert-openbaonoleader
+              description: 'No replica says it is the active one, for 15 minutes: no request is answered. See docs/operations/openbao.md, ''Alert: OpenBaoNoLeader''.'
   - name: 'OpenBaoReplicaMissing: quiet with three healthy voters; a former leader''s old gauges are not read'
     interval: 1m
     input_series:
@@ -182,6 +186,7 @@ tests:
               severity: warning
             exp_annotations:
               summary: 'OpenBao has fewer than three healthy voters'
+              runbook_url: docs/operations/openbao.md#alert-openbaoreplicamissing
               description: 'Fewer than three replicas answer as voters for 10 minutes: losing one more can stop the store. See docs/operations/openbao.md, ''Alert: OpenBaoReplicaMissing''.'
   - name: 'OpenBaoReplicaMissing: fires when the leader counts two peers'
     interval: 1m
@@ -212,6 +217,7 @@ tests:
               severity: warning
             exp_annotations:
               summary: 'OpenBao has fewer than three healthy voters'
+              runbook_url: docs/operations/openbao.md#alert-openbaoreplicamissing
               description: 'Fewer than three replicas answer as voters for 10 minutes: losing one more can stop the store. See docs/operations/openbao.md, ''Alert: OpenBaoReplicaMissing''.'
   - name: 'OpenBaoReplicaMissing: fires when a replica is not scraped'
     interval: 1m
@@ -242,6 +248,7 @@ tests:
               severity: warning
             exp_annotations:
               summary: 'OpenBao has fewer than three healthy voters'
+              runbook_url: docs/operations/openbao.md#alert-openbaoreplicamissing
               description: 'Fewer than three replicas answer as voters for 10 minutes: losing one more can stop the store. See docs/operations/openbao.md, ''Alert: OpenBaoReplicaMissing''.'
   - name: 'OpenBaoReplicaMissing: fires when a replica is gone'
     interval: 1m
@@ -270,6 +277,7 @@ tests:
               severity: warning
             exp_annotations:
               summary: 'OpenBao has fewer than three healthy voters'
+              runbook_url: docs/operations/openbao.md#alert-openbaoreplicamissing
               description: 'Fewer than three replicas answer as voters for 10 minutes: losing one more can stop the store. See docs/operations/openbao.md, ''Alert: OpenBaoReplicaMissing''.'
   - name: 'OpenBaoReplicaMissing: quiet while a Pod restarts'
     interval: 1m
@@ -326,6 +334,7 @@ tests:
               pod: openbao-1
             exp_annotations:
               summary: 'Prometheus gets no metrics from OpenBao'
+              runbook_url: docs/operations/openbao.md#alert-openbaometricsdown
               description: 'A replica, or all of them, gave no metrics for 5 minutes: the other OpenBao alerts may be blind. See docs/operations/openbao.md, ''Alert: OpenBaoMetricsDown''.'
   - name: 'OpenBaoMetricsDown: fires when the target is gone'
     interval: 1m
@@ -339,6 +348,7 @@ tests:
               job: openbao
             exp_annotations:
               summary: 'Prometheus gets no metrics from OpenBao'
+              runbook_url: docs/operations/openbao.md#alert-openbaometricsdown
               description: 'A replica, or all of them, gave no metrics for 5 minutes: the other OpenBao alerts may be blind. See docs/operations/openbao.md, ''Alert: OpenBaoMetricsDown''.'
   - name: 'OpenBaoAuditDeviceFailing: quiet while nothing fails'
     interval: 1m
@@ -367,6 +377,7 @@ tests:
               pod: openbao-0
             exp_annotations:
               summary: 'OpenBao openbao-0 cannot write its audit log'
+              runbook_url: docs/operations/openbao.md#alert-openbaoauditdevicefailing
               description: 'The audit device failed in the last 10 minutes. OpenBao refuses a request it cannot log. See docs/operations/openbao.md, ''Alert: OpenBaoAuditDeviceFailing''.'
   - name: 'OpenBaoAuditDeviceFailing: fires on a failed response entry'
     interval: 1m
@@ -384,6 +395,7 @@ tests:
               pod: openbao-0
             exp_annotations:
               summary: 'OpenBao openbao-0 cannot write its audit log'
+              runbook_url: docs/operations/openbao.md#alert-openbaoauditdevicefailing
               description: 'The audit device failed in the last 10 minutes. OpenBao refuses a request it cannot log. See docs/operations/openbao.md, ''Alert: OpenBaoAuditDeviceFailing''.'
   - name: 'OpenBaoAuditDeviceFailing: quiet again long after one failure'
     interval: 1m
@@ -461,6 +473,7 @@ tests:
               severity: critical
             exp_annotations:
               summary: 'OpenBao does not answer an audited request'
+              runbook_url: docs/operations/openbao.md#alert-openbaorequestsnotanswered
               description: 'The probe CronJob openbao-audit-probe has not succeeded for half an hour: a blocked audit device hangs requests while the health probes stay green. See docs/operations/openbao.md, ''Alert: OpenBaoRequestsNotAnswered''.'
   - name: 'OpenBaoRequestsNotAnswered: fires when the CronJob never succeeded or is gone'
     interval: 1m
@@ -475,6 +488,7 @@ tests:
               namespace: openbao
             exp_annotations:
               summary: 'OpenBao does not answer an audited request'
+              runbook_url: docs/operations/openbao.md#alert-openbaorequestsnotanswered
               description: 'The probe CronJob openbao-audit-probe has not succeeded for half an hour: a blocked audit device hangs requests while the health probes stay green. See docs/operations/openbao.md, ''Alert: OpenBaoRequestsNotAnswered''.'
   - name: 'OpenBaoLogAlertsNotEvaluated: quiet while Loki evaluates'
     interval: 1m
@@ -502,6 +516,7 @@ tests:
               severity: warning
             exp_annotations:
               summary: 'Loki does not evaluate OpenBao''s log alerts'
+              runbook_url: docs/operations/openbao.md#alert-openbaologalertsnotevaluated
               description: 'The ruler has not evaluated the rules for 10 minutes, or evaluations fail: a login, a root token or a failed unseal would go unseen. See docs/operations/openbao.md, ''Alert: OpenBaoLogAlertsNotEvaluated''.'
   - name: 'OpenBaoLogAlertsNotEvaluated: fires when evaluations fail'
     interval: 1m
@@ -518,6 +533,7 @@ tests:
               severity: warning
             exp_annotations:
               summary: 'Loki does not evaluate OpenBao''s log alerts'
+              runbook_url: docs/operations/openbao.md#alert-openbaologalertsnotevaluated
               description: 'The ruler has not evaluated the rules for 10 minutes, or evaluations fail: a login, a root token or a failed unseal would go unseen. See docs/operations/openbao.md, ''Alert: OpenBaoLogAlertsNotEvaluated''.'
   - name: 'OpenBaoLogAlertsNotEvaluated: fires when the rules are not loaded or Loki is gone'
     interval: 1m
@@ -530,6 +546,7 @@ tests:
               severity: warning
             exp_annotations:
               summary: 'Loki does not evaluate OpenBao''s log alerts'
+              runbook_url: docs/operations/openbao.md#alert-openbaologalertsnotevaluated
               description: 'The ruler has not evaluated the rules for 10 minutes, or evaluations fail: a login, a root token or a failed unseal would go unseen. See docs/operations/openbao.md, ''Alert: OpenBaoLogAlertsNotEvaluated''.'
   - name: 'OpenBaoSnapshotMissing: quiet while the last success is under 8 hours old'
     interval: 1m
@@ -553,6 +570,7 @@ tests:
               severity: critical
             exp_annotations:
               summary: 'OpenBao has no snapshot off site for 8 hours'
+              runbook_url: docs/operations/openbao.md#alert-openbaosnapshotmissing
               description: 'The CronJob openbao-snapshot has not succeeded for over 8 hours, or never did: a lost cluster would lose what was written since. See docs/operations/openbao.md, ''Alert: OpenBaoSnapshotMissing''.'
   - name: 'OpenBaoSnapshotMissing: quiet at a start after days off, when the missed run succeeds within half an hour'
     interval: 1m
@@ -576,6 +594,7 @@ tests:
               severity: critical
             exp_annotations:
               summary: 'OpenBao has no snapshot off site for 8 hours'
+              runbook_url: docs/operations/openbao.md#alert-openbaosnapshotmissing
               description: 'The CronJob openbao-snapshot has not succeeded for over 8 hours, or never did: a lost cluster would lose what was written since. See docs/operations/openbao.md, ''Alert: OpenBaoSnapshotMissing''.'
   - name: 'OpenBaoSnapshotMissing: quiet for the first 30 minutes without any success'
     interval: 1m
@@ -597,4 +616,5 @@ tests:
               cronjob: openbao-snapshot
             exp_annotations:
               summary: 'OpenBao has no snapshot off site for 8 hours'
+              runbook_url: docs/operations/openbao.md#alert-openbaosnapshotmissing
               description: 'The CronJob openbao-snapshot has not succeeded for over 8 hours, or never did: a lost cluster would lose what was written since. See docs/operations/openbao.md, ''Alert: OpenBaoSnapshotMissing''.'

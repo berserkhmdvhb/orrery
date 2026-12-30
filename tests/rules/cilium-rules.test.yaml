@@ -23,6 +23,7 @@ tests:
               map_name: ct4_global
             exp_annotations:
               summary: "Cilium BPF map ct4_global on cilium-a is over 90 % full"
+              runbook_url: docs/operations/troubleshooting.md#the-cilium-agent-uses-about-15-gib-of-memory
               description: "The map has been over 90 % full for 10 minutes; at 100 % new connections are dropped. See docs/operations/troubleshooting.md, 'The Cilium agent uses about 1.5 GiB of memory' (the map sizes)."
 
   - name: CiliumCTMapInsertFailed fires on a rising drop count with that reason, not on other reasons
@@ -44,4 +45,5 @@ tests:
               pod: cilium-a
             exp_annotations:
               summary: "Cilium cilium-a dropped packets: the connection-tracking map is full"
+              runbook_url: docs/operations/troubleshooting.md#the-cilium-agent-uses-about-15-gib-of-memory
               description: "The agent could not insert a connection into its connection-tracking map in the last 10 minutes. Check cilium_bpf_map_pressure for ct4_global and ct_any4_global. See docs/operations/troubleshooting.md, 'The Cilium agent uses about 1.5 GiB of memory'."

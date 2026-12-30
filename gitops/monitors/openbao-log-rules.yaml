@@ -21,6 +21,7 @@ data:
               severity: critical
             annotations:
               summary: "OpenBao {{ $labels.k8s_pod_name }} fails to unseal"
+              runbook_url: docs/operations/openbao.md#alert-openbaounsealfailed
               description: "The replica logged a failed unseal in the last 5 minutes (a new replica's wait for the store does not count). See docs/operations/openbao.md, 'Alert: OpenBaoUnsealFailed'."
           - alert: OpenBaoAdminLogin
             expr: |
@@ -30,6 +31,7 @@ data:
               severity: info
             annotations:
               summary: "Someone logged in to OpenBao as bao-admin"
+              runbook_url: docs/operations/openbao.md#alert-openbaoadminlogin
               description: "A login as the administrator was granted in the last 5 minutes. Expected only after your own make openbao-login. See docs/operations/openbao.md, 'Alert: OpenBaoAdminLogin'."
           - alert: OpenBaoRootTokenUsed
             expr: |
@@ -39,6 +41,7 @@ data:
               severity: critical
             annotations:
               summary: "A root token was used in OpenBao"
+              runbook_url: docs/operations/openbao.md#alert-openbaoroottokenused
               description: "The audit log shows a request with a root token in the last 15 minutes. Expected only during break glass. See docs/operations/openbao.md, 'Alert: OpenBaoRootTokenUsed'."
           # Held for 15 minutes: after the lab was off, Loki holds no line at its first evaluation, and the first audit line comes with
           # the first probe after OpenBao has unsealed.
@@ -51,4 +54,5 @@ data:
               severity: warning
             annotations:
               summary: "OpenBao's audit log does not arrive in Loki"
+              runbook_url: docs/operations/openbao.md#alert-openbaoauditlogmissing
               description: "No audit line for 15 minutes, though the probe makes one every 5: the other log alerts see nothing. See docs/operations/openbao.md, 'Alert: OpenBaoAuditLogMissing'."

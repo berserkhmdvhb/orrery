@@ -13,29 +13,33 @@ spec:
   groups:
     - name: openbao
       rules:
+        # These two are critical, so they are sent at once. Both are held for 15 minutes: after a start the add-ons need 8 to 10 minutes
+        # (their volumes attach first), and until then no replica is unsealed or active.
         - alert: OpenBaoSealed
           expr: |
             max by (pod) (vault_core_unsealed{job="openbao", cluster!=""}) == 0
             or
             (max by (pod) (vault_core_unsealed{job="openbao", cluster=""}) == 0
               unless on (pod) vault_core_unsealed{job="openbao", cluster!=""})
-          for: 5m
+          for: 15m
           labels:
             severity: critical
           annotations:
             summary: "OpenBao {{ $labels.pod }} is sealed"
-            description: "The replica has been sealed for 5 minutes: it serves no request and takes no part in the store. See docs/operations/openbao.md, 'Alert: OpenBaoSealed'."
+            runbook_url: docs/operations/openbao.md#alert-openbaosealed
+            description: "The replica has been sealed for 15 minutes: it serves no request and takes no part in the store. See docs/operations/openbao.md, 'Alert: OpenBaoSealed'."
         - alert: OpenBaoNoLeader
           expr: |
             max(vault_core_active{job="openbao"}) < 1
             or
             absent(vault_core_active{job="openbao"})
-          for: 2m
+          for: 15m
           labels:
             severity: critical
           annotations:
             summary: "OpenBao has no leader"
-            description: "No replica says it is the active one, for 2 minutes: no request is answered. See docs/operations/openbao.md, 'Alert: OpenBaoNoLeader'."
+            runbook_url: docs/operations/openbao.md#alert-openbaonoleader
+            description: "No replica says it is the active one, for 15 minutes: no request is answered. See docs/operations/openbao.md, 'Alert: OpenBaoNoLeader'."
         - alert: OpenBaoReplicaMissing
           expr: |
             min(vault_autopilot_failure_tolerance{job="openbao"} and on (pod) (max by (pod) (vault_core_active{job="openbao"}) == 1)) < 1
@@ -48,6 +52,7 @@ spec:
             severity: warning
           annotations:
             summary: "OpenBao has fewer than three healthy voters"
+            runbook_url: docs/operations/openbao.md#alert-openbaoreplicamissing
             description: "Fewer than three replicas answer as voters for 10 minutes: losing one more can stop the store. See docs/operations/openbao.md, 'Alert: OpenBaoReplicaMissing'."
         - alert: OpenBaoMetricsDown
           expr: |
@@ -59,6 +64,7 @@ spec:
             severity: warning
           annotations:
             summary: "Prometheus gets no metrics from OpenBao"
+            runbook_url: docs/operations/openbao.md#alert-openbaometricsdown
             description: "A replica, or all of them, gave no metrics for 5 minutes: the other OpenBao alerts may be blind. See docs/operations/openbao.md, 'Alert: OpenBaoMetricsDown'."
         - alert: OpenBaoAuditDeviceFailing
           expr: |
@@ -67,6 +73,7 @@ spec:
             severity: critical
           annotations:
             summary: "OpenBao {{ $labels.pod }} cannot write its audit log"
+            runbook_url: docs/operations/openbao.md#alert-openbaoauditdevicefailing
             description: "The audit device failed in the last 10 minutes. OpenBao refuses a request it cannot log. See docs/operations/openbao.md, 'Alert: OpenBaoAuditDeviceFailing'."
         # 15 minutes without a success, held for 14 more: after the lab was off for days the last success is that old already, and the
         # probe (every 5 minutes, once OpenBao has unsealed) needs time to succeed. A blocked log fires within 30 minutes.
@@ -80,6 +87,7 @@ spec:
             severity: critical
           annotations:
             summary: "OpenBao does not answer an audited request"
+            runbook_url: docs/operations/openbao.md#alert-openbaorequestsnotanswered
             description: "The probe CronJob openbao-audit-probe has not succeeded for half an hour: a blocked audit device hangs requests while the health probes stay green. See docs/operations/openbao.md, 'Alert: OpenBaoRequestsNotAnswered'."
         # 8 hours: one run of the job (every 6 hours) may fail. 30 minutes more: after the lab was off for days the last success is that
         # old already, and the missed run starts at once and needs OpenBao unsealed. Without any success it fires too.
@@ -93,6 +101,7 @@ spec:
             severity: critical
           annotations:
             summary: "OpenBao has no snapshot off site for 8 hours"
+            runbook_url: docs/operations/openbao.md#alert-openbaosnapshotmissing
             description: "The CronJob openbao-snapshot has not succeeded for over 8 hours, or never did: a lost cluster would lose what was written since. See docs/operations/openbao.md, 'Alert: OpenBaoSnapshotMissing'."
         - alert: OpenBaoLogAlertsNotEvaluated
           expr: |
@@ -106,4 +115,5 @@ spec:
             severity: warning
           annotations:
             summary: "Loki does not evaluate OpenBao's log alerts"
+            runbook_url: docs/operations/openbao.md#alert-openbaologalertsnotevaluated
             description: "The ruler has not evaluated the rules for 10 minutes, or evaluations fail: a login, a root token or a failed unseal would go unseen. See docs/operations/openbao.md, 'Alert: OpenBaoLogAlertsNotEvaluated'."
