@@ -5,6 +5,8 @@ kind: Application
 metadata:
   name: gateway
   namespace: argocd
+  labels:
+    lodestar-platform.github.io/protected: "true"
   annotations:
     # Sync wave 0: OpenBao's certificate needs the orrery-bootstrap-ca issuer, and OpenBao is in wave 0. The Issuers and Certificates wait for
     # cert-manager's CRDs and webhook (same wave) by retry.

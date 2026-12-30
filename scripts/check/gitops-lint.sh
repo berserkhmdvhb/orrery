@@ -253,6 +253,11 @@ ROWS
   # Under Argo CD the release revision never moves, so a Job named by it (<release>-migrate-r1) could not be changed by an upgrade.
   want "the app's migration Job is named by its content (migration.jobName: checksum)" true "${app} | select(.kind == \"Job\") | .metadata.name | test(\"^app-your-service-name-migrate-c[0-9a-f]{8}$\")"
   want "the app's migration Job has no time limit" nothing "${app} | select(.kind == \"Job\") | .spec.ttlSecondsAfterFinished // \"\""
+  # The deletion guard (docs/operations/deletion-guard.md): every CRD of Argo CD and Kyverno carries its label. A chart can take the label from a
+  # value per subchart, so only the render shows a CRD that was missed.
+  local unlabelled
+  unlabelled="$(yq -N 'select(.kind == "CustomResourceDefinition") | select(.metadata.name | test("(argoproj\.io|kyverno\.io|wgpolicyk8s\.io)$")) | select(.metadata.labels["lodestar-platform.github.io/protected"] != "true") | .metadata.name' "${files[@]}" 2>/dev/null || true)"
+  [[ -z "${unlabelled}" ]] || bad+=("CRDs without the deletion guard's label: ${unlabelled//$'\n'/ }")
   if [[ "${#bad[@]}" -eq 0 ]]; then
     pass "rendered charts: Kyverno admission 3 replicas with a PDB, the other controllers 1, the operator 2 replicas, the coredns and operator PDBs, and the app: images by digest, 2 and 2 replicas, a PDB each, the route, the migration Job's name and no time limit"
   else

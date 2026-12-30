@@ -5,6 +5,8 @@ kind: Application
 metadata:
   name: policies
   namespace: argocd
+  labels:
+    lodestar-platform.github.io/protected: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "1"
   finalizers:

@@ -1,4 +1,5 @@
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=10s get --raw /readyz
+kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s get validatingadmissionpolicybindings deletion-guard-protect deletion-guard-approval deletion-guard-switches deletion-guard-namespaces --ignore-not-found -o name
 helm pull argo-cd --repo https://argoproj.github.io/argo-helm --version 10.20.2 --destination <TMP>/tmp/orrery-X/argo-cd-10.20.2
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s get crd settings.longhorn.io --ignore-not-found -o name
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s get crd externalsecrets.external-secrets.io --ignore-not-found -o name
@@ -31,6 +32,7 @@ kubectl --kubeconfig <TMP>/kubeconfig delete namespace velero --ignore-not-found
 kubectl --kubeconfig <TMP>/kubeconfig delete namespace kyverno --ignore-not-found --timeout=1s
 kubectl --kubeconfig <TMP>/kubeconfig delete namespace openbao --ignore-not-found --timeout=1s
 kubectl --kubeconfig <TMP>/kubeconfig delete namespace external-secrets --ignore-not-found --timeout=1s
+kubectl --kubeconfig <TMP>/kubeconfig delete namespace deletion-guard --ignore-not-found --timeout=1s
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s get validatingwebhookconfigurations -o jsonpath={range .items[*]}{.metadata.name}{"\t"}{.metadata.creationTimestamp}{"\t"}{range .webhooks[*]}{.clientConfig.service.namespace}{" "}{end}{"\n"}{end}
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s get mutatingwebhookconfigurations -o jsonpath={range .items[*]}{.metadata.name}{"\t"}{.metadata.creationTimestamp}{"\t"}{range .webhooks[*]}{.clientConfig.service.namespace}{" "}{end}{"\n"}{end}
 kubectl --kubeconfig <TMP>/kubeconfig --request-timeout=30s get crd -o name

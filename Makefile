@@ -53,7 +53,7 @@ is_on = $(if $(filter 1 true yes on,$($(1))),1,$(if $(filter-out 0 false no off,
 # reads those itself, and an empty one is unset). The ORRERY_* settings, DRY_RUN and V (verbose adds read-only stderr output only) are run-wide: read from the environment or the command line, not in the list.
 PER_TARGET_VARS := NODES_FILE NODES UPGRADE_START DURATION_SECONDS DURATION AVOID_NODES AVOID TO_VERSION VERSION NODE SINCE FROM \
   BUILD_ID BUILD OUTPUT_DIR DIR SNAPSHOT_NAME NAME INTERVAL_SECONDS INTERVAL OUTPUT_FILE OUT MARGIN_GIB MARGIN SCRATCH_GIB SCRATCH \
-  MIN_DAYS CERT_MIN_DAYS HOST PROBE_HOST CA_CERT_FILE PROBE_CACERT ADDRESS PROBE_ADDR REVISION GITOPS_REVISION \
+  KIND NAMESPACE MIN_DAYS CERT_MIN_DAYS HOST PROBE_HOST CA_CERT_FILE PROBE_CACERT ADDRESS PROBE_ADDR REVISION GITOPS_REVISION \
   FILE SNAPSHOT_FILE ACKS_FILE WATCH_FILE ARGS KEEP KEEP_IMAGE UI
 $(foreach v,$(PER_TARGET_VARS),$(if $(filter environment,$(origin $(v))),$(eval $(v) :=)))
 
@@ -64,7 +64,8 @@ $(eval $(call renamed_var,AVOID,AVOID_NODES))
 $(eval $(call renamed_var,VERSION,TO_VERSION))
 $(eval $(call renamed_var,BUILD,BUILD_ID))
 $(eval $(call renamed_var,DIR,OUTPUT_DIR))
-$(eval $(call renamed_var,NAME,SNAPSHOT_NAME))
+# NAME is also the object of approve-delete: the old name counts for every other target
+$(if $(filter approve-delete,$(MAKECMDGOALS)),,$(eval $(call renamed_var,NAME,SNAPSHOT_NAME)))
 $(eval $(call renamed_var,INTERVAL,INTERVAL_SECONDS))
 $(eval $(call renamed_var,OUT,OUTPUT_FILE))
 $(eval $(call renamed_var,MARGIN,MARGIN_GIB))
@@ -108,7 +109,7 @@ ifneq ($(call is_on,V),)
 export ORRERY_VERBOSE := 1
 endif
 
-.PHONY: help tools secrets-check actions-check scripts-check scripts-fmt rules-check tofu-check check addons-verify addons-lock addons-scan cilium-render cilium-check gitops-lint gitops-scan openbao-trial openbao-trial-lab openbao-keygen openbao-key-restore openbao-ca-keygen openbao-ca-install openbao-ca-status openbao-ca-reissue openbao-login openbao-recovery-keygen openbao-recover openbao-restore-fetch openbao-restore openbao-canary openbao-rehearsal gitops-keygen gitops-up gitops-down gitops-status backup-keygen etcd-snapshot etcd-offsite-backup etcd-offsite-fetch etcd-recover certs-check talos-secrets-export talos-secrets-check talos-secrets-import certs-rotate certs-restart talosconfig-regain ca-export probe-run writer-run writer-check drill-check-images talos-upgrade k8s-upgrade nodes-reboot capacity-check host-watch host-report image-fetch ovh-image ovh-firewall ovh-allowlist-check ovh-check machines-up machines-down cluster-up cluster-down up down stop start status naming-sync state-move ui-open ui-list
+.PHONY: help tools secrets-check actions-check scripts-check scripts-fmt rules-check tofu-check check addons-verify addons-lock addons-scan cilium-render cilium-check gitops-lint gitops-scan openbao-trial openbao-trial-lab openbao-keygen openbao-key-restore openbao-ca-keygen openbao-ca-install openbao-ca-status openbao-ca-reissue openbao-login openbao-recovery-keygen openbao-recover openbao-restore-fetch openbao-restore openbao-canary openbao-rehearsal gitops-keygen gitops-up gitops-down gitops-status approve-delete backup-keygen etcd-snapshot etcd-offsite-backup etcd-offsite-fetch etcd-recover certs-check talos-secrets-export talos-secrets-check talos-secrets-import certs-rotate certs-restart talosconfig-regain ca-export probe-run writer-run writer-check drill-check-images talos-upgrade k8s-upgrade nodes-reboot capacity-check host-watch host-report image-fetch ovh-image ovh-firewall ovh-allowlist-check ovh-check machines-up machines-down cluster-up cluster-down up down stop start status naming-sync state-move ui-open ui-list
 
 # The names a person typed before task 10c3: each prints the warning and runs the new target.
 $(eval $(call renamed_target,secrets,secrets-check))
@@ -168,8 +169,9 @@ help:
 	  openbao-recover "Break-glass confirm (ORRERY_BREAK_GLASS=openbao-recover), then a shell with a root token made from the recovery key, revoked when the shell ends" \
 	  gitops-keygen "Write the read-only Argo CD deploy key pair to ~/.config/orrery (never overwrites)" \
 	  gitops-up "Install Argo CD, create the repository Secret, apply the root Application, wait for Synced and Healthy (REVISION=<git revision> for another branch, default main)" \
-	  gitops-down "Ask to confirm, then delete the root Application, then Argo CD and its namespace" \
+	  gitops-down "Ask to confirm (break-glass with the deletion guard installed, whose bindings it then removes), then delete the root Application, then Argo CD and its namespace" \
 	  gitops-status "List the Argo CD Applications" \
+	  approve-delete "Runs scripts/approve-delete.sh KIND NAME [NAMESPACE] (KIND=, NAME=, NAMESPACE=): let one object that the deletion guard protects be deleted; it never deletes (docs/operations/deletion-guard.md)" \
 	  backup-keygen "Write the age key that encrypts etcd snapshots to ~/.config/orrery (never overwrites)" \
 	  etcd-snapshot "Take an etcd snapshot, encrypted with age, into ~/.local/state/orrery/<env>/etcd; prints its path" \
 	  etcd-offsite-backup "Take a fresh etcd snapshot, encrypt it with age, upload it to the R2 bucket under orrery/<build id>/etcd/ and keep the newest 7 (prints names and sizes only)" \
@@ -315,6 +317,10 @@ gitops-down:
 
 gitops-status:
 	@scripts/gitops.sh status
+
+# The deletion guard's approval of one object; the script never deletes (docs/operations/deletion-guard.md).
+approve-delete:
+	@scripts/approve-delete.sh '$(if $(KIND),$(KIND),$(error ✗ KIND= is missing))' '$(if $(NAME),$(NAME),$(error ✗ NAME= is missing))'$(if $(NAMESPACE), '$(NAMESPACE)')
 
 # The key outside the repository, then snapshots encrypted to it; etcd-recover is break-glass (type etcd-recover, or ORRERY_BREAK_GLASS=etcd-recover in the environment; ORRERY_YES=1 does not answer it).
 # An option is passed only when its variable is set: a missing one reaches the script as a missing option, which prints the usage and exits 2.

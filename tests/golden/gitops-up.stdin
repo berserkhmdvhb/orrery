@@ -39,6 +39,8 @@ kind: Application
 metadata:
   name: root
   namespace: argocd
+  labels:
+    lodestar-platform.github.io/protected: "true"
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:

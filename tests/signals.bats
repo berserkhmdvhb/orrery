@@ -246,7 +246,7 @@ trap_hits() {
 @test "no script sets an EXIT, INT, TERM or HUP trap except the allow-list" {
   cd "${ROOT}"
   run grep -rn 'trap' scripts --include='*.sh'
-  # allow-list: lib/common.sh (the library's own), openbao-apply.sh and openbao-snapshot.sh (POSIX sh in a Pod, no library), and one line each of host.sh (a loop-local INT TERM that puts the library's back) and writer.sh (inside the drill script that runs in the pod), and openbao.sh's `trap '' INT TERM HUP`: ignoring, so that the answer with a new token is not lost and a revocation is not cut off
-  found="$(trap_hits <<<"${output}" | grep -vE "^scripts/(lib/common|openbao-apply|openbao-snapshot)\.sh:|^scripts/(host\.sh:[0-9]+:  trap 'stop=1' INT TERM|writer\.sh:[0-9]+:trap 'stop=1' TERM INT|openbao\.sh:[0-9]+: +trap '' INT TERM HUP)\$" || true)"
+  # allow-list: lib/common.sh (the library's own), openbao-apply.sh and openbao-snapshot.sh (POSIX sh in a Pod, no library), and one line each of host.sh (a loop-local INT TERM that puts the library's back) and writer.sh (inside the drill script that runs in the pod), and openbao.sh's `trap '' INT TERM HUP`: ignoring, so that the answer with a new token is not lost and a revocation is not cut off; approve-delete.sh's `trap '' PIPE`: a closed terminal must not end it before the approval is taken back
+  found="$(trap_hits <<<"${output}" | grep -vE "^scripts/(lib/common|openbao-apply|openbao-snapshot)\.sh:|^scripts/(host\.sh:[0-9]+:  trap 'stop=1' INT TERM|writer\.sh:[0-9]+:trap 'stop=1' TERM INT|openbao\.sh:[0-9]+: +trap '' INT TERM HUP|approve-delete\.sh:[0-9]+:trap '' PIPE)\$" || true)"
   [ -z "${found}" ] || { echo "${found}"; false; }
 }

@@ -367,8 +367,8 @@ load lib/gitops-fixture
   ORRERY_YES='' run "${GITOPS}" down < /dev/null
   [ "${status}" -ne 0 ]
   [[ "${output}" == *ORRERY_YES* ]]
-  # the only call is the read-only /readyz of need_cluster, made before the question
-  [ -z "$(grep -v -e '--raw /readyz' "${BATS_TEST_TMPDIR}/calls" || true)" ]
+  # the only calls are the reads made before the question: need_cluster's /readyz and the look for the deletion guard
+  [ -z "$(grep -v -e '--raw /readyz' -e 'get validatingadmissionpolicybindings' "${BATS_TEST_TMPDIR}/calls" || true)" ]
 }
 
 @test "DRY_RUN=1 prints the commands that change the cluster and runs none of them" {
@@ -450,4 +450,57 @@ load lib/gitops-fixture
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"put back your copy of"*"openbao-ca-root.key.age"*"installing Argo CD"* ]]
   calls | grep -q '^openbao-ca.sh install'
+}
+
+# --- the deletion guard (docs/operations/deletion-guard.md) ---
+
+@test "up labels OpenBao's claims as protected, after an active OpenBao" {
+  run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  calls | grep -qF -- '-n openbao label persistentvolumeclaims -l app.kubernetes.io/name=openbao lodestar-platform.github.io/protected=true --overwrite'
+  seed=$(calls | grep -n '^openbao.sh seed' | head -1 | cut -d: -f1)
+  label=$(calls | grep -n 'label persistentvolumeclaims' | head -1 | cut -d: -f1)
+  [ "${seed}" -lt "${label}" ]
+}
+
+@test "down with the deletion guard is break-glass: ORRERY_YES does not answer it, and nothing is changed" {
+  STUB_GUARD=1 run "${GITOPS}" down </dev/null
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"deletion guard protects them"* ]]
+  [[ "${output}" == *"ORRERY_BREAK_GLASS=gitops-down"* ]]
+  run ! grep -E ' (patch|delete) ' <(calls)
+}
+
+@test "down with the deletion guard, confirmed: it stops the syncs, removes the bindings, waits, and only then deletes" {
+  STUB_GUARD=1 ORRERY_BREAK_GLASS=gitops-down run "${GITOPS}" down
+  [ "${status}" -eq 0 ]
+  line() { calls | grep -nF -- "$1" | head -1 | cut -d: -f1; }
+  root=$(line 'patch application root --type=merge')
+  guard=$(line 'patch application deletion-guard --type=merge')
+  bindings=$(line 'delete validatingadmissionpolicybindings deletion-guard-protect deletion-guard-approval deletion-guard-switches deletion-guard-namespaces --ignore-not-found')
+  probe=$(line 'delete application root --ignore-not-found --dry-run=server')
+  first=$(line 'patch settings.longhorn.io')
+  [ "${root}" -lt "${guard}" ]
+  [ "${guard}" -lt "${bindings}" ]
+  [ "${bindings}" -lt "${probe}" ]
+  [ "${probe}" -lt "${first}" ]
+}
+
+@test "down stops when the guard cannot be looked for, or still refuses after its bindings are gone" {
+  STUB_GUARD_READ_FAILS=1 run "${GITOPS}" down
+  [ "${status}" -eq 1 ]
+  run ! grep -E ' (patch|delete) ' <(calls)
+  : >"${BATS_TEST_TMPDIR}/calls"
+  STUB_GUARD=1 STUB_GUARD_STAYS=1 ORRERY_BREAK_GLASS=gitops-down run "${GITOPS}" down
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"still refuses"* ]]
+  run ! grep -E 'cascade=foreground|delete namespace' <(calls)
+}
+
+@test "up warns, and goes on, when no claim of OpenBao matches" {
+  STUB_NO_OPENBAO_CLAIMS=1 run "${GITOPS}" up
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"no volume claim of OpenBao"* ]]
+  run "${GITOPS}" up
+  [[ "${output}" != *"no volume claim of OpenBao"* ]]
 }

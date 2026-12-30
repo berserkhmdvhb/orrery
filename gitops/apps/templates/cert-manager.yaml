@@ -7,6 +7,8 @@ kind: Application
 metadata:
   name: cert-manager
   namespace: argocd
+  labels:
+    lodestar-platform.github.io/protected: "true"
   annotations:
     # Sync wave 0: needs nothing from the other add-ons (it runs on the cluster as Talos and Cilium leave it). Its ServiceMonitor needs the monitoring.coreos.com CRDs, which the monitoring Application brings in the same wave, so the first sync can retry once.
     argocd.argoproj.io/sync-wave: "0"

@@ -1315,3 +1315,15 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Lesson:** before alerts go to a person, read each one that already fires, and compare it with the rule you live by.
 - **Record:** [troubleshooting](../docs/operations/troubleshooting.md#the-memory-requests-do-not-fit-with-one-node-down).
 - **Lodestar:** applies: any three-node cluster with the kube-prometheus-stack.
+
+### A protected label has to fit what owns the object
+- **Expected:** one label on everything that holds data stops an accidental deletion.
+- **Happened**, on 2026-12-30, when the deletion guard came in: a claim template of a StatefulSet can't be changed, CloudNativePG
+  gives a claim a label only together with the Pods, and most charts label CRDs only together with the Pods. And the guard refuses
+  the repository's own teardown.
+- **Fix:** OpenBao's claims are labelled by `make gitops-up`; the database's Cluster is labelled and its claims stay unprotected; `make gitops-down` removes the
+  guard's bindings behind a break-glass question.
+- **Lesson:** before a guard goes in, list who deletes each protected kind: people, controllers, hooks and teardowns.
+- **Record:** [deletion guard](../docs/operations/deletion-guard.md).
+- **Lodestar:** applied: the deploy repository's guard.
+

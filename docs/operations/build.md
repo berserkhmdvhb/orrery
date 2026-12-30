@@ -351,6 +351,9 @@ parameter. To make Argo CD follow a branch instead of `main`, push the branch an
 make gitops-up REVISION=feat/my-branch
 ```
 
+With the [deletion guard](deletion-guard.md) on the cluster, merge `main` into the branch and into your checkout first: a run without
+the guard's commit would remove the protected labels, which is refused.
+
 The address pool for LoadBalancer Services (`10.231.0.200` to `10.231.0.239`) and the layer 2 announcement
 policy come from `gitops/cilium-config/`, applied by the `cilium-config` Application.
 

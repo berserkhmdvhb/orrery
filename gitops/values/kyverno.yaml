@@ -82,8 +82,15 @@ reportsController:
 # the legacy-policy check (pre-install). The webhook cleanup (pre-delete, webhooksCleanup: on by default) stays: it removes Kyverno's
 # webhook configurations before its pods go, and the Application declares the finalizers that make Argo CD run it.
 crds:
+  # the deletion guard: a CRD is deleted only with an approval (docs/operations/deletion-guard.md)
+  customLabels:
+    lodestar-platform.github.io/protected: "true"
   migration:
     enabled: false
+# The CRDs of policies.kyverno.io come from a subchart with a value of its own.
+kyverno-api:
+  labels:
+    lodestar-platform.github.io/protected: "true"
 upgrade:
   legacyPolicyCheck:
     enabled: false

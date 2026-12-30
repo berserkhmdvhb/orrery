@@ -465,7 +465,8 @@ the alerts in the running Prometheus: check the Application, the two Pods, this 
 
 **Remove it:** delete every ExternalSecret and SecretStore first, while the operator runs (their finalizers need it, and its webhook
 must answer a delete); the Secrets stay. Then delete
-`gitops/apps/templates/external-secrets.yaml` in git and `kubectl delete namespace external-secrets`. The CRDs stay
+`gitops/apps/templates/external-secrets.yaml` in git (the Application is [protected](deletion-guard.md): approve its prune) and
+`kubectl delete namespace external-secrets`. The CRDs stay
 (`kubectl get crd -o name | grep external-secrets.io`); `make gitops-down` removes all of it.
 
 ### Two stores come from a chart
@@ -1177,7 +1178,10 @@ kubectl -n openbao patch cronjob openbao-snapshot -p '{"spec":{"suspend":true}}'
 kubectl -n openbao get secret openbao-unseal
 ```
 
-3. Delete the three volumes and Pods. The StatefulSet makes them again, empty, and `openbao-0` makes a new store:
+3. Delete the three volumes and Pods. The StatefulSet makes them again, empty, and `openbao-0` makes a new store. The claims are
+   [protected](deletion-guard.md): approve each first, in a terminal of its own
+   (`make approve-delete KIND=pvc NAME=data-openbao-0 NAMESPACE=openbao`, then 1 and 2), and run `make gitops-up` afterwards, which
+   labels the new ones.
 
 ```
 kubectl -n openbao delete pvc data-openbao-0 data-openbao-1 data-openbao-2 --wait=false
@@ -1202,7 +1206,7 @@ kubectl -n openbao patch cronjob openbao-snapshot -p '{"spec":{"suspend":false}}
 
 OpenBao checks the snapshot against its own key and refuses: `this store has another unseal key than the one the snapshot was made
 with; nothing was replaced`. The store is as it was. The restore is never forced. The way back, on a cluster whose own data you do
-not need:
+not need (the namespace and its claims are [protected](deletion-guard.md): each needs its approval first):
 
 ```
 export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
@@ -1606,7 +1610,8 @@ time, the active one last. Argo CD shows `openbao` Healthy while the Pods still 
 | `openbao-0` stays in `Init`, log `waiting for openbao-N to answer` | that peer is not running or not reachable: fix that replica |
 | `openbao-0` alone has another `Cluster ID` | see [troubleshooting](troubleshooting.md#openbao-one-replica-has-another-cluster-id) |
 
-**A lost volume of one replica:** delete that PVC and its Pod, one replica at a time, with the other two running:
+**A lost volume of one replica:** delete that PVC and its Pod, one replica at a time, with the other two running (the claim is
+[protected](deletion-guard.md): first `make approve-delete KIND=pvc NAME=data-openbao-0 NAMESPACE=openbao` in another terminal):
 `kubectl -n openbao delete pvc data-openbao-0 --wait=false && kubectl -n openbao delete pod openbao-0`. It joins the others again.
 
 All three Pods start together. `openbao-0` makes a new store only when both peers answer that they hold none. With an empty volume
@@ -1617,6 +1622,7 @@ peer. Bring that replica back and `openbao-0` goes on. If both other volumes are
 
 `make gitops-down` removes the Application, its volumes and the namespace `openbao` (with the Secret). The kept copy of the key
 stays in `~/.config/orrery/<env>/`; delete it only when no snapshot of this store has to be opened again. To remove OpenBao alone,
-delete `gitops/apps/templates/openbao.yaml` in git, then `kubectl delete namespace openbao` and
+delete `gitops/apps/templates/openbao.yaml` in git, then `kubectl delete namespace openbao` (the Application, the namespace and
+the claims are [protected](deletion-guard.md): each needs its approval) and
 `kubectl delete clusterrolebinding openbao-openbao-server-binding`. **This destroys every stored value.** The snapshots in the bucket stay: no script deletes them, and the bucket's rules remove
 them after 35 days.

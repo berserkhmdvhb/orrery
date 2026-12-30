@@ -6,6 +6,8 @@ kind: Application
 metadata:
   name: loki
   namespace: argocd
+  labels:
+    lodestar-platform.github.io/protected: "true"
   annotations:
     # Sync wave 0: waits for Longhorn (wave -1) Healthy: its PVC uses the StorageClass longhorn.
     argocd.argoproj.io/sync-wave: "0"

@@ -5,6 +5,8 @@ kind: Application
 metadata:
   name: kyverno
   namespace: argocd
+  labels:
+    lodestar-platform.github.io/protected: "true"
   annotations:
     # Sync wave 0: needs nothing from the other add-ons. Its ServiceMonitors need the monitoring.coreos.com CRDs, which the monitoring
     # Application brings in the same wave, so the first sync can retry once. The policies (wave 1) wait for its CRDs and webhooks.
