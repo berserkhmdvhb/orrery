@@ -455,3 +455,36 @@ when_rendered "'"${BATS_TEST_TMPDIR}"'/ok" velero good'
   [ "$(grep -c 'not checked, the chart render failed' <<<"${output}")" -eq 1 ]
   [[ "${output}" == *"enables L2 announcements"* ]]
 }
+
+# signer_script CHART_VERSION: the script's signer_check against the real image rule and an Application of that version.
+signer_script() {
+  printf 'spec:\n  sources:\n    - chart: app\n      targetRevision: %s\n    - ref: values\n' "$1" >"${BATS_TEST_TMPDIR}/app.yaml"
+  {
+    printf '#!/bin/bash\nsource "%s/scripts/lib/common.sh"\n' "${ROOT}"
+    sed -n '/^signer_check() {/,/^}/p' "${F}"
+    printf 'signer_check %q %q\nsummary\n' "${BATS_TEST_TMPDIR}/app.yaml" "${2:-${ROOT}/gitops/policies/app-images.yaml}"
+  } >"${BATS_TEST_TMPDIR}/sg.sh"
+}
+
+@test "the image signer passes for the release its attestor names, and for a chart of before 6.0.0" {
+  for v in 8.0.0 4.5.2; do
+    signer_script "${v}"
+    run bash "${BATS_TEST_TMPDIR}/sg.sh"
+    [ "${status}" -eq 0 ]
+  done
+}
+
+@test "the image signer fails for a release no attestor names, or an attestor the rule does not use" {
+  signer_script 8.1.0
+  run bash "${BATS_TEST_TMPDIR}/sg.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"✗"*"refs/tags/v8.1.0"* ]]
+  sed 's/\[attestors\.shared\]/[attestors.template]/' "${ROOT}/gitops/policies/app-images.yaml" >"${BATS_TEST_TMPDIR}/p.yaml"
+  signer_script 8.0.0 "${BATS_TEST_TMPDIR}/p.yaml"
+  run bash "${BATS_TEST_TMPDIR}/sg.sh"
+  [ "${status}" -eq 1 ]
+}
+
+@test "gitops-lint runs the image signer check on the app and the image rule" {
+  grep -qxF 'signer_check gitops/apps/templates/app.yaml gitops/policies/app-images.yaml' "${F}"
+}

@@ -101,6 +101,7 @@ load lib/gitops-fixture
   [ "$(yq "${k}.identities[0].issuer" "${f}")" = https://token.actions.githubusercontent.com ]
   [ "$(yq "${k}.identities[0].subjectRegExp" "${f}")" = '^https://github\.com/lodestar-platform/pipelines/\.github/workflows/reusable-build-sign-attest\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$' ]
   [ "$(yq "${k}.additionalExtensions.githubWorkflowRepository" "${f}")" = lodestar-platform/fullstack_template ]
+  [ "$(yq "${k}.additionalExtensions.githubWorkflowRef" "${f}")" = refs/tags/v8.0.0 ]
   [ "$(yq '.spec.attestors[] | select(.name == "shared") | .cosign.ctlog.url' "${f}")" = https://rekor.sigstore.dev ]
 }
 
