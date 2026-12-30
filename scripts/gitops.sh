@@ -629,13 +629,13 @@ remove_external_secrets() {
     warn "some ExternalSecrets or SecretStores are left; they go with their namespaces"
 }
 
-# The deletion guard (docs/operations/deletion-guard.md) refuses every deletion that `down` makes. guard_found asks for its bindings.
+# The deletion guard (docs/operations/deletion-guard.md) refuses every deletion that `down` makes. protection_found asks for its bindings.
 GUARD_BINDINGS=(deletion-guard-protect deletion-guard-approval deletion-guard-switches deletion-guard-namespaces)
-guard_found() { k get validatingadmissionpolicybindings "${GUARD_BINDINGS[@]}" --ignore-not-found -o name; }
+protection_found() { k get validatingadmissionpolicybindings "${GUARD_BINDINGS[@]}" --ignore-not-found -o name; }
 
-# lift_guard: stop the syncs that would put the bindings back, remove them, and wait until the API server has noticed (it takes a
+# lift_protection: stop the syncs that would put the bindings back, remove them, and wait until the API server has noticed (it takes a
 # few seconds). Nothing is protected from here until `up` runs again.
-lift_guard() {
+lift_protection() {
   local app
   step "removing the deletion guard's bindings (nothing is protected until make gitops-up)"
   for app in root deletion-guard; do
@@ -659,7 +659,7 @@ cmd_down() {
   banner "gitops down" "Argo CD, the add-ons and the Longhorn volumes"
   need_cluster "${KUBECONFIG_FILE}"
   local guard what="This deletes every Application, the Longhorn volumes (their data) and the namespaces ${NAMESPACES[*]}."
-  guard="$(guard_found)" || die "cannot look for the deletion guard; not deleting anything"
+  guard="$(protection_found)" || die "cannot look for the deletion guard; not deleting anything"
   if [[ -n "${guard}" ]]; then
     info "${what}"
     info "${G_WARN} the deletion guard protects them: going on removes its bindings first (docs/operations/deletion-guard.md)"
@@ -683,7 +683,7 @@ cmd_down() {
     [[ -z "${fin}" || "${fin}" == *'"pre-delete-finalizer.argocd.argoproj.io"'* ]] ||
       die "Longhorn's uninstall hook is not armed: the longhorn Application lacks pre-delete-finalizer.argocd.argoproj.io; not changing or deleting anything (docs/operations/troubleshooting.md, 'root OutOfSync right after an app gains a pre-delete finalizer')"
   fi
-  [[ -z "${guard}" ]] || lift_guard
+  [[ -z "${guard}" ]] || lift_protection
   # Longhorn's uninstall Job fails unless this setting is true.
   if [[ -n "${flag}" ]]; then
     kc -n longhorn-system patch settings.longhorn.io deleting-confirmation-flag --type=merge -p '{"value":"true"}'

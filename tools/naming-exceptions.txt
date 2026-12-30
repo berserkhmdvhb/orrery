@@ -27,3 +27,7 @@ N3.4 scripts/openbao-restore.sh:BAO_*  # upstream names: OpenBao's own variables
 N3.4 scripts/openbao-rehearsal.sh:BAO_*  # upstream names: OpenBao's own variables, which openbao.sh login sets for the halves of the rehearsal
 N4.1 Makefile:approve-delete  # the deletion guard's one command, under the same name in every Lodestar repository that has it
 N4.1 scripts/approve-delete.sh  # the script of make approve-delete; it has no subcommands
+N1 docs/operations/deletion-guard.md  # the page of the published chart deletion-guard, by its name; not a lock
+N1 gitops/apps/templates/deletion-guard.yaml  # the Application of the published chart deletion-guard, by its name
+N1 gitops/values/deletion-guard.yaml  # the values of the published chart deletion-guard, by its name
+N1 Makefile:approve-delete  # approves one deletion, tears nothing down; the deploy repository has the same command
