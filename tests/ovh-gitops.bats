@@ -44,6 +44,8 @@ apps() { helm template apps "${ROOT}/gitops/apps" --set repoURL=https://example.
   grep -qF 'manifests/${local.ovh ? "cilium.ovh" : "cilium"}.yaml' "${ROOT}/talos/main.tf"
 }
 
+shopt -s extglob
+
 @test "the apps chart passes env on: default local, and every valueFiles list ends with values/<env>/<app>.yaml, ignoring a missing one" {
   [ "$(yq '.env' "${ROOT}/gitops/apps/values.yaml")" = local ]
   for e in local ovh; do
@@ -59,8 +61,15 @@ apps() { helm template apps "${ROOT}/gitops/apps" --set repoURL=https://example.
       i=0
       while read -r base last ignore; do
         # the first such source's files have the Application's file name, a later one's begin with it (velero-secret-store.yaml)
-        if [ "${i}" -eq 0 ]; then [ "${base##*/}" = "${f##*/}" ]; else [[ "${base##*/}" == "$(basename "${f}" .yaml)"-*.yaml ]]; fi
-        [ "${last}" = "\$values/gitops/values/${e}/${base##*/}" ]
+        # A chart's own file (<app>-chart-<major>.yaml, read after the app's) keeps the app's environment file last.
+        env_file="${base##*/}"
+        if [ "${i}" -eq 0 ]; then
+          [[ "${env_file}" == "${f##*/}" || "${env_file}" == "$(basename "${f}" .yaml)"-chart-+([0-9]).yaml ]]
+          env_file="${f##*/}"
+        else
+          [[ "${env_file}" == "$(basename "${f}" .yaml)"-*.yaml ]]
+        fi
+        [ "${last}" = "\$values/gitops/values/${e}/${env_file}" ]
         [ "${ignore}" = true ]
         i=$((i + 1))
       done <<<"${sources}"
