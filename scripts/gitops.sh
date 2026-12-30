@@ -48,7 +48,9 @@ Subcommands:
            into OpenBao the lab's own values it lacks (openbao.sh seed), set up its certificate authority with the root CA of
            make openbao-ca-keygen (openbao-ca.sh install), make the ObjectStore when ~/.config/orrery/backup-s3.env exists,
            wait for Synced and Healthy and for the ExternalSecrets
-  down     ask to confirm, then delete the root Application (cascade), wait for the children, then Argo CD and its namespace
+  down     ask to confirm, then delete the root Application (cascade), wait for the children, then Argo CD and its namespace.
+           With the deletion guard installed the confirmation is break-glass (type gitops-down, or ORRERY_BREAK_GLASS=gitops-down):
+           down then removes the guard's bindings first (docs/operations/deletion-guard.md)
   status   list the Applications
 
 DRY_RUN=1 prints each command that changes the cluster (the ▶ lines) and runs none of them; the reads still run, and `up` and
@@ -60,7 +62,7 @@ Environment:
   ORRERY_GITOPS_POLL_SECONDS       seconds between checks (default 5)
   ORRERY_GITOPS_NUDGE_SECONDS      seconds before an ExternalSecret that is not Ready is told to read again (default 30)
   ORRERY_GITOPS_DNS_TIMEOUT_SECONDS  seconds to wait for a ready kube-dns endpoint after gitops/coredns is applied (default 120)
-  ORRERY_YES=1      answer the confirmation of `down`
+  ORRERY_YES=1      answer the confirmation of `down` (not the break-glass one)
   For the tests: ORRERY_GITOPS_DIR, ORRERY_KUBECONFIG_FILE, ORRERY_DEPLOY_KEY_FILE, ORRERY_GRAFANA_PASSWORD_FILE, ORRERY_BACKUP_S3_FILE, ORRERY_TELEGRAM_FILE, ORRERY_OPENBAO_SH, ORRERY_OPENBAO_CA_SH
 Examples:
   make gitops-keygen
@@ -93,7 +95,7 @@ ARGO_APP="${GITOPS_DIR}/gitops/apps/templates/argocd.yaml"
 VALUES="${GITOPS_DIR}/gitops/values/argocd.yaml"
 # Namespaces that `down` removes at the end; later add-ons append theirs. app goes before kyverno: its Pods are deleted while
 # Kyverno's webhook (which covers only Pod CREATE and UPDATE) is still there to answer.
-NAMESPACES=(argocd longhorn-system monitoring cert-manager gateway-system app cnpg-system velero kyverno openbao external-secrets)
+NAMESPACES=(argocd longhorn-system monitoring cert-manager gateway-system app cnpg-system velero kyverno openbao external-secrets deletion-guard)
 # The CRD groups `up` installs through the add-ons (Longhorn, kube-prometheus-stack, cert-manager, External Secrets): `down` removes them, last.
 # (The regexes match a group by its suffix, so cert-manager.io also covers acme.cert-manager.io.)
 CRD_GROUPS=(longhorn.io monitoring.coreos.com cert-manager.io acme.cert-manager.io kyverno.io policies.kyverno.io reports.kyverno.io wgpolicyk8s.io postgresql.cnpg.io barmancloud.cnpg.io velero.io external-secrets.io generators.external-secrets.io)
@@ -391,6 +393,13 @@ openbao_values() {
     "${ORRERY_OPENBAO_SH:-${here}/openbao.sh}" seed || die "the values were not written into OpenBao (see above); the existing Secrets are unchanged"
 }
 
+# protect_openbao_claims: the deletion guard's label on OpenBao's volume claims. The StatefulSet's claim template cannot take it without
+# replacing the StatefulSet, so it goes on the claims themselves, on every run: a claim made since the last one gets it then.
+protect_openbao_claims() {
+  kc -n openbao label persistentvolumeclaims -l app.kubernetes.io/name=openbao lodestar-platform.github.io/protected=true --overwrite ||
+    warn "OpenBao's claims are not labelled as protected; run up again (docs/operations/deletion-guard.md)"
+}
+
 # The ExternalSecrets up waits for, as namespace/name. The two of R2 and the alert bot's only with the file that holds their values.
 expected_secrets() {
   printf '%s\n' monitoring/grafana-admin app/app-db-credentials app/app-secrets
@@ -552,6 +561,7 @@ cmd_up() {
     .spec.source.helm.parameters = [{"name": "repoURL", "value": strenv(U)}, {"name": "targetRevision", "value": strenv(R)}, {"name": "env", "value": strenv(E)}]' "${GITOPS_DIR}/gitops/root.yaml")"
   apply_ssa <<<"${root}"
   openbao_values
+  protect_openbao_claims
   openbao_authority
   # at once: External Secrets backs off after its failed reads, and the later add-ons wait for these Secrets
   # shellcheck disable=SC2046 # the names hold no space
@@ -613,13 +623,44 @@ remove_external_secrets() {
     warn "some ExternalSecrets or SecretStores are left; they go with their namespaces"
 }
 
+# The deletion guard (docs/operations/deletion-guard.md) refuses every deletion that `down` makes. guard_found asks for its bindings.
+GUARD_BINDINGS=(deletion-guard-protect deletion-guard-approval deletion-guard-switches deletion-guard-namespaces)
+guard_found() { k get validatingadmissionpolicybindings "${GUARD_BINDINGS[@]}" --ignore-not-found -o name; }
+
+# lift_guard: stop the syncs that would put the bindings back, remove them, and wait until the API server has noticed (it takes a
+# few seconds). Nothing is protected from here until `up` runs again.
+lift_guard() {
+  local app
+  step "removing the deletion guard's bindings (nothing is protected until make gitops-up)"
+  for app in root deletion-guard; do
+    [[ -z "$(k -n "${NAMESPACE}" get application "${app}" --ignore-not-found -o name)" ]] ||
+      kc -n "${NAMESPACE}" patch application "${app}" --type=merge -p '{"spec":{"syncPolicy":{"automated":null}}}' || die "could not stop the sync of ${app}; nothing was deleted"
+  done
+  kc delete validatingadmissionpolicybindings "${GUARD_BINDINGS[@]}" --ignore-not-found
+  dry && return 0
+  local deadline=$((SECONDS + TIMEOUT))
+  until k -n "${NAMESPACE}" delete application root --ignore-not-found --dry-run=server >/dev/null 2>&1; do
+    [[ "${SECONDS}" -lt "${deadline}" ]] ||
+      die "the deletion guard still refuses after ${TIMEOUT}s; nothing was deleted (docs/operations/deletion-guard.md)"
+    sleep "${POLL}"
+  done
+}
+
 cmd_down() {
   need_kubeconfig
   run_banner "gitops down"
   env_lock gitops-down
   banner "gitops down" "Argo CD, the add-ons and the Longhorn volumes"
   need_cluster "${KUBECONFIG_FILE}"
-  confirm "This deletes every Application, the Longhorn volumes (their data) and the namespaces ${NAMESPACES[*]}."
+  local guard what="This deletes every Application, the Longhorn volumes (their data) and the namespaces ${NAMESPACES[*]}."
+  guard="$(guard_found)" || die "cannot look for the deletion guard; not deleting anything"
+  if [[ -n "${guard}" ]]; then
+    info "${what}"
+    info "${G_WARN} the deletion guard protects them: going on removes its bindings first (docs/operations/deletion-guard.md)"
+    confirm_break_glass gitops-down
+  else
+    confirm "${what}"
+  fi
   fetch_chart
   # Every read and check comes first; nothing is changed until all of them pass.
   # Empty output means Longhorn was never installed. A failed read (API or network) stops here.
@@ -636,6 +677,7 @@ cmd_down() {
     [[ -z "${fin}" || "${fin}" == *'"pre-delete-finalizer.argocd.argoproj.io"'* ]] ||
       die "Longhorn's uninstall hook is not armed: the longhorn Application lacks pre-delete-finalizer.argocd.argoproj.io; not changing or deleting anything (docs/operations/troubleshooting.md, 'root OutOfSync right after an app gains a pre-delete finalizer')"
   fi
+  [[ -z "${guard}" ]] || lift_guard
   # Longhorn's uninstall Job fails unless this setting is true.
   if [[ -n "${flag}" ]]; then
     kc -n longhorn-system patch settings.longhorn.io deleting-confirmation-flag --type=merge -p '{"value":"true"}'

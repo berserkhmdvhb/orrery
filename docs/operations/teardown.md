@@ -20,6 +20,9 @@ make gitops-down
 It asks you to type `yes` first (it deletes every Application and the Longhorn volumes, data included). With no terminal it refuses with exit 2
 and changes nothing; unattended, run `ORRERY_YES=1 make gitops-down`. See [the scripts page](scripts.md#confirmations).
 
+With the [deletion guard](deletion-guard.md) installed, the question is break-glass instead: type `gitops-down`, or run
+`ORRERY_BREAK_GLASS=gitops-down make gitops-down`. It removes the guard's bindings before it deletes anything.
+
 First, if Longhorn is installed, it sets Longhorn's `deleting-confirmation-flag` setting to `true`: Longhorn's uninstall
 Job refuses to run unless it is, and the volumes' data is gone after it. When the setting does not exist (Longhorn was
 never installed) it prints `longhorn is not installed` and goes on; any other failure stops it. Delete your own PVCs

@@ -1,6 +1,6 @@
 # The AppProjects, the boundary of what Argo CD may deploy (Argo CD docs, "Projects"). They are applied before the root
 # Application by `scripts/gitops.sh up` (helm template --show-only), then adopted by the root.
-# platform: this repository and the chart repositories (Argo CD, Longhorn, Prometheus, OpenTelemetry, Grafana community, cert-manager, Kyverno, CloudNativePG, Velero, OpenBao, External Secrets) and our own charts' registry path (secret-store), into the namespaces listed here (later tasks append theirs).
+# platform: this repository and the chart repositories (Argo CD, Longhorn, Prometheus, OpenTelemetry, Grafana community, cert-manager, Kyverno, CloudNativePG, Velero, OpenBao, External Secrets) and our own charts' registry path (secret-store, deletion-guard), into the namespaces listed here (later tasks append theirs).
 # Cluster-scoped kinds are open ('*'): the add-ons install CRDs, ClusterRoles and webhooks, and a whitelist per kind
 # would only repeat what each chart renders.
 apiVersion: argoproj.io/v1alpha1
@@ -8,6 +8,8 @@ kind: AppProject
 metadata:
   name: platform
   namespace: argocd
+  labels:
+    lodestar-platform.github.io/protected: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "-1"
     # root is in platform, so deleting root must not delete its own project (gitops.sh down deletes both at the end).
@@ -53,6 +55,8 @@ spec:
       namespace: openbao
     - server: https://kubernetes.default.svc
       namespace: external-secrets
+    - server: https://kubernetes.default.svc
+      namespace: deletion-guard
   clusterResourceWhitelist:
     - group: '*'
       kind: '*'
@@ -64,6 +68,8 @@ kind: AppProject
 metadata:
   name: apps
   namespace: argocd
+  labels:
+    lodestar-platform.github.io/protected: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "-1"
     argocd.argoproj.io/sync-options: Delete=false
@@ -84,6 +90,8 @@ kind: AppProject
 metadata:
   name: default
   namespace: argocd
+  labels:
+    lodestar-platform.github.io/protected: "true"
   annotations:
     argocd.argoproj.io/sync-options: Delete=false
 spec:

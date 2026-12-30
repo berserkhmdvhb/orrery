@@ -23,6 +23,15 @@ if [ -n "${STUB_CAPACITY_DIR:-}" ]; then
   esac
 fi
 case "$*" in
+  *"get validatingadmissionpolicybindings deletion-guard-protect"*)
+    # STUB_GUARD: the deletion guard is installed; STUB_GUARD_READ_FAILS: the look for it fails.
+    [ -z "${STUB_GUARD_READ_FAILS:-}" ] || { echo "stub: the server is unreachable" >&2; exit 1; }
+    [ -z "${STUB_GUARD:-}" ] || echo validatingadmissionpolicybinding.admissionregistration.k8s.io/deletion-guard-protect ;;
+  *"get application deletion-guard --ignore-not-found -o name"*)
+    [ -z "${STUB_GUARD:-}" ] || echo application.argoproj.io/deletion-guard ;;
+  *"delete application root --ignore-not-found --dry-run=server"*)
+    # STUB_GUARD_STAYS: the API server still refuses after the bindings are gone.
+    [ -z "${STUB_GUARD_STAYS:-}" ] || { echo "stub: denied request: deletion-guard" >&2; exit 1; } ;;
   *"get crd objectstores.barmancloud.cnpg.io"*)
     # The plugin's CRD, which gitops.sh up waits for before it makes the ObjectStore. STUB_NO_OBJECTSTORE_CRD: it never appears.
     [ -n "${STUB_NO_OBJECTSTORE_CRD:-}" ] || echo customresourcedefinition.apiextensions.k8s.io/objectstores.barmancloud.cnpg.io ;;
@@ -192,7 +201,8 @@ barman-cloud Synced Healthy
 velero Synced Healthy
 app Synced Healthy
 external-secrets Synced Healthy
-openbao Synced Healthy}"
+openbao Synced Healthy
+deletion-guard Synced Healthy}"
     fi ;;
 esac
 exit 0

@@ -8,6 +8,8 @@ kind: Application
 metadata:
   name: coredns
   namespace: argocd
+  labels:
+    lodestar-platform.github.io/protected: "true"
   annotations:
     # Sync wave -2, the lowest, so root's cascade deletes it last, after Longhorn's wave -1: Argo CD's controller resolves its repo-server
     # through cluster DNS to render every manifest and PreDelete hook. On sync it still comes first, because gitops.sh bootstraps it.

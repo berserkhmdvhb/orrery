@@ -6,6 +6,8 @@ kind: Application
 metadata:
   name: longhorn
   namespace: argocd
+  labels:
+    lodestar-platform.github.io/protected: "true"
   annotations:
     # Argo CD deletes a cascading app's resources in reverse sync-wave order, one wave at a time, and waits for each
     # deletion. Longhorn is the lowest wave of root's children (the others are at 0 and 1), so every Application that uses

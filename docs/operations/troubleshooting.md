@@ -3215,3 +3215,22 @@ kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide
 ```
 
 *Expected:* the two Pods on different nodes.
+
+## `deletion-guard: this object is protected`
+
+**Symptom.** A delete, a prune of Argo CD or a label change is refused with `denied request: deletion-guard: this object is
+protected; to delete it, an approver approves it first`, or one of the other messages that start with `deletion-guard:`. A
+namespace or an Application can stay in `Terminating` for the same reason.
+
+**Check.** Read-only:
+
+```
+K=$HOME/.local/state/orrery/local/kubeconfig
+kubectl --kubeconfig $K get namespaces,applications,appprojects,persistentvolumeclaims -A -l lodestar-platform.github.io/protected
+```
+
+**Cause.** The object carries the label of the [deletion guard](deletion-guard.md), or it is Kyverno's admission controller.
+
+**Fix.** If the deletion is meant, [approve it](deletion-guard.md#delete-a-protected-object) (`make approve-delete`). If the
+approval is refused with `only an approver may set`, your user name is not in `gitops/values/deletion-guard.yaml`
+(`kubectl --kubeconfig $K auth whoami`). If nothing else helps, [remove the guard](deletion-guard.md#emergency-removal).

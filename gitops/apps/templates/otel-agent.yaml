@@ -7,6 +7,8 @@ kind: Application
 metadata:
   name: otel-agent
   namespace: argocd
+  labels:
+    lodestar-platform.github.io/protected: "true"
   annotations:
     # Sync wave 0: needs the monitoring namespace (made and labelled by gitops.sh up); sends to Loki and Tempo, which its exporters retry until they are up.
     argocd.argoproj.io/sync-wave: "0"

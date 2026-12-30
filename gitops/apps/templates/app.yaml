@@ -9,6 +9,8 @@ kind: Application
 metadata:
   name: app
   namespace: argocd
+  labels:
+    lodestar-platform.github.io/protected: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "3"
   finalizers:

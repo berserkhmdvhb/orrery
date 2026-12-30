@@ -25,3 +25,5 @@ N3.4 scripts/openbao-snapshot.sh:BAO_TOKEN  # upstream name: OpenBao's own varia
 N3.4 scripts/openbao-ca.sh:BAO_*  # upstream names: OpenBao's own variables, which openbao.sh login sets for the session half of install and status
 N3.4 scripts/openbao-restore.sh:BAO_*  # upstream names: OpenBao's own variables, which openbao.sh login sets for the halves of the restore
 N3.4 scripts/openbao-rehearsal.sh:BAO_*  # upstream names: OpenBao's own variables, which openbao.sh login sets for the halves of the rehearsal
+N4.1 Makefile:approve-delete  # the deletion guard's one command, under the same name in every Lodestar repository that has it
+N4.1 scripts/approve-delete.sh  # the script of make approve-delete; it has no subcommands

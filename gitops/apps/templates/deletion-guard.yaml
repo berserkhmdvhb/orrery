@@ -1,0 +1,49 @@
+# The deletion guard (values in gitops/values/deletion-guard.yaml), from the signed chart of lodestar-platform/charts: Kubernetes' own
+# admission policy, which refuses the deletion of what carries the label lodestar-platform.github.io/protected. Runbook:
+# docs/operations/deletion-guard.md. Wave 0: the first after the projects and Longhorn.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: deletion-guard
+  namespace: argocd
+  labels:
+    lodestar-platform.github.io/protected: "true"
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  # Removing the Application takes its policies with it; without this they would stay and keep refusing.
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  sources:
+    - repoURL: ghcr.io/lodestar-platform/charts
+      chart: deletion-guard
+      targetRevision: 0.1.0
+      helm:
+        releaseName: deletion-guard
+        valueFiles:
+          - $values/gitops/values/deletion-guard.yaml
+          - "$values/gitops/values/{{ .Values.env }}/deletion-guard.yaml"
+        ignoreMissingValueFiles: true
+    - repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
+      targetRevision: "{{ .Values.targetRevision }}"
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: deletion-guard
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/enforce: restricted
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

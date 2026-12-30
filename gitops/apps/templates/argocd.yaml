@@ -7,6 +7,8 @@ kind: Application
 metadata:
   name: argocd
   namespace: argocd
+  labels:
+    lodestar-platform.github.io/protected: "true"
   annotations:
     # Sync wave 0: needs nothing: it is already installed by gitops.sh up and only adopts itself.
     argocd.argoproj.io/sync-wave: "0"

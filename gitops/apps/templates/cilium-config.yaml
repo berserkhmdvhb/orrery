@@ -4,6 +4,8 @@ kind: Application
 metadata:
   name: cilium-config
   namespace: argocd
+  labels:
+    lodestar-platform.github.io/protected: "true"
   annotations:
     # Sync wave 0: needs only the Cilium CRDs, which the Talos machine config installs (not another Application).
     argocd.argoproj.io/sync-wave: "0"

@@ -6,6 +6,8 @@ kind: Application
 metadata:
   name: monitors
   namespace: argocd
+  labels:
+    lodestar-platform.github.io/protected: "true"
   annotations:
     # Sync wave 1: waits for wave 0: the ServiceMonitors and PodMonitors need the CRDs of the monitoring Application, and the Longhorn NetworkPolicy needs longhorn-system.
     argocd.argoproj.io/sync-wave: "1"

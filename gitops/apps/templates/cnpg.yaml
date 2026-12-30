@@ -7,6 +7,8 @@ kind: Application
 metadata:
   name: cnpg
   namespace: argocd
+  labels:
+    lodestar-platform.github.io/protected: "true"
   annotations:
     # Sync wave 0: needs nothing from the other add-ons. The database (wave 2) waits for its CRDs and webhooks.
     argocd.argoproj.io/sync-wave: "0"

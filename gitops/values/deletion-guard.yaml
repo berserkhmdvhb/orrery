@@ -1,0 +1,11 @@
+# The deletion guard's values, read by the deletion-guard Application (a second source of it). Runbook: docs/operations/deletion-guard.md.
+
+# Who may approve a deletion, as the API server sees the user: the name in the client certificate of the lab's administrator
+# kubeconfig, which Talos makes (`kubectl auth whoami` shows it). The same on every environment.
+approvers:
+  users: [admin]
+
+# Kyverno at 0 replicas removes its webhooks, and Pods of the namespace app start with their images unchecked.
+switches:
+  deployments:
+    - {namespace: kyverno, name: kyverno-admission-controller}
