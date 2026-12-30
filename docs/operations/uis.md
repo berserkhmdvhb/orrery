@@ -58,8 +58,8 @@ Sign in as `admin`. Start with **Explore** (compass icon):
 
 ## Alertmanager: http://127.0.0.1:9093
 
-`Watchdog` always fires: it is there to prove the alert path works, so its absence is the problem. Every alert, `Watchdog` included, goes to
-the `null` receiver: nothing is sent anywhere, alerts are read here and in Prometheus.
+`Watchdog` always fires: it is there to prove the alert path works, so its absence is the problem. `critical` and `warning` alerts
+are also sent to Telegram ([alerts.md](alerts.md)); `Watchdog`, `InfoInhibitor` and `info` go to the `null` receiver.
 
 ## Argo CD: https://127.0.0.1:8080
 

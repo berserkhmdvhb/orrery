@@ -35,6 +35,7 @@ tests:
               pod: app-db-1
             exp_annotations:
               summary: "WAL archiving of the database app/app-db-1 is failing"
+              runbook_url: docs/operations/troubleshooting.md#wal-archiving-fails-the-objectstore-or-its-secret-is-missing
               description: "PostgreSQL's archiver failed to push a WAL file in the last 15 minutes, or WAL files wait to be archived. Backups and point-in-time recovery are stale until it works. See docs/operations/troubleshooting.md, 'WAL archiving fails: the ObjectStore or its Secret is missing'."
 
   - name: DatabaseWalArchivingFailing fires on a backlog of WAL files waiting even when no failure is counted
@@ -54,6 +55,7 @@ tests:
               pod: app-db-1
             exp_annotations:
               summary: "WAL archiving of the database app/app-db-1 is failing"
+              runbook_url: docs/operations/troubleshooting.md#wal-archiving-fails-the-objectstore-or-its-secret-is-missing
               description: "PostgreSQL's archiver failed to push a WAL file in the last 15 minutes, or WAL files wait to be archived. Backups and point-in-time recovery are stale until it works. See docs/operations/troubleshooting.md, 'WAL archiving fails: the ObjectStore or its Secret is missing'."
 
   - name: DatabaseBackupTooOld is quiet when the last backup is 10 hours old
@@ -84,6 +86,7 @@ tests:
               namespace: app
             exp_annotations:
               summary: "The database in namespace app has no backup newer than 26 hours"
+              runbook_url: docs/operations/troubleshooting.md#wal-archiving-fails-the-objectstore-or-its-secret-is-missing
               description: "No successful base backup in 26 hours, or no backup metric at all. The daily ScheduledBackup is failing, or the object store cannot be written. See docs/operations/troubleshooting.md, 'WAL archiving fails: the ObjectStore or its Secret is missing'."
 
   - name: DatabaseBackupTooOld fires when the backup metric is missing altogether (no backup was ever taken, or the plugin does not export it)
@@ -103,4 +106,5 @@ tests:
               namespace: app
             exp_annotations:
               summary: "The database in namespace app has no backup newer than 26 hours"
+              runbook_url: docs/operations/troubleshooting.md#wal-archiving-fails-the-objectstore-or-its-secret-is-missing
               description: "No successful base backup in 26 hours, or no backup metric at all. The daily ScheduledBackup is failing, or the object store cannot be written. See docs/operations/troubleshooting.md, 'WAL archiving fails: the ObjectStore or its Secret is missing'."

@@ -69,6 +69,7 @@ exes_for() {
     shellcheck) echo "shellcheck-v${VER}/shellcheck:shellcheck" ;;
     age) echo "age/age:age age/age-keygen:age-keygen" ;;
     etcdutl) echo "etcd-v${VER}-linux-amd64/etcdutl:etcdutl" ;;
+    amtool) echo "alertmanager-${VER}.linux-amd64/amtool:amtool" ;;
     promtool) echo "prometheus-${VER}.linux-amd64/promtool:promtool" ;;
     ruff) echo "ruff-x86_64-unknown-linux-gnu/ruff:ruff" ;;
     kubescape-nsa | kubescape-mitre | kubescape-inputs) echo "" ;; # data files for make gitops-scan: nothing to link into bin

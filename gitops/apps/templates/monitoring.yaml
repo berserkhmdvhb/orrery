@@ -27,6 +27,12 @@ spec:
           - $values/gitops/values/monitoring.yaml
           - "$values/gitops/values/{{ .Values.env }}/monitoring.yaml"
         ignoreMissingValueFiles: true
+        # The base of the runbook links in Alertmanager's messages: this repository's pages on the web, from the root Application's repoURL,
+        # so no account's name is written here. (The quoting is for Helm: the value is a template that Alertmanager reads.)
+        valuesObject:
+          alertmanager:
+            templateFiles:
+              runbooks.tmpl: '{{ printf "{{ define %q }}%s/blob/main/{{ end }}" "orrery.runbooks" (required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL | trimSuffix ".git" | replace "ssh://" "" | replace "git@github.com:" "github.com/" | replace "git@github.com/" "github.com/" | trimPrefix "https://" | printf "https://%s") }}'
     - repoURL: '{{ required "repoURL is not set: apply gitops/root.yaml through scripts/gitops.sh up" .Values.repoURL }}'
       targetRevision: "{{ .Values.targetRevision }}"
       ref: values

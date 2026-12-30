@@ -23,6 +23,7 @@ spec:
             severity: warning
           annotations:
             summary: "Node {{ $labels.node }} sends no log records"
+            runbook_url: docs/operations/debug.md#a-nodes-logs-are-missing
             description: "The otel-agent on the node accepted no log records for 10 minutes, or reports no metrics at all. See docs/operations/debug.md, 'a node's logs are missing'."
         - alert: LogExportFailing
           expr: |
@@ -34,4 +35,5 @@ spec:
             severity: warning
           annotations:
             summary: "{{ $labels.pod }} fails to export to {{ $labels.exporter }}"
+            runbook_url: docs/operations/debug.md#a-nodes-logs-are-missing
             description: "Failed log or span exports stayed above 0 for 5 minutes. Check that Loki and Tempo are Ready and the collector's logs."

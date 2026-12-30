@@ -37,6 +37,7 @@ tests:
               namespace: gateway-system
             exp_annotations:
               summary: "Certificate gateway-system/a is expiring or not Ready"
+              runbook_url: docs/operations/troubleshooting.md#a-certificate-is-not-ready
               description: "cert-manager reports the certificate with under 14 days left, or not Ready for 15 minutes. See docs/operations/troubleshooting.md, 'a certificate is not Ready'."
 
   - name: CertificateExpiringSoon fires for a certificate that is not Ready for 15 minutes
@@ -59,6 +60,7 @@ tests:
               namespace: app
             exp_annotations:
               summary: "Certificate app/b is expiring or not Ready"
+              runbook_url: docs/operations/troubleshooting.md#a-certificate-is-not-ready
               description: "cert-manager reports the certificate with under 14 days left, or not Ready for 15 minutes. See docs/operations/troubleshooting.md, 'a certificate is not Ready'."
 
   - name: ClusterIssuerNotReady fires for the issuer that is not Ready for 15 minutes, and only for it
@@ -82,6 +84,7 @@ tests:
               name: orrery-ca
             exp_annotations:
               summary: "ClusterIssuer orrery-ca is not Ready"
+              runbook_url: docs/operations/troubleshooting.md#a-certificate-is-not-ready
               description: "cert-manager could not use the issuer for 15 minutes: no certificate is signed or renewed by it; those that exist stay in use. See docs/operations/troubleshooting.md, 'a certificate is not Ready'."
 
   - name: ClusterIssuerNotReady is quiet when an issuer comes back within 15 minutes

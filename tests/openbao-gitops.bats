@@ -94,6 +94,16 @@ kept_key() {
   calls | grep -q 'annotate secretstore.external-secrets.io openbao orrery/force-sync='
 }
 
+@test "up waits for the alert bot's ExternalSecret only when its file exists: without it nothing stops" {
+  export ORRERY_TELEGRAM_FILE="${BATS_TEST_TMPDIR}/telegram.env"
+  STUB_ES_NOT_READY=monitoring/alertmanager-telegram run "${GITOPS}" up
+  [ "${status}" -eq 0 ] || { echo "${output}"; false; }
+  : >"${ORRERY_TELEGRAM_FILE}"
+  STUB_ES_NOT_READY=monitoring/alertmanager-telegram run "${GITOPS}" up
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"ExternalSecret monitoring/alertmanager-telegram"* ]]
+}
+
 @test "up keeps telling the ExternalSecrets to read again while it waits for a later add-on's CRD" {
   mkdir -p "$(dirname "${ORRERY_BACKUP_S3_FILE}")"
   printf 'S3_ENDPOINT=https://e.example.invalid\nS3_BUCKET=b\nS3_ACCESS_KEY_ID=i\nS3_SECRET_ACCESS_KEY=k\n' >"${ORRERY_BACKUP_S3_FILE}"

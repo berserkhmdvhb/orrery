@@ -24,6 +24,7 @@ setup() {
   export ORRERY_KUBECONFIG_FILE="${BATS_TEST_TMPDIR}/kubeconfig"
   export ORRERY_GRAFANA_PASSWORD_FILE="${BATS_TEST_TMPDIR}/pw/grafana-admin-password"
   export ORRERY_BACKUP_S3_FILE="${BATS_TEST_TMPDIR}/pw/backup-s3.env"
+  export ORRERY_TELEGRAM_FILE="${BATS_TEST_TMPDIR}/pw/telegram.env"
   ARGS="${BATS_TEST_TMPDIR}/args" APPLIED="${BATS_TEST_TMPDIR}/applied"
   export ARGS APPLIED
   local bin="${BATS_TEST_TMPDIR}/bin"
@@ -78,10 +79,13 @@ in_store() { mkdir -p "${STUB_BAO_DIR}/kv/$1" && printf '%s' "$2" >"${STUB_BAO_D
 files() {
   printf '%s' "file-grafana-${SENTINEL}" >"${ORRERY_GRAFANA_PASSWORD_FILE}"
   printf 'S3_ENDPOINT=https://e.example.invalid\nS3_BUCKET=b\nS3_ACCESS_KEY_ID=file-id-%s\nS3_SECRET_ACCESS_KEY="file-key-%s"\n' "${SENTINEL}" "${SENTINEL}" >"${ORRERY_BACKUP_S3_FILE}"
-  chmod 600 "${ORRERY_GRAFANA_PASSWORD_FILE}" "${ORRERY_BACKUP_S3_FILE}"
+  printf 'TELEGRAM_BOT_TOKEN=file-bot-%s\nTELEGRAM_CHAT_ID=file-chat-%s\n' "${SENTINEL}" "${SENTINEL}" >"${ORRERY_TELEGRAM_FILE}"
+  chmod 600 "${ORRERY_GRAFANA_PASSWORD_FILE}" "${ORRERY_BACKUP_S3_FILE}" "${ORRERY_TELEGRAM_FILE}"
 }
 live_secrets() {
   live monitoring.grafana-admin.admin-password "live-grafana-${SENTINEL}"
+  live monitoring.alertmanager-telegram.bot-token "live-bot-${SENTINEL}"
+  live monitoring.alertmanager-telegram.chat-id "live-chat-${SENTINEL}"
   live app.app-db-credentials.password "live-db-${SENTINEL}"
   live app.app-secrets.DB_PASSWORD "live-db-${SENTINEL}"
   live app.app-secrets.STATS_PASS "live-stats-${SENTINEL}"
@@ -122,6 +126,8 @@ no_leak() {
   run "${S}" seed
   [ "${status}" -eq 0 ] || { echo "${output}"; false; }
   [ "$(stored platform/monitoring/grafana-admin-password)" = "live-grafana-${SENTINEL}" ]
+  [ "$(stored platform/monitoring/telegram-bot-token)" = "live-bot-${SENTINEL}" ]
+  [ "$(stored platform/monitoring/telegram-chat-id)" = "live-chat-${SENTINEL}" ]
   [ "$(stored apps/app/local/db-password)" = "live-db-${SENTINEL}" ]
   [ "$(stored apps/app/local/stats-pass)" = "live-stats-${SENTINEL}" ]
   [ "$(stored apps/app/local/backup-access-key-id)" = "live-id-${SENTINEL}" ]
@@ -142,6 +148,10 @@ no_leak() {
   [ ! -e "${STUB_BAO_DIR}/kv/platform/velero" ]
   [ ! -e "${STUB_BAO_DIR}/kv/apps/app/local/backup-access-key-id" ]
   [[ "${output}" == *"backup-s3.env does not exist"* ]]
+  # no bot file: no token and no number are invented
+  [ ! -e "${STUB_BAO_DIR}/kv/platform/monitoring/telegram-bot-token" ]
+  [ ! -e "${STUB_BAO_DIR}/kv/platform/monitoring/telegram-chat-id" ]
+  [[ "${output}" == *"telegram.env does not exist"* ]]
   no_leak "${output}"
 }
 

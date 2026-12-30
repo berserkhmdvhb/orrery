@@ -1,6 +1,6 @@
 """Checks of the runbooks (tests/docs.bats runs them): links and anchors, make targets, scripts paths, record sections.
 
-Usage: python3 -I tests/docs_check.py ROOT links|targets|scripts|records|kubectl-names
+Usage: python3 -I tests/docs_check.py ROOT links|targets|scripts|records|kubectl-names|alert-runbooks
 Prints one line per problem, and exits 1 if there is any. `scripts` also lists the script files the docs name when called as
 `scripts-named`.
 """
@@ -141,6 +141,16 @@ elif what == "kubectl-names":
                         if item.split("/")[0] in ("backup", "backups"):
                             bad.append(f"{f.relative_to(root)}:{i}: bare resource word '{item}' (use backups.postgresql.cnpg.io or backups.longhorn.io)")
                 break
+elif what == "alert-runbooks":
+    # stdin: one "alert<TAB>runbook_url" per line. Each link is a page of this repository and one of its headings.
+    for line in sys.stdin.read().splitlines():
+        alert, _, url = line.partition("\t")
+        path, _, frag = url.partition("#")
+        dest = root / path
+        if not url:
+            bad.append(f"{alert}: no runbook_url")
+        elif not (path.endswith(".md") and dest.is_file() and frag in anchors(dest)):
+            bad.append(f"{alert}: broken runbook_url {url}")
 else:
     sys.exit(f"unknown check {what}")
 print("\n".join(bad))

@@ -3,7 +3,7 @@
 
 bats_require_minimum_version 1.5.0
 
-# The lab's own five Secrets come from OpenBao: their stores and ExternalSecrets, the start order, and what never goes into the store.
+# The lab's own six Secrets come from OpenBao: their stores and ExternalSecrets, the start order, and what never goes into the store.
 
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
@@ -17,8 +17,9 @@ setup() {
 es() { yq "select(.kind == \"ExternalSecret\" and .metadata.name == \"$1\") | $2" "${ALL}"; }
 keys() { es "$1" '[.spec.data[].secretKey] + (.spec.target.template.data // {} | keys) | unique | sort | join(",")'; }
 
-@test "five ExternalSecrets give the five Secrets, with their names, keys and types" {
-  [ "$(yq 'select(.kind == "ExternalSecret") | .metadata.namespace + "/" + .metadata.name' "${ALL}" | grep -v '^---' | sort | tr '\n' ' ')" = "app/app-db-backup-s3 app/app-db-credentials app/app-secrets monitoring/grafana-admin velero/velero-r2-credentials " ]
+@test "six ExternalSecrets give the six Secrets, with their names, keys and types" {
+  [ "$(yq 'select(.kind == "ExternalSecret") | .metadata.namespace + "/" + .metadata.name' "${ALL}" | grep -v '^---' | sort | tr '\n' ' ')" = "app/app-db-backup-s3 app/app-db-credentials app/app-secrets monitoring/alertmanager-telegram monitoring/grafana-admin velero/velero-r2-credentials " ]
+  [ "$(keys alertmanager-telegram)" = bot-token,chat-id ]
   [ "$(keys grafana-admin)" = admin-password,admin-user ]
   [ "$(keys app-db-credentials)" = password,username ]
   [ "$(keys app-secrets)" = DB_PASSWORD,DB_USER,STATS_PASS ]
@@ -29,8 +30,8 @@ keys() { es "$1" '[.spec.data[].secretKey] + (.spec.target.template.data // {} |
 }
 
 @test "every ExternalSecret keeps its Secret: creationPolicy Orphan, deletionPolicy Retain, no label or annotation copied" {
-  [ "$(yq 'select(.kind == "ExternalSecret") | .spec.target.creationPolicy + " " + .spec.target.deletionPolicy' "${ALL}" | grep -c '^Orphan Retain$')" = 5 ]
-  [ "$(yq 'select(.kind == "ExternalSecret") | .spec.target.template.metadata | tag + (length | tostring)' "${ALL}" | grep -c '^!!map0$')" = 5 ]
+  [ "$(yq 'select(.kind == "ExternalSecret") | .spec.target.creationPolicy + " " + .spec.target.deletionPolicy' "${ALL}" | grep -c '^Orphan Retain$')" = 6 ]
+  [ "$(yq 'select(.kind == "ExternalSecret") | .spec.target.template.metadata | tag + (length | tostring)' "${ALL}" | grep -c '^!!map0$')" = 6 ]
 }
 
 @test "each namespace has one store per mount, with its own role and OpenBao's CA from the ConfigMap openbao-ca" {
@@ -42,7 +43,7 @@ keys() { es "$1" '[.spec.data[].secretKey] + (.spec.target.template.data // {} |
 }
 
 @test "no store or ExternalSecret names the repository key, the unseal key, the snapshot credentials or the age key" {
-  [ "$(grep -c '^kind: ExternalSecret$' "${ALL}")" = 5 ]
+  [ "$(grep -c '^kind: ExternalSecret$' "${ALL}")" = 6 ]
   run ! grep -rnE 'repo-orrery|openbao-unseal|openbao-snapshot-s3|backup-age' "${ALL}"
 }
 

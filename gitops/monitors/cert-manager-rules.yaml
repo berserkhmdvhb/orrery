@@ -22,6 +22,7 @@ spec:
             severity: warning
           annotations:
             summary: "Certificate {{ $labels.namespace }}/{{ $labels.name }} is expiring or not Ready"
+            runbook_url: docs/operations/troubleshooting.md#a-certificate-is-not-ready
             description: "cert-manager reports the certificate with under 14 days left, or not Ready for 15 minutes. See docs/operations/troubleshooting.md, 'a certificate is not Ready'."
         # An issuer that is not Ready signs nothing, and no certificate shows it until its renewal fails, 30 days before the end. Argo CD
         # calls orrery-ca Healthy whatever happens (gitops/values/argocd.yaml), so this is its only signal.
@@ -33,4 +34,5 @@ spec:
             severity: warning
           annotations:
             summary: "ClusterIssuer {{ $labels.name }} is not Ready"
+            runbook_url: docs/operations/troubleshooting.md#a-certificate-is-not-ready
             description: "cert-manager could not use the issuer for 15 minutes: no certificate is signed or renewed by it; those that exist stay in use. See docs/operations/troubleshooting.md, 'a certificate is not Ready'."

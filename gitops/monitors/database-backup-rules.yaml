@@ -1,6 +1,6 @@
 # Two alerts for the database's backups to the object store, so an expired or revoked token, or a missing ObjectStore, does not fail
-# silently. Validated by `make rules-check` (promtool), since the operator's admission webhook is off. No receiver takes alerts yet
-# (gitops/values/monitoring.yaml, decision 6): they are read in Prometheus and Alertmanager.
+# silently. Validated by `make rules-check` (promtool), since the operator's admission webhook is off. Alertmanager sends them on
+# (gitops/values/monitoring.yaml, docs/operations/alerts.md).
 # Metric names, from the CloudNativePG v1.30.2 sources and the plugin's docs (v0.16.0, observability.md):
 #   cnpg_pg_stat_archiver_failed_count: the default monitoring query pg_stat_archiver (a counter of failed WAL pushes);
 #   cnpg_collector_pg_wal_archive_status{value="ready"}: WAL files waiting in archive_status;
@@ -27,6 +27,7 @@ spec:
             severity: warning
           annotations:
             summary: "WAL archiving of the database {{ $labels.namespace }}/{{ $labels.pod }} is failing"
+            runbook_url: docs/operations/troubleshooting.md#wal-archiving-fails-the-objectstore-or-its-secret-is-missing
             description: "PostgreSQL's archiver failed to push a WAL file in the last 15 minutes, or WAL files wait to be archived. Backups and point-in-time recovery are stale until it works. See docs/operations/troubleshooting.md, 'WAL archiving fails: the ObjectStore or its Secret is missing'."
         # The newest successful backup is older than 26 hours (a daily backup, two hours of slack), or no series at all (never taken, or the
         # plugin does not export it: the second line). Every instance exports it, so the max picks the newest.
@@ -40,4 +41,5 @@ spec:
             severity: warning
           annotations:
             summary: "The database in namespace {{ $labels.namespace }} has no backup newer than 26 hours"
+            runbook_url: docs/operations/troubleshooting.md#wal-archiving-fails-the-objectstore-or-its-secret-is-missing
             description: "No successful base backup in 26 hours, or no backup metric at all. The daily ScheduledBackup is failing, or the object store cannot be written. See docs/operations/troubleshooting.md, 'WAL archiving fails: the ObjectStore or its Secret is missing'."
