@@ -468,7 +468,8 @@ confirm() {
   IFS= read -r ans || ans=''
   [[ "${ans}" == yes ]] || die "not confirmed (the answer was not yes); nothing was changed"
 }
-# confirm_break_glass OP: the confirmation of a break-glass operation (etcd-recover, certs-rotate, talos-secrets-import), each named after its make target.
+# confirm_break_glass OP: the confirmation of a break-glass operation, OP being its name (etcd-recover, certs-rotate, ...;
+# docs/operations/scripts.md, "Confirmations", lists them).
 # ORRERY_YES=1 and -y do not answer it: only ORRERY_BREAK_GLASS=OP (exactly) or typing OP on a terminal. Otherwise ✗ naming the variable, exit 2.
 confirm_break_glass() {
   local op="$1" ans=''
