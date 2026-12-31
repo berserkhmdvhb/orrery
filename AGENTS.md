@@ -25,8 +25,20 @@ BATS_TEST_TIMEOUT=60 cap .tools/bin/bats tests/<file>.bats   # one file, as it i
 7. **Existing tests change only with a reason in the PR body** (standard C01). `tests/golden/*.calls` change only in a commit of their own.
 8. **Names follow `NAMING.md`** (the Lodestar naming convention). New names follow it now; `make scripts-check` fails on a name that breaks it; an exception needs a line with its reason in `tools/naming-exceptions.txt`. The 2026-12-13 inventory found one concept under two or three names (`mask`, `redact` and `scrub`; `-ovh` suffixes and `ovh/` folders), and an agent copies whatever pattern it sees first.
 
+## Ask first
+
+- Any target that changes a lab (`make up`, `down`, `start`, `stop`, the upgrade, rotate, recover and restore targets), and any call to OVHcloud.
+- Merging a change under `gitops/`: Argo CD applies it to the lab.
+
+## Never
+
+- Commit a secret, an ID, a home address or a domain: the repository is public.
+- Run lab commands while someone is using the lab.
+- Lift the memory cap to get a check through.
+
 ## Where depth lives
 
+- `docs/operations/README.md`: every runbook by task.
 - `NAMING.md`: how every kind of name is written, and the names still to move.
 - `docs/operations/scripts.md`: script conventions, environments, the library table.
 - `docs/operations/troubleshooting.md`: every message and what to do.
