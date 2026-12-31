@@ -268,7 +268,7 @@ kubectl -n app annotate externalsecret \
 | Value | Also do |
 |---|---|
 | Grafana's password | `kubectl -n monitoring rollout restart deployment/monitoring-grafana`; put the same into `grafana-admin-password` |
-| an R2 key | edit `backup-s3.env`, write all of its paths, restart `deployment/velero`; the database sidecar reads it at the next restart |
+| an R2 key | do not use these three steps: [Rotate the R2 token](operate.md#rotate-the-r2-token) has the whole order |
 | `stats-pass` | restart the app's backend |
 | the database password | it is in two Secrets: refresh `app-db-credentials` as well as `app-secrets` in step 2; label the Secret `cnpg.io/reload=true` once ([a rebuild](#a-rebuild), step 4), so CloudNativePG sets it in PostgreSQL; restart the app's backend |
 
@@ -748,69 +748,8 @@ there says nothing about this CA.
 
 ### Switch a running lab (once)
 
-For a lab whose Gateway certificate still comes from the lab CA. The change arrives by a merge; Argo CD applies it within minutes, and
-nothing visible changes: cert-manager does not make a certificate again because its issuer changed, so the old one stays in use. Done on
-the lab on 2026-12-25; the outputs below are from it.
-
-**1. Before the merge:** the root is made and copied, the install ran, and the browser has the root (above). `make openbao-ca-status`
-ends green.
-
-**2. After the merge**, wait until the **new** issuer is there, then until it is Ready. The first wait matters: before Argo CD has read the
-merge, the old issuer is Ready too, and step 3 would make a certificate of the lab CA again and end green.
-
-```
-export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
-kubectl wait clusterissuer/orrery-ca --timeout=10m \
-  --for=jsonpath='{.spec.vault.path}'=pki/sign/orrery-gateway
-kubectl wait clusterissuer/orrery-ca --timeout=5m --for=condition=Ready
-kubectl -n argocd get applications
-```
-
-*Expected:* `clusterissuer.cert-manager.io/orrery-ca condition met` twice, usually within a few minutes, and every application `Synced` and
-`Healthy`. A wait that times out harms nothing: go to
-[troubleshooting](troubleshooting.md#a-certificate-is-not-ready).
-
-**3. Export, then make the certificate again.** The export first, so curl and the probe already know the root:
-
-```
-make ca-export
-make openbao-ca-reissue
-```
-
-*Expected:* `wrote 2 CA certificates`, then in a few seconds (the ▶ line is the request to cert-manager):
-
-```
-▶ kubectl ... -n gateway-system patch certificates.cert-manager.io orrery-gateway-tls --subresource=status ...
-leaf gateway-system/orrery-gateway-tls: from 2026-12-25 16:06:51Z, ends 2027-03-25 16:07:21Z
-✓ signed by CN=orrery OpenBao intermediate CA (local)
-✓ it verifies for orrery.test against CN=orrery OpenBao root CA (local)
-✓ 2 checks passed (2s)
-```
-
-**Read the signer.** `signed by CN=orrery lab CA` means that the issuer had not changed yet, although the run is green: go back to step 2.
-
-The Gateway serves the old certificate until the new one is there. The command is safe to run again: each run makes one more. It stops
-before it changes anything when the issuer is not Ready.
-
-**4. Export and look:**
-
-```
-make ca-export
-make openbao-ca-status
-make probe-run DURATION_SECONDS=10
-curl --cacert ~/.local/state/orrery/local/orrery-ca.crt --resolve app.orrery.test:443:10.231.0.210 \
-  -sS --max-time 20 -o /dev/null -w '%{http_code}\n' https://app.orrery.test/api/v1/health
-```
-
-*Expected:* `wrote 1 CA certificate (orrery OpenBao root CA (local))`; the status as below, with `it comes from OpenBao`; ten `✓ ... 5/5`
-lines and `✓ 50 requests, 0 failed; 200 ×50; longest failed run 0 s`; then `200`. The export now holds the new root alone, so this `200` proves the new chain. A browser can show the same only when
-`app.orrery.test` resolves to 10.231.0.210 on that computer; then it shows no warning, and the issuer `orrery OpenBao intermediate CA (local)`.
-
-**An OVH lab** gets the same change with the same merge. If one is up, run `ORRERY_ENV=ovh make openbao-ca-keygen` and
-`ORRERY_ENV=ovh make openbao-ca-install` before the merge: without them it keeps its certificate and cannot renew it.
-
-**5. Take the lab CA out of the browser**, when you are sure that you will not go [back](#way-back): the same page as for the import,
-`orrery lab CA`, delete. Nothing in the browser needs it any more.
+The local lab's Gateway certificate moved from the lab CA to OpenBao on 2026-12-25; a new build starts on OpenBao. To undo it, see
+[Way back](#way-back).
 
 ### Status and renewal
 
@@ -1288,7 +1227,7 @@ What must be kept outside, because it is needed to start the platform or to brin
 | the root CA's key, **copy**, kept apart from the age key; its certificate, **copy** | `C/<env>/openbao-ca-root.key.age`, `.crt` | `make openbao-ca-keygen`, a new root that every browser must import | new intermediates under this root ([a new root](#a-new-root-or-a-lost-root-key)) |
 | the upload key of the snapshots, **copy** | `C/openbao-snapshot-s3.env`; Secret `openbao/openbao-snapshot-s3` | a new R2 token, then `make gitops-up` | new snapshots until then |
 | the restore key, **copy** | `C/openbao-restore-s3.env` | a new R2 token | nothing: a new one when needed |
-| the database and Velero backups' R2 key, **copy** | `C/backup-s3.env` | a new R2 token ([setup](build.md)) | new backups until then; the old ones stay in the bucket |
+| the database and Velero backups' R2 key, **copy** | `C/backup-s3.env` | [rotate the R2 token](operate.md#rotate-the-r2-token); for a new lab, [setup](build.md) | new backups until then; the old ones stay in the bucket |
 | the state passphrase, **copy** | `C/state-passphrase` | cannot be; the OpenTofu state is then rebuilt by import | reading the tofu state |
 | the Talos secrets bundle, **copy** | `C/<env>/talos-secrets.yaml.age` | `make talos-secrets-export`, while a control plane answers | building the same cluster again |
 | Argo CD's deploy key | `C/argocd-deploy-key` | `make gitops-keygen`, then the new public key in the repository | nothing |

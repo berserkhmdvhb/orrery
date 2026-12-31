@@ -19,16 +19,16 @@ power-off loses what the guests have not synced (etcd and Longhorn writes); type
 with exit 2 before any `destroy`, and the VMs stay as they are. A graceful stop never asks.
 
 *Expected:* `▶ .../scripts/virt.sh shutdown orrery-cp1`, `Domain 'orrery-cp1' is being shutdown`, `stop.sh: ✓ orrery-cp1 is off`, and so on, ending
-`✓ every node is off (63s)` (27 to 63 s for the whole cluster: workers about 10 s, control plane 16 to 50 s), with no `did not shut down` warning.
+`✓ every node is off (63s)` (27 to 63 s for the whole cluster), with no `did not shut down` warning.
 Nodes already off print `stop.sh: ✓ orrery-cp1 is already off`. Exit 1 if a node is still running.
 
 The facts behind it, measured on Talos v1.14.7:
 
 - Talos shuts down gracefully on a libvirt `shutdown`, on `--mode=acpi` and on `talosctl shutdown`, in about 10 s
-  for a worker, **but only if the domain has ACPI**. Without it the guest finishes its shutdown sequence
+  for one node, **but only if the domain has ACPI**. Without it the guest finishes its shutdown sequence
   (`sync done`) and cannot power itself off, so the domain stays `running` for ever. `machines/main.tf` sets
   `features = { acpi = true }` for this. See [troubleshooting](troubleshooting.md).
-- Stopped all at once, the workers cannot drain against a control plane that is going down, and the stop took
+- With workers in the nodes file (the lab had two until step 6): stopped all at once, the workers cannot drain against a control plane that is going down, and the stop took
   about 62 s; hence the order.
 - A node in Talos maintenance mode (no config yet, no guest agent) also shuts down gracefully once the domain
   has ACPI: all three stopped in 4 s, through the ACPI power button. No forced power-off was needed.
@@ -134,7 +134,7 @@ for ip in 10.231.0.11 10.231.0.12 10.231.0.13; do
 done
 scripts/virt.sh vol-list --pool=orrery-pool | grep -e '-data'
 .tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" -n 10.231.0.12 get mountstatus u-longhorn
-.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" -n 10.231.0.21 list -l /var/mnt/longhorn
+.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" -n 10.231.0.11 list -l /var/mnt/longhorn
 ```
 
 *Expected:* three lines with `PHASE` `ready` and the three `orrery-<node>-data` volumes. `make stop` and
@@ -179,7 +179,7 @@ kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n longhorn-system g
 ```
 
 *Expected:* every volume `healthy` (`attached` while a Pod uses it, `detached` otherwise), two replicas per volume on
-different nodes, and the three nodes `Ready` with scheduling `true`. After `make stop` and `make start`, volumes pass
+different nodes (one for a `longhorn-single` volume: the database and OpenBao), and the three nodes `Ready` with scheduling `true`. After `make stop` and `make start`, volumes pass
 through `unknown` or `degraded` for a short while and return to `healthy`. If one stays, see
 [troubleshooting](troubleshooting.md#a-longhorn-volume-is-degraded).
 
@@ -211,8 +211,8 @@ kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n monitoring port-f
 
 Open http://127.0.0.1:3000 (Grafana, user `admin`), http://127.0.0.1:9090/targets (every target should be `UP`: the kubelets,
 the API server, etcd, the scheduler, the controller manager, kube-state-metrics, node-exporter, CoreDNS, Cilium, Hubble,
-Longhorn) and http://127.0.0.1:9093 (the `Watchdog` alert is always firing: it proves the alert path works; all alerts go to the
-`null` receiver, so nothing is sent anywhere).
+Longhorn) and http://127.0.0.1:9093 (the `Watchdog` alert is always firing: it proves the alert path works; `critical` and `warning` alerts
+go to Telegram when the bot is set up, the rest to the `null` receiver: [alerts](alerts.md)).
 
 (owner only, never an agent) The Grafana admin password, printed to your terminal from the file `make gitops-up` made:
 
@@ -596,7 +596,7 @@ It lists `s3://<bucket>/orrery/<build id>/etcd/`, downloads the copy into a new 
 
 ## Velero: back up and restore a namespace's objects
 
-Velero keeps the cluster's objects (not volume data: the database has its own backups) in the same bucket, under `orrery/<build id>/velero`. The Application `velero` (`gitops/values/velero.yaml`) installs it with no node agent and no snapshots; `scripts/gitops.sh up` makes the `BackupStorageLocation` `r2` and its Secret `velero-r2-credentials` from `backup-s3.env` (never in git). A `Schedule` `velero-daily` backs up every namespace at 03:00 UTC and keeps each backup 72 hours. The commands use `kubectl` with the full resource names (`backups.velero.io`, not `backups`, which Longhorn also defines).
+Velero keeps the cluster's objects (not volume data: the database has its own backups) in the same bucket, under `orrery/<build id>/velero`. The Application `velero` (`gitops/values/velero.yaml`) installs it with no node agent and no snapshots; `scripts/gitops.sh up` makes the `BackupStorageLocation` `r2` from `backup-s3.env` (never in git); External Secrets makes its Secret `velero-r2-credentials` from OpenBao. A `Schedule` `velero-daily` backs up every namespace at 03:00 UTC and keeps each backup 72 hours. The commands use `kubectl` with the full resource names (`backups.velero.io`, not `backups`, which Longhorn also defines).
 
 ```
 K=~/.local/state/orrery/local/kubeconfig
@@ -684,7 +684,7 @@ What it does, in order (about 12½ minutes in the drill):
 
 *Expected:* exit 0 and no `✗`. After it, the `.pre-rotate` configs are refused (`talosctl --talosconfig ~/.local/state/orrery/local/talosconfig.pre-rotate version` fails with a TLS error; `kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig.pre-rotate get nodes` with `unknown authority`). Delete both files when you have checked.
 
-**The probe will show blips**, so the app is not at 0 failed seconds: about 3 s of curl 28 or 7 at the Talos CA rotation, about 6 s while the API servers and Cilium restart, and about 32 s of 503 while the database restarts its primary in place (2 instances, the default `primaryUpdateMethod: restart`). Nothing else failed.
+**The probe will show blips**, so the app is not at 0 failed seconds: about 3 s of curl 28 or 7 at the Talos CA rotation, about 6 s while the API servers and Cilium restart, and, in that measurement, about 32 s of 503 while the database restarted its primary in place. The Cluster now uses `primaryUpdateMethod: switchover`, which cut a rolling restart from 16 to 7 failed seconds ([records/0009](../../records/0009-lost-storage-node.md)); a rotation has not been measured again. Nothing else failed.
 
 **A `✗` means:**
 - *"no control plane answers" or a missing key, runtime dir or state file:* nothing was changed; fix the named thing and run again.
@@ -929,9 +929,105 @@ peak from inside the container. The image has no `cat`, so use `python3`:
 kubectl --kubeconfig "$K" -n app exec app-db-2 -c plugin-barman-cloud -- python3 -c 'print(int(open("/sys/fs/cgroup/memory.peak").read())//2**20, "MiB")'
 ```
 
-**Rotate the R2 token.** Create the new token in the Cloudflare dashboard (same bucket, object read and write), put its keys in
-`~/.config/orrery/backup-s3.env`, run `make gitops-up` (it applies the Secret again), then revoke the old token. The sidecar reads the
-Secret when its Pod starts: restart the instances one at a time (`kubectl cnpg restart app-db -n app --kubeconfig "$K"`).
+**Rotate the R2 token.** See [Rotate the R2 token](#rotate-the-r2-token).
+
+## Rotate the R2 token
+
+The token of `~/.config/orrery/backup-s3.env` serves the database backups, Velero and the off-site etcd copies. A new token in
+that file is not enough: OpenBao holds its own copy, and `make gitops-up` keeps it and only warns. **Revoke the old token last**,
+or the database and Velero backups stop. **Not run as a whole:** the commands are read from the scripts and the other pages.
+
+**1. New token.** In the Cloudflare dashboard make a second token: same bucket, object read and write. Keep the old one.
+
+**2. The file.** Put both new values into `backup-s3.env` (`S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`), and into your copy in the
+password manager. `make etcd-offsite-backup` reads the file itself.
+
+**3. OpenBao.** Four paths hold the two values. Type the value that the line names; input is not shown.
+
+```
+ORRERY_ENV=local scripts/openbao.sh -y put platform/velero/access-key-id
+ORRERY_ENV=local scripts/openbao.sh -y put platform/velero/secret-access-key
+ORRERY_ENV=local scripts/openbao.sh -y put apps/app/local/backup-access-key-id
+ORRERY_ENV=local scripts/openbao.sh -y put apps/app/local/backup-secret-access-key
+ORRERY_ENV=local scripts/openbao.sh seed
+```
+
+| Path | Value of |
+|---|---|
+| `platform/velero/access-key-id`, `apps/app/local/backup-access-key-id` | `S3_ACCESS_KEY_ID` |
+| `platform/velero/secret-access-key`, `apps/app/local/backup-secret-access-key` | `S3_SECRET_ACCESS_KEY` |
+
+*Expected:* each `put` writes a new version. `seed` prints no `the file's value differs from OpenBao's` warning; such a warning
+names the path and the command that replaces its value. Both environments read the same file: if the OVH lab is up too, repeat
+steps 3 to 6 with `ORRERY_ENV=ovh` (the paths are the same) and its kubeconfig, `~/.local/state/orrery/ovh/kubeconfig`.
+
+**4. The two Secrets.** Copy the values now (else within an hour):
+
+```
+export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
+kubectl -n velero annotate externalsecret velero-r2-credentials force-sync=r2-1 --overwrite
+kubectl -n app annotate externalsecret app-db-backup-s3 force-sync=r2-1 --overwrite
+```
+
+A later run needs another word than `r2-1`. Then compare checksums, which shows no value:
+
+```
+sed -n 's/^S3_SECRET_ACCESS_KEY=//p' ~/.config/orrery/backup-s3.env | tr -d "\"'\n" | sha256sum
+kubectl -n app get secret app-db-backup-s3 -o jsonpath='{.data.ACCESS_SECRET_KEY}' | base64 -d | sha256sum
+kubectl -n velero get secret velero-r2-credentials -o jsonpath='{.data.cloud}' | base64 -d | sed -n 's/^aws_secret_access_key=//p' | tr -d '\n' | sha256sum
+```
+
+*Expected:* the same checksum three times. If not, wait and run it again before you go on.
+
+**5. Restart what holds the old key.**
+
+```
+kubectl -n velero rollout restart deployment/velero
+kubectl -n velero rollout status deployment/velero
+kubectl cnpg restart app-db -n app
+kubectl cnpg status app-db -n app
+```
+
+*Expected:* the rollout finishes, and `app-db` returns to a healthy state with two ready instances.
+
+**6. One new backup of each.** Use names not used before.
+
+```
+kubectl apply -f - <<'YAML'
+apiVersion: postgresql.cnpg.io/v1
+kind: Backup
+metadata: {name: app-db-r2-rotate-1, namespace: app}
+spec:
+  cluster: {name: app-db}
+  method: plugin
+  pluginConfiguration: {name: barman-cloud.cloudnative-pg.io}
+---
+apiVersion: velero.io/v1
+kind: Backup
+metadata: {name: r2-rotate-1, namespace: velero}
+spec:
+  includedNamespaces: [default]
+  snapshotVolumes: false
+  storageLocation: r2
+  ttl: 72h
+YAML
+kubectl -n app get backups.postgresql.cnpg.io app-db-r2-rotate-1
+kubectl -n velero get backups.velero.io r2-rotate-1 -o jsonpath='{.status.phase}{"\n"}'
+kubectl -n app get cluster app-db -o jsonpath='{.status.conditions[?(@.type=="ContinuousArchiving")].status}{"\n"}'
+make etcd-offsite-backup
+```
+
+*Expected* (repeat the reads until the backups end): the database backup `completed`, the Velero backup `Completed`, `True`, and
+the etcd copy `is off site`.
+
+**7. Revoke the old token** in the Cloudflare dashboard, only now. Then check once more that archiving and the location still work:
+
+```
+kubectl -n app get cluster app-db -o jsonpath='{.status.conditions[?(@.type=="ContinuousArchiving")].status}{"\n"}'
+kubectl -n velero get backupstoragelocations.velero.io r2
+```
+
+*Expected:* `True`, and `Available`. Both are checked at intervals, so look again after a few minutes.
 
 ## The app
 
@@ -954,18 +1050,22 @@ The line is JSON with a `trace_id`. In Grafana (port-forward of section "Monitor
 
 **Upgrade.** A chart does not start the images of another major, so the chart and both digests change in one commit. **Never change a value file that the old chart reads too:** Argo CD can render the old Application with the new commit's files. Put what the new release needs (digests, new keys) in a value file of its own (`gitops/values/app-chart-8.yaml` is the one for 8.0.0), commit it first, and let the chart's commit change only `targetRevision`, the chart's name and the list of value files in `gitops/apps/templates/app.yaml`. The release needs its attestor in `gitops/policies/app-images.yaml` first. Both are signed: `make addons-lock` (and remove the old line of `addons/charts.lock`), `make addons-verify`, `make gitops-lint`. Read the template's changelog ("When adopting") and compare the rendered objects: a changed name or selector of a Deployment, or anything with data replaced or removed, stops the upgrade. Before the merge: a fresh database backup. After it, Argo CD syncs. From 4.5.2 to 8.0.0, an old backend container that restarts during the update crash-loops (`No module named 'app'`: it reads the new ConfigMap) until the rollout removes it; do not delete or restart Pods by hand then. The way back is a revert of the chart's commit alone (`app.yaml` and the lock line); the new value file stays.
 
-### The request probe, and draining a worker safely
+### The request probe, and draining a node safely
 
 `make probe-run DURATION_SECONDS=300` sends five requests a second through the Gateway (alternating `/api/v1/health` and `/`) and prints one line per second, `✓ HH:MM:SS 5/5` or `✗ HH:MM:SS 3/5 (000 ×1, 503 ×1: curl 28 ×1)`, then a result line with the totals, the count per code and the longest run of failed seconds (the window). After the colon, a failed second shows curl's exit code for each `000` request: 7 connect failed, 28 timeout, 52 empty reply, 56 receive failure. It exits 1 on any failure and changes nothing in the cluster. It needs `make ca-export` first. `PROBE_HOST`, `PROBE_ADDR` and `PROBE_CACERT` override its defaults.
 
-To drain a worker with the probe running (the worker that holds the database primary is in `kubectl cnpg status app-db -n app`):
+To drain a node with the probe running (every node is a control plane that runs workloads; the node that holds the database
+primary is in `kubectl cnpg status app-db -n app`):
 
 ```
-kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig drain <worker> --ignore-daemonsets --delete-emptydir-data --timeout=10m
-kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig uncordon <worker>
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig drain <node> --ignore-daemonsets --delete-emptydir-data --timeout=10m
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig uncordon <node>
 ```
 
-CloudNativePG switches the primary over by itself when its node is cordoned. The backend, frontend and the standby database instance that were on the worker stay Pending until the uncordon (spread and required anti-affinity); then the standby rejoins as a replica. Expect failed seconds in the probe: see [records/app-disruption.md](../../records/app-disruption.md) for the first measurement.
+CloudNativePG switches the primary over by itself when its node is cordoned. Expect failed seconds in the probe. The measurements
+in [records/app-disruption.md](../../records/app-disruption.md) are from the time of two workers; where the evicted Pods go on three
+control planes is not measured there. For a restart of one node, `make nodes-reboot` moves the primary off first
+([Reboot a node](#reboot-a-node)).
 
 ### The database write loop, and checking that no acknowledged write was lost
 
@@ -1019,36 +1119,10 @@ It prints the plan (`talosctl upgrade-k8s --dry-run`), asks, then upgrades the c
 
 ## One-time: CoreDNS moved to Argo CD (done on 2026-12-10)
 
-Done once, on this lab, on 2026-12-10, when CoreDNS moved from Talos's bootstrap manifests to `gitops/coredns/` (Argo CD). A cluster built from this repository after that date needs none of it: it has no Talos-owned CoreDNS and no old PodDisruptionBudget. Keep the steps for a cluster that was built before, and as the explanation of what a dry run lists.
-
-**The inventory.** Talos keeps an inventory of the bootstrap objects it applied (ConfigMap `kube-system/talos-bootstrap-manifests-inventory`, one key per object). `talosctl upgrade-k8s` deletes every inventory object that Talos no longer renders, and CoreDNS is no longer rendered (`KubeCoreDNSConfig` `enabled: false`). Removing the annotation does not help (an empty one is still pruned) and `--manifests-no-prune` leaves the keys in. So after the config with `enabled: false` is applied, remove the six keys once, then check that a plain dry run lists no delete:
-
-```
-cd ~/Documents/projects/k8s/repo/orrery
-K=~/.local/state/orrery/local/kubeconfig
-kubectl --kubeconfig "$K" -n kube-system patch configmap talos-bootstrap-manifests-inventory --type json -p '[
- {"op":"remove","path":"/data/_system__coredns_rbac.authorization.k8s.io_ClusterRole"},
- {"op":"remove","path":"/data/_system__coredns_rbac.authorization.k8s.io_ClusterRoleBinding"},
- {"op":"remove","path":"/data/kube-system_coredns__ConfigMap"},
- {"op":"remove","path":"/data/kube-system_coredns__ServiceAccount"},
- {"op":"remove","path":"/data/kube-system_coredns_apps_Deployment"},
- {"op":"remove","path":"/data/kube-system_kube-dns__Service"}]'
-.tools/bin/talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n 10.231.0.11 -e 10.231.0.11 upgrade-k8s --from v1.36.7 --to v1.36.7 --dry-run | grep -i -E 'delete|coredns|kube-dns'
-```
-
-*Expected:* the last command prints nothing. Before the patch it lists a delete for each CoreDNS object: never run a real `upgrade-k8s` in that state.
-
-**The PodDisruptionBudget, only if it is needed.** The old PDB `coredns` came from a client-side apply of the earlier `cilium-config` manifest and had `minAvailable: 1`. A server-side diff of the new manifest (`maxUnavailable: 1`) is then refused before any sync, and `kubectl -n argocd get app coredns` shows `ComparisonError` with `minAvailable and maxUnavailable cannot be both set`. On 2026-12-10 this cleared by itself, because `cilium-config` pruned its copy and `coredns` then created the PDB. If it does not clear, patch the PDB once:
-
-```
-cd ~/Documents/projects/k8s/repo/orrery
-K=~/.local/state/orrery/local/kubeconfig
-kubectl --kubeconfig "$K" -n kube-system patch pdb coredns --type json -p '[{"op":"remove","path":"/spec/minAvailable"},{"op":"add","path":"/spec/maxUnavailable","value":1}]'
-kubectl --kubeconfig "$K" -n argocd get app coredns
-kubectl --kubeconfig "$K" -n kube-system get pdb
-```
-
-*Expected:* `poddisruptionbudget.policy/coredns patched`; within a minute `coredns` shows `Synced` and `Healthy` with no condition; the PDB shows `MAX UNAVAILABLE 1` and `MIN AVAILABLE N/A`. Then `kubectl --kubeconfig "$K" -n kube-system get pods -l k8s-app=kube-dns -o wide` shows 3 Ready Pods on 3 nodes. See [troubleshooting](troubleshooting.md#argo-cd-comparisonerror-minavailable-and-maxunavailable-cannot-be-both-set).
+Done on this lab on 2026-12-10, when CoreDNS moved from Talos's bootstrap manifests to `gitops/coredns/`; a cluster built after
+that date needs nothing. A cluster built before: see the two
+troubleshooting entries [PodDisruptionBudget](troubleshooting.md#argo-cd-comparisonerror-minavailable-and-maxunavailable-cannot-be-both-set) and
+[Pruned objects](troubleshooting.md#talosctl-upgrade-k8s---dry-run-lists-pruned-objects-for-coredns).
 
 ## Reboot a node
 
@@ -1374,7 +1448,7 @@ date -u +%T.%N; scripts/virt.sh destroy orrery-cp3
 date -u +%T.%N; scripts/virt.sh start orrery-cp3
 ```
 
-*Expected:* the node is Ready about 18 s later, the database is back to 2 instances (`readyInstances 2`) about 1 to 2 min after that, and all 5 Longhorn volumes are attached and healthy.
+*Expected:* the node is Ready about 18 s later, the database is back to 2 instances (`readyInstances 2`) about 1 to 2 min after that, and every Longhorn volume is attached and healthy.
 
 **7. Verify and stop.** After the writer has ended (about 20 min, or stop it by its PID), count the writes the database lacks, then stop the other loops and run the checks:
 

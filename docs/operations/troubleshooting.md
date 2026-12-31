@@ -635,8 +635,8 @@ or no `u-longhorn` line at all) on a node.
 **Check.**
 
 ```
-.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" -n 10.231.0.21 get disks
-.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" -n 10.231.0.21 get volumestatus u-longhorn -o yaml
+.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" -n 10.231.0.11 get disks
+.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" -n 10.231.0.11 get volumestatus u-longhorn -o yaml
 scripts/virt.sh dumpxml orrery-cp2 | grep -A3 "dev='vdb'"
 ```
 
@@ -1790,7 +1790,11 @@ kubectl --kubeconfig "$K" -n kube-system get pdb coredns -o jsonpath='{.spec}{"\
 
 *Expected:* the message above, and a spec with both `minAvailable` and `maxUnavailable`.
 
-**Fix.** Remove `minAvailable` once: the patch in [One-time: CoreDNS moved to Argo CD](operate.md#one-time-coredns-moved-to-argo-cd-done-on-2026-12-10). A `Replace=true` annotation does not help: it acts at sync, and the diff fails first.
+**Fix.** Remove `minAvailable` once. A `Replace=true` annotation does not help: it acts at sync, and the diff fails first.
+
+```
+kubectl --kubeconfig "$K" -n kube-system patch pdb coredns --type json -p '[{"op":"remove","path":"/spec/minAvailable"},{"op":"add","path":"/spec/maxUnavailable","value":1}]'
+```
 
 ## `talosctl upgrade-k8s --dry-run` lists Pruned objects for CoreDNS
 
@@ -1806,7 +1810,17 @@ kubectl --kubeconfig "$K" -n kube-system get pdb coredns -o jsonpath='{.spec}{"\
 
 *Expected:* nothing printed. Any line is the problem.
 
-**Fix.** Remove the six inventory keys once: the patch in [One-time: CoreDNS moved to Argo CD](operate.md#one-time-coredns-moved-to-argo-cd-done-on-2026-12-10), then repeat the check. Removing the annotation or `--manifests-no-prune` does not remove the keys.
+**Fix.** Remove the six inventory keys once, then repeat the check. Removing the annotation or `--manifests-no-prune` does not remove the keys.
+
+```
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n kube-system patch configmap talos-bootstrap-manifests-inventory --type json -p '[
+ {"op":"remove","path":"/data/_system__coredns_rbac.authorization.k8s.io_ClusterRole"},
+ {"op":"remove","path":"/data/_system__coredns_rbac.authorization.k8s.io_ClusterRoleBinding"},
+ {"op":"remove","path":"/data/kube-system_coredns__ConfigMap"},
+ {"op":"remove","path":"/data/kube-system_coredns__ServiceAccount"},
+ {"op":"remove","path":"/data/kube-system_coredns_apps_Deployment"},
+ {"op":"remove","path":"/data/kube-system_kube-dns__Service"}]'
+```
 
 ## DNS times out after a network policy change
 
@@ -1941,7 +1955,7 @@ sidecar log shows no `AccessDenied`, `ExpiredToken` or `no such host`, and Hubbl
 `InvalidAccessKeyId`: the token. A drop to `:443`: the policy. `NoSuchBucket`: the bucket name in the file.
 
 **Fix.** Missing file, ObjectStore or Secret: write `~/.config/orrery/backup-s3.env` (mode 600), then `make gitops-up` (it adds what is
-missing; Argo CD is not changed). Expired token: [rotate it](operate.md#back-up-and-restore-the-database-cloudflare-r2). The backlog drains
+missing; Argo CD is not changed). Expired token: [rotate it](operate.md#rotate-the-r2-token). The backlog drains
 by itself once archiving works.
 
 
@@ -2182,7 +2196,7 @@ kubectl --kubeconfig "${K}" -n velero logs deployment/velero --tail 50
 
 The message and the log name the S3 error code (`XAmzContentSHA256Mismatch` or `NotImplemented`: the checksum; `InvalidAccessKeyId` or `AccessDenied`: the key). They are the provider's errors; they do not hold the key.
 
-**Fix.** Make `~/.config/orrery/backup-s3.env` (mode 600, [build.md](build.md)) and run `make gitops-up` again once the Application `velero` is Synced: it makes the location again and writes into OpenBao the keys it lacks, and prints nothing from the file (a changed key: [change the value](openbao.md#change-one-value)). For the checksum, `kubectl --kubeconfig "${K}" -n velero get backupstoragelocations.velero.io r2 -o jsonpath='{.spec.config}{"\n"}'` must show `"checksumAlgorithm":""`.
+**Fix.** Make `~/.config/orrery/backup-s3.env` (mode 600, [build.md](build.md)) and run `make gitops-up` again once the Application `velero` is Synced: it makes the location again and writes into OpenBao the keys it lacks, and prints nothing from the file (a changed key: [rotate the R2 token](operate.md#rotate-the-r2-token)). For the checksum, `kubectl --kubeconfig "${K}" -n velero get backupstoragelocations.velero.io r2 -o jsonpath='{.spec.config}{"\n"}'` must show `"checksumAlgorithm":""`.
 
 ## etcd-offsite fails or lists nothing
 
