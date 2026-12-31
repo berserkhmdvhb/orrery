@@ -128,7 +128,8 @@ down_path() { "${REPO}/scripts/down.sh"; }
 
 @test "stop: graceful shutdown, workers before the control plane" {
   nodes_are running
-  STUB_SHUTDOWN_WORKS=1 run "${REPO}/scripts/stop.sh"
+  # the setup's 1 s is for the forced stop: on a busy runner it ran out before the stub's shutdown was done
+  STUB_SHUTDOWN_WORKS=1 ORRERY_STOP_TIMEOUT_SECONDS=30 run "${REPO}/scripts/stop.sh"
   [ "${status}" -eq 0 ]
   mutations | golden stop-graceful.calls
 }
