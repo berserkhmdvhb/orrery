@@ -81,7 +81,7 @@ Read each list of changes, then type `yes` at both of orrery's questions (tofu n
 
 *Expected:* `Apply complete! Resources: 13 added`, `✓ the machines are up`, `Apply complete! Resources: 7 added`,
 `==> waiting for the API and 3 Ready nodes (up to 300s)`, three `condition met` lines, then `✓ the secrets bundle is written`, then `✓ the cluster is up (...)`. `make up` took
-181 s, of which `✓ the cluster is up (170s)` is the cluster part. It also writes the encrypted Talos secrets bundle to `~/.config/orrery/local/talos-secrets.yaml.age` (ovh: `ovh/talos-secrets.yaml.age`; mode 600, the plaintext removed; [operate.md](operate.md#the-encrypted-talos-secrets-bundle)). The `✓` means usable: the checks below
+181 s, of which `✓ the cluster is up (170s)` is the cluster part. It also writes the encrypted Talos secrets bundle to `~/.config/orrery/local/talos-secrets.yaml.age` (ovh: `~/.config/orrery/ovh/talos-secrets.yaml.age`; mode 600, the plaintext removed; [operate.md](operate.md#the-encrypted-talos-secrets-bundle)). The `✓` means usable: the checks below
 are confirmations, not waits.
 
 ```

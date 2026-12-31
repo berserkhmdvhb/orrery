@@ -2045,7 +2045,7 @@ The message and the log name the S3 error code (`XAmzContentSHA256Mismatch` or `
 
 **Fix.** Correct the named cause and run `make etcd-offsite-backup` again; it is safe to repeat (each run uploads one new copy and keeps the newest 7). The local encrypted snapshot from the failed run stays in `~/.local/state/orrery/local/etcd/`.
 
-## OVH: x509: certificate is valid for ..., not <address>
+## OVH: `x509: certificate is valid for ..., not <address>`
 
 **Symptom.** `talosctl` through the load balancer fails with `x509: certificate is valid for 10.232.0.11, 127.0.0.1, ..., not <floating IP>`, or `Unavailable ... tls: failed to verify certificate`.
 
@@ -2172,7 +2172,7 @@ ORRERY_ENV=ovh make talos-secrets-check
 
 A `✗ ... does not belong to the ... cluster` names the wrong file.
 
-**Cause.** Both environments used one bundle path. Each environment now has its own (`local/talos-secrets.yaml.age` for local, `ovh/talos-secrets.yaml.age` for ovh).
+**Cause.** Both environments used one bundle path. Each environment now has its own (`~/.config/orrery/local/talos-secrets.yaml.age` for local, `~/.config/orrery/ovh/talos-secrets.yaml.age` for ovh).
 
 **Fix.** Commands for the owner to run, in this order. Keep the copy of the laptop's bundle until both checks pass.
 

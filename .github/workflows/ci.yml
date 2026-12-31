@@ -32,7 +32,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: false
-      - run: make tools scripts-check
+      - run: make tools scripts-check docs-check
 
   tofu:
     name: OpenTofu (fmt, validate, test)

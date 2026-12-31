@@ -1,9 +1,10 @@
 #!/usr/bin/env bats
 # shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
 
-# The runbooks cannot drift: every link and anchor resolves, every `make` target and `scripts/` path they name exists, every
+# The runbooks cannot drift: every `make` target and `scripts/` path they name exists, every
 # script they name answers -h, and every record has the sections of records/template.md. tests/docs_check.py does the reading;
 # the negative tests run it on a copy of the docs with one fault added.
+# Links and anchors are the shared check's (`make docs-check`, tools/docs_check.py), which reads every tracked page.
 
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
@@ -17,11 +18,6 @@ copy() {
   mkdir -p "${C}"
   cp -r "${ROOT}/README.md" "${ROOT}/LICENSE" "${ROOT}/Makefile" "${ROOT}/docs" "${ROOT}/records" "${C}/"
   ln -s "${ROOT}/scripts" "${C}/scripts"
-}
-
-@test "every relative link and anchor in the runbooks resolves" {
-  run "${CHECK[@]}" "${ROOT}" links
-  [ "${status}" -eq 0 ] || { echo "${output}"; false; }
 }
 
 @test "every make target the runbooks name exists in the Makefile" {
@@ -47,29 +43,6 @@ copy() {
 @test "every record has the sections of records/template.md" {
   run "${CHECK[@]}" "${ROOT}" records
   [ "${status}" -eq 0 ] || { echo "${output}"; false; }
-}
-
-@test "a broken relative link fails" {
-  copy
-  printf '\nSee [nothing](no-such-page.md).\n' >> "${C}/docs/operations/setup.md"
-  run "${CHECK[@]}" "${C}" links
-  [ "${status}" -eq 1 ]
-  [[ "${output}" == *"broken link no-such-page.md"* ]]
-}
-
-@test "a broken anchor fails" {
-  copy
-  printf '\nSee [nothing](build.md#no-such-heading).\n' >> "${C}/docs/operations/setup.md"
-  run "${CHECK[@]}" "${C}" links
-  [ "${status}" -eq 1 ]
-  [[ "${output}" == *"broken anchor build.md#no-such-heading"* ]]
-}
-
-@test "a link inside a code block or code span is not checked" {
-  copy
-  printf '\n`[x](gone.md)`\n\n```\n[y](gone.md)\n```\n' >> "${C}/docs/operations/setup.md"
-  run "${CHECK[@]}" "${C}" links
-  [ "${status}" -eq 0 ]
 }
 
 @test "an unknown make target fails" {
