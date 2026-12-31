@@ -30,4 +30,5 @@ N4.1 scripts/approve-delete.sh  # the script of make approve-delete; it has no s
 N1 docs/operations/deletion-guard.md  # the page of the published chart deletion-guard, by its name; not a lock
 N1 gitops/apps/templates/deletion-guard.yaml  # the Application of the published chart deletion-guard, by its name
 N1 gitops/values/deletion-guard.yaml  # the values of the published chart deletion-guard, by its name
+N1 Makefile:docs-style-check  # the same target in every Lodestar repository; "style" is how the pages are written, not the glossary row format / lint / test
 N1 Makefile:approve-delete  # approves one deletion, tears nothing down; the deploy repository has the same command

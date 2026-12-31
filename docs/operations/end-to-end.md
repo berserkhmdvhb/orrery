@@ -184,7 +184,7 @@ kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd get pods
 kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd port-forward --address 127.0.0.1 svc/argocd-server 8080:443
 ```
 
-*Expected:* the controller, server, repo-server and redis Pods Running. https://127.0.0.1:8080 shows the Applications (self-signed
+*Expected:* the controller, server, repo-server and redis Pods Running. <https://127.0.0.1:8080> shows the Applications (self-signed
 certificate; user `admin`). **Owner:** the initial password, printed to your terminal only:
 `kubectl --kubeconfig "${HOME}/.local/state/orrery/local/kubeconfig" -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo`.
 More: [operate.md](operate.md#argo-cd-the-ui-and-the-applications).
@@ -257,7 +257,7 @@ curl -sG 127.0.0.1:9090/api/v1/query --data-urlencode 'query=ALERTS{alertname="W
 *Expected:* the first result is empty (no target is down); the second lists `Watchdog` firing, which proves the alert path.
 A target is down: [troubleshooting](troubleshooting.md#a-prometheus-target-is-down).
 
-**Owner:** Grafana. Port-forward `svc/monitoring-grafana 3000:80`, open http://127.0.0.1:3000, user `admin`; the password is in
+**Owner:** Grafana. Port-forward `svc/monitoring-grafana 3000:80`, open <http://127.0.0.1:3000>, user `admin`; the password is in
 `~/.config/orrery/grafana-admin-password` (`cat` it in your terminal only). *Expected:* the Kubernetes dashboards show data for all
 three nodes. More: [operate.md](operate.md#monitoring-grafana-prometheus-and-alertmanager).
 

@@ -38,7 +38,8 @@ Keep a copy somewhere safe: without it the encrypted state cannot be read.
 | Target | What it does |
 |---|---|
 | `make tools` | Installs the pinned tools into `.tools/bin`, verifying every sha256 |
-| `make check` | Runs every gate: gitleaks, actionlint, zizmor, shellcheck, bats, version pins, OpenTofu fmt, validate and test |
+| `make check` | Runs every gate: gitleaks, actionlint, zizmor, shellcheck, bats, version pins, the two page checks (needs Docker), OpenTofu fmt, validate and test |
+| `make docs-check`, `make docs-style-check` | Check the links, commands and paths of the Markdown pages; check how they are written (needs Docker) |
 | `make image-fetch` | Makes the Talos Image Factory schematic and downloads the qcow2 into `~/.cache/orrery`, verified against `image/image.sha256` |
 | `make machines-up` | Preflight, then `tofu apply` of the `machines/` root (network, pool, volumes, three VMs); asks you to confirm |
 | `make machines-down` | `tofu destroy` of the `machines/` root; asks you to confirm |

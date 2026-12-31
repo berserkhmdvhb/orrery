@@ -22,7 +22,7 @@ The template images are signed as **Sigstore bundles v0.3 stored as OCI referrer
 `https://sigstore.dev/cosign/sign/v1`, the manifest's `artifactType` is `application/vnd.dev.sigstore.bundle.v0.3+json`, and the classic
 `sha256-<digest>.sig` tag does not exist (404). Kyverno 3.10.0 serves `ImageValidatingPolicy` at `policies.kyverno.io/v1` (GA), and that
 API verified the bundle live (below), so `ClusterPolicy` with `verifyImages` was not used. Docs for this version:
-https://kyverno.io/docs/policy-types/image-validating-policy/ (v1.20.0).
+<https://kyverno.io/docs/policy-types/image-validating-policy/> (v1.20.0).
 
 Decisions in `app-images.yaml`:
 

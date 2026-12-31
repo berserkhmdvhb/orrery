@@ -705,14 +705,14 @@ protected by the bucket's lock, not by the key. Do not reuse the bucket of the d
 
 The names below are those of the dashboard on 2026-12-25.
 
-**Create the bucket**
+**Create the bucket.**
 
 1. In the menu on the left: **Storage & databases**, then **R2 Object Storage**. Click **Create bucket**.
 2. Name: `openbao-snapshots`. It can't be changed later. A bucket only for OpenBao. Location: **Automatic**. Storage class: **Standard**
    (Infrequent Access charges for every read, and the restore tests read).
 3. Click **Create bucket**. The dashboard opens the new bucket. It is private from the start; leave it so.
 
-**Lock the copies for 30 days**
+**Lock the copies for 30 days.**
 
 4. You are on the bucket's **Objects** tab. Open the **Settings** tab beside it: both rules are made there. (Later: **R2 Object Storage**,
    click the bucket's name, **Settings**.)
@@ -720,7 +720,7 @@ The names below are those of the dashboard on 2026-12-25.
 6. Name: `keep-30-days`. Scope: **All objects in this bucket**. The retention period starts as **Indefinite**: change it to **Days** and
    enter **30**, or no snapshot can ever be deleted. Save. A locked copy can be neither deleted nor overwritten.
 
-**Delete them after 35 days**
+**Delete them after 35 days.**
 
 7. Still in **Settings**: click **Object Lifecycle Rules** in the list on the right, then **Add** in that section.
 8. Fill in the window that opens, then click **Save changes**:
@@ -733,7 +733,7 @@ The names below are those of the dashboard on 2026-12-25.
 
 *Check:* **Settings** shows one lock rule with 30 days and two lifecycle rules, all **Enabled**.
 
-**Create the two keys**
+**Create the two keys.**
 
 10. Go back to **R2 Object Storage** in the menu on the left, to the page that lists the buckets. Click **Manage R2 API Tokens**, then
     **Create Account API token** (a user token stops working when that user leaves).
@@ -1395,48 +1395,62 @@ export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
    `scripts/openbao.sh recover -- bash -c 'curl -s --cacert "$BAO_CACERT" -H @<(printf "X-Vault-Token: %s" "$BAO_TOKEN") "$BAO_ADDR/v1/sys/mounts" >/dev/null'`.
    `OpenBaoRootTokenUsed` within 2 minutes. Undo: close generate-root again.
 5. **Metrics down.** `root` has `selfHeal`, so turn its automated sync off before the child's, or the child's is put back:
+
    ```
    kubectl -n argocd patch application root --type merge -p '{"spec":{"syncPolicy":{"automated":null}}}'
    kubectl -n argocd patch application openbao --type merge -p '{"spec":{"syncPolicy":{"automated":null}}}'
    ```
+
    Then check that `kubectl -n openbao get netpol openbao -o jsonpath='{.spec.ingress[2].ports[0].port}'` says `8202`, and:
+
    ```
    kubectl -n openbao patch networkpolicy openbao --type json -p '[{"op":"remove","path":"/spec/ingress/2"}]'
    ```
+
    `OpenBaoMetricsDown` after 5 minutes. If the targets stay up, Prometheus still uses its open connections:
    `kubectl -n monitoring delete pod prometheus-monitoring-kube-prometheus-prometheus-0`. Undo:
+
    ```
    kubectl -n argocd patch application openbao --type merge -p '{"spec":{"syncPolicy":{"automated":{"prune":true,"selfHeal":true}}}}'
    kubectl -n argocd patch application root --type merge -p '{"spec":{"syncPolicy":{"automated":{"prune":true,"selfHeal":true}}}}'
    kubectl -n argocd get applications root openbao -o custom-columns=NAME:.metadata.name,AUTOMATED:.spec.syncPolicy.automated,SYNC:.status.sync.status
    ```
+
    Both must show `map[prune:true selfHeal:true]` and, after a moment, `Synced`. `root` comes last.
 6. **Probe:** `kubectl -n openbao patch cronjob openbao-audit-probe -p '{"spec":{"suspend":true}}'`.
    `OpenBaoRequestsNotAnswered` after about 30 minutes. Undo: the same with `false`. (A blocked audit log was tried on kind only.)
 7. **Log alerts not evaluated:**
+
    ```
    kubectl -n argocd patch application root --type merge -p '{"spec":{"syncPolicy":{"automated":null}}}'
    kubectl -n argocd patch application loki --type merge -p '{"spec":{"syncPolicy":{"automated":null}}}'
    ```
+
    ```
    kubectl -n monitoring scale sts loki --replicas=0
    ```
+
    `OpenBaoLogAlertsNotEvaluated` after about 10 minutes. Undo:
+
    ```
    kubectl -n argocd patch application loki --type merge -p '{"spec":{"syncPolicy":{"automated":{"prune":true,"selfHeal":true}}}}'
    kubectl -n argocd patch application root --type merge -p '{"spec":{"syncPolicy":{"automated":{"prune":true,"selfHeal":true}}}}'
    kubectl -n argocd get applications root loki -o custom-columns=NAME:.metadata.name,AUTOMATED:.spec.syncPolicy.automated,SYNC:.status.sync.status
    ```
+
    Both must show `map[prune:true selfHeal:true]` and, after a moment, `Synced`. `root` comes last.
 8. **Comparison:** run `make openbao-login` and define `podbao` in that shell ([Log in](#log-in-as-the-administrator)). Then write
    a stray policy and run the comparison:
+
    ```
    podbao policy write app-drift - <<<'path "apps/*" { capabilities = ["read"] }'
    kubectl -n openbao create job --from=cronjob/openbao-config-check openbao-config-check-drift
    ```
+
    `KubeJobFailed` after 15 minutes. Undo: sync `openbao`, `kubectl -n openbao delete job openbao-config-check-drift`.
 
 Not caused on the lab:
+
 - `OpenBaoUnsealFailed`: it was caused on a throwaway kind cluster only. On the lab it needs a wrong unseal key, and the Secret
   `openbao-unseal` is immutable: causing it means deleting the cluster's copy of the key while the store depends on it.
 - A failing audit device and a certificate near its end (both tried on kind).
@@ -1509,6 +1523,7 @@ by hand, [logged in as the administrator](#log-in-as-the-administrator).
    openbao-1: Sealed false HA Mode standby
    openbao-2: Sealed false HA Mode standby
    ```
+
 3. Replace a standby (here `openbao-1`), then the other standby, then the active one:
 
    ```
