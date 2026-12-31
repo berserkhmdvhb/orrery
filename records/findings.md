@@ -107,9 +107,10 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 ## GitOps (Argo CD)
 
 ### Sync waves ordered creation, not readiness
+- **Symptom:** `make gitops-up` ends with `monitoring (Synced/Degraded)`; the Prometheus object says `storage class "longhorn" does not exist` although `kubectl get sc` lists it now, and no `prometheus-...-0` Pod exists. On an old revision, `rollout restart deploy/monitoring-kube-prometheus-operator` helped.
 - **Cause:** Argo CD 3 dropped its built-in health check for Application objects, so every child counted Healthy as soon as it was created.
-- **Fix:** a health Lua.
-- **Record:** [troubleshooting](../docs/operations/troubleshooting.md).
+- **Fix:** a health Lua (`gitops/values/argocd.yaml`), since 2026-12-08.
+- **Record:** PR #17.
 - **Lodestar:** open (OPEN: "P3 platform GitOps: Argo CD lessons from orrery step 4").
 
 ### The root Application stripped its children's finalizers
@@ -120,20 +121,68 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Lodestar:** open (the same P3 item).
 
 ### A mass sync OOM-killed the controller between Prometheus samples
+- **Symptom:** `argocd-application-controller-0` restarts (`OOMKilled`) in the first minutes of `make gitops-up`, and Applications flip between `Unknown` and `Progressing`; the kernel log says `Memory cgroup out of memory: Killed process ... (argocd-applicat)`, `anon-rss:517380kB`.
+- **Fix:** request 450Mi, limit 1Gi (`gitops/values/argocd.yaml`), since 2026-12-08 (PR #15).
 - **Happened:** five OOM kills under a 512Mi limit, while the 30 s samples showed 353 MiB.
 - **Lesson:** a limit must cover peaks shorter than the scrape interval. Read the kernel's log, not only the graphs.
 - **Record:** [addons-logs-traces](addons-logs-traces.md).
 - **Lodestar:** open (the same P3 item).
 
 ### A self-deleting Helm hook Job looped the sync forever
-- **Record:** [troubleshooting](../docs/operations/troubleshooting.md).
+- **Symptom:** `monitoring` sync loops: `waiting for completion of hook batch/Job/monitoring-kube-prometheus-admission-create` or `Resource batch/Job/... is missing`; no Prometheus Pod or PVC.
+- **Cause:** the chart's admission webhook comes with a hook Job that is deleted when it succeeds, and Argo CD sometimes misses that it finished.
+- **Fix:** the webhook is off (`prometheusOperator.admissionWebhooks.enabled: false`), since 2026-12-07. `tls.enabled: false` goes with it: without it Argo CD cannot render the chart (`prometheusOperator.tls.enabled is true, but neither the certgen job ... nor cert-manager`).
+- **Record:** PR #14.
 - **Lodestar:** open (the same P3 item).
 
 ### Deleting CoreDNS with the other Applications stranded Argo CD
 - **Happened:** the first `make gitops-down` since CoreDNS moved to GitOps (#34) timed out after 1202 s. CoreDNS was in wave 0 and was deleted with the other wave-0 Applications. Argo CD's controller reaches its repo-server by Service name, so with no DNS it could not render Kyverno's or Longhorn's PreDelete hooks, and `cnpg`, `kyverno` and `root` stuck deleting. Re-applying `gitops/coredns/` brought DNS back, and the rest drained in 6.5 min.
+- **Fix:** `coredns` is sync wave -2, deleted last, since 2026-12-10 (PR #46).
 - **Lesson:** whatever a controller needs to finish a deletion (DNS, its own API, a webhook's backend) is deleted last, and a teardown path gets a real run after every move of a base component into GitOps.
 - **Record:** [troubleshooting](../docs/operations/troubleshooting.md#make-gitops-down-times-out-applications-stuck-deleting-with-lookup-argocd-repo-server--io-timeout).
 - **Lodestar:** P3 platform GitOps. If Lodestar's Argo CD manages any cluster-base component, it goes in the lowest wave so a cascade deletes it last; on GKE, kube-dns is Google's, so this applies only to self-managed DNS. Test the platform's teardown path.
+
+### Argo CD does not sync Endpoints, so etcd had no target
+- **Symptom:** no `kube-etcd` job in the Prometheus targets; `ExcludedResourceWarning Resource /Endpoints monitoring-kube-prometheus-kube-etcd is excluded in the settings`.
+- **Cause:** etcd is not a Pod, so the chart makes a Service and an Endpoints object, and Argo CD excludes `Endpoints` from sync.
+- **Fix:** the chart's etcd part is off and a static scrape job `kube-etcd` points at the control plane IP, port 2381, since 2026-12-07
+- **Record:** PR #14.
+- **Lodestar:** n/a: GKE does not expose etcd.
+
+### argocd-server owns the `default` project
+- **Symptom:** `make gitops-up` fails with `Apply failed with 3 conflicts: conflicts with "argocd-server"` on `.spec.clusterResourceWhitelist`, `.spec.destinations`, `.spec.sourceRepos`.
+- **Cause:** argocd-server creates `default` (everything allowed) at start and owns its spec; our restricted one is another field manager.
+- **Fix:** the AppProjects apply, and only that one, uses `--force-conflicts` (`scripts/gitops.sh`), since 2026-12-07: only there is another owner expected, elsewhere a conflict must stay visible
+- **Record:** PR #12.
+- **Lodestar:** open (the same P3 item).
+
+### The root Application deleted its own project
+- **Symptom:** `make gitops-down` ends `Applications still there after 1200s: root`; `DeletionError: error getting app project "platform"`, and no AppProject is left.
+- **Cause:** the AppProjects are resources of the root, which is in the `platform` project: the cascade deleted the project first.
+- **Fix:** the AppProjects carry `Delete=false` and `gitops.sh down` deletes them last, since 2026-12-07. A stuck root is freed by putting the projects back ([troubleshooting](../docs/operations/troubleshooting.md#make-gitops-down-hangs-the-root-application-is-stuck-deleting))
+- **Record:** PR #12.
+- **Lodestar:** open (the same P3 item).
+
+### A PrometheusRule existed and Prometheus never loaded it
+- **Symptom:** `LogPipelineSilent` is missing from Prometheus: `kubectl get prometheusrule log-pipeline` exists, but `/rules` has no group `log-pipeline`.
+- **Cause:** the chart makes Prometheus select only rules with its release label (`ruleSelector` `release: monitoring`).
+- **Fix:** `ruleSelectorNilUsesHelmValues: false` in `gitops/values/monitoring.yaml`, since 2026-12-08. Only the live API shows that a rule is loaded; promtool does not
+- **Record:** PR #15.
+- **Lodestar:** open (the same P3 item).
+
+### Kyverno's controller registered its webhooks again during the teardown
+- **Symptom:** `make gitops-down` ends `webhook configurations remain: ...kyverno-cleanup-validating-webhook-cfg ...kyverno-ttl-validating-webhook-cfg` and exit 1 (seen once, 2026-12-08).
+- **Cause:** a controller that still runs can register again what the pre-delete hook removed; with `failurePolicy: Fail` an orphan blocks API calls.
+- **Fix:** `down` deletes every webhook configuration whose Service namespace it has just deleted, with a `⚠` line each, since 2026-12-08 ([Kyverno, Uninstalling](https://kyverno.io/docs/installation/methods/#uninstalling-kyverno))
+- **Record:** PR #25.
+- **Lodestar:** open (the same P3 item).
+
+### `validate` looked for a node directory on the laptop
+- **Symptom:** `make gitops-lint` fails with `extensions::file_storage: directory must exist: stat /var/lib/otel-agent: no such file or directory`.
+- **Cause:** the collector's `validate` checks the directory on the machine that runs it.
+- **Fix:** `create_directory: true` on `file_storage`, since 2026-12-08. Do not create the directory on your own machine
+- **Record:** PR #15.
+- **Lodestar:** n/a: Lodestar runs no node agent of this kind.
 
 ### A chart takes over objects that Argo CD already manages in two commits, not one
 - **Expected:** moving an object from a file in git to a chart, in one commit, leaves the object alone.
@@ -197,6 +246,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 ### A fixed archive path breaks the first backup after a rebuild
 - **Happened:** the ObjectStore wrote to `<bucket>/orrery` for every build. A rebuilt `app-db` would meet the previous build's WAL there, and the empty-archive check ("Expected empty archive") would fail archiving and backups. Caught before the rebuild, by reading the config.
 - **Fix:** each build archives under `orrery/<build id>`, the first 8 characters of the `kube-system` UID; older builds' paths stay for restores.
+- **Older objects:** only an ObjectStore made before this fix has the fixed path; `make gitops-up` writes the new one.
 - **Lesson:** a path that outlives the cluster needs the cluster's identity in it.
 - **Record:** [operate](../docs/operations/operate.md), [troubleshooting](../docs/operations/troubleshooting.md).
 - **Lodestar:** **open** (GCS paths for Lodestar's database backups need the same per-cluster prefix; OPEN item "Lodestar backups are not off the cluster yet").
@@ -204,9 +254,10 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 ## The app (the template)
 
 ### A keep-alive race gave one 503 in 4500 requests
+- **Symptom:** a request fails with a `503` after a few milliseconds, one in thousands; Hubble shows the frontend answering and its log has nothing.
 - **Cause:** Next closes idle connections after 5 s, while Envoy keeps upstream connections for 60 s and reused one just closed.
-- **Fix:** `KEEP_ALIVE_TIMEOUT` longer than the proxy's.
-- **Record:** [troubleshooting](../docs/operations/troubleshooting.md).
+- **Fix:** `KEEP_ALIVE_TIMEOUT` longer than the proxy's: `"75000"`, in milliseconds (`"75"` gave `timeout=0`), in `gitops/values/app.yaml`, since 2026-12-09. Check: the response header says `keep-alive: timeout=75`.
+- **Record:** PR #29.
 - **Lodestar:** applied. Template #59 set `KEEP_ALIVE_TIMEOUT` to 75 s for the frontend (the backend already used 75 s), which covers an Envoy with a 60 s idle timeout. On GKE, Google's load balancer reaches the Pods directly and keeps idle connections for a fixed 600 s, and Google recommends 620 s on the server. **Applied:** `lodestar-platform/fullstack_template` PR #66 raises both servers to 620 s.
 
 ### The migration Job runs again after 24 h under Argo CD
@@ -554,7 +605,8 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 
 ### A saved plan's apply refuses an input that differs from the plan's
 - **Happened:** the third live run of the allow-list check planned phase 3 with `-var owner_cidrs=["192.0.2.1/32"]`, but `scripts/tofu.sh` always exports `TF_VAR_owner_cidrs` from the owner file. The apply of the saved plan failed with "Mismatch between input and plan variable value" (OpenTofu 1.13).
-- **Fix:** PR #62: the TEST-NET value is written to a temporary owner file that both the plan and the apply read.
+- **Symptom:** `make ovh-allowlist-check` fails with `Mismatch between input and plan variable value`.
+- **Fix:** PR #62, 2026-12-12: the TEST-NET value is written to a temporary owner file that both the plan and the apply read.
 - **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
 - **Lodestar:** **applied (PR #62).** Pass a changed variable through the same channel for plan and apply.
 
@@ -584,19 +636,21 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 
 ### One OpenTofu data directory cannot serve two environments
 - **Happened:** the first `make cluster-up` on OVHcloud stopped at once with "Backend configuration changed". The `talos` root is shared by the laptop and ovh environments, its `.terraform/` held the laptop's backend path, and `tofu.sh` initialized it for the ovh state path. Nothing was applied.
-- **Fix:** PR #66: under `ORRERY_ENV=ovh`, `tofu.sh` sets `TF_DATA_DIR` to `~/.local/state/orrery/ovh/tf-data/<root>`; the laptop keeps the root's own `.terraform/`. `init -reconfigure` was rejected, because it would follow a wrong path into an empty state, and for `talos` that means new cluster secrets.
+- **Fix:** PR #66, 2026-12-12: under `ORRERY_ENV=ovh`, `tofu.sh` sets `TF_DATA_DIR` to `~/.local/state/orrery/ovh/tf-data/<root>`; the laptop keeps the root's own `.terraform/`. `init -reconfigure` was rejected, because it would follow a wrong path into an empty state, and for `talos` that means new cluster secrets.
 - **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
 - **Lodestar:** **applied (PR #66).** An IaC root shared by several environments gets one data directory per environment (`TF_DATA_DIR`, or one workspace per environment). Never reconfigure the backend in place.
 
 ### A shared root's default named one environment's file
 - **Happened:** the second `make cluster-up` on OVHcloud stopped in 2 s with `Invalid index`. The talos root's `nodes_file` defaults to the laptop's `nodes.json`, and `tofu.sh` passed only the hosts file per environment, so the laptop's node names met the ovh address plan. The ovh tftest set `nodes_file` itself, so the tests stayed green. Nothing was applied.
-- **Fix:** PR #67: `tofu.sh` exports `TF_VAR_nodes_file` for the environment, for every root, and `tests/env.bats` checks it for both environments.
+- **Symptom:** `ORRERY_ENV=ovh make cluster-up` stops with `Error: Invalid index` on `local.host_ip`, one per node.
+- **Fix:** PR #67, 2026-12-12: `tofu.sh` exports `TF_VAR_nodes_file` for the environment, for every root, and `tests/env.bats` checks it for both environments.
 - **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
 - **Lodestar:** **applied (PR #67).** A shared IaC root's per-environment inputs come from the one place that knows the environment (here `tofu.sh`). A root default may only name a file that every environment shares, and tests drive the root through that wrapper, not with variables the wrapper does not set.
 
 ### The preflight asked room for servers that already existed
 - **Happened:** the first `machines-up` passed `scripts/ovh-preflight.sh`, and the three servers `orrery-ovh-cp1..3` (flavor b3-16) now exist. Then `make up` (machines-up, then cluster-up) stopped at that preflight with `free RAM (MB) is short: 44160, need 49152`. The capacity checks (free instances, cores, RAM) asked for room for every node of `nodes-ovh.json`, although those servers were already in the project's quota "in use". Every rerun of `make up` with the machines up failed, though the apply would have created nothing.
-- **Fix:** PR #68: the checks count only the nodes with no server of that name (`openstack server list --name '^orrery-ovh-'`); an unreadable list is a `✗`, and an `orrery-ovh-*` server outside the nodes file is a `⚠`.
+- **Symptom:** `ORRERY_ENV=ovh make up` stops at the preflight with `free RAM (MB) is short` (instances or cores the same way) although the servers exist.
+- **Fix:** PR #68, 2026-12-12: the checks count only the nodes with no server of that name (`openstack server list --name '^orrery-ovh-'`); an unreadable list is a `✗`, and an `orrery-ovh-*` server outside the nodes file is a `⚠`.
 - **Record:** 13 (step 7, the OVHcloud rebuild; to be written).
 - **Lodestar:** **applied (PR #68).** A preflight checks the change the apply will make (what is missing), not the whole desired state, so idempotent reruns pass.
 
@@ -938,6 +992,13 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **After:** CI on standard runners is free for public repositories. Secret scanning push protection, a ruleset on `main` requiring `CI OK`, and approval for outside contributors' workflows follow the switch.
 - **Record:** PR #124.
 - **Lodestar:** none yet.
+
+### The Scripts job was cancelled at its time limit
+- **Symptom:** CI's `Scripts (shellcheck, shfmt, bats)` job is cancelled (not failed), with no `not ok` line, and `CI OK` fails.
+- **Cause:** the job hit `timeout-minutes` while the tests still ran: 1313 tests took 8 to 10 minutes on the runner, under a 10-minute limit (run on `main`, 2026-12-14, PR #97).
+- **Fix:** the limit is 20 minutes since 2026-12-14
+- **Record:** PR #98.
+- **Lodestar:** n/a: a rule of this repository.
 
 ### A stop test failed on main: a 1 s deadline on a busy runner
 - **Before:** after #124 merged, CI on main failed one test, `stop: workers are shut down, and off, before the control plane is asked` (status not 0). The same tree had passed in the PR's run.

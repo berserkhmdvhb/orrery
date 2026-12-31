@@ -342,7 +342,7 @@ So `gitops-up` takes longer than it did when everything started at once: measure
 
 *Expected:* `gitops.sh: ✓ every Application is Synced and Healthy`, then `✓ Argo CD is up and every Application is Synced and Healthy (8s)`, with a `▶ kubectl ... apply --server-side ...` line for each
 command that changed the cluster (the repository Secret goes in by stdin, so no key is in a printed line); on a first build allow about 13 minutes (the wait is 20), see
-[troubleshooting](troubleshooting.md#monitoring-stays-degraded-storage-class-longhorn-does-not-exist); `make gitops-status` lists the Applications of [end-to-end.md, section 4](end-to-end.md#4-gitops). There is no Helm release: `helm list -A` shows nothing for Argo CD, because Argo CD owns its
+[troubleshooting](troubleshooting.md#make-gitops-up-times-out-or-gitops-down-leaves-applications); `make gitops-status` lists the Applications of [end-to-end.md, section 4](end-to-end.md#4-gitops). There is no Helm release: `helm list -A` shows nothing for Argo CD, because Argo CD owns its
 own objects after the first sync, and a `helm upgrade` would fight it.
 
 The repository URL contains the owner's login, so no tracked file has it: `gitops-up` reads `git remote get-url

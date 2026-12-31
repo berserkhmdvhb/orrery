@@ -81,9 +81,7 @@ kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd patch appl
 kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd annotate application <name> argocd.argoproj.io/refresh=hard --overwrite
 ```
 
-*Expected:* within a minute the Application is on the new revision and `Synced`. In Task 6's run this was worked around with a fresh
-start; the same two commands are in
-[the `admission-create` entry](troubleshooting.md#the-monitoring-sync-loops-on-the-admission-create-hook-job). If it still waits,
+*Expected:* within a minute the Application is on the new revision and `Synced`. If it still waits,
 `make gitops-down`, `make down` and a new build is the last resort, and the teardown works with a half-synced Application.
 
 ## Node debugging the Talos way

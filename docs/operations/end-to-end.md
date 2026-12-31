@@ -402,7 +402,6 @@ troubleshooting entry. Where each symptom shows up:
 | `make up`, `make start` | memory refusal | [MemAvailable](troubleshooting.md#make-start-refuses-memavailable-is-n-gib-need-at-least-m-gib) |
 | `make stop` | a node stays running | [forces the nodes off](troubleshooting.md#make-stop-forces-the-nodes-off-or-virsh-shutdown-leaves-a-node-running) |
 | `make gitops-up` | timeout, or Applications left | [times out](troubleshooting.md#make-gitops-up-times-out-or-gitops-down-leaves-applications) |
-| `make gitops-up` | `monitoring` Degraded | [storage class](troubleshooting.md#monitoring-stays-degraded-storage-class-longhorn-does-not-exist) |
 | an Application | OutOfSync | [stuck OutOfSync](troubleshooting.md#an-application-is-stuck-outofsync) |
 | Longhorn | a volume is degraded | [degraded](troubleshooting.md#a-longhorn-volume-is-degraded) |
 | Prometheus | a target is down | [target down](troubleshooting.md#a-prometheus-target-is-down) |
