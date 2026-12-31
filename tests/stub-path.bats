@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
 
-# tests/lib/stub-path.bash: a bats file run alone reaches only stubs, never the pinned real tools (AGENTS.md rule 4).
+# tests/lib/stub-path.bash: a bats file run alone reaches only stubs, never the pinned real tools (docs/operations/scripts.md, "Tests").
 # Why it exists: records/findings.md, "A bats file run alone called the real kubectl".
 
 setup() {
