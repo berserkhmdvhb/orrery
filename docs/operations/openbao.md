@@ -275,7 +275,7 @@ kubectl -n app annotate externalsecret \
 
 ### A rebuild
 
-What it needs: `backup-age.key`, `openbao-unseal.key.age`, `backup-s3.env`, `grafana-admin-password` and, for alerts, `telegram.env` in `~/.config/orrery/`, the
+What it needs: `backup-age.key`, `<env>/openbao-unseal.key.age`, `backup-s3.env`, `grafana-admin-password` and, for alerts, `telegram.env` in `~/.config/orrery/`, the
 deploy key, and both files of the [root CA](#the-certificate-authority) (`openbao-ca-root.crt` and `openbao-ca-root.key.age`): the new
 store gets a new intermediate, and the Gateway its certificate from it.
 
