@@ -8,7 +8,8 @@ Alertmanager sends the lab's alerts to Telegram, through a bot made for this alo
 | `warning` | 30 minutes after the first one, all together; then at most once a day, ended ones included. When all have ended and that was said, a new one starts over |
 | `info`, `Watchdog`, `InfoInhibitor`, no level | never |
 
-A message holds `FIRING` or `ENDED`, the alert's name, the namespace and the runbook's link. Nothing else.
+A message holds `FIRING` or `ENDED`, the alert's name, the namespace and the runbook's link. Nothing else. It names at most 12 firing and 6 ended
+alerts; with more, a line such as `FIRING, more: 60 in all` follows, and Alertmanager's page has them all ([uis](uis.md)).
 
 The token and the chat's number come from OpenBao (`platform/monitoring/telegram-bot-token` and `-chat-id`) into the Secret
 `alertmanager-telegram`. They start in `~/.config/orrery/telegram.env`, and a rebuild takes them from there again. Without them

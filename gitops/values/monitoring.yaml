@@ -87,10 +87,15 @@ alertmanager:
             message: '{{ template "orrery.telegram" . }}'
   # The message holds the alert's name, the namespace and the runbook's link, never an address or the text of an error. A link that is not
   # https:// is a page of this repository: its base comes from the root Application's repoURL (gitops/apps/templates/monitoring.yaml).
+  # At most 12 firing and 6 ended alerts are named, then only their number: Alertmanager 0.35 sends no names at all when the text is longer than
+  # Telegram's 4096 characters.
   templateFiles:
     orrery.tmpl: |-
-      {{ define "orrery.telegram" }}{{ range .Alerts }}{{ if eq .Status "firing" }}FIRING{{ else }}ENDED{{ end }} {{ .Labels.alertname }}{{ with .Labels.namespace }} in {{ . }}{{ end }}
+      {{ define "orrery.alert" }}{{ if eq .Status "firing" }}FIRING{{ else }}ENDED{{ end }} {{ .Labels.alertname }}{{ with .Labels.namespace }} in {{ . }}{{ end }}
       {{ with .Annotations.runbook_url }}{{ if not (match "^https://" .) }}{{ template "orrery.runbooks" }}{{ end }}{{ . }}
+      {{ end }}{{ end }}
+      {{ define "orrery.telegram" }}{{ range $i, $a := .Alerts.Firing }}{{ if lt $i 12 }}{{ template "orrery.alert" $a }}{{ else if eq $i 12 }}FIRING, more: {{ len $.Alerts.Firing }} in all
+      {{ end }}{{ end }}{{ range $i, $a := .Alerts.Resolved }}{{ if lt $i 6 }}{{ template "orrery.alert" $a }}{{ else if eq $i 6 }}ENDED, more: {{ len $.Alerts.Resolved }} in all
       {{ end }}{{ end }}{{ end }}
   alertmanagerSpec:
     # Not `secrets:`, which is not optional: without the Secret the Pod must still start. A changed Secret reaches the files in about a minute,

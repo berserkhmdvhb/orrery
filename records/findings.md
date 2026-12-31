@@ -1376,6 +1376,14 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Record:** [alerts](../docs/operations/alerts.md), PR #188.
 - **Lodestar:** applies: any Alertmanager run by the operator.
 
+### Too many alerts at once made a message without a single name
+- **Expected:** a message that is too long for Telegram arrives cut.
+- **Happened**, in a test with Alertmanager 0.35.1 and 60 warnings at once: the whole text was replaced by a notice that it needs a template that makes less. All warnings are one group and are sent once a day, so nobody would have known which alerts fired.
+- **Why:** in the mode `HTML`, the default, Alertmanager does not cut a text, because it could cut inside a tag.
+- **Fix:** the template names 12 firing and 6 ended alerts and then says how many there are. A test renders 60 of each and counts the characters.
+- **Lesson:** try a message with many alerts, not only with one.
+- **Record:** [alerts](../docs/operations/alerts.md), PR #N.
+- **Lodestar:** applies: any Alertmanager that sends to Telegram; the template's guide has the same limit.
 
 ### Two alerts of the first evening were about the way in, and one counted wrongly
 - **Expected:** a message on Telegram means that something needs a look.
