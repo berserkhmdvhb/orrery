@@ -606,7 +606,7 @@ sysctl net.bridge.bridge-nf-call-iptables
 ```
 
 *Expected when this is the cause:* the sender's `cilium-dbg monitor` shows the SYN leaving with
-`orig-ip 10.231.0.22` (the node), the receiver shows `remote ID world ... 10.231.0.1:<port> -> <pod>:8080 ... action deny`:
+`orig-ip 10.231.0.12` (the node), the receiver shows `remote ID world ... 10.231.0.1:<port> -> <pod>:8080 ... action deny`:
 the source address became `10.231.0.1`, the libvirt bridge. `sysctl` prints `= 1`, and the node's `podCIDR` is
 outside `10.231.0.0/16` (the old default `10.244.x.0/24`).
 
@@ -635,8 +635,8 @@ or no `u-longhorn` line at all) on a node.
 **Check.**
 
 ```
-.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" -n 10.231.0.21 get disks
-.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" -n 10.231.0.21 get volumestatus u-longhorn -o yaml
+.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" -n 10.231.0.11 get disks
+.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" -n 10.231.0.11 get volumestatus u-longhorn -o yaml
 scripts/virt.sh dumpxml orrery-cp2 | grep -A3 "dev='vdb'"
 ```
 
@@ -834,32 +834,13 @@ These timeouts (and the same for `the Talos services`, `ORRERY_SERVICES_TIMEOUT_
 **Fix.** Wait a few seconds (or `kubectl -n <namespace> get serviceaccount default`) and apply again.
 
 
-## `monitoring` stays Degraded: storage class "longhorn" does not exist
-
-**Symptom.** `make gitops-up` ends `gitops.sh: not Synced and Healthy after 1200s:` with `monitoring (Synced/Degraded)` and everything else Healthy. In `monitoring`
-there is no `prometheus-...-0` Pod; `kubectl -n monitoring get prometheus` shows `RECONCILED False`.
-
-**Check.** `kubectl -n monitoring get prometheus -o jsonpath='{.items[0].status.conditions}'` says `storage class "longhorn" does not exist`; the operator's log
-(`kubectl -n monitoring logs deploy/monitoring-kube-prometheus-operator`) has the same `sync ... failed` line. `kubectl get sc` now lists `longhorn`.
-
-**Cause.** Argo CD's `argoproj.io_Application` health check was missing. Without it every Application counts as Healthy the moment it exists, so root's
-sync waves only ordered the creation of the Applications, not their start: `monitoring` synced while Longhorn was still installing, the operator synced the Prometheus
-object before the `longhorn` StorageClass existed, and it does not retry once the class appears. Argo CD 3 dropped that check from its defaults.
-
-**Fix (in the repository since `fix/wave-health`).** `gitops/values/argocd.yaml` sets `configs.cm."resource.customizations.health.argoproj.io_Application"` (the Lua from the Argo CD
-documentation), and every Application has an `argocd.argoproj.io/sync-wave` annotation: `coredns` -2, `longhorn` -1, the rest 0, `monitors` 1. Root now waits for each wave to be Healthy before it creates the next.
-`scripts/check/render.sh` fails when the rendered `argocd-cm` lacks the check. Measured on a fresh cluster: `longhorn` Healthy at 01:14:34, the wave-0 Applications created at 01:14:34 and 01:14:35, `monitors` created at 01:17:49 as `loki`, the last of wave 0, turned Healthy.
-
-**On an older revision (workaround).** `kubectl -n monitoring rollout restart deploy/monitoring-kube-prometheus-operator`; the StatefulSet is created within a minute and the Application turns Healthy. Then `make gitops-up` again
-(it is idempotent) ends with `✓ every Application is Synced and Healthy`.
-
 ## `make gitops-lint` passes but says `0 resource found`
 
 **Symptom.** Every `✓` line of `make gitops-lint` ends `Summary: 0 resource found in 0 file - Valid: 0, Invalid: 0, Errors: 0, Skipped: 0`, and nothing is validated.
 
 **Cause.** kubeconform reads only files ending `.yaml`, `.yml` or `.json`. A temp file made with a bare `mktemp` has no suffix, so kubeconform ignores it and exits 0. (Feeding it a large render on stdin is no fix: measured on the same render, stdin gave `Errors: 1` and a file path gave `Errors: 0`.)
 
-**Fix.** The script's temp files are `mktemp --suffix=.yaml`, and `step_check` fails when kubeconform found fewer resources than the step's floor or prints no summary. The floors are `FLOOR_APPS=11`, `FLOOR_DIRS=12` and `FLOOR_RENDER=258` in `scripts/check/gitops-lint.sh`. After a deliberate change in the number of resources, read the real counts from the `✓` lines of `make gitops-lint` and set the floors to them.
+**Fix.** The script's temp files are `mktemp --suffix=.yaml`, and `step_check` fails when kubeconform found fewer resources than the step's floor or prints no summary. The floors are `FLOOR_APPS`, `FLOOR_DIRS`, `FLOOR_RENDER` and the other `FLOOR_` names in `scripts/check/gitops-lint.sh`. After a deliberate change in the number of resources, read the real counts from the `✓` lines of `make gitops-lint` and set the floors to them.
 
 ## `make gitops-lint` fails with `failed downloading schema`
 
@@ -1015,7 +996,7 @@ kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n monitoring get po
   `kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n kube-system get pods --show-labels | grep kube-`.
 - *etcd: `connection refused` on 2381, or no `kube-etcd` job.* etcd is a Talos service, not a Pod. It is scraped by the static
   job `kube-etcd` (`prometheus.prometheusSpec.additionalScrapeConfigs` in `gitops/values/monitoring.yaml`), not by the chart's
-  Service: see [etcd has no target under Argo CD](#etcd-has-no-target-under-argo-cd). The address must be the control plane IP in
+  Service (that part is off: `kubeEtcd.enabled: false`). The address must be the control plane IP in
   `nodes.json` (a bats test checks that). The listener is `cluster.etcd.extraArgs: listen-metrics-urls: http://0.0.0.0:2381` in
   `talos/patches/controlplane.yaml`. Check from the node: `talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n 10.231.0.11 get service etcd`.
 - *Longhorn: `connection timed out` or `context deadline exceeded` on port 9500.* Longhorn's own NetworkPolicy: see
@@ -1055,37 +1036,6 @@ failed), and `status.resources[]` where `status` is `OutOfSync`.
 - *Not allowed by the project.* `app is not allowed in project` or `destination ... not permitted`: the source repository or the
   namespace is missing from `platform` in `gitops/apps/templates/projects.yaml`.
 
-## The `monitoring` sync loops on the `admission-create` hook Job
-
-**Symptom.** `monitoring` stays `OutOfSync` / `Progressing`; `status.operationState.message` says `waiting for completion of hook
-batch/Job/monitoring-kube-prometheus-admission-create` or `Resource batch/Job/... is missing, it might have been deleted by a
-hook delete policy`; a new `admission-create` Pod appears every few minutes; there is no Prometheus Pod and no PVC.
-
-**Cause.** The chart's admission webhook comes with a Job (a Helm pre-install hook, deleted when it succeeds). Argo CD
-sometimes sees the Job as missing before it saw it finish, fails the sync and retries, so the Prometheus resources are never applied.
-
-**Fix.** The webhook is off in `gitops/values/monitoring.yaml` (`prometheusOperator.admissionWebhooks.enabled: false`, and
-`tls.enabled: false`, see the next entry). If an old stuck operation remains after the fix is on the branch:
-
-```
-cd ~/Documents/projects/k8s/repo/orrery
-kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd patch application monitoring --type=merge -p '{"operation":null}'
-kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd annotate application monitoring argocd.argoproj.io/refresh=hard --overwrite
-```
-
-If it still waits (it did once, on `waiting for healthy state of /Namespace/monitoring`), `make gitops-down`, `make down` and start
-again: the teardown works with a half-synced `monitoring`.
-
-## Argo CD cannot render `monitoring`: `prometheusOperator.tls.enabled is true`
-
-**Symptom.** `status.conditions` of `monitoring` says `Failed to load target state ... prometheusOperator.tls.enabled is true, but neither
-the certgen job ... nor cert-manager ... is enabled to create the TLS secret`.
-
-**Cause.** With the admission webhook off, nothing makes the operator's TLS Secret, and the chart refuses to render.
-
-**Fix.** `prometheusOperator.tls.enabled: false` next to `admissionWebhooks.enabled: false` in `gitops/values/monitoring.yaml`.
-`make gitops-lint` finds this before a sync (see [the render check](#the-render-check-catches-value-and-chart-mismatches)).
-
 ## A Pod is `OOMKilled` after the memory limits were set
 
 **Symptom.** A container restarts (`CrashLoopBackOff`, or restarts rising) after the C-0271 change, in any namespace.
@@ -1120,17 +1070,6 @@ kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n monitoring get po
 run the working set peaked at 391 MiB.
 
 **Fix.** `grafana.resources` in `gitops/values/monitoring.yaml` (request 768Mi, limit 1056Mi); push, and Argo CD restarts it.
-
-## etcd has no target under Argo CD
-
-**Symptom.** No `kube-etcd` job in http://127.0.0.1:9090/targets, and the Service `monitoring-kube-prometheus-kube-etcd` in `kube-system`
-has no endpoints. `status.conditions` of `monitoring` has `ExcludedResourceWarning Resource /Endpoints monitoring-kube-prometheus-kube-etcd is excluded in the settings`.
-
-**Cause.** etcd is not a Pod, so the chart makes a Service plus an Endpoints object at the control plane IP. Argo CD excludes
-`Endpoints` (and `EndpointSlice`) from sync by default, so the Service never gets an address.
-
-**Fix.** The chart's etcd part is off (`kubeEtcd.enabled: false`) and a static scrape job `kube-etcd` points at `<control plane IP>:2381`
-(`additionalScrapeConfigs`). Check: `kube-etcd` is `up` in the targets page.
 
 ## The Longhorn NetworkPolicy denies Prometheus
 
@@ -1198,33 +1137,6 @@ committed. The root Application sets it; a plain render does not.
 **Fix.** Render with a placeholder: `helm template apps gitops/apps --set repoURL=https://example.invalid/repo.git`
 (this is what `make gitops-lint` does).
 
-## `make gitops-up` fails: `Apply failed with 3 conflicts: conflicts with "argocd-server"`
-
-**Symptom.** After `appproject.argoproj.io/platform serverside-applied`:
-
-```
-error: Apply failed with 3 conflicts: conflicts with "argocd-server" using argoproj.io/v1alpha1:
-- .spec.clusterResourceWhitelist
-- .spec.destinations
-- .spec.sourceRepos
-```
-
-**Evidence.**
-
-```
-kubectl --kubeconfig "${HOME}/.local/state/orrery/local/kubeconfig" get appproject default -n argocd --show-managed-fields -o yaml
-```
-
-*Expected when it fails:* in `managedFields`, one entry with `manager: argocd-server`, `operation: Update`, owning the spec
-fields. No `orrery-gitops` entry.
-
-**Cause.** argocd-server creates the `default` project when it starts (everything allowed: `*`) and owns its spec. The
-restricted `default` in `gitops/apps/templates/projects.yaml` is a server-side apply from another manager, which
-conflicts.
-
-**Fix.** Already in the script: the AppProjects apply (and only that one) uses `--force-conflicts`, so `orrery-gitops` takes
-`default` over. Run `make gitops-up` again; it is safe to repeat.
-
 ## make gitops-down times out: Applications stuck deleting with `lookup argocd-repo-server … i/o timeout`
 
 **Symptom.** `make gitops-down` ends after 1202 s with `error: timed out waiting for the condition on applications/root`. `cnpg`, `kyverno` (with its pre-delete finalizers) and `root` are being deleted and `longhorn` is not yet; each shows `ComparisonError` or `DeletionError: error executing pre-delete hooks: failed to generate manifest … dns: A record lookup error: lookup argocd-repo-server on 10.96.0.10:53: dial udp 10.96.0.10:53: i/o timeout` (seen 2026-12-10).
@@ -1239,8 +1151,6 @@ kubectl --kubeconfig "$K" -n kube-system get deploy,svc -l k8s-app=kube-dns
 
 *Expected when it is this:* the Applications have a deletion timestamp, and there is no CoreDNS Deployment or Service.
 
-**Cause.** Argo CD deletes root's children in reverse sync-wave order, and `coredns` was in wave 0, so it went with the other wave-0 Applications. Argo CD's application controller reaches its repo-server by Service name, so it needs cluster DNS to render manifests, including a PreDelete hook (Kyverno's, then Longhorn's uninstall). With CoreDNS gone, nothing could be rendered or deleted.
-
 **Fix (if it happens again).** Bring DNS back, then run the teardown again:
 
 ```
@@ -1248,7 +1158,7 @@ kubectl --kubeconfig "$K" apply --server-side --field-manager=argocd-controller 
 make gitops-down
 ```
 
-Measured on 2026-12-10: Kyverno was gone 20 s after DNS returned, then CNPG, Longhorn's uninstall, and root (6.5 min in all). `make gitops-down` finishes the rest: Argo CD, the namespaces, the CRDs and the checks. Prevention: `coredns` is sync wave -2, the lowest, so the cascade deletes it last, after Longhorn's wave -1 (tests/gitops.bats).
+`make gitops-down` then finishes the rest: Argo CD, the namespaces, the CRDs and the checks.
 
 ## `make gitops-down` hangs: the `root` Application is stuck deleting
 
@@ -1264,11 +1174,6 @@ kubectl --kubeconfig "${HOME}/.local/state/orrery/local/kubeconfig" -n argocd ge
 *Expected when stuck:* a `deletionTimestamp`, the finalizer `resources-finalizer.argocd.argoproj.io`, a condition
 `DeletionError: error getting app project "platform": appproject.argoproj.io "platform" not found`, and no AppProject left.
 
-**Cause.** The AppProjects are resources of the root, and the root itself is in the `platform` project. Deleting the root with
-cascade deleted `platform` first, and Argo CD cannot finish deleting an Application whose project is gone. The AppProjects
-carry `argocd.argoproj.io/sync-options: Delete=false` now, so the cascade keeps them, and `gitops.sh down` deletes them last.
-A cluster stuck before that change needs the recovery below.
-
 **Recovery.** Put the projects back; the root's finalizer then completes. From the repository root, with the SSH form of
 the origin as the URL:
 
@@ -1278,48 +1183,6 @@ url="git@github.com:$(git remote get-url origin | sed -E 's#^.*github.com[:/]##;
   | kubectl --kubeconfig "${HOME}/.local/state/orrery/local/kubeconfig" apply --server-side --force-conflicts --field-manager=orrery-gitops -f -
 make gitops-down
 ```
-
-## A PrometheusRule is not loaded: `LogPipelineSilent` is missing from Prometheus
-
-**Symptom.** `kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n monitoring get prometheusrule log-pipeline` exists, but the rule group `log-pipeline` is not in
-http://127.0.0.1:9090/rules (or `curl -s 127.0.0.1:9090/api/v1/rules` has no group of that name).
-
-**Check.**
-
-```
-cd ~/Documents/projects/k8s/repo/orrery
-kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n monitoring get prometheus -o jsonpath='{.items[0].spec.ruleSelector}{"\n"}'
-```
-
-*Expected when it is this:* a selector with `matchLabels: {release: monitoring}`. Our rules have no such label.
-
-**Cause.** kube-prometheus-stack makes Prometheus select only rules that carry the Helm release label unless
-`ruleSelectorNilUsesHelmValues` is false (the same switch as for the monitors). Found in the Task 6c run: the group was never loaded.
-
-**Fix.** `prometheus.prometheusSpec.ruleSelectorNilUsesHelmValues: false` in `gitops/values/monitoring.yaml` (a bats test checks it); push.
-`make check` validates the rules with promtool and has unit tests for them (`tests/rules/`), but only the live API shows that they are loaded.
-
-## Argo CD's application controller is OOM-killed during a mass sync
-
-**Symptom.** `kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd get pods` shows `argocd-application-controller-0` with several restarts in the first
-minutes after `make gitops-up`; Applications flip between `Unknown` and `Progressing`.
-
-**Check.**
-
-```
-cd ~/Documents/projects/k8s/repo/orrery
-kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd get pod argocd-application-controller-0 -o jsonpath='{.status.containerStatuses[0].lastState.terminated.reason} {.status.containerStatuses[0].restartCount}{"\n"}'
-curl -sG 127.0.0.1:3100/loki/api/v1/query_range --data-urlencode 'query={service_name="talos-kernel"} |= "Memory cgroup out of memory"' --data-urlencode limit=5
-```
-
-*Expected when it is this:* `OOMKilled 5`, and kernel lines `Memory cgroup out of memory: Killed process ... (argocd-applicat) ... anon-rss:517380kB`
-(the second command needs the Loki port-forward from [operate.md](operate.md#logs-events-and-traces-loki-tempo-and-grafana)).
-
-**Cause.** Ten Applications syncing at once push the controller over its 512Mi limit for a moment. Prometheus samples every 30 s and saw only
-353 MiB, so the metric alone hid it; the kernel log, collected by the node agents, showed it.
-
-**Fix.** `controller.resources` in `gitops/values/argocd.yaml`: request 450Mi, limit 1Gi. After the change: 0 restarts over the rest of the run.
-It restarts by itself once Argo CD has synced the new value.
 
 ## `LogPipelineSilent` fires although the logs flow, or a collector alert never fires: metric names
 
@@ -1372,14 +1235,6 @@ warning). `tcp_log` exists only in the contrib distribution; the `k8s` distribut
 **Fix.** Use a name from the list printed after `valid values:`. The check runs the pinned release binary of the image's version
 (`otelcol-contrib` or `otelcol-k8s`, `make tools` installs them), so the image version in the chart and the pin in `tools/pins.tsv` must agree.
 
-## `make gitops-lint` fails: `extensions::file_storage: directory must exist`
-
-**Symptom.** The validation says `directory must exist: stat /var/lib/otel-agent: no such file or directory`.
-
-**Cause.** `validate` stats the checkpoint directory on the machine that runs it. On the node the hostPath (`DirectoryOrCreate`) creates it.
-
-**Fix.** `create_directory: true` on the `file_storage` extension (already set). Do not create the directory on your own machine.
-
 ## A certificate is not Ready
 
 **Symptom.** The alert `CertificateExpiringSoon` or `ClusterIssuerNotReady` fires, or `kubectl get certificate -A` shows `READY False`, or the Gateway's `https` listener has no certificate, or `make openbao-ca-reissue` stops with `the ClusterIssuer orrery-ca is not Ready`.
@@ -1412,7 +1267,7 @@ kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n cert-manager logs
 
 ## `gitops-down` fails: a webhook configuration remains
 
-**Symptom.** The final check prints `✗ webhook configurations remain: ...` (names containing `cert-manager`, `longhorn-webhook` or `kyverno`).
+**Symptom.** The final check prints `✗ webhook configurations remain: ...` (names containing `cert-manager`, `longhorn-webhook`, `kyverno`, `cnpg`, `externalsecret-validate` or `secretstore-validate`).
 
 **Cause.** A chart's admission webhook outlived its Service, so every later create of the resources it covers is refused.
 
@@ -1510,15 +1365,7 @@ make probe-run DURATION_SECONDS=10
 
 - See a refused patch in the operator's log: `kubectl -n cnpg-system logs deploy/cnpg-cloudnative-pg | grep -E 'Setting primary label|while patching instance metadata'`. A line with `failed calling webhook "ivpol.mutate.kyverno.svc-fail"` and `no route to host` (or `connection refused`) is this case; the operator retries with backoff (up to about 40 s between attempts), so the label can come up to a minute after Kyverno is back.
 - Check Kyverno: `kubectl -n kyverno get pods -l app.kubernetes.io/component=admission-controller -o wide` must show three Pods Ready on three different nodes; `kubectl -n kyverno get pdb` shows `kyverno-admission-controller` with `ALLOWED DISRUPTIONS 1`. And the operator: `kubectl -n cnpg-system get pods -o wide` shows two Pods, `kubectl -n cnpg-system get pdb` one PodDisruptionBudget. One Pod only means a drain (or a failed image pull on another node) took one: wait for it, or `kubectl -n kyverno describe pod`.
-- Names that do not resolve for a few seconds (`000` instead of `503`, `Temporary failure in name resolution`): CoreDNS has a PodDisruptionBudget (`kubectl -n kube-system get pdb coredns`), but both replicas can still sit on one node (three replicas, one per node, since `gitops/coredns/`).
-
-## gitops-down fails: `webhook configurations remain: kyverno-cleanup-validating-webhook-cfg kyverno-ttl-validating-webhook-cfg`
-
-**Symptom.** `make gitops-down` deletes everything and then ends with `✗ webhook configurations remain: validatingwebhookconfiguration.admissionregistration.k8s.io/kyverno-cleanup-validating-webhook-cfg validatingwebhookconfiguration.admissionregistration.k8s.io/kyverno-ttl-validating-webhook-cfg` and exit 1 (seen once, 2026-12-08, with the app running).
-
-**Cause.** Kyverno's chart removes its webhook configurations in a pre-delete hook, but a controller that is still running can register them again afterwards (the cleanup controller owns these two). Once the namespace `kyverno` is gone their Service is gone too, and with `failurePolicy: Fail` an orphan would block the API calls it covers. The Kyverno uninstall documentation says to delete the leftover configurations after uninstalling ([Installation, Uninstalling Kyverno](https://kyverno.io/docs/installation/methods/#uninstalling-kyverno)); Kyverno labels all of its webhook configurations `webhook.kyverno.io/managed-by=kyverno` (confirmed live on 2026-12-08: all 10, the cleanup and ttl ones included, e.g. `kubectl get validatingwebhookconfigurations,mutatingwebhookconfigurations -l webhook.kyverno.io/managed-by=kyverno -o name`). The race did not recur in the clean rerun, so `down` printed no `⚠` line.
-
-**Fix.** `down` now deletes, after the namespaces and before its final check, every validating and mutating webhook configuration whose webhook Service namespace is one of the namespaces it just deleted, and prints `⚠ deleting the orphaned ... (created <timestamp>; ...)` for each: the timestamp shows the race. One whose Service namespace still exists is never touched. If a delete fails, the final check still fails. By hand, only on a cluster you are about to destroy: `kubectl get validatingwebhookconfigurations -l webhook.kyverno.io/managed-by=kyverno`, then `kubectl delete validatingwebhookconfiguration <name>`. `DRY_RUN=1` lists them without deleting.
+- Names that do not resolve for a few seconds (`000` instead of `503`, `Temporary failure in name resolution`): CoreDNS has a PodDisruptionBudget (`kubectl -n kube-system get pdb coredns`), but after a node loss two or all of its three replicas can still sit on one node.
 
 ## `make up NODES_FILE=` is refused: the plan replaces `libvirt_network.this`
 
@@ -1550,7 +1397,7 @@ make probe-run DURATION_SECONDS=10
 
 **Check.** `.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" -n <ip> get kubeletspec -o yaml | grep -A12 shutdownGracePeriod`: `shutdownGracePeriod` and `shutdownGracePeriodCriticalPods` must be `0s` and four `shutdownGracePeriodByPodPriority` tiers must be listed (0:20, 1000000000:10, 2000000000:5, 2000001000:10). During a reboot, the old primary Pod must be `Succeeded` or `Failed` before the node goes down: `kubectl -n app get pods -w`.
 
-**Cause.** The kubelet stops Pods in groups. With the old pair (30 s, critical 10 s) Longhorn's instance manager stopped together with the database, the database's volume returned I/O errors or stalled, the primary never terminated, and the node powered off with it Running and Ready: the replica waited for the old primary's lease. The tiers in `talos/patches/kubelet.yaml` stop Longhorn after its consumers (`tests/shutdown-budget.bats` keeps the order). Other causes seen: both CoreDNS Pods on the rebooted node (`kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide`; the alert `CoreDNSReplicasColocated` says so after 10 minutes; fix `kubectl -n kube-system rollout restart deployment/coredns`), and the node freezing (next entry).
+**Cause.** The kubelet stops Pods in groups. With the old pair (30 s, critical 10 s) Longhorn's instance manager stopped together with the database, the database's volume returned I/O errors or stalled, the primary never terminated, and the node powered off with it Running and Ready: the replica waited for the old primary's lease. The tiers in `talos/patches/kubelet.yaml` stop Longhorn after its consumers (`tests/shutdown-budget.bats` keeps the order). Other causes seen: all ready CoreDNS Pods on the rebooted node (`kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide`; the alert `CoreDNSReplicasColocated` says so after 10 minutes; fix `kubectl -n kube-system rollout restart deployment/coredns`), and the node freezing (next entry).
 
 **Fix.** Use `make nodes-reboot NODE=<node>`. If the tiers are missing, `make up` applies `talos/patches/kubelet.yaml`. Full chain: [records/0003-upgrades.md](../../records/0003-upgrades.md).
 
@@ -1615,16 +1462,6 @@ make probe-run DURATION_SECONDS=10
 **Cause.** A drain's rescheduled Pods start on the other two nodes and saturate their CPU. `cilium-envoy` had no CPU request, so under cgroup v2 it had the minimum `cpu.weight` and got the smallest share (records/0003-upgrades.md, "The Gateway's CPU"). A priority class does not change a runtime share.
 
 **Fix.** CPU requests on `cilium-envoy` (50m) and the agent (150m) in `addons/cilium/values.yaml`; reach a built cluster with `make up`, then `talosctl upgrade-k8s --from <current> --to <current>` (the first puts the manifest in the machine config, the second syncs it).
-
-## A request fails with a 503 after a few milliseconds, one in thousands
-
-**Symptom.** The probe shows a single ✗ second with `503`; Hubble shows the frontend Pod answering `/` in 2 to 34 ms; nothing in the frontend's log.
-
-**Cause.** A keep-alive race. Next's standalone server closes idle connections after 5 s (Node's default); Cilium's Envoy keeps idle upstream connections for 60 s, reuses one just closed and answers 503 itself. About 1 in 4500 at rest.
-
-**Check.** The header: `kubectl -n app port-forward svc/app-your-service-name-frontend 13000:3000` then `curl -sI -H 'Connection: keep-alive' localhost:13000/ | grep -i keep-alive` must say `timeout=75`.
-
-**Fix.** `KEEP_ALIVE_TIMEOUT` above Envoy's 60 s idle timeout, in MILLISECONDS (`"75000"`; `"75"` gave `timeout=0`) in `config` of `gitops/values/app.yaml`. The template should set it itself.
 
 ## A change to the app's ConfigMap does not reach the Pods
 
@@ -1790,7 +1627,11 @@ kubectl --kubeconfig "$K" -n kube-system get pdb coredns -o jsonpath='{.spec}{"\
 
 *Expected:* the message above, and a spec with both `minAvailable` and `maxUnavailable`.
 
-**Fix.** Remove `minAvailable` once: the patch in [One-time: CoreDNS moved to Argo CD](operate.md#one-time-coredns-moved-to-argo-cd-done-on-2026-12-10). A `Replace=true` annotation does not help: it acts at sync, and the diff fails first.
+**Fix.** Remove `minAvailable` once. A `Replace=true` annotation does not help: it acts at sync, and the diff fails first.
+
+```
+kubectl --kubeconfig "$K" -n kube-system patch pdb coredns --type json -p '[{"op":"remove","path":"/spec/minAvailable"},{"op":"add","path":"/spec/maxUnavailable","value":1}]'
+```
 
 ## `talosctl upgrade-k8s --dry-run` lists Pruned objects for CoreDNS
 
@@ -1806,7 +1647,17 @@ kubectl --kubeconfig "$K" -n kube-system get pdb coredns -o jsonpath='{.spec}{"\
 
 *Expected:* nothing printed. Any line is the problem.
 
-**Fix.** Remove the six inventory keys once: the patch in [One-time: CoreDNS moved to Argo CD](operate.md#one-time-coredns-moved-to-argo-cd-done-on-2026-12-10), then repeat the check. Removing the annotation or `--manifests-no-prune` does not remove the keys.
+**Fix.** Remove the six inventory keys once, then repeat the check. Removing the annotation or `--manifests-no-prune` does not remove the keys.
+
+```
+kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n kube-system patch configmap talos-bootstrap-manifests-inventory --type json -p '[
+ {"op":"remove","path":"/data/_system__coredns_rbac.authorization.k8s.io_ClusterRole"},
+ {"op":"remove","path":"/data/_system__coredns_rbac.authorization.k8s.io_ClusterRoleBinding"},
+ {"op":"remove","path":"/data/kube-system_coredns__ConfigMap"},
+ {"op":"remove","path":"/data/kube-system_coredns__ServiceAccount"},
+ {"op":"remove","path":"/data/kube-system_coredns_apps_Deployment"},
+ {"op":"remove","path":"/data/kube-system_kube-dns__Service"}]'
+```
 
 ## DNS times out after a network policy change
 
@@ -1941,7 +1792,7 @@ sidecar log shows no `AccessDenied`, `ExpiredToken` or `no such host`, and Hubbl
 `InvalidAccessKeyId`: the token. A drop to `:443`: the policy. `NoSuchBucket`: the bucket name in the file.
 
 **Fix.** Missing file, ObjectStore or Secret: write `~/.config/orrery/backup-s3.env` (mode 600), then `make gitops-up` (it adds what is
-missing; Argo CD is not changed). Expired token: [rotate it](operate.md#back-up-and-restore-the-database-cloudflare-r2). The backlog drains
+missing; Argo CD is not changed). Expired token: [rotate it](operate.md#rotate-the-r2-token). The backlog drains
 by itself once archiving works.
 
 
@@ -1952,7 +1803,7 @@ by itself once archiving works.
 
 **Cause.** The ObjectStore `app-db-r2` pointed at a path that already held the previous build's WAL. The new `app-db` has the same server name, and
 CloudNativePG and the plugin refuse a first WAL into a non-empty archive. `make gitops-up` now writes a path per build,
-`s3://<bucket>/orrery/<build id>`; this happens only with an ObjectStore made by an older script.
+`s3://<bucket>/orrery/<build id>`.
 
 **Check.**
 
@@ -2182,7 +2033,7 @@ kubectl --kubeconfig "${K}" -n velero logs deployment/velero --tail 50
 
 The message and the log name the S3 error code (`XAmzContentSHA256Mismatch` or `NotImplemented`: the checksum; `InvalidAccessKeyId` or `AccessDenied`: the key). They are the provider's errors; they do not hold the key.
 
-**Fix.** Make `~/.config/orrery/backup-s3.env` (mode 600, [build.md](build.md)) and run `make gitops-up` again once the Application `velero` is Synced: it makes the location again and writes into OpenBao the keys it lacks, and prints nothing from the file (a changed key: [change the value](openbao.md#change-one-value)). For the checksum, `kubectl --kubeconfig "${K}" -n velero get backupstoragelocations.velero.io r2 -o jsonpath='{.spec.config}{"\n"}'` must show `"checksumAlgorithm":""`.
+**Fix.** Make `~/.config/orrery/backup-s3.env` (mode 600, [build.md](build.md)) and run `make gitops-up` again once the Application `velero` is Synced: it makes the location again and writes into OpenBao the keys it lacks, and prints nothing from the file (a changed key: [rotate the R2 token](operate.md#rotate-the-r2-token)). For the checksum, `kubectl --kubeconfig "${K}" -n velero get backupstoragelocations.velero.io r2 -o jsonpath='{.spec.config}{"\n"}'` must show `"checksumAlgorithm":""`.
 
 ## etcd-offsite fails or lists nothing
 
@@ -2277,59 +2128,19 @@ Run the loop three times. For the other failure, check that your address is the 
 ORRERY_ENV=ovh scripts/tofu.sh ovh show -json | jq -r '[.values.root_module.resources[] | select(.type=="openstack_lb_listener_v2" and .name=="api")] | .[] | "\(.index) testnet=\(.values.allowed_cidrs == ["192.0.2.1/32"])"'
 ```
 
-## OVH: the allow-list check: Mismatch between input and plan variable value
-
-**Symptom.** In phase 3, `make ovh-allowlist-check` prints `Error: Mismatch between input and plan variable value` during `tofu apply`, then `✗ phase 3 is not proven: the listeners could not be limited to 192.0.2.1/32 (tofu apply failed)`. It exits 1. (Before the fix, it went on to print a false `OVHcloud does not enforce ...`.)
-
-**Cause.** A saved plan's apply refuses an input that differs from the plan's. The check planned with `-var owner_cidrs=...`, while `scripts/tofu.sh` always sets `TF_VAR_owner_cidrs` from the owner file, so the apply saw another value.
-
-**Fix.** This is fixed: the TEST-NET value goes through a temporary owner file (`ORRERY_OVH_ENV_FILE`) that both the plan and the apply read, and the listeners are read back before any port is judged. Update to the current `main`, and run the check again; your real addresses were restored.
-
-## OVH: cluster-up stops with "Invalid index" on local.host_ip
-
-**Symptom.** `ORRERY_ENV=ovh make cluster-up` stops within seconds at `tofu apply (talos)` with three `Error: Invalid index`, one per node: `k is "orrery-cp1"` against `local.host_ip is object with 3 attributes`. Nothing was applied.
-
-**Cause.** The talos root read the laptop's nodes file (`nodes.json`: `orrery-cp1..3`) and the ovh hosts file (`hosts.ovh.json`: `orrery-ovh-cp1..3`). The root is shared, and its `nodes_file` defaults to local's. `tofu.sh` passed the hosts file per environment, but not the nodes file.
-
-**Check.** Do the node names of the two files match?
-
-```
-jq -r 'keys[]' nodes.ovh.json; jq -r '.[].name' network/hosts.ovh.json
-```
-
-**Fix.** This is fixed: `scripts/tofu.sh` exports `TF_VAR_nodes_file` for the environment (`nodes.ovh.json` on ovh). Run the command again. `make up NODES_FILE=<file>` still overrides it.
-
 ## OVH: cluster-up stops with "Backend configuration changed"
 
 **Symptom.** `ORRERY_ENV=ovh make cluster-up` (or `make up`) stops at once at `tofu apply (talos)` with `Error: Backend configuration changed`, and `✗ cluster.sh failed`. Nothing was applied.
 
-**Check.** Which data directories exist. The laptop's is `talos/.terraform/`; the ovh one has its own:
+**Check.** Each environment has its own data directory:
 
 ```
 ls -d talos/.terraform ~/.local/state/orrery/ovh/tf-data/* 2>/dev/null
 ```
 
-**Cause.** The `talos` root is shared by both environments, and one `.terraform/` holds one backend path: local's `talos.tfstate`. Initializing the same directory for the ovh state path is a backend change, and OpenTofu stops rather than guess.
+*Expected:* `talos/.terraform` for local, `.../tf-data/talos` for ovh. `scripts/tofu.sh` picks the directory, so run the `make` command again.
 
-**Fix.** This is fixed: under `ORRERY_ENV=ovh`, `scripts/tofu.sh` sets `TF_DATA_DIR=~/.local/state/orrery/ovh/tf-data/<root>`, so each environment keeps its own init. Run the command again. Never run `tofu init -reconfigure` or `-migrate-state` by hand in `talos/`. `-reconfigure` follows any path, including a wrong one, into an empty state, which for `talos` means new cluster secrets. `-migrate-state` would copy one environment's cluster state into the other's.
-
-## OVH: make up stops at the preflight with 'free RAM is short' although the servers exist
-
-**Symptom.** `ORRERY_ENV=ovh make up` (machines-up, then cluster-up) stops at the preflight with `✗ free RAM (MB) is short: 44160, need 49152`, although the three servers `orrery-ovh-cp1..3` already exist. Instances and cores can be short the same way.
-
-**Cause.** The capacity checks asked room for every node of `nodes.ovh.json`, but the servers that exist are already in the project's quota "in use", so a rerun with the machines up could never pass. This is fixed: the checks count only the servers still missing, and the line says `need 0 (3 of 3 servers exist)`.
-
-**Check.**
-
-```
-openstack server list --name '^orrery-ovh-' -c Name -c Status
-openstack quota show --usage
-openstack limits show --absolute
-```
-
-*Expected:* the servers `ACTIVE`; the compute rows of `quota show --usage` hold their in-use values. If the preflight still says short after the update, the quota is really short for the missing servers: see [the preflight entry](#ovh-the-preflight-says-a-flavor-the-qos-policy-ext-net-or-the-quota-is-missing).
-
-**Fix.** Update to the current `main` and run `ORRERY_ENV=ovh make up` again.
+Never run `tofu init -reconfigure` or `-migrate-state` by hand in `talos/`. `-reconfigure` follows any path, including a wrong one, into an empty state, which for `talos` means new cluster secrets. `-migrate-state` would copy one environment's cluster state into the other's.
 
 ## OVH: a load balancer member is OFFLINE while its node is in maintenance mode
 
@@ -2614,7 +2425,7 @@ talosctl --nodes <ip> --endpoints <node listener> services | grep ext-qemu-guest
 .tools/bin/mypy --cache-dir=/dev/null scripts/*.py tests/*.py
 ```
 
-*Expected:* `Success: no issues found in 3 source files`.
+*Expected:* `Success: no issues found in N source files` (N: the Python files in `scripts/` and `tests/`).
 
 **Cause.** A function has no type hints, or a hint disagrees with the code (`mypy.ini` is `strict`).
 
@@ -2632,9 +2443,7 @@ gh run view <run id> --json jobs -q '.jobs[] | "\(.name): \(.conclusion) \(.star
 
 *Expected:* the Scripts job ran close to its `timeout-minutes` in `.github/workflows/ci.yml`.
 
-**Cause.** The job hit its time limit while the tests were still running. The suite grows with every change: with 1313 tests it took 8 to 10 minutes on the runner, so the old 10-minute limit cancelled a run on `main` on 2026-12-14 (PR #97). The limit is now 20 minutes.
-
-**Fix.** Re-run the failed job (`gh run rerun <run id> --failed`). If runs come close to the limit again, raise `timeout-minutes` in a pull request. (`make scripts-check` already runs the files in parallel, `BATS_JOBS` sets how many; the 2-core runner took about 6 minutes.) A cancel that is not near the limit is a hung test: read the last lines of the job's log to find it.
+A cancel that is not near the limit is a hung test: read the last lines of the job's log to find it. A run near the limit is only slow: `gh run rerun <run id> --failed`, and if that recurs, raise `timeout-minutes` in a pull request.
 
 ## A test fails only in the parallel run
 
@@ -2904,7 +2713,7 @@ does not answer, so it cannot know whether a store exists. *Fix:* bring that rep
 
 | Message | Cause and fix |
 |---|---|
-| `the login as bao-config failed` (the CronJob: `bao-config-check`) | the store was made before the role existed: add it ([openbao.md](openbao.md#a-store-made-before-the-config-job)). Or no leader yet: sync the Application again |
+| `the login as bao-config failed` (the CronJob: `bao-config-check`) | the role is missing: `gitops/openbao/initialize.yaml` runs only on an empty store, so write its policy and role by hand, [logged in as the administrator](openbao.md#log-in-as-the-administrator). Or no leader yet: sync the Application again |
 | `... index says N names and lists another number`, `cannot read /files/...` | the ConfigMap `openbao-config-files` is not what `scripts/openbao-render.sh` wrote: render, commit, sync |
 | `writing the role app-... failed` with `permission denied` | the policy `bao-config` is narrower than the files: compare it with `gitops/openbao/initialize.yaml` |
 | `the role app-... reads back differently` | this OpenBao has a field, or a default, that `expect_role` in `scripts/openbao-render.sh` does not have: compare `bao read -format=json auth/kubernetes/role/app-...` with the `.expect` file, change the function, render, commit |
@@ -3030,7 +2839,7 @@ line that starts `openbao-snapshot:`.
 | Line | Cause and fix |
 |---|---|
 | `without the Secret openbao-snapshot-s3 ...` | no upload file when `gitops-up` ran: make `~/.config/orrery/openbao-snapshot-s3.env`, run `make gitops-up` |
-| `the login as bao-snapshot failed` | OpenBao sealed or without a leader (the job retries for about 10 minutes); or the role is missing: sync `openbao`, and on a store made before the snapshots [update bao-config](openbao.md#a-store-made-before-the-config-job) |
+| `the login as bao-snapshot failed` | OpenBao sealed or without a leader (the job retries for about 10 minutes); or the role is missing: sync `openbao` (the config job makes it) |
 | `OpenBao gave no whole snapshot`, `the snapshot is cut off or unreadable` | the leader changed or went away during the copy; nothing was uploaded. The next try takes a new one |
 | `could not download age`, `does not have the pinned SHA-256` | the Pod cannot reach github.com, or the pin and the release differ: check the NetworkPolicy `openbao-snapshot`; never change the SHA-256 without checking the release |
 | `the upload of ... was refused: HTTP 403 AccessDenied` | the key is valid but may not write to this bucket; on the first setup it was the read-only key. [Test both keys](openbao.md#test-the-two-keys), correct the file, run `make gitops-up` |
@@ -3203,8 +3012,9 @@ node: on 2026-12-30 it fired (21,913 MiB of requests, room for 19,112) while 18,
 
 ## Every ready CoreDNS Pod is on one node
 
-**Symptom.** The alert `CoreDNSReplicasColocated` fires: that node going down takes cluster DNS with it. Talos's anti-affinity is
-only a preference.
+**Symptom.** The alert `CoreDNSReplicasColocated` fires: that node going down takes cluster DNS with it. CoreDNS has three
+replicas with a hard spread over the nodes, but the spread counts only when a Pod is scheduled: after a node loss they can sit
+together, and nothing moves them back.
 
 **Fix.**
 
@@ -3214,7 +3024,7 @@ kubectl -n kube-system rollout restart deployment/coredns
 kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide
 ```
 
-*Expected:* the two Pods on different nodes.
+*Expected:* one CoreDNS Pod on each node that is up.
 
 ## `deletion-guard: this object is protected`
 

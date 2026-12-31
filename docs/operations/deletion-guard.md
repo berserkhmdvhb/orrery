@@ -124,7 +124,7 @@ When the guard refuses something that has to go and no approval works. First sto
 ```zsh
 kubectl --kubeconfig "$K" -n argocd patch application root --type merge -p '{"spec":{"syncPolicy":{"automated":null}}}'
 kubectl --kubeconfig "$K" -n argocd patch application deletion-guard --type merge -p '{"spec":{"syncPolicy":{"automated":null}}}'
-kubectl --kubeconfig "$K" delete validatingadmissionpolicybindings --ignore-not-found deletion-guard-protect deletion-guard-approval deletion-guard-switches
+kubectl --kubeconfig "$K" delete validatingadmissionpolicybindings --ignore-not-found deletion-guard-protect deletion-guard-approval deletion-guard-switches deletion-guard-namespaces
 ```
 
 **Nothing is protected until it is back.** The refusals can go on for some seconds. Leave the binding `deletion-guard-job`: it

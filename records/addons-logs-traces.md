@@ -86,7 +86,7 @@ scripts/status.sh --check
 (Each port-forward blocks: its own terminal, stop with Ctrl-C.) The queries of the run (LogQL, Tempo search, PromQL, the smoke Jobs) are in
 [operate.md](../docs/operations/operate.md#logs-events-and-traces-loki-tempo-and-grafana) and the debugging steps in
 [debug.md](../docs/operations/debug.md); problems and fixes in
-[troubleshooting.md](../docs/operations/troubleshooting.md#a-prometheusrule-is-not-loaded-logpipelinesilent-is-missing-from-prometheus).
+[findings.md](findings.md#a-prometheusrule-existed-and-prometheus-never-loaded-it).
 
 ## Expected
 

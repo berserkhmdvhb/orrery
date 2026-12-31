@@ -76,11 +76,11 @@ make up
 
 It runs the pre-flight, fetches the image (first time only), applies the `machines/` root (13 resources), then the `talos/`
 root (7), writes `talosconfig` and `kubeconfig` (mode 600) and **waits** until `/readyz` answers and all three nodes are Ready.
-Read each plan, then type `yes` at both tofu prompts. Detail: [build.md](build.md#2-the-quick-way) and
+Read each list of changes, then type `yes` at both of orrery's questions (tofu never asks). Detail: [build.md](build.md#2-the-quick-way) and
 [build.md, section 5](build.md#5-from-code-the-talos-cluster).
 
 *Expected:* `Apply complete! Resources: 13 added`, `✓ the machines are up`, `Apply complete! Resources: 7 added`,
-`==> waiting for the API and 3 Ready nodes (up to 300s)`, three `condition met` lines, then `✓ the cluster is up (...)`, then `✓ the secrets bundle is written`. `make up` took
+`==> waiting for the API and 3 Ready nodes (up to 300s)`, three `condition met` lines, then `✓ the secrets bundle is written`, then `✓ the cluster is up (...)`. `make up` took
 181 s, of which `✓ the cluster is up (170s)` is the cluster part. It also writes the encrypted Talos secrets bundle to `~/.config/orrery/local/talos-secrets.yaml.age` (ovh: `ovh/talos-secrets.yaml.age`; mode 600, the plaintext removed; [operate.md](operate.md#the-encrypted-talos-secrets-bundle)). The `✓` means usable: the checks below
 are confirmations, not waits.
 
@@ -144,7 +144,7 @@ make gitops-up
 It checks the deploy key, OpenBao's kept unseal key, the root CA and the Grafana password file, pulls and verifies the Argo CD chart, installs Argo CD, creates the repository
 Secret, applies the root Application, waits for an active OpenBao, writes the values it lacks and sets up its certificate authority (the Gateway gets its certificate then), then waits (up to `ORRERY_GITOPS_TIMEOUT_SECONDS`, 1200 s) until every Application is Synced and Healthy.
 The waves: `coredns` first (-2, and deleted last: Argo CD needs DNS to reach its repo-server); `longhorn` (-1); then `argocd`, `cilium-config`, `monitoring`, `loki`, `tempo`, `otel-agent`, `otel-cluster`,
-`cert-manager`, `gateway`, `openbao`, `cnpg`, `kyverno` and `external-secrets` (0); then `monitors`, `policies`, `barman-cloud` and `velero` (1); `app-db`, the database (2); and `app` (3). The
+`cert-manager`, `gateway`, `openbao`, `cnpg`, `kyverno`, `external-secrets` and `deletion-guard` (0); then `monitors`, `policies`, `barman-cloud` and `velero` (1); `app-db`, the database (2); and `app` (3). The
 [lab's own Secrets](openbao.md#the-labs-own-secrets) come from OpenBao, so their users wait until `gitops-up` has written the values. From the owner's `~/.config/orrery/backup-s3.env` ([operate.md](operate.md#back-up-and-restore-the-database-cloudflare-r2), [build.md](build.md#database-backups-need-a-file-before-make-gitops-up-owner-once)) it also makes the ObjectStore `app-db-r2`. Detail: [build.md, section 8](build.md#8-argo-cd-installed-once-then-self-managed).
 
 *Expected:* on a fresh build the first lines include `==> bootstrapping CoreDNS from gitops/coredns` and `✓ bootstrapped CoreDNS: 3 ready kube-dns endpoint(s)` (a cluster that already has CoreDNS prints neither; the step is [build.md, section 8](build.md#8-argo-cd-installed-once-then-self-managed)); then `backup build id <8 hex>: WAL and base backups go to <bucket>/orrery/<id>`, `✓ OpenBao has the lab's own values (...)`, `✓ made the ObjectStore app-db-r2 in namespace app (not printed)`, and `✓ every Application is Synced and Healthy`. A fresh cluster pulls every image and starts Longhorn, so this takes about 13 minutes on this build (775 s measured); the wait allows 20.
@@ -156,7 +156,7 @@ make gitops-status
 kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd get applications
 ```
 
-*Expected:* the 22 Applications `app`, `app-db`, `argocd`, `barman-cloud`, `cert-manager`, `cilium-config`, `cnpg`, `coredns`, `external-secrets`, `gateway`, `kyverno`, `loki`,
+*Expected:* the Applications `app`, `app-db`, `argocd`, `barman-cloud`, `cert-manager`, `cilium-config`, `cnpg`, `coredns`, `deletion-guard`, `external-secrets`, `gateway`, `kyverno`, `loki`,
 `longhorn`, `monitoring`, `monitors`, `openbao`, `otel-agent`, `otel-cluster`, `policies`, `root`, `tempo` and `velero`, each `Synced` and `Healthy`; nothing `OutOfSync`. Otherwise:
 [an Application is stuck OutOfSync](troubleshooting.md#an-application-is-stuck-outofsync) and
 [gitops-up times out](troubleshooting.md#make-gitops-up-times-out-or-gitops-down-leaves-applications).
@@ -231,7 +231,7 @@ kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n lh-test wait --fo
 kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n longhorn-system get volumes.longhorn.io,replicas.longhorn.io
 ```
 
-*Expected:* the Pod Ready; six volumes `attached` and `healthy`: Prometheus, Loki, Tempo and the test one with two replicas each, on two of the three nodes each, and the two database volumes (`longhorn-single`) with one replica each. The Pod's PodSecurity warning is harmless. Delete the test before going on
+*Expected:* the Pod Ready; every volume `attached` and `healthy`: Prometheus, Loki, Tempo and the test one with two replicas each, on two of the three nodes each, and the database and OpenBao volumes (`longhorn-single`) with one replica each. The Pod's PodSecurity warning is harmless. Delete the test before going on
 (a volume left over makes `make gitops-down` stop):
 
 ```
@@ -297,7 +297,7 @@ curl --cacert ~/.local/state/orrery/local/orrery-ca.crt --resolve app.orrery.tes
 
 *Expected:* `app` Synced and Healthy, the Job `app-your-service-name-migrate-c<8 hex>` Complete, and `{"status":"ok"}`. Create and read an item (the smoke flow), then find its request in Loki and its trace in Tempo ([operate.md](operate.md#the-app)). The upgrade from chart 4.5.2 to 8.0.0 has not been run on the lab yet ([operate.md](operate.md#the-app)).
 
-The probe: `make probe-run DURATION_SECONDS=30` prints thirty `✓ HH:MM:SS 5/5` lines and `✓ 150 requests, 0 failed; 200 ×150; longest failed run 0 s`. To prove the app under a worker drain, run it for 300 s and drain the worker that holds the database primary ([operate.md](operate.md#the-request-probe-and-draining-a-worker-safely), measured in [records/app-disruption.md](../../records/app-disruption.md)).
+The probe: `make probe-run DURATION_SECONDS=30` prints thirty `✓ HH:MM:SS 5/5` lines and `✓ 150 requests, 0 failed; 200 ×150; longest failed run 0 s`. To prove the app under a node drain, run it for 300 s and drain the node that holds the database primary ([operate.md](operate.md#the-request-probe-and-draining-a-node-safely), measured with two workers in [records/app-disruption.md](../../records/app-disruption.md)).
 
 ### Step 6's checks: admission, certificates, etcd, backups, capacity
 
@@ -376,7 +376,7 @@ scripts/status.sh --check
 
 - `make gitops-down` (with the [deletion guard](deletion-guard.md) you type `gitops-down`, else `yes`; `make down` runs only when it succeeded): deletes the root Application with cascade (Longhorn's uninstall Job runs after
   every other Application is gone), Argo CD, the namespaces `argocd`, `longhorn-system`, `monitoring`, `cert-manager`,
-  `gateway-system`, `app`, `cnpg-system`, `velero`, `kyverno`, `openbao` (with every stored secret) and `external-secrets`, and the CRDs of every add-on. The volumes' data, the database included, is gone. 237 s. Delete your own
+  `gateway-system`, `app`, `cnpg-system`, `velero`, `kyverno`, `openbao` (with every stored secret), `external-secrets` and `deletion-guard`, and the CRDs of every add-on. The volumes' data, the database included, is gone. 237 s. Delete your own
   test volumes first. *Expected at the end:* `✓ no CRD of longhorn.io, monitoring.coreos.com, ... or argoproj.io remains`, `✓ no webhook configuration matching cert-manager|longhorn-webhook|kyverno|cnpg|externalsecret-validate|secretstore-validate remains`
   and `✓ 2 checks passed`; a `⚠` line names an orphan it removed.
 - `make down` (asks you to type `yes` once; each destroy then runs from a saved plan): destroys the `talos/` state and removes `talosconfig` and
@@ -402,7 +402,6 @@ troubleshooting entry. Where each symptom shows up:
 | `make up`, `make start` | memory refusal | [MemAvailable](troubleshooting.md#make-start-refuses-memavailable-is-n-gib-need-at-least-m-gib) |
 | `make stop` | a node stays running | [forces the nodes off](troubleshooting.md#make-stop-forces-the-nodes-off-or-virsh-shutdown-leaves-a-node-running) |
 | `make gitops-up` | timeout, or Applications left | [times out](troubleshooting.md#make-gitops-up-times-out-or-gitops-down-leaves-applications) |
-| `make gitops-up` | `monitoring` Degraded | [storage class](troubleshooting.md#monitoring-stays-degraded-storage-class-longhorn-does-not-exist) |
 | an Application | OutOfSync | [stuck OutOfSync](troubleshooting.md#an-application-is-stuck-outofsync) |
 | Longhorn | a volume is degraded | [degraded](troubleshooting.md#a-longhorn-volume-is-degraded) |
 | Prometheus | a target is down | [target down](troubleshooting.md#a-prometheus-target-is-down) |
@@ -413,7 +412,7 @@ troubleshooting entry. Where each symptom shows up:
 
 ## OVHcloud (built, live checks pending (step 7))
 
-The image step, the machines and the ovh machine configs exist so far (`ORRERY_ENV=ovh make up` now renders and applies them; the gitops step is written but has not run live; the teardown check, `make ovh-check`, exists too; the live run is pending). They need `~/.config/orrery/ovh-openstack.env` (mode 600, the eight `OS_*` keys of [scripts.md](scripts.md#ovh-imagesh-and-libovh-envsh-ovhcloud-step-7-being-built)), `~/.config/orrery/ovh.env` (mode 600, one line `OWNER_CIDRS=<your address>/32`, see [the ovh root](scripts.md#the-ovh-root-and-its-scripts-ovhcloud-step-7-being-built)) and `make tools`.
+The image step, the machines and the ovh machine configs exist so far (`ORRERY_ENV=ovh make up` now renders and applies them; the gitops step is written but has not run live; the teardown check, `make ovh-check`, exists too; the live run is pending). They need `~/.config/orrery/ovh-openstack.env` (mode 600, the eight `OS_*` keys of [scripts.md](scripts.md#ovh-imagesh-and-libovh-envsh-ovhcloud-step-7-built-live-checks-pending)), `~/.config/orrery/ovh.env` (mode 600, one line `OWNER_CIDRS=<your address>/32`, see [the ovh root](scripts.md#the-ovh-root-and-its-scripts-ovhcloud-step-7-built-live-checks-pending)) and `make tools`.
 
 ```
 chmod 600 ~/.config/orrery/ovh-openstack.env ~/.config/orrery/ovh.env
@@ -421,6 +420,8 @@ ORRERY_ENV=ovh make ovh-image
 ORRERY_ENV=ovh make ovh-allowlist-check   # once, before the first servers: proves the load balancer's allow-list, makes no server
 ORRERY_ENV=ovh make machines-up           # ORRERY_OVH_SECURITY_GROUP_ENABLED=0 if the preflight says the security group quota has no room
 ORRERY_ENV=ovh make up        # renders the ovh configs from endpoints.json and applies them (scripts.md, ovh/)
+ORRERY_ENV=ovh make openbao-keygen      # once
+ORRERY_ENV=ovh make openbao-ca-keygen   # once; both need backup-age.key (make backup-keygen)
 ORRERY_ENV=ovh make gitops-up   # the root Application gets env=ovh (scripts.md, "The add-ons and the app on ovh")
 ORRERY_ENV=ovh make ca-export
 ORRERY_ENV=ovh make probe-run DURATION_SECONDS=60   # through the load balancer's floating IP, port 443

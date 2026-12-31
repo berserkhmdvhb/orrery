@@ -30,7 +30,7 @@ them. A download that does not match an existing pin for the same name prints `s
 
 ## 2. The quick way
 
-**Before the next `make up` (a lab built before 2026-12-14).** The OpenTofu resource names moved to the convention (`terraform_data.node_checks` is `terraform_data.this`, `libvirt_network.net` is `libvirt_network.this`, `libvirt_pool.pool` is `libvirt_pool.this`, `libvirt_domain.node` is `libvirt_domain.this`; in the talos root `talos_machine_configuration_apply.node` and `terraform_data.endpoint` too), with `moved` blocks in `machines/moved.tf` and `talos/moved.tf`. The first plan of each root shows these as "has moved to" and nothing else for them: no create, no destroy, no replace. A plan that creates or destroys any of them is wrong: stop and do not apply. The variable `cilium_inline` is now `cilium_inline_enabled` (default `true`).
+A lab built before 2026-12-14 took one set of OpenTofu renames (`machines/moved.tf`, `talos/moved.tf`); the laptop's lab has them.
 
 ```
 make machines-up
@@ -170,7 +170,7 @@ cd ~/Documents/projects/k8s/repo/orrery
 make cluster-up
 ```
 
-OpenTofu shows the plan and asks you to type `yes`. *Expected:* `Plan: 7 to add, 0 to change, 0 to destroy.`,
+orrery shows one line per change and asks you to type `yes` (tofu itself never asks). *Expected:* `Plan: 7 to add, 0 to change, 0 to destroy.`,
 then `Apply complete! Resources: 7 added`, then the line `wrote ...talosconfig and ...kubeconfig (mode 600)`.
 The two files are written through a file, never to the terminal, into `~/.local/state/orrery/local/`:
 
@@ -254,9 +254,7 @@ make up
 ```
 
 *Expected:* the nodes are `NotReady` for the first seconds after they register, then `Ready` about 2 minutes
-after `make up` started (measured: 117 s). No `kube-proxy` Pod exists, ever. The `cluster-up` plan is long
-because it prints the whole manifest in the control plane's `config_patches`; the machine config itself stays
-`(sensitive value)`.
+after `make up` started (measured: 117 s). No `kube-proxy` Pod exists, ever. The `cluster-up` plan is one line per change; no value is printed.
 
 Change Cilium by editing `addons/cilium/values.yaml` (or the pinned version in `addons/cilium/Chart.yaml`),
 then render, review the diff and commit it. Talos only creates missing inline resources: it never updates
@@ -309,7 +307,7 @@ runs workloads (its NoSchedule taint is removed), so Longhorn uses all three dis
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
-.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" -n 10.231.0.21 get volumestatus u-longhorn
+.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" -n 10.231.0.11 get volumestatus u-longhorn
 ```
 
 *Expected:* `PHASE` `ready`, `MOUNTED` (see [operate](operate.md#the-data-volume)).
@@ -320,11 +318,15 @@ Needs the cluster from `make up` and the deploy key (see [setup](setup.md#5-the-
 
 ```
 cd ~/Documents/projects/k8s/repo/orrery
+make openbao-keygen
+make openbao-ca-keygen
 make gitops-up
 ```
 
-What it does, in order: refuses without the key file or if its mode is not 600, and refuses a Grafana password file whose mode is not 600 (naming it), creating that file first when it is missing (see [Monitoring](#monitoring-arrives-through-make-gitops-up)); pulls the chart archive and checks it against `addons/charts.lock` (a mismatch stops everything before any
-apply); when the Deployment `kube-system/coredns` does not exist (a fresh cluster: Talos no longer creates CoreDNS), applies `gitops/coredns/` server-side with the field manager `argocd-controller` and waits up to `ORRERY_GITOPS_DNS_TIMEOUT_SECONDS` seconds (default 120) for a ready `kube-dns` endpoint, printing `bootstrapped CoreDNS` (why: Argo CD's repo-server cannot resolve github.com without DNS, so Argo CD could never deploy CoreDNS; when the Deployment exists this step does and prints nothing); installs Argo CD with
+The two `keygen` targets are needed once for each environment, after `make backup-keygen`; copy their files off this computer
+([openbao.md](openbao.md#set-up)). Without them `gitops-up` stops.
+
+What it does, in order: refuses without the deploy key file or if its mode is not 600, a Grafana password file whose mode is not 600 (naming it), a missing root CA and a missing OpenBao unseal key; when the Deployment `kube-system/coredns` does not exist (a fresh cluster: Talos no longer creates CoreDNS), applies `gitops/coredns/` server-side with the field manager `argocd-controller` and waits up to `ORRERY_GITOPS_DNS_TIMEOUT_SECONDS` seconds (default 120) for a ready `kube-dns` endpoint, printing `bootstrapped CoreDNS` (why: Argo CD's repo-server cannot resolve github.com without DNS, so Argo CD could never deploy CoreDNS; when the Deployment exists this step does and prints nothing); pulls the Argo CD chart archive and checks it against `addons/charts.lock` (a mismatch stops the run; CoreDNS is the only thing applied before this check); installs Argo CD with
 `helm template | kubectl apply --server-side` (the chart version is read from `gitops/apps/templates/argocd.yaml`,
 the values from `gitops/values/argocd.yaml`); creates the repository Secret `repo-orrery` from the key file
 through stdin (applied server-side, so the key is not copied into a last-applied annotation); applies the
@@ -333,14 +335,14 @@ repository and the Argo CD chart repository, into the listed namespaces; `defaul
 Application is Synced and Healthy, and names any that is not.
 
 The root Application creates the others in sync waves, and each wave must be Healthy before the next is created (Argo CD's `argoproj.io_Application` health check is set in
-`gitops/values/argocd.yaml`; without it the waves order nothing): `coredns` is wave -2 (deleted last: Argo CD needs DNS to reach its repo-server); `longhorn` is wave -1; `argocd`, `cilium-config`, `monitoring`, `loki`, `tempo`, `otel-agent`, `otel-cluster`, `cert-manager`, `gateway`, `openbao`, `cnpg`, `kyverno` and `external-secrets` are wave 0; `monitors`, `policies`, `barman-cloud` and `velero` are wave 1; `app-db` is wave 2 and `app` wave 3.
+`gitops/values/argocd.yaml`; without it the waves order nothing): `coredns` is wave -2 (deleted last: Argo CD needs DNS to reach its repo-server); `longhorn` is wave -1; `argocd`, `cilium-config`, `monitoring`, `loki`, `tempo`, `otel-agent`, `otel-cluster`, `cert-manager`, `gateway`, `openbao`, `cnpg`, `kyverno`, `external-secrets` and `deletion-guard` are wave 0; `monitors`, `policies`, `barman-cloud` and `velero` are wave 1; `app-db` is wave 2 and `app` wave 3.
 An ExternalSecret and a SecretStore are always `Healthy` to Argo CD: one that cannot read must not hold back later waves, so look at
 `kubectl get externalsecrets -A`. A failed sync of root is tried again 10 times with backoff (5 times without that setting); `make gitops-up` brings it to a running cluster.
 So `gitops-up` takes longer than it did when everything started at once: measured on 2026-12-08 with the monitoring and logging add-ons only, 286 s and 217 s for two builds on the same cluster (the first has to pull the images); with every add-on and the app, a fresh cluster needs about 13 minutes, see [end-to-end.md](end-to-end.md#4-gitops). In the first, `longhorn` turned Healthy 52 s after root was created, the wave-0 Applications were created in the same second, and `monitors` was created at the second `loki` (the slowest of wave 0) turned Healthy, 3 min 15 s later. Allow the whole `ORRERY_GITOPS_TIMEOUT_SECONDS` of 1200 s on a first build.
 
 *Expected:* `gitops.sh: ✓ every Application is Synced and Healthy`, then `✓ Argo CD is up and every Application is Synced and Healthy (8s)`, with a `▶ kubectl ... apply --server-side ...` line for each
 command that changed the cluster (the repository Secret goes in by stdin, so no key is in a printed line); on a first build allow about 13 minutes (the wait is 20), see
-[troubleshooting](troubleshooting.md#monitoring-stays-degraded-storage-class-longhorn-does-not-exist); `make gitops-status` lists the 22 Applications of [end-to-end.md, section 4](end-to-end.md#4-gitops). There is no Helm release: `helm list -A` shows nothing for Argo CD, because Argo CD owns its
+[troubleshooting](troubleshooting.md#make-gitops-up-times-out-or-gitops-down-leaves-applications); `make gitops-status` lists the Applications of [end-to-end.md, section 4](end-to-end.md#4-gitops). There is no Helm release: `helm list -A` shows nothing for Argo CD, because Argo CD owns its
 own objects after the first sync, and a `helm upgrade` would fight it.
 
 The repository URL contains the owner's login, so no tracked file has it: `gitops-up` reads `git remote get-url
@@ -448,6 +450,8 @@ ORRERY_ENV=ovh make ovh-image
 ORRERY_ENV=ovh make ovh-allowlist-check   # once, before the first servers (see below)
 ORRERY_ENV=ovh make machines-up
 ORRERY_ENV=ovh make up
+ORRERY_ENV=ovh make openbao-keygen      # once
+ORRERY_ENV=ovh make openbao-ca-keygen   # once; both need backup-age.key (make backup-keygen)
 ORRERY_ENV=ovh make gitops-up
 ORRERY_ENV=ovh make ca-export
 ORRERY_ENV=ovh make probe-run DURATION_SECONDS=60
@@ -462,4 +466,4 @@ ORRERY_ENV=ovh make probe-run DURATION_SECONDS=60
 - `make gitops-up` installs Argo CD with `env=ovh` in the root Application; *Expected:* every Application Synced and Healthy (not yet run live).
 - `make probe-run` goes through the load balancer's floating IP, port 443, and never prints the address.
 
-Details of what each does: [scripts.md, the ovh root](scripts.md#the-ovh-root-and-its-scripts-ovhcloud-step-7-being-built) and [the add-ons on ovh](scripts.md#the-add-ons-and-the-app-on-ovh-ovhcloud-step-7-being-built).
+Details of what each does: [scripts.md, the ovh root](scripts.md#the-ovh-root-and-its-scripts-ovhcloud-step-7-built-live-checks-pending) and [the add-ons on ovh](scripts.md#the-add-ons-and-the-app-on-ovh-ovhcloud-step-7-built-live-checks-pending).

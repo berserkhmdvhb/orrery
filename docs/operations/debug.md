@@ -41,9 +41,9 @@ The cluster keeps Events for about an hour and drops those of a deleted namespac
 ### Talos: logs and dmesg
 
 ```
-talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n 10.231.0.21 -e 10.231.0.21 dmesg | tail -50
-talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n 10.231.0.21 -e 10.231.0.21 logs kubelet | tail -50
-talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n 10.231.0.21 -e 10.231.0.21 service
+talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n 10.231.0.11 -e 10.231.0.11 dmesg | tail -50
+talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n 10.231.0.11 -e 10.231.0.11 logs kubelet | tail -50
+talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n 10.231.0.11 -e 10.231.0.11 service
 ```
 
 (the node IPs are `.11`, `.12` and `.13` for `orrery-cp1`, `orrery-cp2` and `orrery-cp3`). The same lines are in Loki as
@@ -81,9 +81,7 @@ kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd patch appl
 kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd annotate application <name> argocd.argoproj.io/refresh=hard --overwrite
 ```
 
-*Expected:* within a minute the Application is on the new revision and `Synced`. In Task 6's run this was worked around with a fresh
-start; the same two commands are in
-[the `admission-create` entry](troubleshooting.md#the-monitoring-sync-loops-on-the-admission-create-hook-job). If it still waits,
+*Expected:* within a minute the Application is on the new revision and `Synced`. If it still waits,
 `make gitops-down`, `make down` and a new build is the last resort, and the teardown works with a half-synced Application.
 
 ## Node debugging the Talos way
@@ -153,8 +151,8 @@ Work from the node outwards.
    the node sends:
 
    ```
-   talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n 10.231.0.21 -e 10.231.0.21 get machineconfig -o yaml | grep -A4 -E 'logging:|KmsgLogConfig'
-   talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n 10.231.0.21 -e 10.231.0.21 get kmsglogconfig
+   talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n 10.231.0.11 -e 10.231.0.11 get machineconfig -o yaml | grep -A4 -E 'logging:|KmsgLogConfig'
+   talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n 10.231.0.11 -e 10.231.0.11 get kmsglogconfig
    ```
 
    *Expected:* the destination `tcp://127.0.0.1:54170/` (`json_lines`) and a `KmsgLogConfig` with `tcp://127.0.0.1:54171/`. Missing: re-apply the
@@ -174,7 +172,7 @@ Work from the node outwards.
    re-sends everything still on the node):
 
    ```
-   talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n 10.231.0.21 -e 10.231.0.21 ls -l /var/lib/otel-agent
+   talosctl --talosconfig ~/.local/state/orrery/local/talosconfig -n 10.231.0.11 -e 10.231.0.11 ls -l /var/lib/otel-agent
    ```
 
 ## Traces do not arrive
@@ -183,7 +181,7 @@ Work from the node outwards.
    From a Pod:
 
    ```
-   kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n default run nettest --rm -it --restart=Never --image=busybox:1.37 -- nc -zv 10.231.0.21 4317
+   kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n default run nettest --rm -it --restart=Never --image=busybox:1.37 -- nc -zv 10.231.0.11 4317
    ```
 
    *Expected:* `open`. A refusal: the agent on that node is not Running ([above](#a-nodes-logs-are-missing), step 1).

@@ -26,8 +26,8 @@ initContainers:
         memory: 64Mi
 
 # No BackupStorageLocation and no VolumeSnapshotLocation in git: the endpoint holds the Cloudflare account ID and the path the build id.
-# `scripts/gitops.sh up` makes the BackupStorageLocation r2 and its credentials Secret velero-r2-credentials (key cloud) from
-# ~/.config/orrery/backup-s3.env, once the chart's CRDs are there. The Schedule below names it.
+# `scripts/gitops.sh up` makes the BackupStorageLocation r2 from ~/.config/orrery/backup-s3.env, once the chart's CRDs are there;
+# External Secrets makes its credentials Secret velero-r2-credentials (key cloud) from OpenBao. The Schedule below names the location.
 configuration:
   backupStorageLocation: []
   volumeSnapshotLocation: []

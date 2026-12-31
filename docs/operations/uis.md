@@ -80,7 +80,7 @@ The table below the map has a **verdict** column: `forwarded` is normal; a red `
 
 ## Longhorn: http://127.0.0.1:8081
 
-**Volume** lists each volume (`healthy`, `attached` or `detached`) and its two replicas, one per node. **Node** shows the three disks and
+**Volume** lists each volume (`healthy`, `attached` or `detached`) and its replicas: two on different nodes, or one for a `longhorn-single` volume (the database and OpenBao). **Node** shows the three disks and
 whether scheduling is on. **Backup** lists backups when a target is set. A volume that stays `degraded`:
 [troubleshooting.md](troubleshooting.md#a-longhorn-volume-is-degraded).
 
