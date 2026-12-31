@@ -1129,6 +1129,13 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Record:** PR #139.
 - **Lodestar:** a client's built-in retry list is not "transient errors": check which exits it skips (a reset) and which it must not retry (a 404), and bound the extra loop.
 
+### A stop test gave the stub less than a second, and main turned red after a change of text only
+- **Expected:** #193 changed only `AGENTS.md`; CI on main is as green as on the pull request.
+- **Happened** (2026-12-31): `stop: graceful shutdown, workers before the control plane` failed on main. `stop.sh` had forced `orrery-cp1` off.
+- **Why:** the test's limit was 1 s. bash's `SECONDS` counts whole seconds, so the limit is anything from almost none to one second, and the stub's shutdown runs in the background. On a busy runner it came too late.
+- **Fix:** 30 s in that test, as `tests/stop-start.bats` has; it ends as soon as the nodes are off. A stub shutdown made 1.5 s late fails the old test and passes the new one. PR #N.
+- **Lesson:** a limit of one second belongs only in a test that wants it to run out.
+
 ## Secrets
 
 ### A replica of OpenBao made a second store of its own
