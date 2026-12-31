@@ -606,7 +606,7 @@ sysctl net.bridge.bridge-nf-call-iptables
 ```
 
 *Expected when this is the cause:* the sender's `cilium-dbg monitor` shows the SYN leaving with
-`orig-ip 10.231.0.22` (the node), the receiver shows `remote ID world ... 10.231.0.1:<port> -> <pod>:8080 ... action deny`:
+`orig-ip 10.231.0.12` (the node), the receiver shows `remote ID world ... 10.231.0.1:<port> -> <pod>:8080 ... action deny`:
 the source address became `10.231.0.1`, the libvirt bridge. `sysctl` prints `= 1`, and the node's `podCIDR` is
 outside `10.231.0.0/16` (the old default `10.244.x.0/24`).
 
@@ -859,7 +859,7 @@ documentation), and every Application has an `argocd.argoproj.io/sync-wave` anno
 
 **Cause.** kubeconform reads only files ending `.yaml`, `.yml` or `.json`. A temp file made with a bare `mktemp` has no suffix, so kubeconform ignores it and exits 0. (Feeding it a large render on stdin is no fix: measured on the same render, stdin gave `Errors: 1` and a file path gave `Errors: 0`.)
 
-**Fix.** The script's temp files are `mktemp --suffix=.yaml`, and `step_check` fails when kubeconform found fewer resources than the step's floor or prints no summary. The floors are `FLOOR_APPS=11`, `FLOOR_DIRS=12` and `FLOOR_RENDER=258` in `scripts/check/gitops-lint.sh`. After a deliberate change in the number of resources, read the real counts from the `✓` lines of `make gitops-lint` and set the floors to them.
+**Fix.** The script's temp files are `mktemp --suffix=.yaml`, and `step_check` fails when kubeconform found fewer resources than the step's floor or prints no summary. The floors are `FLOOR_APPS`, `FLOOR_DIRS`, `FLOOR_RENDER` and the other `FLOOR_` names in `scripts/check/gitops-lint.sh`. After a deliberate change in the number of resources, read the real counts from the `✓` lines of `make gitops-lint` and set the floors to them.
 
 ## `make gitops-lint` fails with `failed downloading schema`
 
@@ -1412,7 +1412,7 @@ kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n cert-manager logs
 
 ## `gitops-down` fails: a webhook configuration remains
 
-**Symptom.** The final check prints `✗ webhook configurations remain: ...` (names containing `cert-manager`, `longhorn-webhook` or `kyverno`).
+**Symptom.** The final check prints `✗ webhook configurations remain: ...` (names containing `cert-manager`, `longhorn-webhook`, `kyverno`, `cnpg`, `externalsecret-validate` or `secretstore-validate`).
 
 **Cause.** A chart's admission webhook outlived its Service, so every later create of the resources it covers is refused.
 
@@ -1510,7 +1510,7 @@ make probe-run DURATION_SECONDS=10
 
 - See a refused patch in the operator's log: `kubectl -n cnpg-system logs deploy/cnpg-cloudnative-pg | grep -E 'Setting primary label|while patching instance metadata'`. A line with `failed calling webhook "ivpol.mutate.kyverno.svc-fail"` and `no route to host` (or `connection refused`) is this case; the operator retries with backoff (up to about 40 s between attempts), so the label can come up to a minute after Kyverno is back.
 - Check Kyverno: `kubectl -n kyverno get pods -l app.kubernetes.io/component=admission-controller -o wide` must show three Pods Ready on three different nodes; `kubectl -n kyverno get pdb` shows `kyverno-admission-controller` with `ALLOWED DISRUPTIONS 1`. And the operator: `kubectl -n cnpg-system get pods -o wide` shows two Pods, `kubectl -n cnpg-system get pdb` one PodDisruptionBudget. One Pod only means a drain (or a failed image pull on another node) took one: wait for it, or `kubectl -n kyverno describe pod`.
-- Names that do not resolve for a few seconds (`000` instead of `503`, `Temporary failure in name resolution`): CoreDNS has a PodDisruptionBudget (`kubectl -n kube-system get pdb coredns`), but both replicas can still sit on one node (three replicas, one per node, since `gitops/coredns/`).
+- Names that do not resolve for a few seconds (`000` instead of `503`, `Temporary failure in name resolution`): CoreDNS has a PodDisruptionBudget (`kubectl -n kube-system get pdb coredns`), but after a node loss two or all of its three replicas can still sit on one node.
 
 ## gitops-down fails: `webhook configurations remain: kyverno-cleanup-validating-webhook-cfg kyverno-ttl-validating-webhook-cfg`
 
@@ -1550,7 +1550,7 @@ make probe-run DURATION_SECONDS=10
 
 **Check.** `.tools/bin/talosctl --talosconfig "${HOME}/.local/state/orrery/local/talosconfig" -n <ip> get kubeletspec -o yaml | grep -A12 shutdownGracePeriod`: `shutdownGracePeriod` and `shutdownGracePeriodCriticalPods` must be `0s` and four `shutdownGracePeriodByPodPriority` tiers must be listed (0:20, 1000000000:10, 2000000000:5, 2000001000:10). During a reboot, the old primary Pod must be `Succeeded` or `Failed` before the node goes down: `kubectl -n app get pods -w`.
 
-**Cause.** The kubelet stops Pods in groups. With the old pair (30 s, critical 10 s) Longhorn's instance manager stopped together with the database, the database's volume returned I/O errors or stalled, the primary never terminated, and the node powered off with it Running and Ready: the replica waited for the old primary's lease. The tiers in `talos/patches/kubelet.yaml` stop Longhorn after its consumers (`tests/shutdown-budget.bats` keeps the order). Other causes seen: both CoreDNS Pods on the rebooted node (`kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide`; the alert `CoreDNSReplicasColocated` says so after 10 minutes; fix `kubectl -n kube-system rollout restart deployment/coredns`), and the node freezing (next entry).
+**Cause.** The kubelet stops Pods in groups. With the old pair (30 s, critical 10 s) Longhorn's instance manager stopped together with the database, the database's volume returned I/O errors or stalled, the primary never terminated, and the node powered off with it Running and Ready: the replica waited for the old primary's lease. The tiers in `talos/patches/kubelet.yaml` stop Longhorn after its consumers (`tests/shutdown-budget.bats` keeps the order). Other causes seen: all ready CoreDNS Pods on the rebooted node (`kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide`; the alert `CoreDNSReplicasColocated` says so after 10 minutes; fix `kubectl -n kube-system rollout restart deployment/coredns`), and the node freezing (next entry).
 
 **Fix.** Use `make nodes-reboot NODE=<node>`. If the tiers are missing, `make up` applies `talos/patches/kubelet.yaml`. Full chain: [records/0003-upgrades.md](../../records/0003-upgrades.md).
 
@@ -2628,7 +2628,7 @@ talosctl --nodes <ip> --endpoints <node listener> services | grep ext-qemu-guest
 .tools/bin/mypy --cache-dir=/dev/null scripts/*.py tests/*.py
 ```
 
-*Expected:* `Success: no issues found in 3 source files`.
+*Expected:* `Success: no issues found in N source files` (N: the Python files in `scripts/` and `tests/`).
 
 **Cause.** A function has no type hints, or a hint disagrees with the code (`mypy.ini` is `strict`).
 
@@ -3217,8 +3217,9 @@ node: on 2026-12-30 it fired (21,913 MiB of requests, room for 19,112) while 18,
 
 ## Every ready CoreDNS Pod is on one node
 
-**Symptom.** The alert `CoreDNSReplicasColocated` fires: that node going down takes cluster DNS with it. Talos's anti-affinity is
-only a preference.
+**Symptom.** The alert `CoreDNSReplicasColocated` fires: that node going down takes cluster DNS with it. CoreDNS has three
+replicas with a hard spread over the nodes, but the spread counts only when a Pod is scheduled: after a node loss they can sit
+together, and nothing moves them back.
 
 **Fix.**
 
@@ -3228,7 +3229,7 @@ kubectl -n kube-system rollout restart deployment/coredns
 kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide
 ```
 
-*Expected:* the two Pods on different nodes.
+*Expected:* one CoreDNS Pod on each node that is up.
 
 ## `deletion-guard: this object is protected`
 
