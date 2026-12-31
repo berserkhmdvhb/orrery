@@ -1382,7 +1382,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Why:** in the mode `HTML`, the default, Alertmanager does not cut a text, because it could cut inside a tag.
 - **Fix:** the template names 12 firing and 6 ended alerts and then says how many there are. A test renders 60 of each and counts the characters.
 - **Lesson:** try a message with many alerts, not only with one.
-- **Record:** [alerts](../docs/operations/alerts.md), PR #N.
+- **Record:** [alerts](../docs/operations/alerts.md), PR #192.
 - **Lodestar:** applies: any Alertmanager that sends to Telegram; the template's guide has the same limit.
 
 ### Two alerts of the first evening were about the way in, and one counted wrongly
