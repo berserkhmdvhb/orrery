@@ -2,8 +2,9 @@
 
 Runbooks for every operation: start with the whole path, [docs/operations/end-to-end.md](docs/operations/end-to-end.md) (an empty machine to a running platform and back); the index is [docs/operations/README.md](docs/operations/README.md).
 
-A learning lab: a three-node Talos Linux cluster on libvirt, built with OpenTofu. It is a private
-repository, never part of any platform release, CI run or deploy.
+A learning lab: a three-node Talos Linux cluster on libvirt, built with OpenTofu. The repository is public. It is
+not part of any platform release or deploy: its CI checks the files and reaches no cluster, VM or cloud. The lab runs the template
+app behind a Gateway, with its database in CloudNativePG ([operate.md](docs/operations/operate.md#the-app)).
 
 The repository holds two builds that mirror each other, so a learner can compare them step for step:
 a by-hand runbook with `talosctl`, and a from-code build with two OpenTofu roots (`machines/` for
@@ -52,6 +53,7 @@ Keep a copy somewhere safe: without it the encrypted state cannot be read.
 | `make gitops-lint` | `kubeconform -strict` over the rendered charts and manifests, the collector configs and the StatefulSet retention (network) |
 | `make gitops-keygen` | Writes the read-only Argo CD deploy key pair to `~/.config/orrery` (never overwrites) |
 | `make openbao-keygen` | Makes OpenBao's unseal key in the cluster and an encrypted copy in `~/.config/orrery` (never overwrites); once, before the first `gitops-up` ([openbao.md](docs/operations/openbao.md)) |
+| `make openbao-ca-keygen` | Makes the root CA of the Gateway's certificate on this computer, its key encrypted, in `~/.config/orrery` (never made twice); once, before the first `gitops-up` ([openbao.md](docs/operations/openbao.md#the-certificate-authority)) |
 | `make gitops-up` | Creates the database credentials once, installs Argo CD and the root Application, then waits until every Application is Synced and Healthy (`ORRERY_GITOPS_TIMEOUT_SECONDS`, default 1200 s; a fresh cluster needs about 13 minutes) |
 | `make gitops-status` | Lists the Argo CD Applications |
 | `make gitops-down` | Asks you to confirm, then removes the Applications, Argo CD, their namespaces, CRDs and webhook configurations |
@@ -79,16 +81,9 @@ On GitHub the job `Baseline` checks secrets, workflows and new dependencies, as 
 comes from [`pipelines`](https://github.com/lodestar-platform/pipelines) at a released version. `make secrets-check` and
 `make actions-check` find the same faults before a push.
 
-## What changed in step 5
-
-The template app now runs on the lab: its chart (8.0.0) is the Application `app`, behind a Gateway at `https://app.orrery.test`, with its
-database in CloudNativePG (`app-db`, two instances), cert-manager for the lab CA, and Kyverno allowing only signed or allowlisted images in
-`app`. `make gitops-up` makes the database credentials once; `make probe-run` measures the app, and a worker drain proves it
-([records/app-disruption.md](records/app-disruption.md)). `make gitops-up` installs 22 Applications.
-
 ## Status
 
-Step 6 (the exercises: three control planes, upgrades, sizing, etcd recovery, certificates, dead nodes, backups and restore, admission, node pressure) is done; step 7 (Hetzner) is next. A timed rebuild from a fresh clone, 2026-12-10, takes about 16 minutes to a platform that is Synced and Healthy ([timings](docs/operations/end-to-end.md#timings)). The records are in [records/](records/README.md).
+Step 6 (the exercises: three control planes, upgrades, sizing, etcd recovery, certificates, dead nodes, backups and restore, admission, node pressure) is done; step 7 (OVHcloud) is built, and its live checks are pending. A timed rebuild from a fresh clone, 2026-12-10, takes about 16 minutes to a platform that is Synced and Healthy ([timings](docs/operations/end-to-end.md#timings)). The records are in [records/](records/README.md).
 
 ## License
 
