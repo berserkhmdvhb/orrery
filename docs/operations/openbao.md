@@ -57,7 +57,8 @@ make openbao-recovery-keygen
 file off this computer too. It is what [Break glass](#break-glass) needs. The key is never shown. It refuses a second time: replacing a
 recovery key needs the old one.
 
-**After a rebuild** `make gitops-up` is enough, and the new store has no recovery key: move the old file away and run
+**After a rebuild** `make gitops-up` is enough (to bring the old values back, see
+[restore into a new cluster](#restore-into-a-new-cluster), and keep the old recovery key). The new store has no recovery key: move the old file away and run
 `make openbao-recovery-keygen` again. By hand: `make openbao-key-restore`. The data is new (empty volumes); the key is the old one.
 
 ## Check the voters
@@ -270,7 +271,7 @@ kubectl -n app annotate externalsecret \
 | Grafana's password | `kubectl -n monitoring rollout restart deployment/monitoring-grafana`; put the same into `grafana-admin-password` |
 | an R2 key | do not use these three steps: [Rotate the R2 token](operate.md#rotate-the-r2-token) has the whole order |
 | `stats-pass` | restart the app's backend |
-| the database password | it is in two Secrets: refresh `app-db-credentials` as well as `app-secrets` in step 2; label the Secret `cnpg.io/reload=true` once ([a rebuild](#a-rebuild), step 4), so CloudNativePG sets it in PostgreSQL; restart the app's backend |
+| the database password | it is in two Secrets: refresh `app-db-credentials` as well as `app-secrets` in step 2; label the Secret `cnpg.io/reload=true` once ([restore into a new cluster](#restore-into-a-new-cluster), step 9), so CloudNativePG sets it in PostgreSQL; restart the app's backend |
 
 ### A running lab, after the change that moved the Secrets
 
@@ -329,52 +330,12 @@ kubectl -n argocd get applications | grep -vc 'Synced.*Healthy'
 
 What it needs: `backup-age.key`, `openbao-unseal.key.age`, `backup-s3.env`, `grafana-admin-password` and, for alerts, `telegram.env` in `~/.config/orrery/`, the
 deploy key, and both files of the [root CA](#the-certificate-authority) (`openbao-ca-root.crt` and `openbao-ca-root.key.age`): the new
-store gets a new intermediate, and the Gateway its certificate from it. In this order:
+store gets a new intermediate, and the Gateway its certificate from it.
 
-1. To keep the values of the lost store, have its snapshot ready first ([restore](#restore-into-a-new-cluster)).
-2. Build the cluster, then `make gitops-up`. The new store is empty, so it gets the files' values and new random passwords.
-3. Restore the snapshot at once, then copy the restored values into every Secret:
-
-```
-export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
-kubectl -n monitoring annotate externalsecret \
-  --all force-sync=restore-1 --overwrite
-kubectl -n velero annotate externalsecret \
-  --all force-sync=restore-1 --overwrite
-kubectl -n app annotate externalsecret \
-  --all force-sync=restore-1 --overwrite
-```
-
-Go on when all five were read after the restore (the time is in UTC; `date -u` shows now):
-
-```
-kubectl get externalsecrets -A -o custom-columns=\
-NAME:.metadata.name,READ:.status.refreshTime
-```
-
-4. The new database was initialised with the new password, and the restored Secret holds the old one. CloudNativePG does not take a
-   changed password from this Secret by itself (tried on kind: the login was refused). Tell it to:
-
-```
-kubectl -n app label secret \
-  app-db-credentials cnpg.io/reload=true
-```
-
-*Expected:* `secret/app-db-credentials labeled`. Within a minute the database takes the Secret's password (45 s on kind).
-
-5. Restart Grafana, Velero and the app:
-
-```
-kubectl -n monitoring rollout restart \
-  deployment/monitoring-grafana
-kubectl -n velero rollout restart \
-  deployment/velero
-kubectl -n app rollout restart \
-  deployment/app-your-service-name-backend
-```
-
-*Expected:* the rollout ends and `/api/v1/health` answers `{"status":"ok"}`. If the login still fails, compare the times of step 3 for
-`app-secrets` and `app-db-credentials` (both after the restore), then the label of step 4.
+- **To keep the values of the lost store,** follow [Restore into a new cluster](#restore-into-a-new-cluster) from its first step: it
+  holds the whole order, from the lost cluster to the running app.
+- **To start with new values,** build the cluster, then `make gitops-up`. The new store is empty, so it gets the files' values and
+  new random passwords.
 
 ## External Secrets
 
@@ -1063,24 +1024,170 @@ between a restore and that restart: it cannot join again (`tls: unrecognized nam
 
 ### Restore into a new cluster
 
-You need `backup-age.key`, `openbao-unseal.key.age` of the **lost** store (in `~/.config/orrery/<env>/`) and the restore file. Put
-your copies back first. Do **not** run `make openbao-keygen`: a new key cannot open the snapshot.
+The whole way, from a lost cluster to the running app. **Not run in this order on a real cluster.** The restore itself was tried on a
+throwaway kind cluster ([record 15](../../records/0015-openbao-restore.md)), into a store that nothing had written to. The commands
+are for the local lab; on OVH (`ORRERY_ENV=ovh`, its own kubeconfig) none of this was tried.
 
-1. Build the cluster, then `make gitops-up`. It puts the kept unseal key into the cluster and installs an empty OpenBao.
-2. Check [the voters](#check-the-voters): all three.
-3. Restore. The new cluster uploads snapshots of its empty store under its own id: never take those.
+**Before you start,** put your copies back into `~/.config/orrery/` (files with `<env>/` in that folder of the environment), mode
+600, and run `make tools`:
+
+| File | For |
+|---|---|
+| `backup-age.key` | opens the snapshot and the encrypted key files |
+| `<env>/openbao-unseal.key.age` of the **lost** store | without it no snapshot can be restored |
+| `openbao-restore-s3.env` | the bucket of the snapshots, read only |
+| `<env>/openbao-ca-root.crt`, `<env>/openbao-ca-root.key.age` | `gitops-up` stops without the root |
+| `<env>/openbao-recovery.key.age` of the lost store | it works again after the restore |
+| `argocd-deploy-key`, `state-passphrase` | the build ([setup.md](setup.md)) |
+| `backup-s3.env`, `grafana-admin-password`, `telegram.env` | the values `gitops-up` writes first, and step 6 compares |
+| `openbao-snapshot-s3.env` | the new cluster's own snapshots |
+
+**Do not run `make openbao-keygen`** (a new key cannot open the snapshot), nor `make openbao-ca-keygen` or
+`make openbao-recovery-keygen`.
+
+**1. Find the lost cluster's build id,** before you build anything. This changes nothing.
+
+```
+make openbao-restore-fetch
+```
+
+*Expected:* `✓ snapshot <build id>/<time>.snap.age (the bucket's time: ...): ...`. Write the build id down. With copies of several
+clusters it prints `build <id>: newest <name> (<bytes> bytes)` for each and stops: take the lost one's and run
+`make openbao-restore-fetch BUILD_ID=<id>`.
+
+**2. Build the cluster** ([end-to-end.md](end-to-end.md), up to `make up`), then:
+
+```
+make gitops-up
+```
+
+It puts the kept unseal key into the cluster, writes values into the new store and sets up a certificate authority in it. **So the
+new store is not empty,** and the restore has to be told to replace it.
+
+**3. Check [the voters](#check-the-voters):** all three.
+
+**4. Ask for the new cluster's name.** There are two ids from here on. Do not mix them up:
+
+| | The lost cluster | The new cluster |
+|---|---|---|
+| Looks like | 8 hex characters | `<cluster name>/<8 hex characters>` |
+| Goes into | `BUILD_ID=` | `REPLACE=` |
+| Says | which copy to read | which store to overwrite |
+| Comes from | step 1 | the refusal below |
+
+Run the restore **without** `REPLACE`. It refuses, and prints the value:
 
 ```
 make openbao-restore KUBECONFIG_FILE=$HOME/.local/state/orrery/local/kubeconfig BUILD_ID=<the lost cluster's id>
 ```
 
-*Expected:* the store `holds no values`, a question (type `yes`), then `✓ OpenBao took the snapshot ...: the token of before is gone`, `✓ three replicas restarted
-and are unsealed`, `✓ three voters`, `✓ no root token in the restored store`, `✓ the configuration equals the files`.
+*Expected:* `the store of <name>/<id> holds N values or mounts (names only):`, the names, then
+`a restore replaces all of the store; nothing was replaced. To do it: --replace <name>/<id>`, and make reports an error. `<name>` is
+the cluster's name in that kubeconfig, `<id>` the first 8 characters of the new cluster's `kube-system` UID. It must differ from
+`BUILD_ID`.
 
-4. Check an app's secret: its ExternalSecret is `Ready`. Then [a snapshot now](#snapshot-now).
+**5. Restore.** `REPLACE` is the text after `--replace`:
 
-If the configuration comparison fails, the data is restored but the files changed since the snapshot: sync the Application
-`openbao`, which runs the Job `openbao-config`.
+```
+make openbao-restore KUBECONFIG_FILE=$HOME/.local/state/orrery/local/kubeconfig BUILD_ID=<the lost cluster's id> REPLACE=<name>/<new id>
+```
+
+*Expected:* the list again, a question (type `yes`), then `✓ OpenBao took the snapshot ...: the token of before is gone ...`,
+`✓ three replicas restarted and are unsealed`, `✓ three voters`, `✓ no root token in the restored store` (or a warning that it
+revoked some), `✓ the configuration equals the files`. If the comparison fails, the data is restored but the files changed since the
+snapshot: sync the Application `openbao`, which runs the Job `openbao-config`, and go on.
+
+**6. Compare the values with your files.** What came back is as old as the snapshot; an R2 key or a bot token may have changed since.
+
+```
+ORRERY_ENV=local scripts/openbao.sh seed
+```
+
+*Expected:* for each value that differs from your file a warning `<path>: the file's value differs from OpenBao's` with the command
+that replaces it. Run that command where the file is the newer one (after a [rotated R2 token](operate.md#rotate-the-r2-token) it
+is).
+
+**7. The certificate authority.** The restored `pki` engine is the **lost** store's: its intermediate and key. The intermediate that
+step 2 made is gone from the store. The Gateway's certificate from step 2 stays valid, under the same root, but make a new one from
+the restored intermediate:
+
+```
+make openbao-ca-install
+make openbao-ca-reissue
+make openbao-ca-status
+make ca-export
+```
+
+*Expected:* `install` ends `OpenBao signs for orrery.test`, `reissue` with `✓ signed by CN=orrery OpenBao intermediate CA (local)`,
+and `status` with exit 0 ([status](#status-and-renewal)).
+
+**8. Copy the restored values into every Secret:**
+
+```
+export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
+kubectl -n monitoring annotate externalsecret \
+  --all force-sync=restore-1 --overwrite
+kubectl -n velero annotate externalsecret \
+  --all force-sync=restore-1 --overwrite
+kubectl -n app annotate externalsecret \
+  --all force-sync=restore-1 --overwrite
+```
+
+Go on when all six were read after the restore (the time is in UTC; `date -u` shows now):
+
+```
+kubectl get externalsecrets -A -o custom-columns=\
+NAME:.metadata.name,READ:.status.refreshTime
+```
+
+**9. The database password.** The new database was initialised with the password of step 2, and the Secret now holds the old one.
+CloudNativePG does not take a changed password from this Secret by itself (tried on kind: the login was refused). Tell it to:
+
+```
+kubectl -n app label secret \
+  app-db-credentials cnpg.io/reload=true
+```
+
+*Expected:* `secret/app-db-credentials labeled`. Within a minute the database takes the Secret's password (45 s on kind).
+
+**10. Restart** Grafana, Velero and the app:
+
+```
+kubectl -n monitoring rollout restart \
+  deployment/monitoring-grafana
+kubectl -n velero rollout restart \
+  deployment/velero
+kubectl -n app rollout restart \
+  deployment/app-your-service-name-backend
+kubectl -n app rollout status \
+  deployment/app-your-service-name-backend
+```
+
+**11. The app answers** (this path reads the database):
+
+```
+curl --cacert ~/.local/state/orrery/local/orrery-ca.crt --resolve app.orrery.test:443:10.231.0.210 https://app.orrery.test/api/v1/health
+```
+
+*Expected:* `{"status":"ok"}`. If the login to the database still fails, compare the times of step 8 for `app-secrets` and
+`app-db-credentials` (both after the restore), then the label of step 9.
+
+**12. Read one value of the lost store.** If you had run `make openbao-canary` before the snapshot, and still have
+`openbao-canary.sha256` from the old computer's `~/.local/state/orrery/local/`: [log in](#log-in-as-the-administrator), define
+`podbao` there, and run
+
+```
+podbao kv get -field=value platform/rehearsal/canary </dev/null | tr -d '\n' | sha256sum
+```
+
+*Expected:* the checksum in that file. Without a canary, `scripts/openbao.sh list apps/app/local` shows the names and versions.
+
+**13. [A snapshot now](#snapshot-now).** It goes under the new cluster's id. The copies of the empty store that the new cluster may
+have uploaded before step 5 lie there too: never restore one of those.
+
+**Not brought back by this:** the database's rows ([restore them from the lost build's path](operate.md#back-up-and-restore-the-database-cloudflare-r2);
+making the app use the restored database is not written down), the cluster's objects ([Velero](operate.md#velero-back-up-and-restore-a-namespaces-objects))
+and the data on the volumes.
 
 ### Restore over an existing store
 
@@ -1100,12 +1207,14 @@ The same refusal comes, with the reason, for a store without the engines `apps/`
 
 With two of three volumes gone there is no leader: nothing is read or written, and a restore needs three unsealed replicas. Make a
 new, empty store with the **kept** unseal key, then restore into it. This removes the third volume too: everything written after
-the last snapshot is lost.
+the last snapshot is lost. The cluster stays, so there is one build id, this cluster's:
+`kubectl get namespace kube-system -o jsonpath='{.metadata.uid}' | cut -c1-8`. Tried on kind
+([record 15](../../records/0015-openbao-restore.md)), not on the lab.
 
 1. See the copy you will restore, and note its name. `openbao-restore.sh` must succeed before you delete anything:
 
 ```
-make openbao-restore-fetch
+make openbao-restore-fetch BUILD_ID=<this cluster's id>
 ```
 
 2. Stop the snapshot job, so that a copy of the new, empty store does not become the newest, and see that the unseal key is there
@@ -1119,8 +1228,8 @@ kubectl -n openbao get secret openbao-unseal
 
 3. Delete the three volumes and Pods. The StatefulSet makes them again, empty, and `openbao-0` makes a new store. The claims are
    [protected](deletion-guard.md): approve each first, in a terminal of its own
-   (`make approve-delete KIND=pvc NAME=data-openbao-0 NAMESPACE=openbao`, then 1 and 2), and run `make gitops-up` afterwards, which
-   labels the new ones.
+   (`make approve-delete KIND=pvc NAME=data-openbao-0 NAMESPACE=openbao`, then 1 and 2). **Do not run `make gitops-up` yet:** it
+   writes values into the new store.
 
 ```
 kubectl -n openbao delete pvc data-openbao-0 data-openbao-1 data-openbao-2 --wait=false
@@ -1132,10 +1241,17 @@ kubectl -n openbao delete pod -l app.kubernetes.io/name=openbao,component=server
 5. Restore the copy of step 1 by its name:
 
 ```
-make openbao-restore KUBECONFIG_FILE=$HOME/.local/state/orrery/local/kubeconfig SNAPSHOT_NAME=<time>.snap.age
+make openbao-restore KUBECONFIG_FILE=$HOME/.local/state/orrery/local/kubeconfig BUILD_ID=<this cluster's id> SNAPSHOT_NAME=<time>.snap.age
 ```
 
-6. Start the snapshot job again, then take [a snapshot now](#snapshot-now):
+   *Expected:* the store `holds no values`, then the question and the lines of [step 5 above](#restore-into-a-new-cluster). If it
+   refuses instead because the store holds values (a `gitops-up` ran), add `REPLACE=<name>/<id>` as the refusal prints it: here
+   `<id>` and `BUILD_ID` are the same.
+
+6. Now `make gitops-up`: it labels the new claims as protected. Then `make openbao-ca-status`.
+7. A value changed after the snapshot is old again. If a password or key did, do steps 6 and 8 to 11 of
+   [restore into a new cluster](#restore-into-a-new-cluster).
+8. Start the snapshot job again, then take [a snapshot now](#snapshot-now):
 
 ```
 kubectl -n openbao patch cronjob openbao-snapshot -p '{"spec":{"suspend":false}}'
@@ -1248,8 +1364,8 @@ export KUBECONFIG=$HOME/.local/state/orrery/local/kubeconfig
 
 | Alert | Severity | After | Source |
 |---|---|---|---|
-| `OpenBaoSealed` | critical | 5 m | metrics |
-| `OpenBaoNoLeader` | critical | 2 m | metrics |
+| `OpenBaoSealed` | critical | 15 m | metrics |
+| `OpenBaoNoLeader` | critical | 15 m | metrics |
 | `OpenBaoReplicaMissing` | warning | 10 m | metrics |
 | `OpenBaoMetricsDown` | warning | 5 m | metrics |
 | `OpenBaoAuditDeviceFailing` | critical | at once | metrics |
@@ -1559,9 +1675,15 @@ peer. Bring that replica back and `openbao-0` goes on. If both other volumes are
 
 ## Remove
 
-`make gitops-down` removes the Application, its volumes and the namespace `openbao` (with the Secret). The kept copy of the key
-stays in `~/.config/orrery/<env>/`; delete it only when no snapshot of this store has to be opened again. To remove OpenBao alone,
-delete `gitops/apps/templates/openbao.yaml` in git, then `kubectl delete namespace openbao` (the Application, the namespace and
-the claims are [protected](deletion-guard.md): each needs its approval) and
-`kubectl delete clusterrolebinding openbao-openbao-server-binding`. **This destroys every stored value.** The snapshots in the bucket stay: no script deletes them, and the bucket's rules remove
+**Use `make gitops-down`.** It removes the Application, its volumes and the namespace `openbao` (with the Secret), together with
+everything that needs them. The kept copy of the key stays in `~/.config/orrery/<env>/`; delete it only when no snapshot of this
+store has to be opened again.
+
+**Do not remove OpenBao alone.** The Application `openbao` also owns the StorageClass `longhorn-single`, which the database uses:
+without it `app-db` gets no new volume (a new instance, a restore). The Gateway's certificate is signed here, and the app's, the
+database's, Grafana's and Velero's Secrets are no longer refreshed. If you have to, first move `gitops/openbao/storageclass.yaml`
+in git into an Application that stays, and see that Argo CD shows the class as that Application's (not tried). Then delete
+`gitops/apps/templates/openbao.yaml` in git, `kubectl delete namespace openbao` (the Application, the namespace and the claims are
+[protected](deletion-guard.md): each needs its approval) and `kubectl delete clusterrolebinding openbao-openbao-server-binding`.
+**This destroys every stored value.** The snapshots in the bucket stay: no script deletes them, and the bucket's rules remove
 them after 35 days.
