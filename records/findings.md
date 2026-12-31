@@ -145,14 +145,14 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 ### Argo CD does not sync Endpoints, so etcd had no target
 - **Symptom:** no `kube-etcd` job in the Prometheus targets; `ExcludedResourceWarning Resource /Endpoints monitoring-kube-prometheus-kube-etcd is excluded in the settings`.
 - **Cause:** etcd is not a Pod, so the chart makes a Service and an Endpoints object, and Argo CD excludes `Endpoints` from sync.
-- **Fix:** the chart's etcd part is off and a static scrape job `kube-etcd` points at the control plane IP, port 2381, since 2026-12-07
+- **Fix:** the chart's etcd part is off and a static scrape job `kube-etcd` points at the control plane IP, port 2381, since 2026-12-07.
 - **Record:** PR #14.
 - **Lodestar:** n/a: GKE does not expose etcd.
 
 ### argocd-server owns the `default` project
 - **Symptom:** `make gitops-up` fails with `Apply failed with 3 conflicts: conflicts with "argocd-server"` on `.spec.clusterResourceWhitelist`, `.spec.destinations`, `.spec.sourceRepos`.
 - **Cause:** argocd-server creates `default` (everything allowed) at start and owns its spec; our restricted one is another field manager.
-- **Fix:** the AppProjects apply, and only that one, uses `--force-conflicts` (`scripts/gitops.sh`), since 2026-12-07: only there is another owner expected, elsewhere a conflict must stay visible
+- **Fix:** the AppProjects apply, and only that one, uses `--force-conflicts` (`scripts/gitops.sh`), since 2026-12-07: only there is another owner expected, elsewhere a conflict must stay visible.
 - **Record:** PR #12.
 - **Lodestar:** open (the same P3 item).
 
@@ -188,7 +188,8 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Expected:** moving an object from a file in git to a chart, in one commit, leaves the object alone.
 - **Happened:** in the proof on a throwaway cluster (2026-12-29), the Application `velero` synced the commit before `root` had given it the new source, and `prune` deleted the SecretStore and the ServiceAccount. With `root` first, with the two steps in either order, and with both reverts, nothing was deleted. The same proof for `monitoring` showed the same.
 - **Why:** the Application's spec comes from `root`, its objects from its own sources; both follow `main` and refresh by themselves.
-- **Fix:** one pull request adds the chart as the last source and keeps the old objects (Argo CD warns about the repeated resource and applies the last one); a second removes them, after the live Application shows the first synced ([openbao.md](../docs/operations/openbao.md#two-stores-come-from-a-chart)).
+- **Fix:** one pull request adds the chart as the last source and keeps the old objects (Argo CD warns about the repeated resource and applies the last one); a second removes them, after the live Application shows the first synced ([openbao.md](../docs/operations/openbao.md#two-stores-come-from-a-chart)). The look between the two: the Application `Synced`, both sources listed, two `RepeatedResourceWarning` lines, the store `Valid` (not around 03:00 UTC, when Velero backs up).
+- **Way back:** revert the second pull request, wait until the Application is `Synced`, then revert the first; never both at once. After the first one's revert it can show `ComparisonError: ... set kind to secret-manager, openbao or infisical` until `root` has taken the source out; nothing is deleted meanwhile.
 - **Lesson:** an object never leaves one source and arrives in another in the same commit when a parent Application holds the list of sources.
 - **Record:** the pull requests that move the stores of `velero` and `monitoring` to the chart `secret-store`.
 - **Lodestar:** applies: the deploy repository has the same parent and child shape (P4). **Open:** say so in its runbook.
@@ -996,7 +997,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 ### The Scripts job was cancelled at its time limit
 - **Symptom:** CI's `Scripts (shellcheck, shfmt, bats)` job is cancelled (not failed), with no `not ok` line, and `CI OK` fails.
 - **Cause:** the job hit `timeout-minutes` while the tests still ran: 1313 tests took 8 to 10 minutes on the runner, under a 10-minute limit (run on `main`, 2026-12-14, PR #97).
-- **Fix:** the limit is 20 minutes since 2026-12-14
+- **Fix:** the limit is 20 minutes since 2026-12-14.
 - **Record:** PR #98.
 - **Lodestar:** n/a: a rule of this repository.
 
@@ -1221,7 +1222,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Expected:** after `make gitops-up` the snapshots' CronJob exists.
 - **Happened**, on the lab on 2026-12-24: every Application was Synced and Healthy, and there was no CronJob. The pull request was still open.
 - **Why:** the check compares the cluster with `main`, and `main` did not have the change yet.
-- **Fix:** the runbook's steps check `git log -1` after the pull, and name what must exist afterwards ([openbao.md](../docs/operations/openbao.md#turn-the-snapshots-on-in-a-running-cluster)).
+- **Fix:** the steps that turned the snapshots on checked `git log -1` after the pull, and named what must exist afterwards (removed 2026-12-31, once the snapshots were on).
 - **Lesson:** end a deploy with a look for the new thing itself, not only for green.
 - **Record:** the first snapshot setup on the lab, 2026-12-24.
 
@@ -1252,12 +1253,20 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Record:** [addons-external-secrets.md](addons-external-secrets.md).
 - **Lodestar:** open: the platform's External Secrets needs the same order in its teardown (new OPEN item).
 
+### A store made before the config job had no login for it
+- **Symptom:** `the login as bao-config failed` (the CronJob: `bao-config-check`), or `openbao-config` cannot set up the snapshots.
+- **Cause:** `gitops/openbao/initialize.yaml` runs once, on an empty store, so an older store had neither the policies and roles `bao-config` and `bao-config-check` nor, later, the lines for `bao-snapshot`.
+- **Fix:** they were written by hand once, as the administrator; a new store gets them at its first start. Both steps left the runbook on 2026-12-31.
+- **Record:** the pull requests that add the config job and the snapshots.
+- **Lodestar:** applies: what a first start sets up does not reach an existing store.
+
 ### A Secret's user before its store would have blocked an empty cluster
 - **Expected:** moving values into OpenBao only needs OpenBao to start before the add-ons that read them.
 - **Happened**, reading the manifests on 2026-12-25 (the change to a running cluster was then tried on kind, a fresh install was not): OpenBao needs the lab CA (gateway), a PodMonitor CRD (monitoring) and the class `longhorn-single` (then in `app-db`), all of the same or a later wave than it must now come before; cert-manager, Kyverno and CloudNativePG need the monitoring CRDs, so monitoring cannot move later either.
 - **Why:** sync waves wait for `Healthy`, so a cycle through them never ends.
 - **Fix:** OpenBao and the gateway join wave 0 with monitoring and wait by retry, the StorageClass moves into `gitops/openbao`, and Argo CD calls a store and an ExternalSecret `Healthy`.
 - **Lesson:** before moving a wave, list what the moved Application needs and what needs what it leaves behind.
+- **A running lab got it in two merges, in this order** (2026-12-25, PR #152): first Argo CD's health setting for stores and ExternalSecrets, then the stores and ExternalSecrets, then `make gitops-up`; nothing was typed into OpenBao. Until that run the Secrets kept their values, and after 15 minutes `ExternalSecretNotReady` (5) and `SecretStoreNotReady` (3) fired.
 - **Record:** [addons-external-secrets.md](addons-external-secrets.md).
 - **Lodestar:** n/a: the platform's OpenBao does not start in the same sync as its monitoring yet.
 

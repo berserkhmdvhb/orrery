@@ -2713,7 +2713,7 @@ does not answer, so it cannot know whether a store exists. *Fix:* bring that rep
 
 | Message | Cause and fix |
 |---|---|
-| `the login as bao-config failed` (the CronJob: `bao-config-check`) | the store was made before the role existed: add it ([openbao.md](openbao.md#a-store-made-before-the-config-job)). Or no leader yet: sync the Application again |
+| `the login as bao-config failed` (the CronJob: `bao-config-check`) | the role is missing: `gitops/openbao/initialize.yaml` runs only on an empty store, so write its policy and role by hand, [logged in as the administrator](openbao.md#log-in-as-the-administrator). Or no leader yet: sync the Application again |
 | `... index says N names and lists another number`, `cannot read /files/...` | the ConfigMap `openbao-config-files` is not what `scripts/openbao-render.sh` wrote: render, commit, sync |
 | `writing the role app-... failed` with `permission denied` | the policy `bao-config` is narrower than the files: compare it with `gitops/openbao/initialize.yaml` |
 | `the role app-... reads back differently` | this OpenBao has a field, or a default, that `expect_role` in `scripts/openbao-render.sh` does not have: compare `bao read -format=json auth/kubernetes/role/app-...` with the `.expect` file, change the function, render, commit |
@@ -2839,7 +2839,7 @@ line that starts `openbao-snapshot:`.
 | Line | Cause and fix |
 |---|---|
 | `without the Secret openbao-snapshot-s3 ...` | no upload file when `gitops-up` ran: make `~/.config/orrery/openbao-snapshot-s3.env`, run `make gitops-up` |
-| `the login as bao-snapshot failed` | OpenBao sealed or without a leader (the job retries for about 10 minutes); or the role is missing: sync `openbao`, and on a store made before the snapshots [update bao-config](openbao.md#a-store-made-before-the-config-job) |
+| `the login as bao-snapshot failed` | OpenBao sealed or without a leader (the job retries for about 10 minutes); or the role is missing: sync `openbao` (the config job makes it) |
 | `OpenBao gave no whole snapshot`, `the snapshot is cut off or unreadable` | the leader changed or went away during the copy; nothing was uploaded. The next try takes a new one |
 | `could not download age`, `does not have the pinned SHA-256` | the Pod cannot reach github.com, or the pin and the release differ: check the NetworkPolicy `openbao-snapshot`; never change the SHA-256 without checking the release |
 | `the upload of ... was refused: HTTP 403 AccessDenied` | the key is valid but may not write to this bucket; on the first setup it was the read-only key. [Test both keys](openbao.md#test-the-two-keys), correct the file, run `make gitops-up` |

@@ -366,8 +366,8 @@ init() {
 policy_of() { printf '%b' "$(init "$1" | sed -n 's/^ *data = { policy = "\(.*\)" }$/\1/p' | sed 's/\\"/"/g')"; }
 # paths_of POLICY: each path with its capabilities, one per line.
 paths_of() { awk '/^path /{ p = $2 } /capabilities/ { match($0, /\[[^]]*\]/); print p, substr($0, RSTART, RLENGTH) }' <<<"$1" | tr -d '"'; }
-# runbook NAME: the policy NAME as the runbook writes it for an older store.
-runbook() { sed -n "/^bao policy write $1 - <<'POLICY'$/,/^POLICY$/p" "${ROOT}/docs/operations/openbao.md" | sed '1d;$d'; }
+# allowed_of POLICY: each line of each allowed_parameters block, after its path.
+allowed_of() { awk '/^path /{ p = $2; on = 0 } on && /^ *}/{ on = 0 } on { sub(/^ */, ""); print p, $0 } /allowed_parameters/{ on = 1 }' <<<"$1" | tr -d '"'; }
 
 @test "the first start makes bao-config and bao-config-check, each for its own account only" {
   local r n
@@ -397,9 +397,19 @@ auth/kubernetes/role/app-* [read]
 sys/policies/acl/bao-snapshot [read]
 auth/kubernetes/role/bao-snapshot [read]' ]
   [[ "$(policy_of config-policy)$(policy_of check-policy)" != *sudo* ]]
-  # the runbook's blocks for an older store are the same policies
-  [ "$(runbook bao-config)" = "$(policy_of config-policy)" ]
-  [ "$(runbook bao-config-check)" = "$(policy_of check-policy)" ]
+  # what bao-config's two role paths may give a role
+  [ "$(allowed_of "$(policy_of config-policy)")" = 'auth/kubernetes/role/app-* bound_service_account_names = [[external-secrets]]
+auth/kubernetes/role/app-* bound_service_account_namespaces = []
+auth/kubernetes/role/app-* audience = [openbao]
+auth/kubernetes/role/app-* token_policies = []
+auth/kubernetes/role/app-* token_ttl = [600]
+auth/kubernetes/role/app-* token_max_ttl = [600]
+auth/kubernetes/role/bao-snapshot bound_service_account_names = [[bao-snapshot]]
+auth/kubernetes/role/bao-snapshot bound_service_account_namespaces = [[openbao]]
+auth/kubernetes/role/bao-snapshot audience = [openbao]
+auth/kubernetes/role/bao-snapshot token_policies = [[bao-snapshot]]
+auth/kubernetes/role/bao-snapshot token_ttl = [600]
+auth/kubernetes/role/bao-snapshot token_max_ttl = [600]' ]
 }
 
 @test "the runbook reads the audit log of all three replicas, and removes a failed comparison after the repair" {
