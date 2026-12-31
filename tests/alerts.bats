@@ -44,22 +44,42 @@ route() { yq ".route.routes[] | select(.matchers[] == \"severity=\\\"$1\\\"\") |
   [ "$(yq '.alertmanager.alertmanagerSpec.volumes[] | select(.secret.secretName == "alertmanager-telegram") | .secret.optional' "${V}")" = true ]
 }
 
-@test "a message holds the alert's name, the namespace and the runbook's link, no address and no error text" {
+# render DATA: the message for these alerts, as Telegram's API gets it.
+render() {
   local d="${BATS_TEST_TMPDIR}/tmpl"
-  mkdir "${d}"
+  mkdir -p "${d}"
   yq '.alertmanager.templateFiles["orrery.tmpl"]' "${V}" >"${d}/orrery.tmpl"
   # the base of the links as Argo CD gives it, from a root Application whose repository is an SSH address
   helm template apps "${ROOT}/gitops/apps" --set repoURL=git@github.com:someone/thing.git --show-only templates/monitoring.yaml |
     yq '.spec.sources[0].helm.valuesObject.alertmanager.templateFiles["runbooks.tmpl"]' >"${d}/runbooks.tmpl"
-  run amtool template render --template.glob="${d}/*.tmpl" --template.type=html --template.data="${ROOT}/tests/fixtures/alertmanager-alerts.json" \
+  amtool template render --template.glob="${d}/*.tmpl" --template.type=html --template.data="$1" \
     --template.text="$(yq '.receivers[] | select(.name == "telegram") | .telegram_configs[0].message' "${C}")"
+}
+
+@test "a message holds the alert's name, the namespace and the runbook's link, no address and no error text" {
+  run render "${ROOT}/tests/fixtures/alertmanager-alerts.json"
   [ "${status}" -eq 0 ] || { echo "${output}"; false; }
   local want='FIRING OpenBaoSealed in openbao
 https://github.com/someone/thing/blob/main/docs/operations/openbao.md#alert-openbaosealed
+FIRING HandMade
 ENDED KubeNodeNotReady
-https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubenodenotready
-FIRING HandMade'
+https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubenodenotready'
   [ "${output}" = "${want}" ] || { echo "${output}"; false; }
+}
+
+@test "with 60 firing and 60 ended alerts the message still names some, says how many there are, and fits Telegram's 4096 characters" {
+  local data="${BATS_TEST_TMPDIR}/many.json"
+  jq '.alerts = [("firing", "resolved") as $s | range(60) | {status: $s, labels: {alertname: "AnAlertWithQuiteALongName\(.)", namespace: "a-long-namespace-name", severity: "warning"},
+    annotations: {runbook_url: "https://runbooks.prometheus-operator.dev/runbooks/kubernetes/analertwithquitealongname\(.)"},
+    startsAt: "2026-01-01T00:00:00Z", endsAt: "0001-01-01T00:00:00Z", generatorURL: "", fingerprint: "\($s)\(.)"}]' \
+    "${ROOT}/tests/fixtures/alertmanager-alerts.json" >"${data}"
+  run render "${data}"
+  [ "${status}" -eq 0 ] || { echo "${output}"; false; }
+  [ "${#output}" -lt 4096 ] || { echo "${#output} characters"; false; }
+  [ "$(grep -c '^FIRING AnAlert' <<<"${output}")" -eq 12 ]
+  [ "$(grep -c '^ENDED AnAlert' <<<"${output}")" -eq 6 ]
+  grep -qx 'FIRING, more: 60 in all' <<<"${output}"
+  grep -qx 'ENDED, more: 60 in all' <<<"${output}"
 }
 
 @test "Alertmanager may reach DNS and Telegram's API only, and the policy selects nothing else and no ingress" {
