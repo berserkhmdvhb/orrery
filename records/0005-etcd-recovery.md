@@ -95,6 +95,7 @@ The probe (second run, after the power-off) sampled 873 seconds and 647 failed, 
 After: `etcd-drill-before` present, `etcd-drill-b-after` gone, three members and none a learner, 200 rows, five Longhorn volumes with the same IDs as before (the data disks were not touched), eight replicas, five engines. `make capacity-check`: all requests fit with any one node down (17.5 GiB of requests against 19.1 GiB allocatable). The Talos plan never touched the bootstrap, and drill A's ConfigMap came back, so no new etcd was created.
 
 **Review Focus 4: etcd older than the volumes.** The restored etcd described an older state than the volumes. Observed, all healed with no hand step:
+
 - Longhorn, 20:55:39: three volumes `detaching` and `faulted`, four replicas and two engines in `error` (the restored etcd described the old attachment; the instance managers were restarting). 20:57:20: two `attached` and `degraded`, one `detached` and `unknown`. 20:59:00: all five `attached` and `healthy`.
 - CloudNativePG, 20:57:20: the Cluster "Waiting for the instances to become active" (`app-db-1` PodInitializing). 20:59:00: healthy, 2 of 2.
 - Argo CD at 20:57:20: `app`, `app-db`, `loki`, `monitoring`, `root` and `tempo` Progressing or Degraded, and Kyverno's admission Pods PodInitializing at 20:55. All healed by 20:59:45.

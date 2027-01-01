@@ -38,6 +38,7 @@ The node size is `memory_mib` in `nodes.json` (11264 at the end). `make host-rep
 **Phase C2: Cilium's default map sizing.** With the ratio back at 0.0025 and distributed LRU off, the agent's working set was 252 to 464 MiB (p95 492 MiB) and its kernel memory about 100 MiB. The peak map fill was 7.4 % (`ct4_global`), and a map-pressure alert now exists. The agent's request became 544Mi (1.1 times 492, rounded up to 16 MiB): a re-baseline, not a lowering, because the old 1664Mi had measured the fixed allocation that the change removed. Talos passed (4 s each on two nodes, all 503s at the database switchover, no 000). `upgrade-k8s` still failed 1 second. Cilium's L2 announcement lease renew deadline (10 s instead of 5 s) removed the lease gap but not that second.
 
 **Phases C3a and C3b: raises, one verdict per container, the VIP.**
+
 - The formula: a memory request is 1.1 times the highest replica's 24 h p95 (working set), rounded up to 16 MiB. Every long-running container also got a CPU request. `make capacity-check` now fails a container whose p95 is above its request at any size (the old 100 MiB floor hid three of them) and warns when a request is above 1.5 times the use.
 - The check takes the highest series per container, so a restarted container is judged once. First suspected as double counting, this was withdrawn: the old series were real use (kube-controller-manager at 122 and 173 MiB on the old version). Its request went to 192Mi, kube-scheduler's to 96Mi.
 - The upgrade output now carries a UTC time on every line.
@@ -47,6 +48,7 @@ The node size is `memory_mib` in `nodes.json` (11264 at the end). `make host-rep
 **The owner's choice: 11 GiB nodes** (11264 MiB). At 10 GiB, phase B's one-node-down fit was 16539 of 17096 MiB (about 0.5 GiB spare), and the raises still to come projected about 0.2 GiB. At 11 GiB the projection was about 2.2 GiB.
 
 **Phase D: rebuilt at 11 GiB.**
+
 - Host: peak VM RSS 33.1 GiB against a 38.6 GiB budget. Lowest MemAvailable 16.9 GiB. No swap-in. Full memory pressure 0.29 %.
 - `upgrade-talos`: 807 s; cp1 4 s, cp2 4 s, cp3 0 s, all 503 at the database switchover, none 000. The old drain-time 000s did not come back in C2 or D.
 - `upgrade-k8s`: 0 failed seconds of 449 (C2 had 1). The VIP is in 0 of 77 fallback lines, no BPF template compile follows the four VIP moves, and no lease was lost.
@@ -97,12 +99,14 @@ The lowering review that "Open items" promised ran after a full day. The first r
 | prometheus | 896 | 1359 | 1274 | 1002 | 1164 | 941 |
 
 **Two causes.**
+
 - *Page cache charged to the first reader.* The working set counts active page cache. The kernel charges it to the first Pod that read a file, and can reclaim it. One Grafana Pod read 989 MiB: 261 of RSS and 796 of cache. Minutes later the same containers read 24 to 68 MiB.
 - *A drill inside the window.* The lost-node drill ran about 02:00 to 05:00Z. The cilium-agent Pods read 476 to 565 MiB then and 233 to 323 after; the app backend 167 to 171 then and 84 to 98 after.
 
 Summed over the cluster the working set is about 10.9 GiB (cp1 1298, cp2 3944, cp3 5619 MiB) against 20.8 GiB of requests (allocatable 9556 MiB per node). Raising every request to its working set p95 would add about 1.75 GiB, and the cluster would no longer fit with one node down (about 19.4 GiB of 19.1).
 
 **What changed.** A request covers the container's RSS, the anonymous memory the kernel cannot reclaim without swap. So `make capacity-check` now fails on the RSS p95 and only warns when the working set alone is over the request (a container with no RSS series is judged on its working set).
+
 - Prometheus is the exception: its cache is its own TSDB and an eviction costs a WAL replay, so its request covers its working set: 896Mi to 1408Mi, limit 1400Mi to 2096Mi (1.5 x the 1395 MiB peak, rounded up to 16). It holds 177,974 head series, half from the API server job.
 - Argo CD application-controller: CPU request 115m to 215m (p95 194 m, in the drill's reconciles), limit 1528Mi to 1552Mi (RSS peak 1028 MiB x 1.5).
 - CPU requests, from the 24 h p95: app database 50m to 80m (70 m), otel-agent 35m to 45m (37 m), cilium-agent 150m to 210m (186 m), longhorn-global-manager 10m to 15m (10 m).

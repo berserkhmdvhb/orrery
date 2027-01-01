@@ -1,0 +1,8 @@
+{
+  "rules": ["links", "anchors", "line-links", "titles", "commands", "paths", "options", "variables", "shell"],
+  "allow": [
+    {"rule": "titles", "path": "gitops/cilium-config/ovh/README.md", "text": "the first heading is not of level 1", "reason": "a note beside manifests; gitops/ did not change when the check came"},
+    {"rule": "titles", "path": "gitops/values/ovh/README.md", "text": "the first heading is not of level 1", "reason": "a note beside values files; gitops/ did not change when the check came"},
+    {"rule": "paths", "path": "records/app-disruption.md", "text": "gitops/cilium-config/coredns-pdb.yaml", "reason": "a record names the file of its day; it is gitops/coredns/pdb.yaml now"}
+  ]
+}

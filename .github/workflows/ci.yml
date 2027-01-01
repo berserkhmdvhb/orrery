@@ -33,6 +33,7 @@ jobs:
         with:
           enable-cache: false
       - run: make tools scripts-check
+      - run: make docs-check docs-style-check
 
   tofu:
     name: OpenTofu (fmt, validate, test)

@@ -282,6 +282,7 @@ make talos-secrets-check                                 # the bundle against th
 ```
 
 **Cause and fix.**
+
 - A VM shut off or not defined, or a Talos port that stays silent after about four minutes: a VM that did not boot. `make start` boots a stopped lab; if the port stays silent, read the console (`virt-viewer --connect qemu:///system <node>`, see operate.md "The console") and see [A node has no IP](#a-node-has-no-ip-and-talosctl-gets-no-answer).
 - A node NotReady or a Talos service not running: usually a boot still in progress, so wait a minute and run `make status` again. One that stays is a stuck service (see the OVH entry on `ext-qemu-guest-agent` for the usual cause); `make down` and `make up` rebuild. An older Talos on one node: run the `make talos-upgrade TO_VERSION=<pin>` the line names.
 - The API server not answering yet: the VMs run but Kubernetes is still starting (a start takes a few minutes). Wait a minute and run `make status` again. If it stays, `talosctl --nodes <ip> services` shows whether `kubelet` and the control-plane services run (see [A node has no IP](#a-node-has-no-ip-and-talosctl-gets-no-answer)); the line has no age because libvirt's list does not give the VMs' start time.
@@ -559,7 +560,6 @@ which `helm template` never does (`gatewayAPI.gatewayClass.create: auto`).
 **Fix.** `make cilium-render`, review the diff, commit. The values set `gatewayAPI.gatewayClass.create: "true"`
 so that the render always holds the GatewayClass.
 
-
 ## `cilium connectivity test` hangs at "Waiting for deployment cilium-test-1/client to become ready"
 
 **Symptom.** The test prints `Deploying ... service` and then waits for ever at `Waiting for deployment
@@ -833,7 +833,6 @@ These timeouts (and the same for `the Talos services`, `ORRERY_SERVICES_TIMEOUT_
 
 **Fix.** Wait a few seconds (or `kubectl -n <namespace> get serviceaccount default`) and apply again.
 
-
 ## `make gitops-lint` passes but says `0 resource found`
 
 **Symptom.** Every `✓` line of `make gitops-lint` ends `Summary: 0 resource found in 0 file - Valid: 0, Invalid: 0, Errors: 0, Skipped: 0`, and nothing is validated.
@@ -972,7 +971,7 @@ shows what holds each port. For a forward that stops or never answers, add `V=1`
 
 ## A Prometheus target is down
 
-**Symptom.** In http://127.0.0.1:9090/targets (see [operate](operate.md#monitoring-grafana-prometheus-and-alertmanager)) a
+**Symptom.** In <http://127.0.0.1:9090/targets> (see [operate](operate.md#monitoring-grafana-prometheus-and-alertmanager)) a
 target is `DOWN`, or the alerts `TargetDown` or `KubeControllerManagerDown`, `KubeSchedulerDown`, `etcdInsufficientMembers` fire.
 
 **Check.** The error column says what failed. Then, by job:
@@ -1795,7 +1794,6 @@ sidecar log shows no `AccessDenied`, `ExpiredToken` or `no such host`, and Hubbl
 missing; Argo CD is not changed). Expired token: [rotate it](operate.md#rotate-the-r2-token). The backlog drains
 by itself once archiving works.
 
-
 ## WAL archiving fails after a rebuild: Expected empty archive
 
 **Symptom.** After `make down` and `make up`, the alert `DatabaseWalArchivingFailing` fires and the first Backup fails. The plugin sidecar logs
@@ -1820,7 +1818,6 @@ kubectl --kubeconfig "$K" -n app logs app-db-1 -c plugin-barman-cloud --tail=20
 
 **Fix.** `make gitops-up` writes the per-build path into the ObjectStore; archiving then starts by itself. Never set the annotation
 `cnpg.io/skipEmptyWalArchiveCheck`: it would mix two builds' WAL in one archive. Never delete in the bucket: older builds' paths are for restores.
-
 
 ## The Cluster says it cannot proceed to reconciliation due to an error while interacting with plugins
 
@@ -2045,7 +2042,7 @@ The message and the log name the S3 error code (`XAmzContentSHA256Mismatch` or `
 
 **Fix.** Correct the named cause and run `make etcd-offsite-backup` again; it is safe to repeat (each run uploads one new copy and keeps the newest 7). The local encrypted snapshot from the failed run stays in `~/.local/state/orrery/local/etcd/`.
 
-## OVH: x509: certificate is valid for ..., not <address>
+## OVH: `x509: certificate is valid for ..., not <address>`
 
 **Symptom.** `talosctl` through the load balancer fails with `x509: certificate is valid for 10.232.0.11, 127.0.0.1, ..., not <floating IP>`, or `Unavailable ... tls: failed to verify certificate`.
 
@@ -2172,7 +2169,7 @@ ORRERY_ENV=ovh make talos-secrets-check
 
 A `✗ ... does not belong to the ... cluster` names the wrong file.
 
-**Cause.** Both environments used one bundle path. Each environment now has its own (`local/talos-secrets.yaml.age` for local, `ovh/talos-secrets.yaml.age` for ovh).
+**Cause.** Both environments used one bundle path. Each environment now has its own (`~/.config/orrery/local/talos-secrets.yaml.age` for local, `~/.config/orrery/ovh/talos-secrets.yaml.age` for ovh).
 
 **Fix.** Commands for the owner to run, in this order. Keep the copy of the laptop's bundle until both checks pass.
 
@@ -2188,6 +2185,7 @@ Only when both say `✓`, delete `~/.config/orrery/talos-secrets-laptop.yaml.age
 ## OVH: the nodes reboot about every 70 minutes; the API answers EOF
 
 **Symptoms.**
+
 - `kubectl` says `Unable to connect to the server: EOF` through the load balancer. The members of ports 6443, 80 and 443 and most Talos listeners are in `ERROR`.
 - The serial console (`openstack console log show <server>`) shows `error running phase 9 in boot sequence ... context deadline exceeded`, then `rebooting in 10 seconds`, again and again.
 - `talosctl --nodes <ip> --endpoints <node listener> services` shows `ext-qemu-guest-agent` as `Waiting` for `/dev/virtio-ports/org.qemu.guest_agent.0` to exist.
@@ -2324,7 +2322,6 @@ talosctl --nodes <ip> --endpoints <node listener> services | grep ext-qemu-guest
 **Cause.** A name to move is already in the new place, so a move would overwrite it (a run wrote there after a half move), or another run holds a lock.
 
 **Fix.** Look at what the message names (names only; the script never reads a file). Keep the copy you want: move or remove the other by hand. For a lock, wait for the run, or see the entry on the lock above. Then run `make state-move` again; nothing was changed by the refused run.
-
 
 ## `✗ <NAME>=<value>: use 1 or 0`
 
@@ -2535,6 +2532,7 @@ env | grep -E '^(ORRERY_|DRY_RUN|NO_COLOR)'
 **Fix.** Read the chart's template for the binding and decide what the component needs. Either change the values so the binding goes away or is narrower, or add an entry to `gitops/builtin-role-bindings.json` with `role`, `kind`, `namespace` (ServiceAccount only), `name`, a `reason` saying what the component does with the grant, and a `reviewBy` date. An entry that no render binds any more is a `⚠` (stale): delete it. Other `✗` lines name a malformed entry (keys, empty reason, bad date) or a past `reviewBy`.
 
 Other messages of the same check:
+
 - `<env>: no ClusterRole or binding found in the scanned objects`: the render and the plain manifests under `gitops/` hold no ClusterRole, or no ClusterRoleBinding or RoleBinding, so the check saw nothing (a failed read, or a render that shrank). Run `make gitops-lint` and look at the render; it is never a pass.
 - `<env>: the chart render holds no ClusterRole or binding`: the chart render alone has none (the plain manifests do not stand in for it). Same fix: look at the render (`scripts/addons.sh render-apps`).
 - `<env>: the bindings to built-in roles could not be read from the render and the plain manifests`: `yq` failed on the render or a manifest (a malformed document). Run `yq . <file>` on the files under `gitops/` to find it.
@@ -2607,7 +2605,6 @@ Name the resource (kind, namespace, name; each is a regular expression, so `.*` 
 **Cause.** The result lacks the framework (the pinned `nsa` or `mitre` file is not a framework, or kubescape skipped it), or the framework counted no passed or failed resource (the paths held no resource the controls apply to).
 
 **Fix.** Check `.tools/cache/kubescape/scan-<env>.log` and `report-<env>.json` (`jq '.summaryDetails.frameworks[] | {name, ResourceCounters}'`). Run `make tools` to restore the artifacts. A render that shrank shows as the floor line instead.
-
 
 ## `make addons-scan` fails: `the renders gave N third-party images`, `talosctl gave N Talos images`, `the grype vulnerability DB could not be fetched`, `grype could not scan it` or `grype wrote no report`
 
@@ -3049,3 +3046,11 @@ it repairs it.
 **Fix.** If the deletion is meant, [approve it](deletion-guard.md#delete-a-protected-object) (`make approve-delete`). If the
 approval is refused with `only an approver may set`, your user name is not in `gitops/values/deletion-guard.yaml`
 (`kubectl --kubeconfig $K auth whoami`). If nothing else helps, [remove the guard](deletion-guard.md#emergency-removal).
+
+## `docs-style-check needs Docker`
+
+**Symptom.** `make docs-style-check` or `make check` stops with that line.
+
+**Cause.** The check runs markdownlint in a container, and no `docker` command is on `PATH`.
+
+**Fix.** Install Docker, or put it on `PATH`, then run the target again.

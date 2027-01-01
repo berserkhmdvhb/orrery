@@ -37,7 +37,7 @@ The script never prints a password: it names the file or the Secret. Read them i
 [operate.md](operate.md#argo-cd-the-ui-and-the-applications) and [operate.md](operate.md#monitoring-grafana-prometheus-and-alertmanager).
 The manual form of each forward stays in those sections.
 
-## Grafana: http://127.0.0.1:3000
+## Grafana: <http://127.0.0.1:3000>
 
 Sign in as `admin`. Start with **Explore** (compass icon):
 
@@ -51,24 +51,24 @@ Sign in as `admin`. Start with **Explore** (compass icon):
   `grafana_datasource: "1"`: only ConfigMaps are picked up (the sidecars have `resource: configmap`, and Grafana's ClusterRole
   `monitoring-grafana-clusterrole` cannot read Secrets), so one delivered as a Secret is ignored.
 
-## Prometheus: http://127.0.0.1:9090
+## Prometheus: <http://127.0.0.1:9090>
 
 - **Status → Targets:** every target `UP` (a down one: [troubleshooting.md](troubleshooting.md#a-prometheus-target-is-down)).
 - **Graph:** `{__name__=~"otelcol_.+"}` lists the OpenTelemetry Collector's own metrics, the health of the log pipeline.
 
-## Alertmanager: http://127.0.0.1:9093
+## Alertmanager: <http://127.0.0.1:9093>
 
 `Watchdog` always fires: it is there to prove the alert path works, so its absence is the problem. `critical` and `warning` alerts
 are also sent to Telegram ([alerts.md](alerts.md)); `Watchdog`, `InfoInhibitor` and `info` go to the `null` receiver.
 
-## Argo CD: https://127.0.0.1:8080
+## Argo CD: <https://127.0.0.1:8080>
 
 The certificate is self-signed (accept it). Sign in as `admin`; the password is in the Secret `argocd-initial-admin-secret`
 (the command is in [operate.md](operate.md#argo-cd-the-ui-and-the-applications)). Each Application shows **Sync** (`Synced` or
 `OutOfSync`: Git against the cluster) and **Health** (`Healthy`, `Progressing`, `Degraded`). Open an `OutOfSync` Application and click
 **App Diff**: red lines are what the cluster has and Git does not, green the other way round. After a push, give it about a minute.
 
-## Hubble: http://127.0.0.1:12000
+## Hubble: <http://127.0.0.1:12000>
 
 Pick a namespace at the top, then read the boxes (workloads) and arrows (flows); click a box to filter on it. Good first looks:
 
@@ -78,7 +78,7 @@ Pick a namespace at the top, then read the boxes (workloads) and arrows (flows);
 
 The table below the map has a **verdict** column: `forwarded` is normal; a red `dropped` is a network policy or a broken path.
 
-## Longhorn: http://127.0.0.1:8081
+## Longhorn: <http://127.0.0.1:8081>
 
 **Volume** lists each volume (`healthy`, `attached` or `detached`) and its replicas: two on different nodes, or one for a `longhorn-single` volume (the database and OpenBao). **Node** shows the three disks and
 whether scheduling is on. **Backup** lists backups when a target is set. A volume that stays `degraded`:

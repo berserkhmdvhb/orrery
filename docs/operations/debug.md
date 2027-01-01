@@ -146,7 +146,7 @@ Work from the node outwards.
    ```
 
    *Expected:* three nodes above 0 in the first, nothing (or 0) in the second. An empty first result: the agent is not scraped; check the target
-   `monitoring/otel-agent` on http://127.0.0.1:9090/targets (the node IP and port 8888).
+   `monitoring/otel-agent` on <http://127.0.0.1:9090/targets> (the node IP and port 8888).
 4. Do Talos's own logs reach the agent? The agent listens on `127.0.0.1:54170` (service logs) and `127.0.0.1:54171` (kernel). Check what
    the node sends:
 

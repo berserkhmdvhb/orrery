@@ -81,7 +81,7 @@ Read each list of changes, then type `yes` at both of orrery's questions (tofu n
 
 *Expected:* `Apply complete! Resources: 13 added`, `✓ the machines are up`, `Apply complete! Resources: 7 added`,
 `==> waiting for the API and 3 Ready nodes (up to 300s)`, three `condition met` lines, then `✓ the secrets bundle is written`, then `✓ the cluster is up (...)`. `make up` took
-181 s, of which `✓ the cluster is up (170s)` is the cluster part. It also writes the encrypted Talos secrets bundle to `~/.config/orrery/local/talos-secrets.yaml.age` (ovh: `ovh/talos-secrets.yaml.age`; mode 600, the plaintext removed; [operate.md](operate.md#the-encrypted-talos-secrets-bundle)). The `✓` means usable: the checks below
+181 s, of which `✓ the cluster is up (170s)` is the cluster part. It also writes the encrypted Talos secrets bundle to `~/.config/orrery/local/talos-secrets.yaml.age` (ovh: `~/.config/orrery/ovh/talos-secrets.yaml.age`; mode 600, the plaintext removed; [operate.md](operate.md#the-encrypted-talos-secrets-bundle)). The `✓` means usable: the checks below
 are confirmations, not waits.
 
 ```
@@ -184,7 +184,7 @@ kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd get pods
 kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n argocd port-forward --address 127.0.0.1 svc/argocd-server 8080:443
 ```
 
-*Expected:* the controller, server, repo-server and redis Pods Running. https://127.0.0.1:8080 shows the Applications (self-signed
+*Expected:* the controller, server, repo-server and redis Pods Running. <https://127.0.0.1:8080> shows the Applications (self-signed
 certificate; user `admin`). **Owner:** the initial password, printed to your terminal only:
 `kubectl --kubeconfig "${HOME}/.local/state/orrery/local/kubeconfig" -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo`.
 More: [operate.md](operate.md#argo-cd-the-ui-and-the-applications).
@@ -257,7 +257,7 @@ curl -sG 127.0.0.1:9090/api/v1/query --data-urlencode 'query=ALERTS{alertname="W
 *Expected:* the first result is empty (no target is down); the second lists `Watchdog` firing, which proves the alert path.
 A target is down: [troubleshooting](troubleshooting.md#a-prometheus-target-is-down).
 
-**Owner:** Grafana. Port-forward `svc/monitoring-grafana 3000:80`, open http://127.0.0.1:3000, user `admin`; the password is in
+**Owner:** Grafana. Port-forward `svc/monitoring-grafana 3000:80`, open <http://127.0.0.1:3000>, user `admin`; the password is in
 `~/.config/orrery/grafana-admin-password` (`cat` it in your terminal only). *Expected:* the Kubernetes dashboards show data for all
 three nodes. More: [operate.md](operate.md#monitoring-grafana-prometheus-and-alertmanager).
 

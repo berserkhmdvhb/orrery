@@ -147,7 +147,7 @@ make gitops-status
 kubectl --kubeconfig "${HOME}/.local/state/orrery/local/kubeconfig" -n argocd port-forward --address 127.0.0.1 svc/argocd-server 8080:443
 ```
 
-Open https://127.0.0.1:8080 (the certificate is self-signed). The UI is reached only this way: no Ingress, no
+Open <https://127.0.0.1:8080> (the certificate is self-signed). The UI is reached only this way: no Ingress, no
 LoadBalancer. The user is `admin`.
 
 (owner only, never an agent) The initial admin password, printed to your terminal:
@@ -170,7 +170,7 @@ cd ~/Documents/projects/k8s/repo/orrery
 kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n longhorn-system port-forward --address 127.0.0.1 svc/longhorn-frontend 8081:80
 ```
 
-Open http://127.0.0.1:8081. The UI is reached only this way: no Ingress, no LoadBalancer. In another terminal, the
+Open <http://127.0.0.1:8081>. The UI is reached only this way: no Ingress, no LoadBalancer. In another terminal, the
 same facts without a browser:
 
 ```
@@ -209,9 +209,9 @@ kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n monitoring port-f
 kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig -n monitoring port-forward --address 127.0.0.1 svc/monitoring-kube-prometheus-alertmanager 9093:9093
 ```
 
-Open http://127.0.0.1:3000 (Grafana, user `admin`), http://127.0.0.1:9090/targets (every target should be `UP`: the kubelets,
+Open <http://127.0.0.1:3000> (Grafana, user `admin`), <http://127.0.0.1:9090/targets> (every target should be `UP`: the kubelets,
 the API server, etcd, the scheduler, the controller manager, kube-state-metrics, node-exporter, CoreDNS, Cilium, Hubble,
-Longhorn) and http://127.0.0.1:9093 (the `Watchdog` alert is always firing: it proves the alert path works; `critical` and `warning` alerts
+Longhorn) and <http://127.0.0.1:9093> (the `Watchdog` alert is always firing: it proves the alert path works; `critical` and `warning` alerts
 go to Telegram when the bot is set up, the rest to the `null` receiver: [alerts](alerts.md)).
 
 (owner only, never an agent) The Grafana admin password, printed to your terminal from the file `make gitops-up` made:
@@ -687,6 +687,7 @@ What it does, in order (about 12½ minutes in the drill):
 **The probe will show blips**, so the app is not at 0 failed seconds: about 3 s of curl 28 or 7 at the Talos CA rotation, about 6 s while the API servers and Cilium restart, and, in that measurement, about 32 s of 503 while the database restarted its primary in place. The Cluster now uses `primaryUpdateMethod: switchover`, which cut a rolling restart from 16 to 7 failed seconds ([records/0009](../../records/0009-lost-storage-node.md)); a rotation has not been measured again. Nothing else failed.
 
 **A `✗` means:**
+
 - *"no control plane answers" or a missing key, runtime dir or state file:* nothing was changed; fix the named thing and run again.
 - *"talosctl rotate-ca failed":* see [rotate-ca failed midway](troubleshooting.md#rotate-ca-failed-midway).
 - *"Pods still older than ...":* a restart did not finish; see [x509 in Pods](troubleshooting.md#x509-certificate-signed-by-unknown-authority-in-pods-after-a-ca-rotation).
@@ -1080,6 +1081,7 @@ make writer-check ACKS_FILE=<the .acks file the writer printed>
 `AVOID_NODES` (comma separated) keeps the writer off a node you are about to stop (a node affinity `NotIn`); leave it out otherwise.
 
 *Expected:*
+
 - **While it runs:** one line per second, `✓ HH:MM:SS 5/5`, or `✗ HH:MM:SS 3/5` for a second in which some inserts failed (local time). The writer reconnects to its log if the stream breaks, and dedupes the lines it has already seen.
 - **At the end:** a result line with the acknowledged and failed counts and the longest failed run, then `acknowledged numbers: …/writer-<run>.acks` (`~/.local/state/orrery/local/drills/`, mode 600). The Pod is deleted.
 - **From `writer-verify`:** `✓ all N acknowledged writes are in the table`. It reads `writer_drill` on the current primary through `kubectl exec` (never `kubectl cnpg psql`, which runs a plain `kubectl exec` that ignores `--kubeconfig` and reaches the default cluster). It exits 1 if any acknowledged write is missing.
@@ -1161,7 +1163,7 @@ cd ~/Documents/projects/k8s/repo/orrery
 kubectl --kubeconfig ~/.local/state/orrery/local/kubeconfig get --raw '/api/v1/namespaces/monitoring/services/monitoring-kube-prometheus-prometheus:http-web/proxy/api/v1/query?query=max_over_time(container_memory_working_set_bytes%7Bcontainer!%3D%22%22,container!%3D%22POD%22%7D%5B7d%5D)' | jq -r '.data.result[] | [.metric.namespace, .metric.container, (.value[1] | tonumber / 1048576 | floor)] | @tsv' | sort -k3 -n -r | head -30
 ```
 
-*Expected:* lines of `namespace`, `container` and the peak in MiB, for example `monitoring	prometheus	1769`. A history shorter than a day or two (a fresh build) understates the peaks: wait before changing a limit.
+*Expected:* lines of `namespace`, `container` and the peak in MiB, for example `monitoring prometheus 1769`. A history shorter than a day or two (a fresh build) understates the peaks: wait before changing a limit.
 
 **An `OOMKilled` container** means its limit is below a real peak: raise the limit from a new peak with the rule above (and the request with it if the limit would end below it), in the chart values, push, and run `make capacity-check` ([troubleshooting](troubleshooting.md#a-pod-is-oomkilled-after-the-memory-limits-were-set)).
 
@@ -1387,6 +1389,7 @@ kubectl --kubeconfig "$K" -n kube-system get lease kube-controller-manager kube-
 ```
 
 *Expected:*
+
 - the first command lists the two `app-db` Pods with the role `primary` or `replica` and their nodes;
 - the second prints one line, from the node that holds the VIP, ending `ens3/10.231.0.39/32`;
 - the third prints the L2 lease's holder, such as `orrery-cp1`;
@@ -1494,7 +1497,6 @@ rm -f "${XDG_RUNTIME_DIR}/orrery-survivor.kubeconfig"
 ```
 
 *Expected:* no output. `ls "${XDG_RUNTIME_DIR}"/orrery-survivor.kubeconfig` finds nothing.
-
 
 ## OVHcloud: talosctl by hand
 

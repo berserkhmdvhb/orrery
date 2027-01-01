@@ -157,7 +157,6 @@ What stays, and why:
   ([operate.md](operate.md#back-up-and-restore-the-database-cloudflare-r2)). `~/.config/orrery/backup-s3.env` stays too (mode 600, never
   in the repository). To delete the backups, empty and delete the bucket and revoke the token in the Cloudflare dashboard (owner).
 
-
 ## OVHcloud: teardown and the empty check
 
 Billing stops only when the resources are gone, so always finish with the check. The order is local's: first what Argo CD made, then the cluster state and the machines.

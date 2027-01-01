@@ -5,6 +5,7 @@
 Power a control-plane node off without warning (`virsh destroy`, like a power cut) while the app is serving and a Pod writes to the database, and measure what the cluster does by itself: when the node is marked NotReady, when the database gets a new primary, when `kubectl` through the VIP answers again, how many requests fail, and whether any acknowledged write is lost. Then find out why each delay is as long as it is, and fix what a setting can fix.
 
 Pass marks (from the plan, the numbers are seconds from T0, the moment of the power-off):
+
 - **Drill A, the node that holds the database primary (not the VIP):** recovery with no hand step within 90 s (a new primary, writes accepted, probe and writer answering). Then start the node and record when the instance is a replica again.
 - **Drill B, the node that holds the VIP (not the primary):** `kubectl` through the VIP answers within 60 s, the probe shows 0 failed seconds, and etcd keeps quorum.
 - **Every drill:** no acknowledged write is lost.

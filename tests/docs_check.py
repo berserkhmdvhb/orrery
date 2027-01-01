@@ -1,6 +1,6 @@
-"""Checks of the runbooks (tests/docs.bats runs them): links and anchors, make targets, scripts paths, record sections.
+"""Checks of the runbooks (tests/docs.bats runs them): make targets, scripts paths, record sections.
 
-Usage: python3 -I tests/docs_check.py ROOT links|targets|scripts|records|kubectl-names|alert-runbooks
+Usage: python3 -I tests/docs_check.py ROOT targets|scripts|records|kubectl-names|alert-runbooks
 Prints one line per problem, and exits 1 if there is any. `scripts` also lists the script files the docs name when called as
 `scripts-named`.
 """
@@ -56,21 +56,7 @@ def anchors(path: Path) -> set[str]:
 
 
 bad: list[str] = []
-if what == "links":
-    for f in docs():
-        prose = " ".join(split(f.read_text())[0])
-        prose = re.sub(r"`[^`]*`", "", prose)
-        for target in re.findall(r"\]\(([^)\s]+)\)", prose):
-            if re.match(r"^[a-z]+:", target):
-                continue
-            path, _, frag = target.partition("#")
-            dest = (f.parent / path).resolve() if path else f
-            rel = f.relative_to(root)
-            if not dest.exists():
-                bad.append(f"{rel}: broken link {target}")
-            elif frag and dest.suffix == ".md" and frag not in anchors(dest):
-                bad.append(f"{rel}: broken anchor {target}")
-elif what == "targets":
+if what == "targets":
     makefile = (root / "Makefile").read_text()
     have = set(re.findall(r"^([a-z][a-z0-9-]*):", makefile, re.M))
     for f in docs():

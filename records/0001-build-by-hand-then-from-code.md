@@ -151,10 +151,10 @@ complete! Resources: 10 added`. Each node then answers (the client section is yo
 
 ```
 Server:
-	NODE:        10.231.0.11
-	Tag:         v1.14.7
-	SHA:         55021d7c
-	OS/Arch:     linux/amd64
+    NODE:        10.231.0.11
+    Tag:         v1.14.7
+    SHA:         55021d7c
+    OS/Arch:     linux/amd64
 ```
 
 Step 3: `generating PKI and tokens`, then `Created ...controlplane.yaml`, `...worker.yaml`, `...talosconfig`.

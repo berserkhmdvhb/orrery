@@ -217,6 +217,7 @@ Both drills ran on `orrery-cp1` the same day, 05:39 to 05:57 UTC, with the probe
 - Nothing was changed in the repository's Talos patches. The rule for a change was "etcd or the API server killed, evicted or starved", and neither was.
 
 **Proposals, not applied** (each needs its own drill):
+
 1. A soft memory threshold, for example `evictionSoft: memory.available<1Gi` with a 30 s grace period, so the kubelet evicts by its own ranking before the node stalls; the drill went from 1123 MiB free to a stall in 2 s, so the 10 s housekeeping may be too slow to help and this must be measured.
 2. A `nodefs.available` and `imagefs.available` threshold stated in the patch (today it is the kubelet's default, 15 % of 56 GiB), so that the number is not a surprise: it is 8.4 GiB, and etcd's share of the disk is 0.5 GB.
 3. A memory limit on every long-running Pod in the app path, so that a node-wide squeeze does not need a kill by Talos at the end.

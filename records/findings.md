@@ -769,7 +769,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 
 ### The names gate blocks
 - **Happened:** the names gate ran in report-only mode through the whole of task 10, so a new name that broke `NAMING.md` was listed and merged anyway.
-- **Fix:** PR #92 (scripts hardening, task 10e). With every rename merged (0 violations, 12 excepted), `make scripts-check` runs `scripts/check/names.sh` without `--report`: a violation fails it and CI's Scripts job. An exception is a line with its kind and reason in `tools/naming-exceptions.txt`; a stale or malformed line fails in both modes. AGENTS.md rule 8 says so.
+- **Fix:** PR #92 (scripts hardening, task 10e). With every rename merged (0 violations, 12 excepted), `make scripts-check` runs `scripts/check/names.sh` without `--report`: a violation fails it and CI's Scripts job. An exception is a line with its kind and reason in `tools/naming-exceptions.txt`; a stale or malformed line fails in both modes. AGENTS.md says so.
 - **Record:** PR #92 (scripts hardening, task 10e).
 - **Lodestar:** applied in plans: a names gate that blocks, with exceptions only by reasoned line, binds infra and the template once their renames are done.
 
@@ -1128,6 +1128,13 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **After:** `tests/tools.bats` covers exit 35 then 0, 52 then 0, 56 three times, 22 once (one call) and the same arguments on every try, with the curl stub's opt-in `STUB_CURL_EXITS` and the `nosleep` stub. No live call.
 - **Record:** PR #139.
 - **Lodestar:** a client's built-in retry list is not "transient errors": check which exits it skips (a reset) and which it must not retry (a 404), and bound the extra loop.
+
+### A stop test gave the stub less than a second, and main turned red after a change of text only
+- **Expected:** #193 changed only `AGENTS.md`; CI on main is as green as on the pull request.
+- **Happened** (2026-12-31): `stop: graceful shutdown, workers before the control plane` failed on main. `stop.sh` had forced `orrery-cp1` off.
+- **Why:** the test's limit was 1 s. bash's `SECONDS` counts whole seconds, so the limit is anything from almost none to one second, and the stub's shutdown runs in the background. On a busy runner it came too late.
+- **Fix:** 30 s in that test, as `tests/stop-start.bats` has; it ends as soon as the nodes are off. A stub shutdown made 1.5 s late fails the old test and passes the new one. PR #194.
+- **Lesson:** a limit of one second belongs only in a test that wants it to run out.
 
 ## Secrets
 

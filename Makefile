@@ -109,7 +109,7 @@ ifneq ($(call is_on,V),)
 export ORRERY_VERBOSE := 1
 endif
 
-.PHONY: help tools secrets-check actions-check scripts-check scripts-fmt rules-check tofu-check check addons-verify addons-lock addons-scan cilium-render cilium-check gitops-lint gitops-scan openbao-trial openbao-trial-lab openbao-keygen openbao-key-restore openbao-ca-keygen openbao-ca-install openbao-ca-status openbao-ca-reissue openbao-login openbao-recovery-keygen openbao-recover openbao-restore-fetch openbao-restore openbao-canary openbao-rehearsal gitops-keygen gitops-up gitops-down gitops-status approve-delete backup-keygen etcd-snapshot etcd-offsite-backup etcd-offsite-fetch etcd-recover certs-check talos-secrets-export talos-secrets-check talos-secrets-import certs-rotate certs-restart talosconfig-regain ca-export probe-run writer-run writer-check drill-check-images talos-upgrade k8s-upgrade nodes-reboot capacity-check host-watch host-report image-fetch ovh-image ovh-firewall ovh-allowlist-check ovh-check machines-up machines-down cluster-up cluster-down up down stop start status naming-sync state-move ui-open ui-list
+.PHONY: help tools secrets-check actions-check scripts-check scripts-fmt docs-check docs-style-check rules-check tofu-check check addons-verify addons-lock addons-scan cilium-render cilium-check gitops-lint gitops-scan openbao-trial openbao-trial-lab openbao-keygen openbao-key-restore openbao-ca-keygen openbao-ca-install openbao-ca-status openbao-ca-reissue openbao-login openbao-recovery-keygen openbao-recover openbao-restore-fetch openbao-restore openbao-canary openbao-rehearsal gitops-keygen gitops-up gitops-down gitops-status approve-delete backup-keygen etcd-snapshot etcd-offsite-backup etcd-offsite-fetch etcd-recover certs-check talos-secrets-export talos-secrets-check talos-secrets-import certs-rotate certs-restart talosconfig-regain ca-export probe-run writer-run writer-check drill-check-images talos-upgrade k8s-upgrade nodes-reboot capacity-check host-watch host-report image-fetch ovh-image ovh-firewall ovh-allowlist-check ovh-check machines-up machines-down cluster-up cluster-down up down stop start status naming-sync state-move ui-open ui-list
 
 # The names a person typed before task 10c3: each prints the warning and runs the new target.
 $(eval $(call renamed_target,secrets,secrets-check))
@@ -142,6 +142,8 @@ help:
 	  actions-check "actionlint and zizmor (offline) over .github/" \
 	  scripts-check "shellcheck and shfmt over scripts/ and the bats files, ruff (lint and format) and mypy --strict over the Python files, bats tests/ in parallel (BATS_JOBS=n files at a time, default the core count; BATS_JOBS=1 is serial), check/versions.sh, then the names gate (check/names.sh; a violation fails)" \
 	  scripts-fmt "Runs scripts/check/scripts-fmt.sh: ruff check --fix and ruff format over scripts/*.py and tests/*.py (the fixes scripts-check asks for)" \
+	  docs-check "Check the Markdown pages (tools/docs-check.json) and that the copied checker is unedited" \
+	  docs-style-check "Check how the Markdown pages are written (markdownlint, in a container; needs Docker)" \
 	  rules-check "promtool check rules over every PrometheusRule in gitops/monitors" \
 	  tofu-check "tofu fmt, validate and test per root, then checkov (no network) over the OpenTofu files" \
 	  check "Run all the gates above" \
@@ -231,13 +233,29 @@ scripts-check:
 scripts-fmt:
 	@scripts/check/scripts-fmt.sh
 
+# tools/docs_check.py and tools/naming_copy.py are sealed copies from the organization's .github repository.
+# The rules head, index and places are off in tools/docs-check.json (JSON holds no comment): on with the folders.
+docs-check:
+	@python3 -I tools/naming_copy.py check tools/docs_check.py
+	@python3 -I tools/naming_copy.py check tools/naming_copy.py
+	@python3 -I tools/docs_check.py
+
+# markdownlint-cli2 v0.25.0. Nothing updates this pin by itself: take the digest of the new version from Docker Hub.
+MARKDOWNLINT_IMAGE := davidanson/markdownlint-cli2@sha256:b08223e17462fa15145e5ec429cd965cda4f9bc006ead6cd4dacc7de1a4edb06
+
+# The container reads the checkout and nothing else: no network, no write access, no rights.
+docs-style-check:
+	@command -v docker >/dev/null || { echo "docs-style-check needs Docker" >&2; exit 127; }
+	@docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+	  -v "$(CURDIR):/workdir:ro" $(MARKDOWNLINT_IMAGE) '**/*.md'
+
 rules-check:
 	@scripts/check/rules.sh
 
 tofu-check:
 	@scripts/check/tofu.sh
 
-check: secrets-check actions-check scripts-check rules-check tofu-check
+check: secrets-check actions-check scripts-check docs-check docs-style-check rules-check tofu-check
 
 addons-verify:
 	@scripts/addons.sh verify

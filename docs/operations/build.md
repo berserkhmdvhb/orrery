@@ -439,7 +439,6 @@ the Cluster `app-db` names that ObjectStore, so without it `gitops-up` prints `â
 WAL piles up in `pg_wal` until the alert `DatabaseWalArchivingFailing` fires ([troubleshooting.md](troubleshooting.md#wal-archiving-fails-the-objectstore-or-its-secret-is-missing)).
 The bucket and token steps are in [operate.md](operate.md#back-up-and-restore-the-database-cloudflare-r2).
 
-
 ## 8b. OVHcloud: the machines and the cluster (step 7)
 
 Needs [the owner's setup](setup.md#7-ovhcloud-the-account-the-project-and-the-two-files-owner-once-step-7) (both files, mode 600) and `make tools`. The local path above is untouched. Live checks are pending: the commands are built and tested against stubs only.

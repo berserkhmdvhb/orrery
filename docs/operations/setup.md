@@ -49,6 +49,8 @@ make check
 echo $?
 ```
 
+`make check` needs Docker for `make docs-style-check`; the first run pulls its pinned image (network).
+
 *Expected:* `make tools` installs the pinned tools into `.tools/bin` and verifies each sha256. `make check`
 ends with exit code 0 and gitleaks reports no leaks. The links in `.tools/bin` are relative (`../opt/<tool>-<version>/...`), so they hold
 if the repository or a worktree is moved or removed; running `make tools` again replaces any old absolute link. `make tools` also installs `rush` (the runner `bats --jobs` uses to run the test files in parallel): `make tools` has already checked the archive's sha256 against `tools/pins.tsv`; the version shows offline with `.tools/bin/rush -h | grep -m1 '^Version:'` (`Version: 0.11.1`). Do not run `rush --version` (`-V`): it checks GitHub for a newer release. A normal run (`rush -j 2 ...`) makes no network connection. `make tools` also installs `ruff` and `mypy` (`.tools/bin/ruff --version`: `ruff 0.17.6`; `.tools/bin/mypy --version`: `mypy 2.4.1`); `make check` runs them over the Python files in `scripts/` and `tests/`, and `make scripts-fmt` fixes the lint and format findings ruff can fix. It installs `checkov` too (`.tools/bin/checkov --version`: `3.4.5`, infra's version); `make tofu-check` runs it after `tofu fmt`, `validate` and `test`, over the OpenTofu files, with no network (`--skip-download`). *Expected:* `✓ checkov 3.4.5: 4 passed, 0 failed, 0 skipped, 0 parsing errors` and `✓ 11 checks passed`. A finding is fixed or skipped inline with a reason (`# checkov:skip=CKV_X: why`); never change a resource's attributes only to quiet it, because `ovh/` is live.
