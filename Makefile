@@ -165,7 +165,7 @@ endif
 
 ## Show this list; make help TARGET=<name> explains one command
 # TARGET=<name> prints the text above that command in this file.
-help: export HELP_TARGET = $(TARGET)
+help: export ORRERY_HELP_TARGET = $(TARGET)
 help:
 	@awk -v renamed='$(strip $(RENAMED_TARGETS))' -v until='$(RENAMES_END)' -f scripts/lib/make-help.awk $(firstword $(MAKEFILE_LIST))
 

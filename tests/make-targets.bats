@@ -71,7 +71,7 @@ TARGETS=(
 @test "make help fits on a screen: every line of the list is at most 100 characters, in groups" {
   run make --no-print-directory -C "${ROOT}" help
   [ "$(grep -c '^[A-Z]' <<<"${output}")" -ge 10 ]
-  [ -z "$(grep -v '^Renamed' <<<"${output}" | grep -E '^.{101}')" ]
+  awk '!/^Renamed/ && length > 100 { print; long = 1 } END { exit long }' <<<"${output}"
 }
 
 @test "make help TARGET= explains one command, and an unknown one is exit 2" {
