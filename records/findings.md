@@ -1133,7 +1133,7 @@ Each entry ends with a Lodestar line: whether the lesson applies to the Lodestar
 - **Expected:** #193 changed only `AGENTS.md`; CI on main is as green as on the pull request.
 - **Happened** (2026-12-31): `stop: graceful shutdown, workers before the control plane` failed on main. `stop.sh` had forced `orrery-cp1` off.
 - **Why:** the test's limit was 1 s. bash's `SECONDS` counts whole seconds, so the limit is anything from almost none to one second, and the stub's shutdown runs in the background. On a busy runner it came too late.
-- **Fix:** 30 s in that test, as `tests/stop-start.bats` has; it ends as soon as the nodes are off. A stub shutdown made 1.5 s late fails the old test and passes the new one. PR #N.
+- **Fix:** 30 s in that test, as `tests/stop-start.bats` has; it ends as soon as the nodes are off. A stub shutdown made 1.5 s late fails the old test and passes the new one. PR #194.
 - **Lesson:** a limit of one second belongs only in a test that wants it to run out.
 
 ## Secrets
