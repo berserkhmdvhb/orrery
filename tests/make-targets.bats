@@ -56,13 +56,37 @@ TARGETS=(
   local n t phony
   run make -C "${ROOT}" help
   [ "${status}" -eq 0 ]
-  read -r -a phony <<<"$(sed -n 's/^\.PHONY: //p' "${ROOT}/Makefile")"
+  # one .PHONY line for each group; every target of the file is in one of them, once
+  read -r -a phony <<<"$(sed -n 's/^\.PHONY: //p' "${ROOT}/Makefile" | tr '\n' ' ')"
+  [ "${#phony[@]}" -ge 70 ]
+  [ "$(printf '%s\n' "${phony[@]}" | sort)" = "$(grep -oE '^[a-z][a-z0-9-]*:' "${ROOT}/Makefile" | tr -d : | sort -u)" ]
   for n in "${phony[@]}"; do
     grep -qE "^  ${n} +[^ ]" <<<"${output}" || { echo "no help line for ${n}"; false; }
   done
   renamed=$(grep '^Renamed (until 2027-01-15):' <<<"${output}")
   [ -n "${renamed}" ]
   for t in "${TARGETS[@]}"; do [[ " ${renamed} " == *" ${t%%:*} "* ]] || { echo "${t%%:*} is not listed as renamed"; false; }; done
+}
+
+@test "make help fits on a screen: every line of the list is at most 100 characters, in groups" {
+  run make --no-print-directory -C "${ROOT}" help
+  [ "$(grep -c '^[A-Z]' <<<"${output}")" -ge 10 ]
+  [ -z "$(grep -v '^Renamed' <<<"${output}" | grep -E '^.{101}')" ]
+}
+
+@test "make help TARGET= explains one command, and an unknown one is exit 2" {
+  run make --no-print-directory -C "${ROOT}" help TARGET=etcd-offsite-fetch
+  [ "${status}" -eq 0 ]
+  [[ "${lines[0]}" == "etcd-offsite-fetch: "* && "${output}" == *"KEEP=1"* && "${output}" != *"etcd-recover"* ]]
+  run --separate-stderr make --no-print-directory -C "${ROOT}" help TARGET=nope
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"no target of that name"* ]]
+  # a value of the environment is no option, and a shell never sees the text
+  TARGET=etcd-recover run make --no-print-directory -C "${ROOT}" help
+  [[ "${output}" == "Available Makefile commands:"* ]]
+  run make --no-print-directory -C "${ROOT}" help TARGET='$(touch x)`touch x`"; touch x'
+  [ "${status}" -eq 2 ]
+  [ ! -e "${ROOT}/x" ]
 }
 
 @test "make help is the default goal" {
