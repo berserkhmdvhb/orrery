@@ -14,7 +14,8 @@ runbooks then show only what is specific to a step.
 
 `scripts/scripts-skeleton.sh` is the template of a new script (see [Writing a script](#writing-a-script)); it has no execute bit and no make target runs it.
 
-`make` targets are one line each: `make help` lists them.
+`make help` lists the commands by group, one line each; `make help TARGET=<name>` explains one, with the values it takes. Both come from
+the comments of the `Makefile` (`##@` a group, `##` the line of a command, `#` its details), read by `scripts/lib/make-help.awk`.
 
 ## What every script does
 
