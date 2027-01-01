@@ -31,7 +31,8 @@ cap make tools             # once: the pinned tools into .tools/bin (needs the n
 cap make scripts-check     # shellcheck, shfmt, ruff, mypy, bats, versions, names
 cap make docs-check        # the Markdown pages: links, commands and paths
 cap make docs-style-check  # how they are written (needs Docker)
-cap make check             # every gate (needs Docker; tofu and the first image pull need the network)
+cap make check             # all of these, and the secret, workflow, rule and tofu checks (needs Docker; partly the network)
+cap make addons-verify cilium-check gitops-lint gitops-scan   # after a change under gitops/ or addons/ (needs the network)
 BATS_TEST_TIMEOUT=60 cap .tools/bin/bats tests/<file>.bats   # one file; a test over 60 s fails instead of hanging
 ```
 
@@ -46,7 +47,7 @@ BATS_TEST_TIMEOUT=60 cap .tools/bin/bats tests/<file>.bats   # one file; a test 
   ([the library](docs/operations/scripts.md#the-library)), and call `need_local` in a local-only script. A missed input
   stopped live runs
   ([finding](records/findings.md#a-laptop-only-script-ran-under-orrery_envovh-and-one-wrapper-after-another-lacked-an-environment-input)).
-  `tests/env-contract.bats` checks both.
+  `tests/env-contract.bats` checks the paths, and `need_local` in the scripts it lists: add a new local-only script there.
 - **Make no live call in a test** ([how to stub](docs/operations/scripts.md#tests)).
 - **Never print a secret or pass it in argv.** Pass it by stdin or the environment. A loader registers it with
   `redaction::add`; output goes through `redaction::run`. For a command you run by hand: `… 2>&1 | scripts/redact.sh`
