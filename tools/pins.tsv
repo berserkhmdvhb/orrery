@@ -42,7 +42,7 @@ promtool	3.16.0	linux-amd64	https://github.com/prometheus/prometheus/releases/do
 otelcol-contrib	0.166.0	linux-amd64	https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v0.166.0/otelcol-contrib_0.166.0_linux_amd64.tar.gz	928cb39c115d428c53211818b7e33cd8b26810b8896dc74e0bd13b8d1457c391
 otelcol-k8s	0.166.0	linux-amd64	https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v0.166.0/otelcol-k8s_0.166.0_linux_amd64.tar.gz	e07a857b3e6db1d08c909741e28db7f2e3e0657736e30c67e31432d8d535f508
 shfmt	v3.14.1	linux-amd64	https://github.com/mvdan/sh/releases/download/v3.14.1/shfmt_v3.14.1_linux_amd64	76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf
-cosign	v3.1.6	linux-amd64	https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64	318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
+cosign	3.1.7	linux-amd64	https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64	318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
 kyverno	v1.20.0	linux-amd64	https://github.com/kyverno/kyverno/releases/download/v1.20.0/kyverno-cli_v1.20.0_linux_x86_64.tar.gz	06b8f3ca7b5626473be8fb4d343ad54ab84e317142766f72420e7d44b80942e2
 kubectl-cnpg	1.30.2	linux-amd64	https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v1.30.2/kubectl-cnpg_1.30.2_linux_x86_64.tar.gz	a926584a2506f2beff624af03d22eb742d6227e259e364e603ea2f88a791a507
 hubble	v1.20.4	linux-amd64	https://github.com/cilium/hubble/releases/download/v1.20.4/hubble-linux-amd64.tar.gz	78ed68bd56d244bf2691ae4ba186d78e87e6814df58573d6de6089d0e5d7ddd8
