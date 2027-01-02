@@ -4,5 +4,5 @@ description: Wrapper that pins the Cilium chart; scripts/addons.sh render-cilium
 version: 0.0.0
 dependencies:
   - name: cilium
-    version: 1.20.5
+    version: 1.20.6
     repository: https://helm.cilium.io/
