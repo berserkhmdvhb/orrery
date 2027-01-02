@@ -30,6 +30,16 @@ copy() {
   [ "${status}" -eq 0 ] || { echo "${output}"; false; }
 }
 
+@test "scripts/README.md has one line for every script" {
+  local f n bad=""
+  while read -r f; do
+    f="$(realpath --relative-to="${ROOT}/scripts" -m "${ROOT}/${f}")"
+    n="$(grep -cF -- "| [${f}](${f}) |" "${ROOT}/scripts/README.md")" || true
+    [ "${n}" = 1 ] || bad+="${f}: ${n} lines in scripts/README.md, not one"$'\n'
+  done < <(git -C "${ROOT}" ls-files scripts tools | grep -E '\.(sh|py|jq|awk)$')
+  [ -z "${bad}" ] || { printf '%s' "${bad}"; false; }
+}
+
 @test "every script the runbooks name answers -h with exit 0" {
   while read -r s; do
     # skipped by path, not by mode (tests/script-headers.bats checks the execute bit): the skeleton (tests/skeleton.bats runs it with bash -h) and the

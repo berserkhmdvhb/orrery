@@ -3,6 +3,8 @@
 Every script under `scripts/` sources `scripts/lib/common.sh` and behaves the same way. Read this page once; the
 runbooks then show only what is specific to a step.
 
+What each script is for, in one line each: [scripts/README.md](../../scripts/README.md).
+
 ## Layout
 
 | Directory | What | Runs in CI |
